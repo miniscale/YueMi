@@ -1,36 +1,38 @@
 # 更新日志
 
-<details>
-<summary><b>插件版本</b></summary>
+### cronet版本: 128.0.6613.40
 
-**cronet版本:** 128.0.6613.40
+### minSdk 23 | compileSdk 37 | targetSdk 37
 
-**minSdk 23 | compileSdk 37 | targetSdk 37**
+### Kotlin版本: 2.3.10 | HtmlUnit Rhino(core-js)版本: 5.3.0-legado.4 | Compose BOM版本: 2026.08.00 | Compose UI 版本: 1.12.x | Material3 版本: 1.4.x | okhttp版本: 5.3.2
 
-**Kotlin版本:** 2.3.10 | **HtmlUnit Rhino(core-js)版本:** 5.3.0-legado.4 | **Compose BOM版本:** 2026.08.00 | **Compose UI 版本:** 1.12.x | **Material3 版本:** 1.4.x | **okhttp版本:** 5.3.2
+### 项目继承历史
 
-</details>
-
-<details>
-<summary><b>项目继承历史</b></summary>
-
-**原版**
+##### 原版
 
 - [Github](https://github.com/gedoor/legado)
 
-**Sigma版**
+##### Sigma版
 
 - [Github](https://github.com/Luoyacheng/legado)
 - [Gitee](https://gitee.com/lyc486/legado/releases)
 - [详细日志](https://gitee.com/lyc486/legado/commits/main)
 
-**Max版**
+##### Max版
 
 - [Github主干youfengknight](https://github.com/youfengknight/Legado_Max)
 - [Github分支GEd520](https://github.com/GEd520/legados)
 - [Github分支Suml-1](https://github.com/Suml-1/Legado_Max)
 
-</details>
+**2026/11/21**
+
+- fix(缓存): 修复把书移出书架后离线缓存还留在存储里、长期占用空间的问题——现在从书架管理、书籍详情、阅读/漫画/音视频页移出书架时会一并删除该书的缓存目录
+
+**2026/11/20**
+
+- fix(导出): 修复 TXT 导出图片时每张图各生成一个独立文件夹的问题（如 0001第一章、0002第一章）——现在恢复为按章节分文件夹，同一章的图片存放在同一个章节文件夹内，方便查找
+- fix(书架): 修复书架分组样式为「文件夹」时，进入分组滚动到底部后无法向上滑动、且向下滑动易误触刷新书架的问题——分组切换后滚动状态回抛被冻结，下拉刷新误判列表在顶部而拦截手势；现在两组滚动状态都能正确同步
+
 **2026/11/16**
 
 - fix(发现): 修复筛选类书源（如分类按钮从 infoMap 读配置的源）重启应用后再进分类报「JSON.parse 报错 Unexpected token: u」——分类 JS 的结果有磁盘缓存、重启后不再执行，而它写入 infoMap 的配置数据从未持久化；现在分类 JS 执行后立即持久化 infoMap，已处于坏状态的用户会在下次进入该源分类时自动重跑一次分类 JS 自愈
