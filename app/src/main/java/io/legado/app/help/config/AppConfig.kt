@@ -1335,6 +1335,13 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
             appCtx.putPrefString(PreferKey.bookshelfIconStyle, value.toString())
         }
 
+    /** 原生评论卡片开关；关闭或数据不受支持时沿用原 SVG。 */
+    var nativeReviewCardEnabled: Boolean
+        get() = appCtx.getPrefBoolean("nativeReviewCardEnabled", true)
+        set(value) {
+            appCtx.putPrefBoolean("nativeReviewCardEnabled", value)
+        }
+
     var forceSoftwareParagraphBubble: Boolean
         get() = appCtx.getPrefBoolean(PreferKey.forceSoftwareParagraphBubble, false)
         set(value) {

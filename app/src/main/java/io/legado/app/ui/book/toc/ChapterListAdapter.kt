@@ -272,7 +272,7 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
                     || item.isVolume
                     || cacheFileNames.contains(item.getFileName())
             if (payloads.isEmpty()) {
-                val isCurrentVol = isCurrentVolume(item.index)
+                val isCurrentVol = item.isVolume && isCurrentVolume(item.index)
                 val textColor = if (isDur || (item.isVolume && isCurrentVol)) {
                     context.accentColor
                 } else {

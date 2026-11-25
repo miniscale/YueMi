@@ -10,6 +10,7 @@ import android.graphics.Path
 import android.graphics.Shader
 import android.os.Build
 import android.text.TextPaint
+import android.util.LruCache
 import androidx.annotation.Keep
 import io.legado.app.help.PaintPool
 import io.legado.app.help.book.isImage
@@ -941,8 +942,17 @@ data class TextLine(
         private val searchRadius = 5.dpToPx().toFloat()
         private val searchPadding = 1.dpToPx().toFloat()
         private val einkUnderlineWidth = 1.dpToPx().toFloat()
-        private val bgBitmapCache = android.util.LruCache<String, Bitmap>(16 * 1024 * 1024)
-        private val bgScaledBitmapCache = android.util.LruCache<String, Bitmap>(8 * 1024 * 1024)
+        // 录制的 Canvas 仍可能引用位图，淘汰时只释放缓存引用，不 recycle。
+        private val bgBitmapCache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
+            override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+        }
+        private val bgScaledBitmapCache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
+            override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+        }
+
+        // 超预算图不进入有界 LRU；以有界弱值索引保留仍存活的多个位图，不额外缩图。
+        private val oversizedBgBitmaps = BoundedWeakCache<String, Bitmap>(16)
+        private val oversizedBgScaledBitmaps = BoundedWeakCache<String, Bitmap>(16)
 
         /** 智能策略借用邻接空白时只取其中的一部分，给后面那个字留出余量 */
         private const val SMART_BLANK_RATIO = 0.8f
@@ -963,8 +973,13 @@ data class TextLine(
         fun getBgBitmap(path: String): Bitmap? {
             if (path.isBlank()) return null
             bgBitmapCache.get(path)?.let { return it }
+            oversizedBgBitmaps.get(path)?.let { return it }
             val bitmap = loadBgBitmap(path) ?: return null
-            bgBitmapCache.put(path, bitmap)
+            if (bitmap.allocationByteCount > bgBitmapCache.maxSize()) {
+                oversizedBgBitmaps.put(path, bitmap)
+            } else {
+                bgBitmapCache.put(path, bitmap)
+            }
             return bitmap
         }
 
@@ -1172,8 +1187,13 @@ data class TextLine(
             if (width <= 0 || height <= 0) return source
             val key = "${path}_${width}_$height"
             bgScaledBitmapCache.get(key)?.let { return it }
+            oversizedBgScaledBitmaps.get(key)?.let { return it }
             val scaled = Bitmap.createScaledBitmap(source, width, height, true)
-            bgScaledBitmapCache.put(key, scaled)
+            if (scaled.allocationByteCount > bgScaledBitmapCache.maxSize()) {
+                oversizedBgScaledBitmaps.put(key, scaled)
+            } else {
+                bgScaledBitmapCache.put(key, scaled)
+            }
             return scaled
         }
 
@@ -1245,6 +1265,8 @@ data class TextLine(
         fun clearBgBitmapCache() {
             bgBitmapCache.evictAll()
             bgScaledBitmapCache.evictAll()
+            oversizedBgBitmaps.clear()
+            oversizedBgScaledBitmaps.clear()
         }
 
         fun copyBgImageToInternal(context: android.content.Context, sourcePath: String): String? {
@@ -1288,6 +1310,8 @@ data class TextLine(
             dir.listFiles()?.forEach { file ->
                 if (file.absolutePath !in usedPaths) {
                     bgBitmapCache.remove(file.absolutePath)
+                    oversizedBgBitmaps.remove(file.absolutePath)
+                    oversizedBgScaledBitmaps.removeKeys { it.startsWith("${file.absolutePath}_") }
                     file.delete()
                 }
             }

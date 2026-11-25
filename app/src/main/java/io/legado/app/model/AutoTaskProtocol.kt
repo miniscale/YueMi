@@ -1,8 +1,13 @@
 package io.legado.app.model
 
+import android.Manifest
+import android.app.Notification
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import io.legado.app.R
 import io.legado.app.constant.AppConst
 import io.legado.app.constant.NotificationId
@@ -119,25 +124,20 @@ object AutoTaskProtocol {
         val afterCount = afterList.size
         val newCount = (afterCount - beforeCount).coerceAtLeast(0)
         val notifyObj = getMap(action, "notify")
-        val notifyEnabled = notifyObj?.let { getBoolean(it, "enable", defaultValue = true) } ?: false
         val notifyMin = notifyObj?.let { getInt(it, "minCount") } ?: 1
         val cacheObj = getMap(action, "cache")
         val cacheEnabled = cacheObj?.let { getBoolean(it, "enable", defaultValue = false) } ?: false
-        val shouldNotify = notifyEnabled && newCount >= notifyMin && newCount > 0
+        val shouldNotify = notifyObj != null && getBoolean(notifyObj, "enable", defaultValue = true) &&
+            newCount >= notifyMin && newCount > 0
         val shouldCache = cacheEnabled && newCount > 0
-        val latestTitle = getLatestChapterTitle(afterList)
-        val titleTpl = notifyObj?.let { getString(it, "title") }
-        val contentTpl = notifyObj?.let { getString(it, "content") }
-        if (shouldNotify) {
-            notifyBookUpdate(
-                context = context,
-                book = book,
-                newCount = newCount,
-                latestTitle = latestTitle,
-                titleTpl = titleTpl,
-                contentTpl = contentTpl
-            )
-        }
+        val notified = shouldNotify && notifyBookUpdate(
+            context = context,
+            book = book,
+            newCount = newCount,
+            latestTitle = getLatestChapterTitle(afterList),
+            titleTpl = getString(notifyObj, "title"),
+            contentTpl = getString(notifyObj, "content"),
+        )
         var cacheCount = 0
         if (shouldCache) {
             val start = beforeCount
@@ -147,7 +147,7 @@ object AutoTaskProtocol {
                 cacheCount = end - start + 1
             }
         }
-        return buildSummary(book, newCount, shouldNotify, cacheCount)
+        return buildSummary(book, newCount, notified, cacheCount)
     }
 
     private fun handleNotify(
@@ -180,17 +180,18 @@ object AutoTaskProtocol {
             val key = "${taskName.orEmpty()}|$title|$content"
             NotificationId.AutoTaskNotifyBase + (key.hashCode() and 0x7fff)
         }
-        val notification = NotificationCompat.Builder(context, AppConst.channelIdWeb)
-            .setSmallIcon(R.drawable.ic_web_service_noti)
-            .setContentTitle(title)
-            .setContentText(content)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(content))
-            .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
-            .setPriority(priority)
-            .build()
-        NotificationManagerCompat.from(context).notify(notifyId, notification)
-        return "通知: $title"
+        val notified = postNotification(context, notifyId) {
+            NotificationCompat.Builder(context, AppConst.channelIdWeb)
+                .setSmallIcon(R.drawable.ic_web_service_noti)
+                .setContentTitle(title)
+                .setContentText(content)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(content))
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(true)
+                .setPriority(priority)
+                .build()
+        }
+        return if (notified) "通知: $title" else "通知未发送: $title"
     }
 
     private fun notifyBookUpdate(
@@ -200,7 +201,7 @@ object AutoTaskProtocol {
         latestTitle: String?,
         titleTpl: String?,
         contentTpl: String?
-    ) {
+    ): Boolean {
         val time = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date())
         val defaultTitle = context.getString(R.string.auto_task_book_update_title, book.name)
         val defaultContent = if (latestTitle.isNullOrBlank()) {
@@ -212,15 +213,38 @@ object AutoTaskProtocol {
         val content = formatTemplate(contentTpl ?: defaultContent, book, newCount, latestTitle, time)
         val notifyId = NotificationId.AutoTaskBookUpdateBase +
             (book.bookUrl.hashCode() and 0x7fffffff) % 10000
-        val notification = NotificationCompat.Builder(context, AppConst.channelIdWeb)
-            .setSmallIcon(R.drawable.ic_web_service_noti)
-            .setContentTitle(title)
-            .setContentText(content)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(content))
-            .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
-            .build()
-        NotificationManagerCompat.from(context).notify(notifyId, notification)
+        return postNotification(context, notifyId) {
+            NotificationCompat.Builder(context, AppConst.channelIdWeb)
+                .setSmallIcon(R.drawable.ic_web_service_noti)
+                .setContentTitle(title)
+                .setContentText(content)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(content))
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(true)
+                .build()
+        }
+    }
+
+    private inline fun postNotification(
+        context: Context,
+        id: Int,
+        buildNotification: () -> Notification,
+    ): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return false
+
+        val manager = NotificationManagerCompat.from(context)
+        if (!manager.areNotificationsEnabled()) return false
+        val notification = buildNotification()
+        return try {
+            manager.notify(id, notification)
+            true
+        } catch (_: SecurityException) {
+            // The permission can be revoked between the check and notify().
+            false
+        }
     }
 
     private fun buildSummary(

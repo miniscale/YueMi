@@ -30,6 +30,9 @@ class ZhLayout(
         private val cnCharWidthCache = WeakHashMap<Paint, Float>()
     }
 
+    private val wordOffsets = IntArray(words.size + 1).also { offsets ->
+        words.forEachIndexed { index, word -> offsets[index + 1] = offsets[index] + word.length }
+    }
     private val defaultCapacity = 10
     var lineStart = IntArray(defaultCapacity)
     var lineWidth = FloatArray(defaultCapacity)
@@ -102,9 +105,9 @@ class ZhLayout(
                 /*特殊标点使用难保证显示效果，所以不考虑间隔，直接查找到能满足条件的分割字*/
                 var breakLength = 0
                 if (reCheck && index > 2) {
-                    val startPos = if (line == 0) indentSize else getLineStart(line)
+                    val startWord = if (line == 0) indentSize else wordIndexAtOffset(getLineStart(line))
                     breakMod = BreakMod.NORMAL
-                    for (i in (index) downTo 1 + startPos) {
+                    for (i in index downTo 1 + startWord) {
                         if (i == index) {
                             breakIndex = 0
                             cwPre = 0f
@@ -177,7 +180,8 @@ class ZhLayout(
                 }
                 /*写满断行、段落末尾、且需要下移字符，这种特殊情况下要额外多一行*/
                 else if (breakCharCnt > 0) {
-                    lineStart[line + 1] = lineStart[line] + breakCharCnt
+                    // Layout 偏移按 UTF-16 计数，不能把下移的字素数量当作文本长度。
+                    lineStart[line + 1] = length + s.length
                     lineWidth[line] = lineW
                     addLineArray(++line)
                 }
@@ -192,9 +196,24 @@ class ZhLayout(
 
     private fun addLineArray(line: Int) {
         if (lineStart.size <= line + 1) {
-            lineStart = lineStart.copyOf(line + defaultCapacity)
-            lineWidth = lineWidth.copyOf(line + defaultCapacity)
+            val capacity = maxOf(line + 2, lineStart.size * 2)
+            lineStart = lineStart.copyOf(capacity)
+            lineWidth = lineWidth.copyOf(capacity)
         }
+    }
+
+    private fun wordIndexAtOffset(offset: Int): Int {
+        var low = 0
+        var high = wordOffsets.lastIndex
+        while (low < high) {
+            val middle = (low + high) ushr 1
+            if (wordOffsets[middle] < offset) {
+                low = middle + 1
+            } else {
+                high = middle
+            }
+        }
+        return low.coerceAtMost(wordOffsets.lastIndex)
     }
 
     private fun isPostPanc(string: String): Boolean {

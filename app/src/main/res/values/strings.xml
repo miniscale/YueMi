@@ -2537,6 +2537,8 @@
     <string name="bubble_svg_template_title">SVG template</string>
     <string name="bubble_source_builtin">Builtin</string>
     <string name="bubble_source_local">Local</string>
+    <string name="native_review_card">Native review cards</string>
+    <string name="native_review_card_summary">Use reading fonts for supported review cards; disabled or oversized cards keep their original SVG.</string>
     <string name="bubble_dp_protocol">dp agreement bubble</string>
     <string name="bubble_dp_protocol_summary">DP Recognition: The protocol’s segment comment bubble is enabled by default; when disabled, the DP protocol bubble will no longer be displayed.</string>
     <string name="bubble_force_software">Force software bubble</string>

@@ -10,7 +10,7 @@
     },
     {
       "source": "app/src/main/java/io/legado/app/model/webBook/**",
-      "docs": ["网络请求机制.md", "legado_network_api.md", "网络请求机制问题分析.md"]
+      "docs": ["网络请求机制.md", "legado_network_api.md", "网络请求机制问题分析.md", "bubbleHelp.md"]
     },
     {
       "source": "app/src/main/java/io/legado/app/model/ReadBook.kt",
@@ -71,6 +71,10 @@
     {
       "source": "app/src/main/java/io/legado/app/model/SharedJsScope.kt",
       "docs": ["jsVariableHelp.md", "预注入JS机制详解.md"]
+    },
+    {
+      "source": "app/src/main/java/io/legado/app/model/NativeReviewCard*.kt",
+      "docs": ["bubbleHelp.md", "图片加载机制.md"]
     },
     {
       "source": "app/src/main/java/io/legado/app/model/ParagraphBubbleRenderer.kt",

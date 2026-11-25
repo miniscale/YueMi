@@ -7,6 +7,7 @@ import android.graphics.drawable.Drawable
 import androidx.annotation.Keep
 import com.bumptech.glide.load.resource.gif.GifDrawable
 import io.legado.app.model.ImageProvider
+import io.legado.app.model.NativeReviewCardRenderer
 import io.legado.app.model.ReadBook
 import io.legado.app.ui.book.read.page.ContentTextView
 import io.legado.app.ui.book.read.page.entities.TextLine
@@ -29,7 +30,8 @@ data class ImageColumn(
     override var end: Float,
     var src: String,
     var click: String? = null,
-    var isAnimated: Boolean = false
+    var isAnimated: Boolean = false,
+    val nativeCard: NativeReviewCardRenderer.Prepared? = null,
 ) : BaseColumn {
 
     companion object {
@@ -74,7 +76,7 @@ data class ImageColumn(
         val bitmap = if (isAnimated && drawable != null) {
             null
         } else {
-            ImageProvider.getImage(
+            nativeCard?.let(ImageProvider::getNativeCard) ?: ImageProvider.getImage(
                 book,
                 src,
                 width,

@@ -17,14 +17,18 @@ import java.io.IOException
 import java.io.ObjectInputStream
 import java.io.ObjectOutputStream
 import java.io.Serializable
-import java.util.Collections
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
+import java.util.LinkedHashMap
+import java.util.concurrent.CountDownLatch
 import kotlin.math.min
 
 
 /**
- * 本地缓存
+ * 按文件字节数和数量限制容量的本地缓存，支持字符串、二进制及常见对象的序列化。
+ *
+ * 保留以 key 哈希命名的文件格式和有效期头。已有文件在后台建立 LRU 索引，首次操作
+ * 等待扫描完成；文件读写、过期删除及容量计账在同一管理器内串行执行。
+ * 缓存未命中不保留索引，超限内容不写入，也不为其淘汰其他正常键。
+ * 删除失败时保留实际文件的计账并结束本次淘汰，不无限重试；不提供跨进程文件锁。
  */
 @Suppress("unused", "MemberVisibilityCanBePrivate")
 class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int) {
@@ -94,15 +98,8 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
      * @param value 保存的String数据
      */
     fun put(key: String, value: String) {
-        mCache?.let { mCache ->
-            try {
-                val file = mCache.newFile(key)
-                file.writeText(value)
-                mCache.put(file)
-            } catch (e: Exception) {
-                e.printOnDebug()
-            }
-        }
+        val data = value.toByteArray(Charsets.UTF_8)
+        mCache?.put(key, data.size.toLong()) { file -> file.writeBytes(data) }
     }
 
     /**
@@ -125,26 +122,21 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
      * @return String 数据
      */
     fun getAsString(key: String): String? {
-        mCache?.let { mCache ->
-            val file = mCache[key]
-            if (!file.exists())
-                return null
-            var removeFile = false
+        val cache = mCache ?: return null
+        return cache.read(key) { file ->
             try {
                 val text = file.readText()
-                if (!Utils.isDue(text)) {
-                    return Utils.clearDateInfo(text)
+                if (Utils.isDue(text)) {
+                    cache.removeFile(file)
+                    null
                 } else {
-                    removeFile = true
+                    Utils.clearDateInfo(text)
                 }
             } catch (e: IOException) {
                 e.printOnDebug()
-            } finally {
-                if (removeFile)
-                    remove(key)
+                null
             }
         }
-        return null
     }
 
     // =======================================
@@ -237,11 +229,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
      * @param value 保存的数据
      */
     fun put(key: String, value: ByteArray) {
-        mCache?.let { mCache ->
-            val file = mCache.newFile(key)
-            file.writeBytes(value)
-            mCache.put(file)
-        }
+        mCache?.put(key, value.size.toLong()) { file -> file.writeBytes(value) }
     }
 
     /**
@@ -262,28 +250,21 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
      * @return byte 数据
      */
     fun getAsBinary(key: String): ByteArray? {
-        mCache?.let { mCache ->
-            var removeFile = false
+        val cache = mCache ?: return null
+        return cache.read(key) { file ->
             try {
-                val file = mCache[key]
-                if (!file.exists())
-                    return null
-
                 val byteArray = file.readBytes()
-                return if (!Utils.isDue(byteArray)) {
-                    Utils.clearDateInfo(byteArray)
-                } else {
-                    removeFile = true
+                if (Utils.isDue(byteArray)) {
+                    cache.removeFile(file)
                     null
+                } else {
+                    Utils.clearDateInfo(byteArray)
                 }
             } catch (e: Exception) {
                 e.printOnDebug()
-            } finally {
-                if (removeFile)
-                    remove(key)
+                null
             }
         }
-        return null
     }
 
     /**
@@ -377,9 +358,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
      * @return bitmap 数据
      */
     fun getAsBitmap(key: String): Bitmap? {
-        return if (getAsBinary(key) == null) {
-            null
-        } else Utils.bytes2Bitmap(getAsBinary(key)!!)
+        return getAsBinary(key)?.let(Utils::bytes2Bitmap)
     }
 
     // =======================================
@@ -413,13 +392,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
      * @return Drawable 数据
      */
     fun getAsDrawable(key: String): Drawable? {
-        return if (getAsBinary(key) == null) {
-            null
-        } else Utils.bitmap2Drawable(
-            Utils.bytes2Bitmap(
-                getAsBinary(key)!!
-            )
-        )
+        return getAsBinary(key)?.let(Utils::bytes2Bitmap)?.let(Utils::bitmap2Drawable)
     }
 
     /**
@@ -428,17 +401,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
      * @return value 缓存的文件
      */
     fun file(key: String): File? {
-        mCache?.let { mCache ->
-            try {
-                val f = mCache.newFile(key)
-                if (f.exists()) {
-                    return f
-                }
-            } catch (e: Exception) {
-                e.printOnDebug()
-            }
-        }
-        return null
+        return mCache?.find(key)
     }
 
     /**
@@ -633,157 +596,281 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
     }
 
     /**
-     * @author 杨福海（michael） www.yangfuhai.com
-     * @version 1.0
-     * title 缓存管理器
+     * Keeps the on-disk cache accounting and the file operations under one lock.
+     *
+     * The old implementation scanned asynchronously and accounted for a file only after
+     * writing it. A concurrent overwrite or a missing eviction candidate could therefore
+     * make the counters diverge from disk (and an oversized file could spin forever).
      */
     open inner class ACacheManager(
-        private var cacheDir: File,
+        private val cacheDir: File,
         private val sizeLimit: Long,
         private val countLimit: Int
     ) {
-        private val cacheSize: AtomicLong = AtomicLong()
-        private val cacheCount: AtomicInteger = AtomicInteger()
-        private val lastUsageDates = Collections
-            .synchronizedMap(HashMap<File, Long>())
+        private val lock = Any()
+        private val entries = LinkedHashMap<File, Long>(16, 0.75f, true)
+        private var cacheSize = 0L
+        private val initializationComplete = CountDownLatch(1)
 
         init {
-            calculateCacheSizeAndCacheCount()
-        }
-
-        /**
-         * 计算 cacheSize和cacheCount
-         */
-        private fun calculateCacheSizeAndCacheCount() {
-            Thread {
-
+            val initializationThread = Thread({
                 try {
-                    var size = 0
-                    var count = 0
-                    val cachedFiles = cacheDir.listFiles()
-                    if (cachedFiles != null) {
-                        for (cachedFile in cachedFiles) {
-                            size += calculateSize(cachedFile).toInt()
-                            count += 1
-                            lastUsageDates[cachedFile] = cachedFile.lastModified()
-                        }
-                        cacheSize.set(size.toLong())
-                        cacheCount.set(count)
+                    synchronized(lock) {
+                        scanLocked()
                     }
                 } catch (e: Exception) {
                     e.printOnDebug()
+                } finally {
+                    initializationComplete.countDown()
                 }
-
-
-            }.start()
-        }
-
-        fun put(file: File) {
-
+            }, "ACache-initial-scan")
             try {
-                var curCacheCount = cacheCount.get()
-                while (curCacheCount + 1 > countLimit) {
-                    val freedSize = removeNext()
-                    cacheSize.addAndGet(-freedSize)
-
-                    curCacheCount = cacheCount.addAndGet(-1)
-                }
-                cacheCount.addAndGet(1)
-
-                val valueSize = calculateSize(file)
-                var curCacheSize = cacheSize.get()
-                while (curCacheSize + valueSize > sizeLimit) {
-                    val freedSize = removeNext()
-                    curCacheSize = cacheSize.addAndGet(-freedSize)
-                }
-                cacheSize.addAndGet(valueSize)
-
-                val currentTime = System.currentTimeMillis()
-                file.setLastModified(currentTime)
-                lastUsageDates[file] = currentTime
+                initializationThread.start()
             } catch (e: Exception) {
                 e.printOnDebug()
+                try {
+                    synchronized(lock) {
+                        scanLocked()
+                    }
+                } catch (scanError: Exception) {
+                    scanError.printOnDebug()
+                } finally {
+                    initializationComplete.countDown()
+                }
             }
-
         }
 
-        operator fun get(key: String): File {
-            val file = newFile(key)
-            val currentTime = System.currentTimeMillis()
-            file.setLastModified(currentTime)
-            lastUsageDates[file] = currentTime
-
-            return file
+        private fun awaitInitialization() {
+            var interrupted = false
+            while (true) {
+                try {
+                    initializationComplete.await()
+                    break
+                } catch (_: InterruptedException) {
+                    interrupted = true
+                }
+            }
+            if (interrupted) Thread.currentThread().interrupt()
         }
 
         fun newFile(key: String): File {
-            return File(cacheDir, key.hashCode().toString() + "")
+            return File(cacheDir, key.hashCode().toString())
+        }
+
+        /** Writes and accounts for one key atomically with other operations. */
+        fun put(key: String, valueSize: Long, write: (File) -> Unit) {
+            awaitInitialization()
+            synchronized(lock) {
+                val file = newFile(key).absoluteFile
+                // 非普通文件目标无法写入，必须在淘汰其他正常缓存之前拒绝。
+                if (!refreshFileLocked(file) && file.exists()) return
+                var previousSize = entries[file] ?: 0L
+                if (countLimit <= 0 || sizeLimit < 0L || valueSize > sizeLimit) {
+                    removeFileLocked(file)
+                    return
+                }
+
+                fun hasCapacity(): Boolean {
+                    val oldEntryCount = if (entries.containsKey(file)) 1 else 0
+                    return entries.size - oldEntryCount < countLimit &&
+                        valueSize <= sizeLimit - (cacheSize - previousSize)
+                }
+
+                if (!hasCapacity()) {
+                    reconcileLocked()
+                    previousSize = entries[file] ?: 0L
+                    val candidates = entries.keys.filter { it != file }
+                    for (candidate in candidates) {
+                        if (hasCapacity()) break
+                        removeFileLocked(candidate)
+                    }
+                }
+                if (!hasCapacity()) return
+
+                try {
+                    write(file)
+                    val actualSize = file.length()
+                    val trackedSize = entries[file]
+                    cacheSize += actualSize - (trackedSize ?: 0L)
+                    file.setLastModified(System.currentTimeMillis())
+                    entries[file] = actualSize
+                } catch (e: Exception) {
+                    refreshFileLocked(file)
+                    e.printOnDebug()
+                }
+            }
+        }
+
+        /** Registers a file that was written by a caller outside this manager. */
+        fun put(file: File) {
+            awaitInitialization()
+            synchronized(lock) {
+                registerLocked(file)
+            }
+        }
+
+        /** Reads and updates LRU state atomically with deletion/overwrite. */
+        fun <T> read(key: String, read: (File) -> T?): T? {
+            awaitInitialization()
+            synchronized(lock) {
+                val file = newFile(key)
+                if (!refreshFileLocked(file, touch = true)) return null
+                return read(file)
+            }
+        }
+
+        /** Returns an existing regular cache file without registering a miss. */
+        fun find(key: String): File? {
+            awaitInitialization()
+            synchronized(lock) {
+                val file = newFile(key)
+                return if (refreshFileLocked(file)) file else null
+            }
+        }
+
+        /** Retains the historical manager accessor without tracking missing paths. */
+        operator fun get(key: String): File {
+            awaitInitialization()
+            val file = newFile(key)
+            synchronized(lock) { refreshFileLocked(file, touch = true) }
+            return file
         }
 
         fun remove(key: String): Boolean {
-            val image = get(key)
-            return image.delete()
+            awaitInitialization()
+            synchronized(lock) {
+                return removeFileLocked(newFile(key))
+            }
         }
 
+        /** Removes files and retains accounting for files that could not be deleted. */
         fun clear() {
-            try {
-                lastUsageDates.clear()
-                cacheSize.set(0)
-                val files = cacheDir.listFiles()
-                if (files != null) {
-                    for (f in files) {
-                        f.delete()
-                    }
+            awaitInitialization()
+            synchronized(lock) {
+                try {
+                    cacheDir.listFiles()?.forEach { if (it.isFile) it.delete() }
+                } catch (e: Exception) {
+                    e.printOnDebug()
                 }
-            } catch (e: Exception) {
-                e.printOnDebug()
+                entries.clear()
+                cacheSize = 0L
+                scanLocked()
             }
-
         }
 
-        /**
-         * 移除旧的文件
-         */
-        private fun removeNext(): Long {
-            try {
-                if (lastUsageDates.isEmpty()) {
-                    return 0
-                }
-
-                var oldestUsage: Long? = null
-                var mostLongUsedFile: File? = null
-                val entries = lastUsageDates.entries
-                synchronized(lastUsageDates) {
-                    for ((key, lastValueUsage) in entries) {
-                        if (mostLongUsedFile == null) {
-                            mostLongUsedFile = key
-                            oldestUsage = lastValueUsage
-                        } else {
-                            if (lastValueUsage < oldestUsage!!) {
-                                oldestUsage = lastValueUsage
-                                mostLongUsedFile = key
-                            }
-                        }
-                    }
-                }
-
-                var fileSize: Long = 0
-                if (mostLongUsedFile != null) {
-                    fileSize = calculateSize(mostLongUsedFile)
-                    if (mostLongUsedFile.delete()) {
-                        lastUsageDates.remove(mostLongUsedFile)
-                    }
-                }
-                return fileSize
-            } catch (e: Exception) {
-                e.printOnDebug()
-                return 0
+        /** Keeps expiration deletion inside the same transaction as its read. */
+        fun removeFile(file: File): Boolean {
+            awaitInitialization()
+            synchronized(lock) {
+                return removeFileLocked(file)
             }
-
         }
 
-        private fun calculateSize(file: File): Long {
-            return file.length()
+        private fun scanLocked() {
+            entries.clear()
+            cacheSize = 0L
+            val files = try {
+                cacheDir.listFiles()?.filter { it.isFile }
+                    ?.map { file ->
+                        Triple(file.absoluteFile, file.lastModified(), file.length())
+                    }
+                    ?.sortedWith(
+                        compareBy<Triple<File, Long, Long>> { it.second }
+                            .thenBy { it.first.name }
+                    )
+            } catch (e: Exception) {
+                e.printOnDebug()
+                null
+            } ?: return
+            files.forEach { (file, _, size) ->
+                entries[file] = size
+                cacheSize += size
+            }
+        }
+
+        /** Removes externally deleted files and refreshes sizes for external replacements. */
+        private fun reconcileLocked() {
+            val iterator = entries.entries.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next()
+                val file = entry.key
+                if (!file.isFile) {
+                    cacheSize -= entry.value
+                    iterator.remove()
+                } else {
+                    val actualSize = file.length()
+                    if (actualSize != entry.value) {
+                        cacheSize += actualSize - entry.value
+                        entry.setValue(actualSize)
+                    }
+                }
+            }
+            if (cacheSize < 0L) cacheSize = 0L
+        }
+
+        private fun refreshFileLocked(file: File, touch: Boolean = false): Boolean {
+            val absolute = file.absoluteFile
+            if (!absolute.isFile) {
+                removeEntryLocked(absolute)
+                return false
+            }
+
+            val size = absolute.length()
+            val previous = entries[absolute]
+            cacheSize += size - (previous ?: 0L)
+            if (touch) absolute.setLastModified(System.currentTimeMillis())
+            entries[absolute] = size
+            return true
+        }
+
+        private fun registerLocked(file: File) {
+            val absolute = file.absoluteFile
+            if (!absolute.isFile) {
+                removeEntryLocked(absolute)
+                return
+            }
+            refreshFileLocked(absolute)
+            val valueSize = absolute.length()
+            if (countLimit <= 0 || sizeLimit < 0L || valueSize > sizeLimit) {
+                removeFileLocked(absolute)
+                return
+            }
+
+            removeEntryLocked(absolute)
+            fun hasCapacity(): Boolean =
+                entries.size < countLimit && valueSize <= sizeLimit - cacheSize
+
+            if (!hasCapacity()) {
+                reconcileLocked()
+                val candidates = entries.keys.toList()
+                for (candidate in candidates) {
+                    if (hasCapacity()) break
+                    removeFileLocked(candidate)
+                }
+            }
+            if (hasCapacity()) {
+                absolute.setLastModified(System.currentTimeMillis())
+                entries[absolute] = valueSize
+                cacheSize += valueSize
+            } else {
+                removeFileLocked(absolute)
+            }
+        }
+
+        private fun removeEntryLocked(file: File) {
+            val removed = entries.remove(file.absoluteFile)
+            if (removed != null) cacheSize -= removed
+        }
+
+        private fun removeFileLocked(file: File): Boolean {
+            val absolute = file.absoluteFile
+            if (!absolute.isFile) {
+                removeEntryLocked(absolute)
+                return false
+            }
+            val deleted = absolute.delete()
+            if (deleted) removeEntryLocked(absolute) else refreshFileLocked(absolute)
+            return deleted
         }
     }
 

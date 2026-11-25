@@ -97,6 +97,12 @@ object ImageProvider {
         bitmapLruCache.put(key, bitmap)
     }
 
+    /** 原生卡片使用独立样式键；位图被淘汰后由不可变绘制计划重新生成。 */
+    fun getNativeCard(plan: NativeReviewCardRenderer.Prepared): Bitmap? {
+        getNotRecycled(plan.cacheKey)?.let { return it }
+        return plan.render()?.also { put(plan.cacheKey, it) }
+    }
+
     /**
      * 从缓存获取位图
      * @param key 键

@@ -18,9 +18,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import splitties.init.appCtx
 import java.util.Stack
 import kotlin.math.max
@@ -104,9 +104,6 @@ object WebViewPool {
     // 正在使用的WebView集合（全局，按 id 索引）
     private val inUsePool = mutableMapOf<String, PooledWebView>()
 
-    // 是否需要初始化清理定时器
-    private var needInitialize = true
-
     // 池子总容量（闲置+使用），根据线程数动态计算，最小为 5
     private val CACHED_WEB_VIEW_MAX_NUM = max(AppConfig.threadCount / 10, 5)
 
@@ -164,7 +161,7 @@ object WebViewPool {
      * 获取策略：
      * 1. 优先从对应 Scope 的闲置池中复用
      * 2. 闲置池为空时创建新实例
-     * 3. 首次获取时启动清理定时器
+     * 清理定时器在归还闲置实例时启动，使用期间不需要轮询。
      *
      * @param context 上下文
      * @param scope 池作用域，默认 GLOBAL。INLINE 用于内联渲染场景，与浏览器/后台请求隔离
@@ -177,12 +174,10 @@ object WebViewPool {
         val pooledWebView = if (idlePool.isNotEmpty()) {
             idlePool.pop() // 复用闲置实例
         } else {
-            if (needInitialize) {
-                needInitialize = false
-                startCleanupTimer()
-            }
             createNewWebView(scope) // 创建新实例
         }
+        // 使旧归还周期中可能重复到达的 onPageFinished 失效。
+        pooledWebView.releaseGeneration++
         pooledWebView.upContext(context).apply {
             (realWebView.parent as? ViewGroup)?.removeView(realWebView) // 从父视图中移除
             realWebView.settings.setDarkeningAllowed(AppConfig.isNightTheme) // 设置是否夜间
@@ -212,12 +207,16 @@ object WebViewPool {
     @Synchronized
     fun release(pooledWebView: PooledWebView) {
         if (inUsePool.remove(pooledWebView.id) == null) {
-            // 不在使用池中，直接销毁
-            pooledWebView.realWebView.destroy()
+            // 使尚未完成的旧归还回调失效，并移除可能已入闲置池的实例。
+            pooledWebView.releaseGeneration++
+            pooledWebView.isInUse = false
+            idlePools[pooledWebView.scope]?.remove(pooledWebView)
+            pooledWebView.destroy()
             return
         }
         // 重置WebView状态
         val realWebView = pooledWebView.realWebView
+        val releaseGeneration = ++pooledWebView.releaseGeneration
         // 递增内联内容代次，使归还前挂起的测量/注入回调全部失效
         nextInlineContentGeneration(realWebView)
         realWebView.run {
@@ -257,14 +256,26 @@ object WebViewPool {
             val idlePool = idlePools.getOrPut(pooledWebView.scope) { Stack() }
             if (idlePool.size >= CACHED_WEB_VIEW_MAX_NUM) {
                 // 该作用域池子已满，直接销毁
-                pooledWebView.realWebView.destroy()
+                pooledWebView.destroy()
                 return
             }
-            // 设置 WebViewClient 在加载空白页完成后将 WebView 加入对应 Scope 的闲置池
+            // 空白页 URL 带归还代次；迟到的旧 onPageFinished 不能将新借出的实例入池。
+            val resetUrl = "$BLANK_HTML#pool-$releaseGeneration"
             webViewClient = object : WebViewClient() {
                 @SuppressLint("SetJavaScriptEnabled")
                 override fun onPageFinished(view: WebView?, url: String?) {
-                    if (url != BLANK_HTML) return
+                    if (url != resetUrl) return
+                    val shouldReturnToPool = synchronized(this@WebViewPool) {
+                        if (!pooledWebView.isInUse ||
+                            pooledWebView.releaseGeneration != releaseGeneration
+                        ) {
+                            false
+                        } else {
+                            pooledWebView.isInUse = false
+                            true
+                        }
+                    }
+                    if (!shouldReturnToPool) return
                     view?.let { webview ->
                         webview.settings.apply {
                             javaScriptEnabled = false
@@ -275,18 +286,32 @@ object WebViewPool {
                             loadWithOverviewMode = false // 恢复默认
                             textZoom = 100
                         }
-                        if (inUsePool.isEmpty()) {
+                        if (synchronized(this@WebViewPool) { inUsePool.isEmpty() }) {
                             // 所有 WebView 都已释放，暂停全局定时器节省资源
                             webview.pauseTimers() // 暂停定时器
                         }
                         webview.onPause() // 暂停WebView状态
                     }
-                    pooledWebView.isInUse = false
-                    pooledWebView.lastUseTime = System.currentTimeMillis()
-                    idlePools.getOrPut(pooledWebView.scope) { Stack() }.push(pooledWebView)
+                    synchronized(this@WebViewPool) {
+                        if (pooledWebView.releaseGeneration != releaseGeneration ||
+                            pooledWebView.isDestroyed
+                        ) {
+                            return
+                        }
+                        pooledWebView.isInUse = false
+                        pooledWebView.lastUseTime = System.currentTimeMillis()
+                        val targetPool = idlePools.getOrPut(pooledWebView.scope) { Stack() }
+                        // 空白页异步加载期间，其他实例也可能归还；入池时再次检查容量。
+                        if (targetPool.size >= CACHED_WEB_VIEW_MAX_NUM) {
+                            pooledWebView.destroy()
+                        } else {
+                            targetPool.push(pooledWebView)
+                            startCleanupTimer()
+                        }
+                    }
                 }
             }
-            loadUrl(BLANK_HTML) // 加载空白页
+            loadUrl(resetUrl) // 加载本次归还专属的空白页 URL
         }
     }
 
@@ -612,9 +637,10 @@ object WebViewPool {
      * - 每 30 秒检查一次
      * - 闲置超过 5 分钟的 WebView 被销毁
      * - 最后一个 WebView 闲置 30 分钟后才销毁（保留备用）
-     * - 所有 WebView 都被清理后，停止定时器
+     * - 闲置池为空时停止；下次归还后重启，避免使用期间无效轮询
      */
     // 定时清理闲置过久的WebView
+    @Synchronized
     private fun startCleanupTimer() {
         if (cleanupJob?.isActive == true) return
         cleanupJob = cleanupScope.launch {
@@ -622,9 +648,8 @@ object WebViewPool {
                 delay(30_000) // 每30秒执行一次清理
                 val now = System.currentTimeMillis()
                 val toRemove = mutableListOf<PooledWebView>()
-                var shouldCancel = false
-                synchronized(this@WebViewPool) {
-                    idlePools.forEach { (scope, idlePool) ->
+                val shouldStop = synchronized(this@WebViewPool) {
+                    idlePools.values.forEach { idlePool ->
                         for ((index, pooled) in idlePool.withIndex()) {
                             // 每个 Scope 池中最后一个 WebView 使用更长的超时时间
                             val timeout = if (index == 0) {
@@ -637,24 +662,29 @@ object WebViewPool {
                             }
                         }
                     }
-                    // 从对应池中移除并销毁
-                    toRemove.forEach { pooled ->
-                        idlePools[pooled.scope]?.remove(pooled)
-                        try {
-                            pooled.realWebView.destroy()
-                        } catch (e: Exception) {
-                            e.printStackTrace()
+                    // 先从池中移除，避免这批对象在主线程销毁前被重新借出。
+                    toRemove.forEach { pooled -> idlePools[pooled.scope]?.remove(pooled) }
+                    val stop = idlePools.values.all { it.isEmpty() }
+                    if (stop && cleanupJob === coroutineContext[Job]) {
+                        // 仅清理本任务的引用，避免覆盖清理期间刚启动的新任务。
+                        cleanupJob = null
+                    }
+                    stop
+                }
+
+                if (toRemove.isNotEmpty()) {
+                    // WebView 必须在主线程销毁；池状态先在锁内摘除，避免阻塞其他借还操作。
+                    withContext(Dispatchers.Main.immediate) {
+                        toRemove.forEach { pooled ->
+                            try {
+                                pooled.destroy()
+                            } catch (e: Exception) {
+                                e.printStackTrace()
+                            }
                         }
                     }
-                    // 所有闲置池都为空时停止定时器
-                    if (idlePools.values.all { it.isEmpty() }) {
-                        shouldCancel = true
-                    }
                 }
-                if (shouldCancel) {
-                    needInitialize = true
-                    this@launch.cancel()
-                }
+                if (shouldStop) return@launch
             }
         }
     }

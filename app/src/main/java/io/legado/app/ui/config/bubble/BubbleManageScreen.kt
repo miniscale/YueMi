@@ -18,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.legado.app.ui.theme.AppDimens
 import androidx.lifecycle.repeatOnLifecycle
 import io.legado.app.R
 import io.legado.app.help.config.BubblePackageManager
@@ -65,6 +67,7 @@ data class BubbleManageActions(
     val onPickColor: (target: Int, current: String) -> Unit = { _, _ -> },
     val onEditSvg: (String) -> Unit = {},
     val onHelp: () -> Unit = {},
+    val onReaderConfigChanged: () -> Unit = {},
 )
 
 /**
@@ -84,6 +87,7 @@ fun BubbleManageScreen(
     val activeDirName by viewModel.activeDirName.collectAsState()
     val draft by viewModel.draft.collectAsState()
     val urlHistory by viewModel.urlHistory.collectAsState()
+    val nativeCardsEnabled by viewModel.nativeReviewCardEnabled.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     var pendingDelete by remember { mutableStateOf<List<BubblePackageManager.Entry>>(emptyList()) }
     var showUrlDialog by remember { mutableStateOf(false) }
@@ -100,6 +104,7 @@ fun BubbleManageScreen(
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             viewModel.events.collect { event ->
                 when (event) {
+                    BubbleEvent.ReaderConfigChanged -> actions.onReaderConfigChanged()
                     is BubbleEvent.Toast -> actions.onToast(event.resId)
                     is BubbleEvent.ToastMsg -> actions.onToastMsg(event.msg)
                     is BubbleEvent.ShareJson -> actions.onShareJson(event.json)
@@ -198,6 +203,14 @@ fun BubbleManageScreen(
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
             Spacer(modifier = Modifier.height(8.dp))
+            BubbleToggleCard(
+                title = stringResource(R.string.native_review_card),
+                summary = stringResource(R.string.native_review_card_summary),
+                checked = nativeCardsEnabled,
+                onCheckedChange = viewModel::setNativeReviewCardEnabled,
+                modifier = Modifier.padding(horizontal = AppDimens.screenPadding),
+            )
+            Spacer(modifier = Modifier.height(AppDimens.panelTopPadding))
             // 气泡列表占据剩余空间
             BubbleList(
                 items = items,

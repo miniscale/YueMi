@@ -161,8 +161,6 @@ class AudioPlayService : BaseService(),
                 IntentAction.play, IntentAction.playNew -> {
                     exoPlayer.stop()
                     upPlayProgressJob?.cancel()
-                    pause = false
-                    AudioPlay.markReadStart()
                     position = when (action) {
                         IntentAction.playNew -> 0
                         else -> AudioPlay.book?.durChapterPos ?: 0
@@ -175,16 +173,7 @@ class AudioPlayService : BaseService(),
                     play()
                 }
 
-                IntentAction.stopPlay -> {
-                    AudioPlay.flushReadTime()
-                    exoPlayer.stop()
-                    upPlayProgressJob?.cancel()
-                    AudioPlay.status = Status.STOP
-                    upMediaSessionPlaybackState(PlaybackStateCompat.STATE_STOPPED)
-                    postEvent(EventBus.AUDIO_STATE, Status.STOP)
-                    pause = true
-                    upAudioPlayNotification()
-                }
+                IntentAction.stopPlay -> stopPlayback()
 
                 IntentAction.pause -> pause()
                 IntentAction.resume -> resume()
@@ -212,10 +201,7 @@ class AudioPlayService : BaseService(),
             AudioPlay.flushReadTime()
         }
         super.onDestroy()
-        if (useWakeLock) {
-            wakeLock.release()
-            wifiLock?.release()
-        }
+        releaseWakeLocks()
         isRun = false
         abandonFocus()
         exoPlayer.release()
@@ -230,20 +216,52 @@ class AudioPlayService : BaseService(),
         }
     }
 
+    @SuppressLint("WakelockTimeout")
+    private fun acquireWakeLocks() {
+        if (!useWakeLock) return
+        if (!wakeLock.isHeld) wakeLock.acquire()
+        wifiLock?.let { lock ->
+            if (!lock.isHeld) lock.acquire()
+        }
+    }
+
+    private fun releaseWakeLocks() {
+        if (!useWakeLock) return
+        if (wakeLock.isHeld) wakeLock.release()
+        wifiLock?.let { lock ->
+            if (lock.isHeld) lock.release()
+        }
+    }
+
+    /** 停止播放后立即交还焦点和唤醒锁，服务仍保留供通知栏继续操作。 */
+    private fun stopPlayback() {
+        AudioPlay.flushReadTime()
+        pause = true
+        needResumeOnAudioFocusGain = false
+        exoPlayer.stop()
+        releaseWakeLocks()
+        abandonFocus()
+        upPlayProgressJob?.cancel()
+        AudioPlay.status = Status.STOP
+        upMediaSessionPlaybackState(PlaybackStateCompat.STATE_STOPPED)
+        postEvent(EventBus.AUDIO_STATE, Status.STOP)
+        upAudioPlayNotification()
+    }
+
     /**
      * 播放音频
      */
     @OptIn(UnstableApi::class)
-    @SuppressLint("WakelockTimeout")
     private fun play() {
-        if (useWakeLock) {
-            wakeLock.acquire()
-            wifiLock?.acquire()
-        }
-        upAudioPlayNotification()
         if (!requestFocus()) {
+            AudioPlay.upLoading(false)
+            pause()
             return
         }
+        acquireWakeLocks()
+        pause = false
+        AudioPlay.markReadStart()
+        upAudioPlayNotification()
         val book = AudioPlay.book
         //音频离线缓存按书隔离：优先读该书已缓存的音频；是否顺带边播边缓存跟随音频自己的开关（与视频分开）
         val playCacheEnabled = AppConfig.audioPlayCacheEnabled
@@ -295,19 +313,17 @@ class AudioPlayService : BaseService(),
      * 暂停播放
      */
     private fun pause(abandonFocus: Boolean = true) {
-        if (useWakeLock) {
-            wakeLock.release()
-            wifiLock?.release()
-        }
+        releaseWakeLocks()
         try {
             AudioPlay.flushReadTime()
             pause = true
             if (abandonFocus) {
+                needResumeOnAudioFocusGain = false
                 abandonFocus()
             }
             upPlayProgressJob?.cancel()
             position = exoPlayer.currentPosition.toInt()
-            if (exoPlayer.isPlaying) exoPlayer.pause()
+            if (exoPlayer.playWhenReady) exoPlayer.pause()
             upMediaSessionPlaybackState(PlaybackStateCompat.STATE_PAUSED)
             AudioPlay.status = Status.PAUSE
             postEvent(EventBus.AUDIO_STATE, Status.PAUSE)
@@ -320,15 +336,9 @@ class AudioPlayService : BaseService(),
     /**
      * 恢复播放
      */
-    @SuppressLint("WakelockTimeout")
     private fun resume() {
-        if (useWakeLock) {
-            wakeLock.acquire()
-            wifiLock?.acquire()
-        }
+        needResumeOnAudioFocusGain = false
         try {
-            AudioPlay.markReadStart()
-            pause = false
             if (url.isEmpty()) {
                 AudioPlay.loadOrUpPlayUrl()
                 return
@@ -339,6 +349,13 @@ class AudioPlayService : BaseService(),
                 play()
                 return
             }
+            if (!requestFocus()) {
+                pause()
+                return
+            }
+            acquireWakeLocks()
+            AudioPlay.markReadStart()
+            pause = false
             if (!exoPlayer.isPlaying) {
                 exoPlayer.play()
             }
@@ -418,7 +435,11 @@ class AudioPlayService : BaseService(),
                     AudioPlay.saveDurChapter(duration.toLong())
                 }
                 upMediaMetadata()
-                upPlayProgress()
+                if (exoPlayer.playWhenReady) {
+                    upPlayProgress()
+                } else {
+                    upPlayProgressJob?.cancel()
+                }
             }
 
             Player.STATE_ENDED -> {
@@ -447,8 +468,7 @@ class AudioPlayService : BaseService(),
      */
     override fun onPlayerError(error: PlaybackException) {
         super.onPlayerError(error)
-        AudioPlay.status = Status.STOP
-        postEvent(EventBus.AUDIO_STATE, Status.STOP)
+        stopPlayback()
         AudioPlay.upLoading(false)
         val errorMsg = "音频播放出错\n${error.errorCodeName} ${error.errorCode}"
         AppLog.put(errorMsg, error)
@@ -477,20 +497,18 @@ class AudioPlayService : BaseService(),
         postEvent(EventBus.AUDIO_DS, timeMinute)
         upAudioPlayNotification()
         dsJob?.cancel()
+        dsJob = null
+        if (timeMinute <= 0) return
         dsJob = lifecycleScope.launch {
-            while (isActive) {
+            while (isActive && timeMinute > 0) {
                 delay(60000)
-                if (!pause) {
-                    if (timeMinute >= 0) {
-                        timeMinute--
-                    }
-                    if (timeMinute == 0) {
-                        AudioPlay.stop()
-                        postEvent(EventBus.AUDIO_DS, timeMinute)
-                        break
-                    }
-                }
+                if (pause) continue
+                timeMinute--
                 postEvent(EventBus.AUDIO_DS, timeMinute)
+                if (timeMinute == 0) {
+                    AudioPlay.stop()
+                    break
+                }
                 upAudioPlayNotification()
             }
         }
@@ -642,6 +660,7 @@ class AudioPlayService : BaseService(),
             AudioManager.AUDIOFOCUS_GAIN -> {
                 if (needResumeOnAudioFocusGain) {
                     AppLog.put("音频焦点获得,继续播放")
+                    needResumeOnAudioFocusGain = false
                     resume()
                 } else {
                     AppLog.put("音频焦点获得")

@@ -14,13 +14,10 @@ private val queryTTFMap = LruCache<String, QueryTTF>(4)
 /**
  * 最多只缓存50M的数据,防止OOM
  */
-private val memoryLruCache = object : LruCache<String, Any>(1024 * 1024 * 50) {
-
-    override fun sizeOf(key: String, value: Any): Int {
-        return value.toString().memorySize()
-    }
-
-}
+private val memoryLruCache = ExpiringMemoryCache(
+    maxSize = 1024 * 1024 * 50,
+    sizeOf = { it.toString().memorySize() },
+)
 
 object AppCacheManager {
 
@@ -33,7 +30,7 @@ object AppCacheManager {
     }
 
     fun clearSourceVariables() {
-        memoryLruCache.snapshot().keys.forEach {
+        memoryLruCache.keys().forEach {
             if (it.startsWith("v_")
                 || it.startsWith("userInfo_")
                 || it.startsWith("loginHeader_")
@@ -57,12 +54,12 @@ object CacheManager {
     @JvmOverloads
     fun put(key: String, value: Any, saveTime: Int = 0) {
         val deadline =
-            if (saveTime == 0) 0 else System.currentTimeMillis() + saveTime * 1000
+            if (saveTime == 0) 0L else System.currentTimeMillis() + saveTime * 1000L
         when (value) {
             is ByteArray -> ACache.get().put(key, value, saveTime)
             else -> {
                 val valueStr = value.toString()
-                putMemory(key, valueStr)
+                memoryLruCache.put(key, valueStr, deadline)
                 val cache = Cache(key, valueStr, deadline)
                 appDb.cacheDao.insert(cache)
             }
@@ -89,7 +86,7 @@ object CacheManager {
         val cache = appDb.cacheDao.get(key)
         if (cache != null && (cache.deadline == 0L || cache.deadline > System.currentTimeMillis())) {
             return cache.value?.also {
-                putMemory(key, it)
+                memoryLruCache.put(key, it, cache.deadline)
             }
         }
         return null
@@ -163,15 +160,15 @@ object WebCacheManager {
     }
     @JavascriptInterface
     fun putMemory(key: String, value: String) {
-        memoryLruCache.put(key, value)
+        CacheManager.putMemory(key, value)
     }
     @JavascriptInterface
     fun getFromMemory(key: String): String? {
-        return memoryLruCache[key]?.toString()
+        return CacheManager.getFromMemory(key)?.toString()
     }
     @JavascriptInterface
     fun deleteMemory(key: String) {
-        memoryLruCache.remove(key)
+        CacheManager.deleteMemory(key)
     }
     @JavascriptInterface
     fun get(key: String): String? {

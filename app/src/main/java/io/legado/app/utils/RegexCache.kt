@@ -11,7 +11,10 @@ import java.util.concurrent.ConcurrentHashMap
  * 供屏蔽规则（BlockRule）和高亮规则（HighlightRule）等共用。
  */
 object RegexCache {
+    // 按编译模式隔离缓存，避免键碰撞，也无需在缓存命中时创建组合键。
     private val cache = ConcurrentHashMap<String, Regex>()
+    private val customCache = ConcurrentHashMap<String, Regex>()
+    private val optionCache = ConcurrentHashMap<RegexOption, ConcurrentHashMap<String, Regex>>()
 
     /**
      * 获取或编译正则表达式
@@ -26,8 +29,8 @@ object RegexCache {
      * 缓存命中直接返回，未命中则编译并缓存
      */
     fun getOrCompile(pattern: String, option: RegexOption): Regex {
-        val key = "$option:$pattern"
-        return cache.getOrPut(key) { Regex(pattern, option) }
+        val cache = optionCache.getOrPut(option) { ConcurrentHashMap() }
+        return cache.getOrPut(pattern) { Regex(pattern, option) }
     }
 
     /**
@@ -38,7 +41,7 @@ object RegexCache {
      * 缓存命中直接返回，未命中则编译并缓存。
      */
     fun getOrCompile(key: String, compiler: () -> Regex): Regex {
-        return cache.getOrPut(key, compiler)
+        return customCache.getOrPut(key, compiler)
     }
 
     /**
@@ -47,5 +50,7 @@ object RegexCache {
      */
     fun clear() {
         cache.clear()
+        customCache.clear()
+        optionCache.clear()
     }
 }

@@ -93,8 +93,13 @@ class DownloadManageViewModel(
     // 轮询任务Job
     private var pollJob: Job? = null
 
-    init {
-        startPolling()
+    /** 仅在下载管理界面可见时轮询，避免后台每 500ms 唤醒一次。 */
+    fun setPollingEnabled(enabled: Boolean) {
+        if (enabled) {
+            if (pollJob?.isActive != true) startPolling()
+        } else {
+            stopPolling()
+        }
     }
 
     override fun onCleared() {

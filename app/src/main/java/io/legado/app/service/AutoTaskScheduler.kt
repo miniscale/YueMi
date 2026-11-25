@@ -219,22 +219,30 @@ internal object AutoTaskScheduler {
     }
 
     private fun startForeground(context: Context, action: String, scheduledAt: Long = 0, recovery: Boolean = false) {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        if (manager?.getNotificationChannel(AppConst.channelIdWeb) == null) {
-            manager?.createNotificationChannel(NotificationChannel(AppConst.channelIdWeb,
-                context.getString(R.string.web_service), NotificationManager.IMPORTANCE_DEFAULT).apply {
-                enableLights(false)
-                enableVibration(false)
-                setSound(null, null)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            })
-        }
+        ensureWebNotificationChannel(context)
         // Unlike the old getService/startService path, explicitly request foreground execution.
         ContextCompat.startForegroundService(context, Intent(context, AutoTaskService::class.java).apply {
             this.action = action
             putExtra(EXTRA_SCHEDULED_AT, scheduledAt)
             putExtra(EXTRA_RECOVERY, recovery)
         })
+    }
+
+    private fun ensureWebNotificationChannel(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        if (manager.getNotificationChannel(AppConst.channelIdWeb) != null) return
+        val channel = NotificationChannel(
+            AppConst.channelIdWeb,
+            context.getString(R.string.web_service),
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            enableLights(false)
+            enableVibration(false)
+            setSound(null, null)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
+        manager.createNotificationChannel(channel)
     }
 
     /** Called after normal initialization, but foreground/alarm repair never waits for it. */

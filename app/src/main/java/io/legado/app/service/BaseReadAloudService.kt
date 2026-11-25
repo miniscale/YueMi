@@ -784,19 +784,16 @@ abstract class BaseReadAloudService : BaseService(),
         postEvent(EventBus.READ_ALOUD_DS, timeMinute)
         upReadAloudNotification()
         dsJob?.cancel()
+        if (timeMinute <= 0) return
         dsJob = lifecycleScope.launch {
-            while (isActive) {
+            while (isActive && timeMinute > 0) {
                 delay(60000)
-                if (!pause) {
-                    // 时间定时处理
-                    if (timeMinute > 0) {
-                        timeMinute--
-                        if (timeMinute == 0) {
-                            ReadAloud.stop(this@BaseReadAloudService)
-                            postEvent(EventBus.READ_ALOUD_DS, timeMinute)
-                            break
-                        }
-                    }
+                if (pause) continue
+                timeMinute--
+                if (timeMinute == 0) {
+                    ReadAloud.stop(this@BaseReadAloudService)
+                    postEvent(EventBus.READ_ALOUD_DS, timeMinute)
+                    break
                 }
                 postEvent(EventBus.READ_ALOUD_DS, timeMinute)
                 upReadAloudNotification()

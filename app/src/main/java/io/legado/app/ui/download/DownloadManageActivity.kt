@@ -20,6 +20,7 @@ import io.legado.app.service.DownloadState
 import io.legado.app.ui.theme.initLegadoComposeTheme
 import io.legado.app.ui.theme.setLegadoContent
 import io.legado.app.utils.toastOnUi
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 class DownloadManageActivity : BaseComposeActivity() {
@@ -48,8 +49,15 @@ class DownloadManageActivity : BaseComposeActivity() {
     private fun collectEvents() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch { viewModel.events.collect(::handleEvent) }
-                launch { viewModel.toasts.collect { toastOnUi(it.msgRes) } }
+                viewModel.setPollingEnabled(true)
+                try {
+                    coroutineScope {
+                        launch { viewModel.events.collect(::handleEvent) }
+                        launch { viewModel.toasts.collect { toastOnUi(it.msgRes) } }
+                    }
+                } finally {
+                    viewModel.setPollingEnabled(false)
+                }
             }
         }
     }

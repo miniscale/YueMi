@@ -47,11 +47,7 @@ data class TextChapter(
     }
 
     fun isFullyLoaded(): Boolean {
-        val fullyLoaded = !useLazyLoading || lazyContent?.isCompleted?.get() == true
-        if (fullyLoaded && lazyContent != null && useLazyLoading) {
-            lazyContent?.saveToCache()
-        }
-        return fullyLoaded
+        return !useLazyLoading || lazyContent?.isCompleted?.get() == true
     }
 
     fun maybePrefetchNextPage(currentPageIndex: Int, currentPageProgress: Float = 0f) {

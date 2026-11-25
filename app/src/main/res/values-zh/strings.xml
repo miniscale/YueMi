@@ -2521,6 +2521,8 @@
     <string name="bubble_svg_template_title">SVG 模板</string>
     <string name="bubble_source_builtin">内置</string>
     <string name="bubble_source_local">本地</string>
+    <string name="native_review_card">原生评论卡片</string>
+    <string name="native_review_card_summary">支持的神评、作家说和本章说使用阅读字体；关闭或卡片过长时保留原 SVG</string>
     <string name="bubble_dp_protocol">dp 协议气泡</string>
     <string name="bubble_dp_protocol_summary">识别 dp: 协议的段评气泡，默认开启；关闭后 dp 协议气泡将不再显示</string>
     <string name="bubble_force_software">强制使用软件气泡</string>

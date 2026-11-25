@@ -5,6 +5,7 @@ import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import android.os.Process
+import androidx.annotation.RequiresApi
 import io.legado.app.BuildConfig
 import io.legado.app.constant.PreferKey
 import io.legado.app.utils.getPrefBoolean
@@ -52,6 +53,7 @@ internal object AutoTaskProcessDiagnostics {
         AutoTaskDiagnostics.record("process-$pid", "process.start", details)
     }
 
+    @RequiresApi(Build.VERSION_CODES.R)
     private fun recordHistoricalExits(context: Context) {
         try {
             val manager = context.getSystemService(ActivityManager::class.java) ?: return
@@ -61,19 +63,19 @@ internal object AutoTaskProcessDiagnostics {
                 .take(HISTORY_LIMIT)
             AutoTaskDiagnostics.record("process-${Process.myPid()}", "process.exit_history", "records=${exits.size}")
             exits.forEach { info ->
-                    val details = AutoTaskProcessExitSummary.formatExit(
-                        timestamp = info.timestamp,
-                        pid = info.pid,
-                        reason = info.reason,
-                        reasonName = reasonName(info.reason),
-                        status = info.status,
-                        importance = info.importance,
-                        pssKb = info.pss,
-                        rssKb = info.rss,
-                        sinceExitMs = (now - info.timestamp).coerceAtLeast(0L),
-                    )
-                    AutoTaskDiagnostics.record("process-${info.pid}", "process.exit_reason", details)
-                }
+                val details = AutoTaskProcessExitSummary.formatExit(
+                    timestamp = info.timestamp,
+                    pid = info.pid,
+                    reason = info.reason,
+                    reasonName = reasonName(info.reason),
+                    status = info.status,
+                    importance = info.importance,
+                    pssKb = info.pss,
+                    rssKb = info.rss,
+                    sinceExitMs = (now - info.timestamp).coerceAtLeast(0L),
+                )
+                AutoTaskDiagnostics.record("process-${info.pid}", "process.exit_reason", details)
+            }
         } catch (error: Throwable) {
             AutoTaskDiagnostics.record(
                 "process-${Process.myPid()}",

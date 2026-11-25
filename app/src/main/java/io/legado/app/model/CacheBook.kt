@@ -199,7 +199,7 @@ object CacheBook {
                 var emitted = false
 
                 cacheBookMap.forEach { (_, model) ->
-                    if (!model.isLoading()) {
+                    if (model.canProcessDownload()) {
                         val sourceUrl = model.bookSource.bookSourceUrl
                         val currentDownloading = downloadingBySource[sourceUrl]
                         if (currentDownloading == null || currentDownloading == model.book.bookUrl) {
@@ -270,13 +270,16 @@ object CacheBook {
         private val tasks = CompositeCoroutine()
         @Volatile
         private var isStopped = false
-        private var waitingRetry = false
+        private var retryingCount = 0
 
         /** 下载进度回调线程会读，用 @Volatile 保证可见性 */
         @Volatile
         private var isLoading = false
 
+        @get:Synchronized
         val waitCount get() = waitDownloadSet.size
+
+        @get:Synchronized
         val onDownloadCount get() = onDownloadSet.size
 
         init {
@@ -289,7 +292,7 @@ object CacheBook {
          */
         @Synchronized
         fun isRun(): Boolean {
-            return waitDownloadSet.isNotEmpty() || onDownloadSet.isNotEmpty() || isLoading
+            return waitDownloadSet.isNotEmpty() || onDownloadSet.isNotEmpty() || isLoading || retryingCount > 0
         }
 
         /**
@@ -298,7 +301,7 @@ object CacheBook {
          */
         @Synchronized
         fun isStop(): Boolean {
-            return isStopped || (!isRun() && !waitingRetry)
+            return isStopped || (!isRun() && retryingCount == 0)
         }
 
         /**
@@ -308,6 +311,16 @@ object CacheBook {
         @Synchronized
         fun isLoading(): Boolean {
             return isLoading
+        }
+
+        @Synchronized
+        fun canProcessDownload(): Boolean {
+            return CacheBookDispatchPolicy.canProcessDownload(
+                isLoading = isLoading,
+                waitingCount = waitDownloadSet.size,
+                inFlightCount = onDownloadSet.size,
+                retryingCount = retryingCount
+            )
         }
 
         /**
@@ -368,7 +381,7 @@ object CacheBook {
          */
         @Synchronized
         private fun onPreError(chapter: BookChapter, error: Throwable) {
-            waitingRetry = true
+            retryingCount++
             if (error !is ConcurrentException) {
                 errorDownloadMap[chapter.primaryStr()] =
                     (errorDownloadMap[chapter.primaryStr()] ?: 0) + 1
@@ -393,7 +406,11 @@ object CacheBook {
                     error
                 )
             }
-            waitingRetry = false
+        }
+
+        @Synchronized
+        private fun onRetryWaitFinished() {
+            retryingCount = (retryingCount - 1).coerceAtLeast(0)
         }
 
         /**
@@ -404,7 +421,11 @@ object CacheBook {
         @Synchronized
         private fun onError(chapter: BookChapter, error: Throwable) {
             onPreError(chapter, error)
-            onPostError(chapter, error)
+            try {
+                onPostError(chapter, error)
+            } finally {
+                onRetryWaitFinished()
+            }
         }
 
         /**
@@ -422,7 +443,7 @@ object CacheBook {
          */
         @Synchronized
         private fun onFinally() {
-            if (waitDownloadSet.isEmpty() && onDownloadSet.isEmpty()) {
+            if (waitDownloadSet.isEmpty() && onDownloadSet.isEmpty() && retryingCount == 0) {
                 cacheBookMap.remove(book.bookUrl)
                 downloadingBySource.remove(bookSource.bookSourceUrl)
                 //缓存任务收尾时统一刷新清单：中途可能成功/失败了很多章
@@ -438,7 +459,7 @@ object CacheBook {
         fun download(scope: CoroutineScope, context: CoroutineContext) {
             val chapterIndex = waitDownloadSet.firstOrNull()
             if (chapterIndex == null) {
-                if (!isLoading && onDownloadSet.isEmpty()) {
+                if (!isLoading && onDownloadSet.isEmpty() && retryingCount == 0) {
                     cacheBookMap.remove(book.bookUrl)
                     downloadingBySource.remove(bookSource.bookSourceUrl)
                 }
@@ -494,7 +515,12 @@ object CacheBook {
             waitDownloadSet.remove(chapterIndex)
             onDownloadSet.add(chapterIndex)
             if (BookHelp.hasContent(book, chapter)) {
-                val task = Coroutine.async(scope, context, executeContext = context) {
+                val task = Coroutine.async(
+                    scope,
+                    context,
+                    start = CoroutineStart.LAZY,
+                    executeContext = context
+                ) {
                     BookHelp.getContent(book, chapter)?.let {
                         BookHelp.saveImages(bookSource, book, chapter, it, 1)
                     }
@@ -503,8 +529,12 @@ object CacheBook {
                 }.onError {
                     onPreError(chapter, it)
                     //出现错误等待一秒后重新加入待下载列表
-                    delay(1000)
-                    onPostError(chapter, it)
+                    try {
+                        delay(1000)
+                        onPostError(chapter, it)
+                    } finally {
+                        onRetryWaitFinished()
+                    }
                 }.onCancel {
                     onCancel(chapterIndex)
                 }.onFinally {
@@ -514,6 +544,7 @@ object CacheBook {
                     tasks.delete(task)
                 }
                 tasks.add(task)
+                task.start()
                 return
             }
             val task = WebBook.getContent(
@@ -530,8 +561,12 @@ object CacheBook {
             }.onError {
                 onPreError(chapter, it)
                 //出现错误等待一秒后重新加入待下载列表
-                delay(1000)
-                onPostError(chapter, it)
+                try {
+                    delay(1000)
+                    onPostError(chapter, it)
+                } finally {
+                    onRetryWaitFinished()
+                }
                 downloadFinish(chapter, "获取正文失败\n${it.localizedMessage}")
             }.onCancel {
                 onCancel(chapterIndex)
@@ -563,7 +598,12 @@ object CacheBook {
             scope: CoroutineScope,
             context: CoroutineContext
         ) {
-            val task = Coroutine.async(scope, context, executeContext = context) {
+            val task = Coroutine.async(
+                scope,
+                context,
+                start = CoroutineStart.LAZY,
+                executeContext = context
+            ) {
                 val request = ExoPlayerHelper.resolveMediaRequest(bookSource, book, chapter)
                 if (chapter.resourceUrl != request.url) {
                     chapter.resourceUrl = request.url
@@ -591,8 +631,12 @@ object CacheBook {
             }.onError {
                 onPreError(chapter, it)
                 //出现错误等待一秒后重新加入待下载列表
-                delay(1000)
-                onPostError(chapter, it)
+                try {
+                    delay(1000)
+                    onPostError(chapter, it)
+                } finally {
+                    onRetryWaitFinished()
+                }
             }.onCancel {
                 onCancel(chapter.index)
             }.onFinally {
@@ -602,6 +646,7 @@ object CacheBook {
                 tasks.delete(task)
             }
             tasks.add(task)
+            task.start()
         }
 
         /**
@@ -703,4 +748,15 @@ object CacheBook {
 
     }
 
+}
+
+internal object CacheBookDispatchPolicy {
+    fun canProcessDownload(
+        isLoading: Boolean,
+        waitingCount: Int,
+        inFlightCount: Int,
+        retryingCount: Int
+    ): Boolean {
+        return !isLoading && (waitingCount > 0 || (inFlightCount == 0 && retryingCount == 0))
+    }
 }

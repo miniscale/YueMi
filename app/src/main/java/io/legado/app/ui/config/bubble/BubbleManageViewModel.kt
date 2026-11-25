@@ -32,7 +32,10 @@ import java.io.FileOutputStream
  * 气泡包同样是目录结构，配置里保存 SVG 模板与四组颜色（日/夜 × 常规/强调）。
  * 保存前会实际渲染一次 SVG 做校验，避免写入无法解析的模板导致阅读页气泡消失。
  */
-class BubbleManageViewModel(application: Application) : BaseViewModel(application) {
+class BubbleManageViewModel @JvmOverloads constructor(
+    application: Application,
+    private val nativeReviewCardSettings: NativeReviewCardSettings = AppConfigNativeReviewCardSettings(),
+) : BaseViewModel(application) {
 
     private val _items = MutableStateFlow<List<BubblePackageManager.Entry>>(emptyList())
     val items: StateFlow<List<BubblePackageManager.Entry>> = _items.asStateFlow()
@@ -45,6 +48,17 @@ class BubbleManageViewModel(application: Application) : BaseViewModel(applicatio
 
     private val _urlHistory = MutableStateFlow<List<String>>(emptyList())
     val urlHistory: StateFlow<List<String>> = _urlHistory.asStateFlow()
+
+    private val _nativeReviewCardEnabled = MutableStateFlow(nativeReviewCardSettings.enabled)
+    val nativeReviewCardEnabled: StateFlow<Boolean> = _nativeReviewCardEnabled.asStateFlow()
+
+    /** 配置已持久化，跨页面刷新由 Activity 消费事件后转发。 */
+    fun setNativeReviewCardEnabled(enabled: Boolean) {
+        if (enabled == _nativeReviewCardEnabled.value) return
+        nativeReviewCardSettings.enabled = enabled
+        _nativeReviewCardEnabled.value = enabled
+        _events.trySend(BubbleEvent.ReaderConfigChanged)
+    }
 
     private val _events = Channel<BubbleEvent>(Channel.UNLIMITED)
     val events = _events.receiveAsFlow()
@@ -253,6 +267,7 @@ class BubbleManageViewModel(application: Application) : BaseViewModel(applicatio
 
 /** 气泡管理的一次性事件。 */
 sealed interface BubbleEvent {
+    data object ReaderConfigChanged : BubbleEvent
     data class Toast(val resId: Int) : BubbleEvent
     data class ToastMsg(val msg: String) : BubbleEvent
     data class ShareJson(val json: String) : BubbleEvent

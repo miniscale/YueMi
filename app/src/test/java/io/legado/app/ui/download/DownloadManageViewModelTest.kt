@@ -47,9 +47,11 @@ class DownloadManageViewModelTest {
         )[DownloadManageViewModel::class.java]
 
     private suspend fun TestScope.withViewModel(
+        startPolling: Boolean = true,
         block: suspend (DownloadManageViewModel) -> Unit
     ) {
         val viewModel = newViewModel()
+        if (startPolling) viewModel.setPollingEnabled(true)
         try {
             block(viewModel)
         } finally {
@@ -80,6 +82,31 @@ class DownloadManageViewModelTest {
                 assertEquals(taskSource.tasks, awaitItem())
                 cancelAndIgnoreRemainingEvents()
             }
+        }
+    }
+
+    @Test
+    fun `页面不可见时停止轮询且重新可见时立即刷新`() = runTest(mainDispatcherRule.dispatcher) {
+        taskSource.tasks = listOf(task(1L, DownloadStatus.RUNNING))
+        withViewModel(startPolling = false) { viewModel ->
+            runCurrent()
+            assertEquals(0, taskSource.queryCount)
+
+            viewModel.setPollingEnabled(true)
+            runCurrent()
+            assertEquals(1, taskSource.queryCount)
+
+            viewModel.setPollingEnabled(false)
+            taskSource.tasks = listOf(task(1L, DownloadStatus.SUCCESSFUL))
+            advanceTimeBy(1_000)
+            runCurrent()
+            assertEquals(1, taskSource.queryCount)
+            assertEquals(DownloadStatus.RUNNING, viewModel.tasks.value.single().status)
+
+            viewModel.setPollingEnabled(true)
+            runCurrent()
+            assertEquals(2, taskSource.queryCount)
+            assertEquals(DownloadStatus.SUCCESSFUL, viewModel.tasks.value.single().status)
         }
     }
 
@@ -226,9 +253,13 @@ class DownloadManageViewModelTest {
 private class FakeDownloadTaskSource : DownloadTaskSource {
 
     var tasks: List<DownloadTask> = emptyList()
+    var queryCount = 0
     val removed = mutableListOf<Long>()
 
-    override fun queryAllTaskStatus(): List<DownloadTask> = tasks
+    override fun queryAllTaskStatus(): List<DownloadTask> {
+        queryCount++
+        return tasks
+    }
 
     override fun getTask(id: Long): DownloadTask? = tasks.firstOrNull { it.id == id }
 

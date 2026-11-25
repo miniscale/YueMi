@@ -13,6 +13,8 @@
 | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | [Web服务代码架构.md](./Web服务代码架构.md)                         | 内置 HTTP/WebSocket 服务的代码结构与路由                                                             | 改 `web/`、`api/` 或 WebSocket 端点前                                     |
 | [cookie-management-design.md](./cookie-management-design.md)       | Cookie 管理设计（存储、作用域、随请求携带）                                                          | 动网络层 Cookie 逻辑、排查登录态问题时                                    |
+| [cache-management.md](./cache-management.md)                       | 文件缓存容量与并发、内存有效期、正则编译模式隔离及回归验证                                           | 修改 `ACache`、`CacheManager` 或 `RegexCache` 时                           |
+| [native-review-card.md](./native-review-card.md) | 原生评论卡片 v1 协议、Canvas 排版、SVG 回退与验证 | 改 nativeCard、评论卡片图片加载或排版时 |
 | [highlight-rule-architecture.md](./highlight-rule-architecture.md) | 正文高亮规则架构                                                                                     | 改高亮匹配 / 段落气泡渲染相关代码时                                       |
 | [rss-debug-design.md](./rss-debug-design.md)                       | 订阅源（RSS）调试功能的设计与实现结构                                                                | 动 `ui/rss/source/debug/` 或对照书源调试能力时                            |
 | [TextMenuCustomization.md](./TextMenuCustomization.md)             | 阅读页文本选择菜单项自定义功能说明                                                                   | 改正文选择菜单、菜单 ID 与 `res/menu/` 映射时                             |

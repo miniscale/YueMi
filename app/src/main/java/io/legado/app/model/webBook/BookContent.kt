@@ -366,7 +366,8 @@ object BookContent {
                 Debug.log(bookSource.bookSourceUrl, "获取标题出错, ${it.localizedMessage}")
             }.getOrNull()
             if (!title.isNullOrBlank()) {
-                val matchResult = AppPattern.imgRegex.find(title)
+                val matchResult = AppPattern.titleBubbleRegex.find(title)
+                    ?: AppPattern.imgRegex.find(title)
                 if (matchResult != null) {
                     matchResult.groupValues[1]
                     val (group1, group2) = matchResult.destructured

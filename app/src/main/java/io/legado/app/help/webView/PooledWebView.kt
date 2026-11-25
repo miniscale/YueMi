@@ -11,6 +11,17 @@ class PooledWebView(
 ) {
     var isInUse: Boolean = false // 是否正在被使用
     var lastUseTime: Long = 0 // 最后一次被使用的时间戳
+    var releaseGeneration: Long = 0 // 使旧的 about:blank 完成回调失效
+    var isDestroyed: Boolean = false
+        private set
+
+    fun destroy() {
+        if (isDestroyed) return
+        isDestroyed = true
+        isInUse = false
+        releaseGeneration++
+        realWebView.destroy()
+    }
 
     fun upContext(context: Context): PooledWebView {
         (realWebView.context as MutableContextWrapper).let {

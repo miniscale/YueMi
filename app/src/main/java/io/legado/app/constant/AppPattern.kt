@@ -20,6 +20,8 @@ object AppPattern {
     val dataUriRegex = Regex("^data:.*?;base64,(.*)")
     //提取标题中的段评
     val imgRegex = Regex("(.*)((?:data|https?):[\\s\\S]+)$")
+    // dp 气泡从 URL 选项 JSON 之前提取，避免误识别普通图片点击脚本中的 dp:。
+    val titleBubbleRegex = Regex("^((?:(?!,\\s*\\{).)*?)(dp:[\\s\\S]+)$", RegexOption.IGNORE_CASE)
     //匹配章节信息中的字数
     val wordCountRegex = Regex("(?:^|字数[：:、]?|\\s+)([0-9万千百\\.]{1,6}字)")
 

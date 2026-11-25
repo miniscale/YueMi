@@ -9,6 +9,9 @@ import androidx.lifecycle.lifecycleScope
 import com.jaredrummler.android.colorpicker.ColorPickerDialog
 import com.jaredrummler.android.colorpicker.ColorPickerDialogListener
 import io.legado.app.R
+import io.legado.app.constant.EventBus
+import io.legado.app.model.ImageProvider
+import io.legado.app.utils.postEvent
 import io.legado.app.base.BaseComposeActivity
 import io.legado.app.help.HelpDocManager
 import io.legado.app.ui.code.CodeEditActivity
@@ -108,6 +111,10 @@ class BubbleManageActivity :
                     svgEditor.launch(intent)
                 },
                 onHelp = ::showHelp,
+                onReaderConfigChanged = {
+                    ImageProvider.clear()
+                    postEvent(EventBus.UP_CONFIG, arrayListOf(5))
+                },
             ),
         )
     }

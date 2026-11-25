@@ -17,15 +17,18 @@ import io.legado.app.constant.AppConst
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.IntentAction
 import io.legado.app.constant.NotificationId
+import io.legado.app.model.Download
 import io.legado.app.utils.IntentType
 import io.legado.app.utils.openFileUri
 import io.legado.app.utils.servicePendingIntent
 import io.legado.app.utils.toastOnUi
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import splitties.init.appCtx
+import java.lang.ref.WeakReference
 import splitties.systemservices.downloadManager
 import splitties.systemservices.notificationManager
 
@@ -37,24 +40,47 @@ class DownloadService : BaseService() {
     private val downloads = hashMapOf<Long, DownloadInfo>()
     private val completeDownloads = hashSetOf<Long>()
     private val failedDownloads = hashSetOf<Long>()
+    private var nextNotificationId = NotificationId.Download
     private var upStateJob: Job? = null
     private val downloadReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            queryState()
+            if (!queryState()) {
+                upStateJob?.cancel()
+                upStateJob = null
+            }
         }
     }
 
     companion object {
+        @Volatile
+        private var activeService = WeakReference<DownloadService>(null)
+
         fun getAllTasks(): List<DownloadTask> = DownloadState.getAllTasks()
         fun getTasksFlow() = DownloadState.tasks
-        fun cancelDownload(id: Long) = DownloadState.cancelDownload(id)
-        fun retryDownload(context: Context, id: Long) = DownloadState.retryDownload(context, id)
+        fun cancelDownload(id: Long) {
+            val service = activeService.get()
+            if (service != null && service.hasDownload(id)) {
+                service.removeDownload(id)
+            } else {
+                val task = DownloadState.getTask(id)
+                DownloadState.cancelDownload(id)
+                task?.let { notificationManager.cancel(it.notificationId) }
+            }
+        }
+
+        fun retryDownload(context: Context, id: Long) {
+            val task = DownloadState.getTask(id) ?: return
+            cancelDownload(id)
+            Download.start(context, task.url, task.fileName, task.sourceUrl.ifEmpty { null })
+        }
+
         fun clearAllTasks() = DownloadState.clear()
     }
 
     @SuppressLint("UnspecifiedRegisterReceiverFlag")
     override fun onCreate() {
         super.onCreate()
+        activeService = WeakReference(this)
         ContextCompat.registerReceiver(
             this,
             downloadReceiver,
@@ -65,6 +91,9 @@ class DownloadService : BaseService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (activeService.get() === this) {
+            activeService = WeakReference(null)
+        }
         unregisterReceiver(downloadReceiver)
     }
 
@@ -104,7 +133,10 @@ class DownloadService : BaseService() {
             }
             return
         }
-        if (downloads.values.any { it.url == url }) {
+        if (downloads.any { (id, download) ->
+                download.url == url && id !in completeDownloads && id !in failedDownloads
+            }
+        ) {
             toastOnUi("已在下载列表")
             return
         }
@@ -117,7 +149,7 @@ class DownloadService : BaseService() {
             request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
             // 添加一个下载任务
             val downloadId = downloadManager.enqueue(request)
-            val notificationId = NotificationId.Download + downloads.size
+            val notificationId = nextNotificationId++
             downloads[downloadId] = DownloadInfo(url, fileName, notificationId)
             DownloadState.addTask(
                 downloadId, url, fileName, notificationId,
@@ -125,8 +157,7 @@ class DownloadService : BaseService() {
                 downloadUrl = url
             )
             AppLog.put("📥开始下载: $fileName\nURL: $url")
-            queryState()
-            if (upStateJob == null) {
+            if (queryState() && upStateJob?.isActive != true && hasNonTerminalDownloads()) {
                 checkDownloadState()
             }
         }.onFailure {
@@ -144,15 +175,26 @@ class DownloadService : BaseService() {
      * 取消下载
      */
     @Synchronized
+    private fun hasDownload(downloadId: Long): Boolean = downloadId in downloads
+
+    @Synchronized
     private fun removeDownload(downloadId: Long) {
+        val info = downloads.remove(downloadId)
         if (!completeDownloads.contains(downloadId)) {
             downloadManager.remove(downloadId)
         }
-        downloads.remove(downloadId)
         completeDownloads.remove(downloadId)
         failedDownloads.remove(downloadId)
         DownloadState.removeTask(downloadId)
-        notificationManager.cancel(downloadId.toInt())
+        info?.let { notificationManager.cancel(it.notificationId) }
+        if (downloads.isEmpty()) {
+            upStateJob?.cancel()
+            upStateJob = null
+            stopSelf()
+        } else if (!hasNonTerminalDownloads()) {
+            upStateJob?.cancel()
+            upStateJob = null
+        }
     }
 
     /**
@@ -168,28 +210,40 @@ class DownloadService : BaseService() {
         }
     }
 
+    private fun hasNonTerminalDownloads(): Boolean {
+        return downloads.keys.any { id ->
+            id !in completeDownloads && id !in failedDownloads
+        }
+    }
+
     private fun checkDownloadState() {
-        upStateJob?.cancel()
-        upStateJob = lifecycleScope.launch {
-            while (isActive) {
-                queryState()
+        if (upStateJob?.isActive == true) return
+        val job = lifecycleScope.launch(start = CoroutineStart.LAZY) {
+            while (isActive && queryState()) {
+                if (!hasNonTerminalDownloads()) break
                 delay(1000)
             }
         }
+        upStateJob = job
+        job.start()
     }
 
     /**
      * 查询下载进度
      */
     @Synchronized
-    private fun queryState() {
+    private fun queryState(): Boolean {
         if (downloads.isEmpty()) {
             stopSelf()
-            return
+            return false
         }
-        val ids = downloads.keys
+        val trackedIds = downloads.keys.filterTo(mutableSetOf()) { id ->
+            id !in completeDownloads && id !in failedDownloads
+        }
+        if (trackedIds.isEmpty()) return false
         val query = DownloadManager.Query()
-        query.setFilterById(*ids.toLongArray())
+        query.setFilterById(*trackedIds.toLongArray())
+        val observedIds = mutableSetOf<Long>()
         downloadManager.query(query).use { cursor ->
             if (cursor.moveToFirst()) {
                 val idIndex = cursor.getColumnIndex(DownloadManager.COLUMN_ID)
@@ -199,9 +253,15 @@ class DownloadService : BaseService() {
                 val statusIndex = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
                 do {
                     val id = cursor.getLong(idIndex)
+                    observedIds.add(id)
                     val progress = cursor.getInt(progressIndex)
                     val max = cursor.getInt(fileSizeIndex)
                     val statusInt = cursor.getInt(statusIndex)
+                    val alreadyReportedTerminal = when (statusInt) {
+                        DownloadManager.STATUS_SUCCESSFUL -> id in completeDownloads
+                        DownloadManager.STATUS_FAILED -> id in failedDownloads
+                        else -> false
+                    }
                     val status = when (statusInt) {
                         DownloadManager.STATUS_PAUSED -> getString(R.string.pause)
                         DownloadManager.STATUS_PENDING -> getString(R.string.wait_download)
@@ -230,19 +290,26 @@ class DownloadService : BaseService() {
                     }
                     val progressPercent = if (max > 0) (progress * 100 / max) else 0
                     DownloadState.updateTask(id, dlStatus, progressPercent, max, progress)
-                    downloads[id]?.let { downloadInfo ->
-                        upDownloadNotification(
-                            id,
-                            downloadInfo.notificationId,
-                            "${downloadInfo.fileName} $status",
-                            max,
-                            progress,
-                            downloadInfo.startTime
-                        )
+                    if (!alreadyReportedTerminal) {
+                        downloads[id]?.let { downloadInfo ->
+                            upDownloadNotification(
+                                id,
+                                downloadInfo.notificationId,
+                                "${downloadInfo.fileName} $status",
+                                max,
+                                progress,
+                                downloadInfo.startTime
+                            )
+                        }
                     }
                 } while (cursor.moveToNext())
             }
         }
+        return !DownloadPollingPolicy.allTrackedDownloadsTerminal(
+            activeIds = trackedIds,
+            observedIds = observedIds,
+            terminalIds = completeDownloads + failedDownloads
+        )
     }
 
     /**
@@ -312,4 +379,16 @@ class DownloadService : BaseService() {
         val startTime: Long = System.currentTimeMillis()
     )
 
+}
+
+internal object DownloadPollingPolicy {
+    fun allTrackedDownloadsTerminal(
+        activeIds: Set<Long>,
+        observedIds: Set<Long>,
+        terminalIds: Set<Long>
+    ): Boolean {
+        return activeIds.isNotEmpty() && activeIds.all { id ->
+            id in observedIds && id in terminalIds
+        }
+    }
 }

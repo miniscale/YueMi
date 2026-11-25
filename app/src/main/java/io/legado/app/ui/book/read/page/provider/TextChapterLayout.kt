@@ -27,6 +27,9 @@ import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.model.ImageProvider
+import io.legado.app.model.NativeReviewCard
+import io.legado.app.model.NativeReviewCardRenderer
+import io.legado.app.model.NativeReviewCardHtml
 import io.legado.app.model.ParagraphBubbleRenderer
 import io.legado.app.model.ReadBook
 import io.legado.app.ui.book.read.page.entities.TextChapter
@@ -68,8 +71,6 @@ import io.legado.app.ui.book.read.page.provider.ChapterProvider.srcReplaceChar
 import io.legado.app.ui.book.read.page.provider.ChapterProvider.srcReplacementChar
 import io.legado.app.utils.StringUtils
 import androidx.core.text.parseAsHtml
-import androidx.core.util.component1
-import androidx.core.util.component2
 import io.legado.app.help.TextViewTagHandler
 import io.legado.app.help.TextViewTagHandler.Companion.HR_PLACE_CHAR
 import io.legado.app.help.TextViewTagHandler.Companion.HR_PLACE_STR
@@ -98,7 +99,7 @@ class TextChapterLayout(
     private val textChapter: TextChapter,
     private val textPages: ArrayList<TextPage>,
     private val book: Book,
-    private val bookContent: BookContent,
+    bookContent: BookContent,
 ) {
 
     @Volatile
@@ -352,7 +353,7 @@ class TextChapterLayout(
                 continue
             }
             var text = content.replace(srcReplaceChar, srcReplacementChar)
-            if (isTextImageStyle) {
+            if (isTextImageStyle && !containsNativeReviewCard(text)) {
                 val srcList = LinkedList<String>()
                 val clickList = LinkedList<String?>()
                 sb.setLength(0)
@@ -396,7 +397,7 @@ class TextChapterLayout(
                     val matcher = AppPattern.imgPattern.matcher(text)
                     while (matcher.find()) {
                         currentCoroutineContext().ensureActive()
-                        val img = resolveBodyImage(matcher.group(1)!!, imageStyle)
+                        val img = resolveImage(matcher.group(1)!!, imageStyle)
                         if (start < matcher.start()) {
                             sb.append(text.subSequence(start, matcher.start()))
                         }
@@ -440,6 +441,7 @@ class TextChapterLayout(
                                     img.size,
                                     img.click,
                                     img.isAnimated,
+                                    img.nativeCard,
                                 )
                                 // 大图不进排版文本，跳过全文中对应的占位字符
                                 layoutTextOffset += 1
@@ -514,18 +516,55 @@ class TextChapterLayout(
         }
     }
 
-    private class BodyImage(
+    private fun containsNativeReviewCard(text: String): Boolean {
+        if (!AppConfig.nativeReviewCardEnabled) return false
+        val matcher = AppPattern.imgPattern.matcher(text)
+        while (matcher.find()) {
+            val src = matcher.group(1) ?: continue
+            if (NativeReviewCard.parse(src) != null) return true
+        }
+        return false
+    }
+
+    /** 卡片按阅读字体测量；保留原 src 和 SVG 文件供点击、预览及导出使用。 */
+    private suspend fun resolveNativeReviewCard(rawSrc: String): ResolvedImage? {
+        if (!AppConfig.nativeReviewCardEnabled || !NativeReviewCard.hasMetadata(rawSrc)) return null
+        // 先完成有界解析，不能在超大或损坏 options 上调用普通图片的宽松解析。
+        if (NativeReviewCard.parse(rawSrc) == null) return null
+        val matcher = paramPattern.matcher(rawSrc)
+        if (!matcher.find()) return null
+        val options = GSON.fromJsonObject<Map<String, String>>(rawSrc.substring(matcher.end()))
+            .getOrNull() ?: return null
+        // v1 只增强块级 SVG，不能把内联图片或普通插图改成卡片。
+        if (!options["style"].equals("full", ignoreCase = true)) return null
+        val plan = NativeReviewCardRenderer.prepare(
+            rawSrc = rawSrc,
+            width = visibleWidth,
+            maxHeight = visibleHeight.toInt().coerceAtLeast(1),
+            textPaint = TextPaint(contentPaint),
+            textColor = ReadBookConfig.textColor,
+            bgColor = ReadBookConfig.bgMeanColor,
+        ) ?: return null
+        ImageProvider.cacheImage(book, rawSrc, ReadBook.bookSource)
+        val click = options["pclick"]?.takeIf { it.isNotBlank() }
+            ?: options["click"]?.takeIf { it.isNotBlank() }
+        return ResolvedImage(rawSrc, Book.imgStyleFull, plan.size, click, false, plan)
+    }
+
+    private class ResolvedImage(
         val src: String,
         val style: String?,
         val size: Size,
         val click: String?,
         val isAnimated: Boolean,
+        val nativeCard: NativeReviewCardRenderer.Prepared? = null,
     )
 
     /**
-     * 解析正文 <img> 的地址与 URL 选项（style/width/click），并按尺寸推断默认样式
+     * 解析标题与正文 <img> 的地址及 URL 选项，统一处理原生气泡、点击脚本和图片尺寸。
      */
-    private suspend fun resolveBodyImage(rawImgSrc: String, imageStyle: String?): BodyImage {
+    private suspend fun resolveImage(rawImgSrc: String, imageStyle: String?): ResolvedImage {
+        resolveNativeReviewCard(rawImgSrc)?.let { return it }
         val bubbleResult = tryParseForcedBubbleSrcWithClick(rawImgSrc)
         val imgSrc = bubbleResult.renderSrc
         val isBubble = ParagraphBubbleRenderer.isBubbleSrc(imgSrc)
@@ -547,17 +586,15 @@ class TextChapterLayout(
                     }
                 }
             }
-            width?.let { value ->
+            width?.takeIf { imgSize.width > 0 }?.let { value ->
                 if (value.endsWith("%")) {
                     value.dropLast(1).toIntOrNull()?.let { percentage ->
                         val imgWidth = visibleWidth * percentage / 100
-                        val (sizeHeight, sizeWidth) = imgSize
-                        imgSize = Size(imgWidth, sizeHeight * imgWidth / sizeWidth)
+                        imgSize = Size(imgWidth, imgSize.height * imgWidth / imgSize.width)
                     }
                 } else {
                     value.toIntOrNull()?.let { width ->
-                        val (sizeHeight, sizeWidth) = imgSize
-                        imgSize = Size(width, sizeHeight * width / sizeWidth)
+                        imgSize = Size(width, imgSize.height * width / imgSize.width)
                     }
                 }
             }
@@ -569,7 +606,7 @@ class TextChapterLayout(
         } else {
             imageStyle
         }
-        return BodyImage(imgSrc, finalStyle, imgSize, click, isAnimated)
+        return ResolvedImage(imgSrc, finalStyle, imgSize, click, isAnimated)
     }
 
     private fun onPageCompleted() {
@@ -683,66 +720,28 @@ class TextChapterLayout(
                 val imgText = if (titleImg.isNullOrEmpty()) {
                     null
                 } else {
-                    val urlMatcher = paramPattern.matcher(titleImg)
-                    var click: String? = null
-                    var style: String? = if (ParagraphBubbleRenderer.isBubbleSrc(titleImg)) "TEXT" else null
-                    var imgSize = ImageProvider.getImageSize(book, titleImg, ReadBook.bookSource)
-                    val isAnimated = ImageProvider.isGif(book, titleImg, ReadBook.bookSource)
-                    if (urlMatcher.find()) {
-                        var width: String? = null
-                        val urlOptionStr = titleImg.substring(urlMatcher.end())
-                        GSON.fromJsonObject<Map<String, String>>(urlOptionStr).getOrNull()
-                            ?.let { map ->
-                                map.forEach { (key, value) ->
-                                    when (key) {
-                                        "style" -> style = value
-                                        "width" -> width = value
-                                        "click" -> click = value
-                                    }
-                                }
-                            }
-                        width?.let {
-                            if (width.endsWith("%")) {
-                                width.dropLast(1).toIntOrNull()?.let { percentage ->
-                                    val imgWidth = visibleWidth * percentage / 100
-                                    val (sizeHeight, sizeWidth) = imgSize
-                                    imgSize = Size(imgWidth, sizeHeight * imgWidth / sizeWidth)
-                                }
-                            } else {
-                                width.toIntOrNull()?.let { width ->
-                                    val (sizeHeight, sizeWidth) = imgSize
-                                    imgSize = Size(width, sizeHeight * width / sizeWidth)
-                                }
-                            }
-                        }
-                    }
-                    if (style == null) {
-                        style = if (imgSize.width < 80 && imgSize.height < 80) {
-                            "text"
-                        } else {
-                            imageStyle
-                        }
-                    }
-                    when (style) {
+                    val img = resolveImage(titleImg, imageStyle)
+                    when (img.style) {
                         "text" -> {
-                            srcList.add(titleImg)
-                            clickList.add(click)
+                            srcList.add(img.src)
+                            clickList.add(img.click)
                             srcReplaceChar
                         }
                         "TEXT" -> {
-                            srcList.add(titleImg)
-                            clickList.add(click)
+                            srcList.add(img.src)
+                            clickList.add(img.click)
                             reviewChar
                         }
                         else -> {
                             setTypeImage(
                                 book,
-                                titleImg,
+                                img.src,
                                 contentPaintTextHeight,
-                                style,
-                                imgSize,
-                                click,
-                                isAnimated,
+                                img.style,
+                                img.size,
+                                img.click,
+                                img.isAnimated,
+                                img.nativeCard,
                             )
                             null
                         }
@@ -815,6 +814,7 @@ class TextChapterLayout(
         size: Size,
         click: String?,
         isAnimated: Boolean = false,
+        nativeCard: NativeReviewCardRenderer.Prepared? = null,
     ) {
         if (size.width > 0 && size.height > 0) {
             prepareNextPageIfNeed(durY)
@@ -887,6 +887,7 @@ class TextChapterLayout(
                     src = src,
                     click = click,
                     isAnimated = isAnimated,
+                    nativeCard = nativeCard,
                 ),
             )
             calcTextLinePosition(textPages, textLine, stringBuilder.length)
@@ -905,9 +906,10 @@ class TextChapterLayout(
         htmlContent: String,
     ) {
         val textViewTagHandler = TextViewTagHandler()
+        val protectedCards = NativeReviewCardHtml.protect(htmlContent)
         val spanned = applyHighlightRules(
             SpannableStringBuilder(
-                htmlContent.parseAsHtml(
+                protectedCards.html.parseAsHtml(
                     HtmlCompat.FROM_HTML_MODE_COMPACT,
                     tagHandler = textViewTagHandler,
                 ),
@@ -965,6 +967,18 @@ class TextChapterLayout(
             val lineStart = staticLayout.getLineStart(lineIndex)
             val lineEnd = staticLayout.getLineEnd(lineIndex)
             if (lineStart == lineEnd) { // 这一行没有内容，跳过
+                continue
+            }
+            // 保护后的卡片独占一行，在建立文字行之前排版；跳过 ImageSpan 占位行，
+            // 避免同一行正文与块图重叠或在 stringBuilder 中产生双重位置。
+            val cardSource = spanned.getSpans(lineStart, lineEnd, ImageSpan::class.java)
+                .firstNotNullOfOrNull { span -> protectedCards.sources[span.source] }
+            if (cardSource != null) {
+                val image = resolveImage(cardSource, imageStyle)
+                setTypeImage(
+                    book, image.src, contentPaintTextHeight, image.style,
+                    image.size, image.click, image.isAnimated, image.nativeCard,
+                )
                 continue
             }
             val textLine = TextLine(isHtml = true)
@@ -1026,13 +1040,13 @@ class TextChapterLayout(
                     charX + charWidth + spacingBeforeChar + spacingAfterChar
                 }
                 var needAddText = true
-                spanned.getSpans(charIndex, charIndex + 1, ImageSpan::class.java).firstOrNull()?.let { span ->
+                spanned.getSpans(charIndex, charIndex + 1, ImageSpan::class.java).firstOrNull()?.let image@ { span ->
                     // 处理图片
-                    val source = span.source ?: return@let
+                    val source = span.source ?: return@image
                     val urlMatcher = paramPattern.matcher(source)
                     if (urlMatcher.find()) {
                         val urlOptionStr = source.substring(urlMatcher.end())
-                        val urlOption = GSON.fromJsonObject<Map<String, String>>(urlOptionStr).getOrNull() ?: return@let
+                        val urlOption = GSON.fromJsonObject<Map<String, String>>(urlOptionStr).getOrNull() ?: return@image
                         var iStyle = urlOption["style"]
                         val width = urlOption["width"]
                         // 强制软件气泡检测（提前到 getImageSize 之前，避免对气泡 URL 执行无意义的网络请求）
@@ -1048,17 +1062,15 @@ class TextChapterLayout(
                         val effectiveSrc = if (isForcedBubble) forcedBubbleSrc else source
                         var imgSize = ImageProvider.getImageSize(book, effectiveSrc, ReadBook.bookSource)
                         val isAnimated = if (isForcedBubble) false else ImageProvider.isGif(book, source, ReadBook.bookSource)
-                        width?.let {
-                            if (width.endsWith("%")) {
-                                width.dropLast(1).toIntOrNull()?.let { percentage ->
+                        width?.takeIf { imgSize.width > 0 }?.let { value ->
+                            if (value.endsWith("%")) {
+                                value.dropLast(1).toIntOrNull()?.let { percentage ->
                                     val imgWidth = visibleWidth * percentage / 100
-                                    val (sizeHeight, sizeWidth) = imgSize
-                                    imgSize = Size(imgWidth, sizeHeight * imgWidth / sizeWidth)
+                                    imgSize = Size(imgWidth, imgSize.height * imgWidth / imgSize.width)
                                 }
                             } else {
-                                width.toIntOrNull()?.let { width ->
-                                    val (sizeHeight, sizeWidth) = imgSize
-                                    imgSize = Size(width, sizeHeight * width / sizeWidth)
+                                value.toIntOrNull()?.let { width ->
+                                    imgSize = Size(width, imgSize.height * width / imgSize.width)
                                 }
                             }
                         }
@@ -2815,6 +2827,8 @@ class TextChapterLayout(
      * 已是气泡 URL 或开关关闭时返回原始 src 和 null click。
      */
     private fun tryParseForcedBubbleSrcWithClick(src: String): ForcedBubbleResult {
+        // 包括未知版本/损坏元数据：卡片失败时保留 SVG，不能再猜成数字气泡。
+        if (NativeReviewCard.hasMetadata(src)) return ForcedBubbleResult(src, null)
         // 1. dp: 协议 —— 由独立的 dpProtocolEnabled 控制（默认开启，无需打开强制软件气泡）
         if (src.startsWith(PARAGRAPH_BUBBLE_PREFIX, ignoreCase = true)) {
             if (!AppConfig.dpProtocolEnabled) return ForcedBubbleResult(src, null)
@@ -3056,6 +3070,7 @@ class TextChapterLayout(
      * - style=TEXT 或没有 style（参考强制气泡候选判断）
      */
     private fun isJsBubbleSrc(src: String): Boolean {
+        if (NativeReviewCard.hasMetadata(src)) return false
         val urlMatcher = paramPattern.matcher(src)
         if (!urlMatcher.find()) return false
         val optionStr = src.substring(urlMatcher.end())
