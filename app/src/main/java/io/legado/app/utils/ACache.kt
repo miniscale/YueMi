@@ -19,7 +19,6 @@ import java.io.ObjectOutputStream
 import java.io.Serializable
 import java.util.LinkedHashMap
 import java.util.concurrent.CountDownLatch
-import kotlin.math.min
 
 
 /**
@@ -28,7 +27,8 @@ import kotlin.math.min
  * 保留以 key 哈希命名的文件格式和有效期头。已有文件在后台建立 LRU 索引，首次操作
  * 等待扫描完成；文件读写、过期删除及容量计账在同一管理器内串行执行。
  * 缓存未命中不保留索引，超限内容不写入，也不为其淘汰其他正常键。
- * 删除失败时保留实际文件的计账并结束本次淘汰，不无限重试；不提供跨进程文件锁。
+ * 磁盘访问时间按文件合并更新，重启后恢复近似 LRU；有效期仍独立由文件头决定。
+ * 删除失败时保留实际文件的计账，有限遍历淘汰候选，不无限重试；不提供跨进程文件锁。
  */
 @Suppress("unused", "MemberVisibilityCanBePrivate")
 class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int) {
@@ -38,6 +38,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
         const val TIME_DAY = TIME_HOUR * 24
         private const val MAX_SIZE = 1000 * 1000 * 50 // 50 mb
         private const val MAX_COUNT = Integer.MAX_VALUE // 不限制存放数据的数量
+        private const val ACCESS_TIME_WRITE_INTERVAL_MILLIS = 60_000L
         private val mInstanceMap = HashMap<String, ACache>()
 
         @JvmOverloads
@@ -110,10 +111,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
      * @param saveTime 保存的时间，单位：秒
      */
     fun put(key: String, value: String, saveTime: Int) {
-        if (saveTime == 0) put(key, value) else put(
-            key,
-            Utils.newStringWithDateInfo(saveTime, value)
-        )
+        put(key, value.toByteArray(Charsets.UTF_8), saveTime)
     }
 
     /**
@@ -125,12 +123,13 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
         val cache = mCache ?: return null
         return cache.read(key) { file ->
             try {
-                val text = file.readText()
-                if (Utils.isDue(text)) {
+                val text = file.readText(Charsets.UTF_8)
+                val dateInfo = Utils.dateInfo(text)
+                if (dateInfo != null && System.currentTimeMillis() >= dateInfo.deadline) {
                     cache.removeFile(file)
                     null
                 } else {
-                    Utils.clearDateInfo(text)
+                    if (dateInfo == null) text else text.substring(dateInfo.contentOffset)
                 }
             } catch (e: IOException) {
                 e.printOnDebug()
@@ -240,8 +239,17 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
      * @param saveTime 保存的时间，单位：秒
      */
     fun put(key: String, value: ByteArray, saveTime: Int) {
-        if (saveTime == 0) put(key, value)
-        else put(key, Utils.newByteArrayWithDateInfo(saveTime, value))
+        if (saveTime == 0) {
+            put(key, value)
+            return
+        }
+        val header = Utils.createDateInfo(saveTime).toByteArray(Charsets.US_ASCII)
+        mCache?.put(key, header.size.toLong() + value.size.toLong()) { file ->
+            file.outputStream().use { output ->
+                output.write(header)
+                output.write(value)
+            }
+        }
     }
 
     /**
@@ -253,12 +261,13 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
         val cache = mCache ?: return null
         return cache.read(key) { file ->
             try {
-                val byteArray = file.readBytes()
-                if (Utils.isDue(byteArray)) {
+                val data = file.readBytes()
+                val dateInfo = Utils.dateInfo(data)
+                if (dateInfo != null && System.currentTimeMillis() >= dateInfo.deadline) {
                     cache.removeFile(file)
                     null
                 } else {
-                    Utils.clearDateInfo(byteArray)
+                    if (dateInfo == null) data else data.copyOfRange(dateInfo.contentOffset, data.size)
                 }
             } catch (e: Exception) {
                 e.printOnDebug()
@@ -427,121 +436,51 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
      */
     private object Utils {
 
-        @Suppress("ConstPropertyName")
-        private const val mSeparator = ' '
+        // 13 位时间戳、分隔符、最长 11 位有符号 Int 秒数及末尾空格。
+        private const val MAX_DATE_INFO_LENGTH = 26
 
-        /**
-         * 判断缓存的String数据是否到期
-         *
-         * @return true：到期了 false：还没有到期
-         */
-        fun isDue(str: String): Boolean {
-            return isDue(str.toByteArray())
-        }
+        class DateInfo(val deadline: Long, val contentOffset: Int)
 
-        /**
-         * 判断缓存的byte数据是否到期
-         *
-         * @return true：到期了 false：还没有到期
-         */
-        fun isDue(data: ByteArray): Boolean {
-            try {
-                val text = getDateInfoFromDate(data)
-                if (text != null && text.size == 2) {
-                    var saveTimeStr = text[0]
-                    while (saveTimeStr.startsWith("0")) {
-                        saveTimeStr = saveTimeStr
-                            .substring(1)
-                    }
-                    val saveTime = java.lang.Long.valueOf(saveTimeStr)
-                    val deleteAfter = java.lang.Long.valueOf(text[1])
-                    if (System.currentTimeMillis() > saveTime + deleteAfter * 1000) {
-                        return true
-                    }
-                }
-            } catch (e: Exception) {
-                e.printOnDebug()
+        fun dateInfo(text: String): DateInfo? = parseDateInfo(text.length) { text[it].code }
+
+        fun dateInfo(data: ByteArray): DateInfo? = parseDateInfo(data.size) { data[it].toInt() }
+
+        /** 无效前缀视为普通内容；解析开销不随缓存内容长度增长。 */
+        private inline fun parseDateInfo(size: Int, charAt: (Int) -> Int): DateInfo? {
+            if (size < 16 || charAt(13) != '-'.code) return null
+            var savedAt = 0L
+            for (i in 0 until 13) {
+                val digit = charAt(i) - '0'.code
+                if (digit !in 0..9) return null
+                savedAt = savedAt * 10L + digit
             }
 
-            return false
-        }
-
-        fun newStringWithDateInfo(second: Int, strInfo: String): String {
-            return createDateInfo(second) + strInfo
-        }
-
-        fun newByteArrayWithDateInfo(second: Int, data2: ByteArray): ByteArray {
-            val data1 = createDateInfo(second).toByteArray()
-            val retData = ByteArray(data1.size + data2.size)
-            System.arraycopy(data1, 0, retData, 0, data1.size)
-            System.arraycopy(data2, 0, retData, data1.size, data2.size)
-            return retData
-        }
-
-        fun clearDateInfo(strInfo: String?): String? {
-            strInfo?.let {
-                if (hasDateInfo(strInfo.toByteArray())) {
-                    return strInfo.substring(strInfo.indexOf(mSeparator) + 1)
+            var index = 14
+            val negative = charAt(index) == '-'.code
+            if (negative) index++
+            val firstDigit = index
+            var seconds = 0L
+            val end = minOf(size, MAX_DATE_INFO_LENGTH)
+            while (index < end) {
+                val char = charAt(index)
+                if (char == ' '.code) {
+                    if (index == firstDigit) return null
+                    val signedSeconds = if (negative) -seconds else seconds
+                    if (signedSeconds !in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) return null
+                    return DateInfo(savedAt + signedSeconds * 1_000L, index + 1)
                 }
-            }
-            return strInfo
-        }
-
-        fun clearDateInfo(data: ByteArray): ByteArray {
-            return if (hasDateInfo(data)) {
-                copyOfRange(
-                    data, indexOf(data, mSeparator) + 1,
-                    data.size
-                )
-            } else data
-        }
-
-        fun hasDateInfo(data: ByteArray?): Boolean {
-            return (data != null && data.size > 15 && data[13] == '-'.code.toByte()
-                    && indexOf(data, mSeparator) > 14)
-        }
-
-        fun getDateInfoFromDate(data: ByteArray): Array<String>? {
-            if (hasDateInfo(data)) {
-                val saveDate = String(copyOfRange(data, 0, 13))
-                val deleteAfter = String(
-                    copyOfRange(
-                        data, 14,
-                        indexOf(data, mSeparator)
-                    )
-                )
-                return arrayOf(saveDate, deleteAfter)
+                val digit = char - '0'.code
+                if (digit !in 0..9) return null
+                seconds = seconds * 10L + digit
+                if (seconds > Int.MAX_VALUE.toLong() + 1L) return null
+                index++
             }
             return null
         }
 
-        @Suppress("SameParameterValue")
-        private fun indexOf(data: ByteArray, c: Char): Int {
-            for (i in data.indices) {
-                if (data[i] == c.code.toByte()) {
-                    return i
-                }
-            }
-            return -1
-        }
-
-        private fun copyOfRange(original: ByteArray, from: Int, to: Int): ByteArray {
-            val newLength = to - from
-            require(newLength >= 0) { "$from > $to" }
-            val copy = ByteArray(newLength)
-            System.arraycopy(
-                original, from, copy, 0,
-                min(original.size - from, newLength)
-            )
-            return copy
-        }
-
-        private fun createDateInfo(second: Int): String {
-            val currentTime = StringBuilder(System.currentTimeMillis().toString() + "")
-            while (currentTime.length < 13) {
-                currentTime.insert(0, "0")
-            }
-            return "$currentTime-$second$mSeparator"
+        fun createDateInfo(second: Int): String {
+            val currentTime = System.currentTimeMillis().toString().padStart(13, '0')
+            return "$currentTime-$second "
         }
 
         /*
@@ -595,6 +534,8 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
         }
     }
 
+    private class CacheEntry(var size: Long, var lastModified: Long)
+
     /**
      * Keeps the on-disk cache accounting and the file operations under one lock.
      *
@@ -608,7 +549,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
         private val countLimit: Int
     ) {
         private val lock = Any()
-        private val entries = LinkedHashMap<File, Long>(16, 0.75f, true)
+        private val entries = LinkedHashMap<File, CacheEntry>(16, 0.75f, true)
         private var cacheSize = 0L
         private val initializationComplete = CountDownLatch(1)
 
@@ -664,7 +605,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
                 val file = newFile(key).absoluteFile
                 // 非普通文件目标无法写入，必须在淘汰其他正常缓存之前拒绝。
                 if (!refreshFileLocked(file) && file.exists()) return
-                var previousSize = entries[file] ?: 0L
+                var previousSize = entries[file]?.size ?: 0L
                 if (countLimit <= 0 || sizeLimit < 0L || valueSize > sizeLimit) {
                     removeFileLocked(file)
                     return
@@ -678,7 +619,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
 
                 if (!hasCapacity()) {
                     reconcileLocked()
-                    previousSize = entries[file] ?: 0L
+                    previousSize = entries[file]?.size ?: 0L
                     val candidates = entries.keys.filter { it != file }
                     for (candidate in candidates) {
                         if (hasCapacity()) break
@@ -690,12 +631,19 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
                 try {
                     write(file)
                     val actualSize = file.length()
-                    val trackedSize = entries[file]
-                    cacheSize += actualSize - (trackedSize ?: 0L)
-                    file.setLastModified(System.currentTimeMillis())
-                    entries[file] = actualSize
+                    val entry = entries[file]
+                    cacheSize += actualSize - (entry?.size ?: 0L)
+                    val now = System.currentTimeMillis()
+                    if (entry == null) {
+                        entries[file] = CacheEntry(actualSize, now)
+                    } else {
+                        entry.size = actualSize
+                        entry.lastModified = now
+                    }
+                    file.setLastModified(now)
                 } catch (e: Exception) {
-                    refreshFileLocked(file)
+                    // 已截断的目标可能只含半截数据，不能继续作为有效缓存命中。
+                    removeFileLocked(file)
                     e.printOnDebug()
                 }
             }
@@ -782,8 +730,8 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
                 e.printOnDebug()
                 null
             } ?: return
-            files.forEach { (file, _, size) ->
-                entries[file] = size
+            files.forEach { (file, lastModified, size) ->
+                entries[file] = CacheEntry(size, lastModified)
                 cacheSize += size
             }
         }
@@ -795,13 +743,13 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
                 val entry = iterator.next()
                 val file = entry.key
                 if (!file.isFile) {
-                    cacheSize -= entry.value
+                    cacheSize -= entry.value.size
                     iterator.remove()
                 } else {
                     val actualSize = file.length()
-                    if (actualSize != entry.value) {
-                        cacheSize += actualSize - entry.value
-                        entry.setValue(actualSize)
+                    if (actualSize != entry.value.size) {
+                        cacheSize += actualSize - entry.value.size
+                        entry.value.size = actualSize
                     }
                 }
             }
@@ -816,10 +764,24 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
             }
 
             val size = absolute.length()
-            val previous = entries[absolute]
-            cacheSize += size - (previous ?: 0L)
-            if (touch) absolute.setLastModified(System.currentTimeMillis())
-            entries[absolute] = size
+            var entry = entries[absolute]
+            cacheSize += size - (entry?.size ?: 0L)
+            if (entry == null) {
+                entry = CacheEntry(size, absolute.lastModified())
+                entries[absolute] = entry
+            } else {
+                entry.size = size
+            }
+            if (touch) {
+                val now = System.currentTimeMillis()
+                if (now < entry.lastModified ||
+                    now - entry.lastModified >= ACCESS_TIME_WRITE_INTERVAL_MILLIS
+                ) {
+                    absolute.setLastModified(now)
+                    // 更新尝试时间，避免文件系统拒绝修改时间时每次命中仍重试。
+                    entry.lastModified = now
+                }
+            }
             return true
         }
 
@@ -849,8 +811,9 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
                 }
             }
             if (hasCapacity()) {
-                absolute.setLastModified(System.currentTimeMillis())
-                entries[absolute] = valueSize
+                val now = System.currentTimeMillis()
+                absolute.setLastModified(now)
+                entries[absolute] = CacheEntry(valueSize, now)
                 cacheSize += valueSize
             } else {
                 removeFileLocked(absolute)
@@ -859,7 +822,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
 
         private fun removeEntryLocked(file: File) {
             val removed = entries.remove(file.absoluteFile)
-            if (removed != null) cacheSize -= removed
+            if (removed != null) cacheSize -= removed.size
         }
 
         private fun removeFileLocked(file: File): Boolean {

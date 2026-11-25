@@ -9,6 +9,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
+import java.io.Serializable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -284,6 +286,157 @@ class ACacheTest {
         assertEquals(2, dir.listFiles()!!.size)
     }
 
+    @Test
+    fun `malformed expiration prefixes preserve the complete value`() {
+        val cache = newCache(folder.newFolder())
+        val values = listOf(
+            "abcdefghijklm-x payload",
+            "1234567890123-nope payload",
+            "1234567890123-2147483648 payload",
+            "1234567890123--2147483649 payload",
+            "1234567890123-9999999999999999999999999 payload",
+            "1234567890123- payload",
+            "1234567890123-1x payload",
+            "1234567890123-1无空格",
+        )
+        values.forEachIndexed { i, value ->
+            cache.put("text-$i", value)
+            cache.put("bytes-$i", value.toByteArray(Charsets.UTF_8))
+            assertEquals(value, cache.getAsString("text-$i"))
+            assertArrayEquals(value.toByteArray(Charsets.UTF_8), cache.getAsBinary("bytes-$i"))
+        }
+    }
+
+    @Test
+    fun `legacy headers with zero padded timestamps expire correctly`() {
+        val dir = folder.newFolder()
+        cacheFile(dir, "text").writeText("0000000000000-1 expired")
+        cacheFile(dir, "bytes").writeText("0000000000001-1 expired")
+        val cache = newCache(dir)
+
+        assertNull(cache.getAsString("text"))
+        assertNull(cache.getAsBinary("bytes"))
+        assertNull(cache.file("text"))
+        assertNull(cache.file("bytes"))
+    }
+
+    @Test
+    fun `expiration keeps unicode empty values and signed Int durations compatible`() {
+        val cache = newCache(folder.newFolder())
+        val text = "中文🙂\n第二行"
+        cache.put("text", text, Int.MAX_VALUE)
+        cache.put("bytes", byteArrayOf(0, -1, 32), Int.MAX_VALUE)
+        cache.put("empty-text", "", Int.MAX_VALUE)
+        cache.put("empty-bytes", byteArrayOf(), Int.MAX_VALUE)
+        assertEquals(text, cache.getAsString("text"))
+        assertArrayEquals(byteArrayOf(0, -1, 32), cache.getAsBinary("bytes"))
+        assertEquals("", cache.getAsString("empty-text"))
+        assertArrayEquals(byteArrayOf(), cache.getAsBinary("empty-bytes"))
+
+        cache.put("text", text, Int.MIN_VALUE)
+        cache.put("bytes", byteArrayOf(1), Int.MIN_VALUE)
+        assertNull(cache.getAsString("text"))
+        assertNull(cache.getAsBinary("bytes"))
+        cache.put("text", text, 0)
+        cache.put("bytes", byteArrayOf(2), 0)
+        assertEquals(text, cache.file("text")!!.readText())
+        assertArrayEquals(byteArrayOf(2), cache.file("bytes")!!.readBytes())
+
+        val objectValue: Serializable = arrayListOf("saved", "without expiration")
+        cache.put("object", objectValue)
+        assertEquals(objectValue, cache.getAsObject("object"))
+    }
+
+    @Test
+    fun `frequent hits keep memory recency without rewriting recent disk timestamps`() {
+        val dir = folder.newFolder()
+        val first = cacheFile(dir, "first")
+        val recentTime = System.currentTimeMillis() - 2_000L
+        first.writeText("first")
+        assertTrue(first.setLastModified(recentTime))
+        cacheFile(dir, "second").run {
+            writeText("second")
+            assertTrue(setLastModified(recentTime + 1_000L))
+        }
+        val cache = newCache(dir, maxCount = 2)
+
+        repeat(20) { assertEquals("first", cache.getAsString("first")) }
+
+        assertEquals(recentTime, first.lastModified())
+        cache.put("incoming", "new")
+        assertEquals("first", cache.getAsString("first"))
+        assertNull(cache.file("second"))
+    }
+
+    @Test
+    fun `old disk timestamps are refreshed for LRU recovery on reopen`() {
+        val dir = folder.newFolder()
+        val oldTime = System.currentTimeMillis() - 120_000L
+        val first = cacheFile(dir, "first")
+        first.writeText("first")
+        assertTrue(first.setLastModified(oldTime))
+        cacheFile(dir, "second").run {
+            writeText("second")
+            assertTrue(setLastModified(oldTime + 1_000L))
+        }
+        val cache = newCache(dir, maxCount = 2)
+        val beforeRead = System.currentTimeMillis()
+
+        assertEquals("first", cache.getAsString("first"))
+        assertTrue(first.lastModified() >= beforeRead)
+        val reopened = newCache(dir, maxCount = 2)
+        reopened.put("incoming", "new")
+        assertEquals("first", reopened.getAsString("first"))
+        assertNull(reopened.file("second"))
+    }
+
+    @Test
+    fun `expiration headers count toward the exact byte limit`() {
+        val dir = folder.newFolder()
+        val payload = byteArrayOf(0, -1, 32)
+        // 13 timestamp bytes, '-', ten duration digits and a space precede the payload.
+        val cache = newCache(dir, maxSize = 28)
+        cache.put("exact", payload, Int.MAX_VALUE)
+        assertEquals(28L, cacheFile(dir, "exact").length())
+        assertArrayEquals(payload, cache.getAsBinary("exact"))
+
+        cache.put("oversized", payload + 1.toByte(), Int.MAX_VALUE)
+        assertNull(cache.file("oversized"))
+        assertArrayEquals(payload, cache.getAsBinary("exact"))
+    }
+
+    @Test
+    fun `clock rollback does not suppress disk recency updates indefinitely`() {
+        val dir = folder.newFolder()
+        val file = cacheFile(dir, "future")
+        file.writeText("value")
+        assertTrue(file.setLastModified(System.currentTimeMillis() + 120_000L))
+        val cache = newCache(dir)
+        val beforeRead = System.currentTimeMillis()
+
+        assertEquals("value", cache.getAsString("future"))
+        assertTrue(file.lastModified() >= beforeRead)
+        assertTrue(file.lastModified() <= System.currentTimeMillis())
+    }
+
+    @Test
+    fun `failed writes discard partial content and release its slot`() {
+        val cache = newCache(folder.newFolder(), maxSize = 7, maxCount = 2)
+        cache.put("keeper", "safe")
+        cache.put("target", "old")
+
+        cacheManager(cache).put("target", 3L) { file ->
+            file.writeText("pa")
+            throw IOException("Simulated interrupted cache write")
+        }
+
+        assertNull(cache.getAsString("target"))
+        assertNull(cache.file("target"))
+        cache.put("replacement", "new")
+        assertEquals("safe", cache.getAsString("keeper"))
+        assertEquals("new", cache.getAsString("replacement"))
+    }
+
     private class UndeletableDirectoryFile(path: String) : File(path) {
         override fun listFiles(): Array<File>? = super.listFiles()
             ?.map { UndeletableFile(it.absolutePath) }
@@ -307,23 +460,28 @@ class ACacheTest {
         }
     }
 
-    companion object {
-        private fun cacheEntries(cache: ACache): Map<*, *> {
-            val manager = ACache::class.java.getDeclaredField("mCache")
-                .apply { isAccessible = true }.get(cache)
-            return manager.javaClass.getDeclaredField("entries")
-                .apply { isAccessible = true }.get(manager) as Map<*, *>
-        }
+    private fun cacheManager(cache: ACache): ACache.ACacheManager =
+        ACache::class.java.getDeclaredField("mCache")
+            .apply { isAccessible = true }.get(cache) as ACache.ACacheManager
 
-        // Exercise the real disk paths without calling Android's Process.myPid in the factory.
-        private fun newCache(
-            dir: File,
-            maxSize: Long = Long.MAX_VALUE,
-            maxCount: Int = Int.MAX_VALUE,
-        ): ACache = ACache::class.java.getDeclaredConstructor(
-            File::class.java, Long::class.java, Int::class.java,
-        ).apply { isAccessible = true }.newInstance(dir, maxSize, maxCount)
-
-        private fun cacheFile(dir: File, key: String) = File(dir, key.hashCode().toString())
+    private fun cacheEntries(cache: ACache): Map<*, *> {
+        val manager = cacheManager(cache)
+        return manager.javaClass.getDeclaredField("entries")
+            .apply { isAccessible = true }.get(manager) as Map<*, *>
     }
+
+    // Exercise the real disk paths without calling Android's Process.myPid in the factory.
+    private fun newCache(
+        dir: File,
+        maxSize: Long = Long.MAX_VALUE,
+        maxCount: Int = Int.MAX_VALUE,
+    ): ACache {
+        val constructor = ACache::class.java.getDeclaredConstructor(
+            File::class.java, Long::class.java, Int::class.java,
+        )
+        constructor.isAccessible = true
+        return constructor.newInstance(dir, maxSize, maxCount)
+    }
+
+    private fun cacheFile(dir: File, key: String): File = File(dir, key.hashCode().toString())
 }
