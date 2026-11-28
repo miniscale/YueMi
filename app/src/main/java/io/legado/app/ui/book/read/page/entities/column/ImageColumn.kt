@@ -5,7 +5,9 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import androidx.annotation.Keep
-import com.bumptech.glide.load.resource.gif.GifDrawable
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import io.legado.app.help.config.AppConfig
 import io.legado.app.model.ImageProvider
 import io.legado.app.model.NativeReviewCardRenderer
 import io.legado.app.model.ReadBook
@@ -14,10 +16,6 @@ import io.legado.app.ui.book.read.page.entities.TextLine
 import io.legado.app.ui.book.read.page.entities.TextLine.Companion.emptyTextLine
 import io.legado.app.utils.dpToPx
 import io.legado.app.utils.toastOnUi
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import splitties.init.appCtx
 import java.lang.ref.WeakReference
 
@@ -34,16 +32,32 @@ data class ImageColumn(
     val nativeCard: NativeReviewCardRenderer.Prepared? = null,
 ) : BaseColumn {
 
-    companion object {
-        private val animationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    }
-
     override var textLine: TextLine = emptyTextLine
-    @Volatile
-    private var gifDrawable: GifDrawable? = null
-    @Volatile
-    private var gifLoadStarted = false
     private var attachedViewRef: WeakReference<ContentTextView>? = null
+    private val animatedImage by lazy {
+        AnimatedImageBinding<ContentTextView, ImageProvider.GifResource>(
+            onAttach = { view, resource ->
+                attachedViewRef = WeakReference(view)
+                resource.drawable.let { drawable ->
+                    drawable.callback = drawableCallback
+                    if (!drawable.isRunning) drawable.start()
+                }
+            },
+            onDetach = { resource ->
+                resource.drawable.let { drawable ->
+                    drawable.stop()
+                    if (drawable.callback === drawableCallback) drawable.callback = null
+                }
+                attachedViewRef?.clear()
+                attachedViewRef = null
+            },
+            onRelease = { resource -> resource.close() },
+            onReady = { view ->
+                textLine.invalidateSelf()
+                view.postInvalidateOnAnimation()
+            },
+        )
+    }
     private val drawableCallback = object : Drawable.Callback {
         override fun invalidateDrawable(who: Drawable) {
             textLine.invalidateSelf()
@@ -66,17 +80,53 @@ data class ImageColumn(
 
         val height = textLine.height
         val width = (end - start).toInt().coerceAtLeast(1)
-
-        if (isAnimated) {
-            view.registerAnimatedColumn(this)
-            ensureGifDrawable(view, width, height.toInt().coerceAtLeast(1))
+        // 块图的边界由排版决定；先拒绝离屏行，避免滚动时反复解码或重建整卡位图。
+        if (textLine.isImage) {
+            @Suppress("DEPRECATION") // API 23 可用的重载。
+            val clippedOut = canvas.quickReject(start, 0f, end, height, Canvas.EdgeType.AA)
+            if (clippedOut) return
         }
 
-        val drawable = gifDrawable
+        val plan = nativeCard
+        val imagePaint = view.imagePaint
+        // Group alpha/filter/blend effects belong to the finished image. Preserve that bitmap path
+        // rather than adding an offscreen layer around each directly drawn card.
+        // Without line recording a warm bitmap is cheaper than replaying every layout each frame.
+        val directCard = !isAnimated && plan != null && AppConfig.optimizeRender &&
+            !textLine.hasAnimatedColumn && imagePaint.alpha == 255 &&
+            imagePaint.colorFilter == null && imagePaint.xfermode == null &&
+            imagePaint.maskFilter == null && imagePaint.shader == null
+        if (directCard) {
+            val destination = if (textLine.isImage) {
+                RectF(start, 0f, end, height)
+            } else {
+                val h = (end - start) / plan.size.width * plan.size.height
+                val top = (height - h) / 2f
+                RectF(start, top, end, top + h)
+            }
+            @Suppress("DEPRECATION")
+            val clippedOut = canvas.quickReject(destination, Canvas.EdgeType.AA)
+            if (clippedOut) return
+            try {
+                if (plan.drawTo(canvas, destination,
+                        io.legado.app.model.NativeReviewCard.isNativeSource(src))) return
+            } catch (e: Exception) {
+                appCtx.toastOnUi(e.localizedMessage)
+                return
+            }
+        }
+
+        val drawable = if (isAnimated) animatedImage.resource?.drawable else null
         val bitmap = if (isAnimated && drawable != null) {
             null
         } else {
-            nativeCard?.let(ImageProvider::getNativeCard) ?: ImageProvider.getImage(
+            nativeCard?.takeUnless { directCard }?.let { plan ->
+                if (io.legado.app.model.NativeReviewCard.isNativeSource(src)) {
+                    ImageProvider.getNativeCardWithPlaceholder(plan)
+                } else {
+                    ImageProvider.getNativeCard(plan)
+                }
+            } ?: ImageProvider.getImage(
                 book,
                 src,
                 width,
@@ -93,6 +143,13 @@ data class ImageColumn(
             val h = (end - start) / imageWidth * imageHeight
             val div = (height - h) / 2
             RectF(start, div, end, height - div)
+        }
+        if (isAnimated) {
+            // 滚动模式仍会遍历屏幕外的行，只有实际绘制区域可见时才保留动画绑定。
+            @Suppress("DEPRECATION") // 使用 API 23 可用的重载。
+            val clippedOut = canvas.quickReject(rectF, Canvas.EdgeType.AA)
+            if (clippedOut) return
+            view.registerAnimatedColumn(this)
         }
         kotlin.runCatching {
             if (isAnimated && drawable != null) {
@@ -116,54 +173,24 @@ data class ImageColumn(
     }
 
     fun attachAnimatedView(view: ContentTextView) {
-        if (!isAnimated) return
-        attachedViewRef = WeakReference(view)
-        gifDrawable?.let { drawable ->
-            if (drawable.callback !== drawableCallback) {
-                drawable.callback = drawableCallback
-            }
-            if (!drawable.isRunning) {
-                drawable.start()
-            }
-        }
-    }
-
-    fun detachAnimatedView() {
-        if (!isAnimated) return
-        attachedViewRef?.clear()
-        attachedViewRef = null
-        gifDrawable?.let { drawable ->
-            drawable.stop()
-            if (drawable.callback === drawableCallback) {
-                drawable.callback = null
-            }
-        }
-    }
-
-    private fun ensureGifDrawable(view: ContentTextView, width: Int, height: Int) {
-        if (!isAnimated || gifDrawable != null || gifLoadStarted) return
+        if (!isAnimated || !view.isShown || view.windowVisibility != android.view.View.VISIBLE) return
+        val owner = view.findViewTreeLifecycleOwner() ?: return
         val book = ReadBook.book ?: return
-        gifLoadStarted = true
-        animationScope.launch {
-            val drawable = ImageProvider.getGifDrawable(
+        val bookSource = ReadBook.bookSource
+        animatedImage.attach(view, owner.lifecycleScope) {
+            ImageProvider.getGifDrawable(
                 book = book,
                 src = src,
-                width = width,
-                height = height,
-                bookSource = ReadBook.bookSource
+                width = (end - start).toInt().coerceAtLeast(1),
+                height = textLine.height.toInt().coerceAtLeast(1),
+                bookSource = bookSource,
             )
-            if (drawable == null) {
-                gifLoadStarted = false
-                return@launch
-            }
-            gifDrawable = drawable
-            gifLoadStarted = false
-            view.post {
-                attachAnimatedView(view)
-                textLine.invalidateSelf()
-                view.postInvalidateOnAnimation()
-            }
         }
+    }
+
+    fun detachAnimatedView(view: ContentTextView) {
+        if (!isAnimated) return
+        animatedImage.detach(view)
     }
 
 }

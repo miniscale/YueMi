@@ -11,6 +11,8 @@ import com.jaredrummler.android.colorpicker.ColorPickerDialogListener
 import io.legado.app.R
 import io.legado.app.constant.EventBus
 import io.legado.app.model.ImageProvider
+import io.legado.app.model.NativeReviewCardTemplate
+import io.legado.app.model.ParagraphBubbleTemplate
 import io.legado.app.utils.postEvent
 import io.legado.app.base.BaseComposeActivity
 import io.legado.app.help.HelpDocManager
@@ -68,6 +70,20 @@ class BubbleManageActivity :
         }
     }
 
+    private val nativeTemplateEditor = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
+        CodeEditLauncher.readText(result.data)?.let { text ->
+            viewModel.updateDraft { it.copy(nativeReviewTemplate = text) }
+        }
+    }
+
+    private val audioBadgeEditor = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
+        CodeEditLauncher.readText(result.data)?.let { text ->
+            viewModel.updateDraft { it.copy(audioBadgeSvgTemplate = text.takeIf { it.isNotBlank() }) }
+        }
+    }
+
     private fun copyToCache(uri: Uri, dirName: String, prefix: String): File {
         val extension = uri.lastPathSegment?.substringAfterLast('.', "zip") ?: "zip"
         val dir = externalFiles.getFile(dirName).apply { mkdirs() }
@@ -109,6 +125,25 @@ class BubbleManageActivity :
                         putExtra("cursorPosition", svg.length)
                     }
                     svgEditor.launch(intent)
+                },
+                onEditAudioBadgeSvg = { template ->
+                    val text = template?.takeIf { it.isNotBlank() }
+                        ?: ParagraphBubbleTemplate.defaultAudioBadgeSvgTemplate()
+                    val intent = android.content.Intent(this, CodeEditActivity::class.java).apply {
+                        CodeEditLauncher.putText(this, text)
+                        putExtra("title", getString(R.string.bubble_audio_badge_svg_title))
+                        putExtra("cursorPosition", text.length)
+                    }
+                    audioBadgeEditor.launch(intent)
+                },
+                onEditNativeReviewTemplate = { template ->
+                    val text = template?.takeIf { it.isNotBlank() } ?: NativeReviewCardTemplate.defaultJson()
+                    val intent = android.content.Intent(this, CodeEditActivity::class.java).apply {
+                        CodeEditLauncher.putText(this, text)
+                        putExtra("title", getString(R.string.native_review_template_title))
+                        putExtra("cursorPosition", text.length)
+                    }
+                    nativeTemplateEditor.launch(intent)
                 },
                 onHelp = ::showHelp,
                 onReaderConfigChanged = {

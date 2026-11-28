@@ -166,12 +166,15 @@ object ReadBook : CoroutineScope by MainScope() {
             clearTextChapter()
         }
         if (curTextChapter?.isCompleted == false) {
+            curTextChapter?.cancelLayout()
             curTextChapter = null
         }
         if (nextTextChapter?.isCompleted == false) {
+            nextTextChapter?.cancelLayout()
             nextTextChapter = null
         }
         if (prevTextChapter?.isCompleted == false) {
+            prevTextChapter?.cancelLayout()
             prevTextChapter = null
         }
         callBack?.upMenuView()
@@ -268,8 +271,16 @@ object ReadBook : CoroutineScope by MainScope() {
      */
     fun clearTextChapter() {
         clearExpiredChapterLoadingJob(true)
-        prevTextChapter = null
+        clearAdjacentTextChapters()
+        curTextChapter?.cancelLayout()
         curTextChapter = null
+    }
+
+    /** 相邻章节因配置或尺寸变化失效时，先终止其任务再丢弃，当前章由调用方决定是否重排。 */
+    fun clearAdjacentTextChapters() {
+        prevTextChapter?.cancelLayout()
+        nextTextChapter?.cancelLayout()
+        prevTextChapter = null
         nextTextChapter = null
     }
 
@@ -436,6 +447,7 @@ object ReadBook : CoroutineScope by MainScope() {
             durChapterPos = 0
             durChapterIndex++
             clearExpiredChapterLoadingJob()
+            prevTextChapter?.cancelLayout()
             prevTextChapter = curTextChapter
             curTextChapter = nextTextChapter
             nextTextChapter = null
@@ -467,6 +479,7 @@ object ReadBook : CoroutineScope by MainScope() {
             durChapterPos = 0
             durChapterIndex++
             clearExpiredChapterLoadingJob()
+            prevTextChapter?.cancelLayout()
             prevTextChapter = curTextChapter
             curTextChapter = nextTextChapter
             nextTextChapter = null
@@ -499,6 +512,7 @@ object ReadBook : CoroutineScope by MainScope() {
             durChapterPos = if (toLast) prevTextChapter?.lastReadLength ?: Int.MAX_VALUE else 0
             durChapterIndex--
             clearExpiredChapterLoadingJob()
+            nextTextChapter?.cancelLayout()
             nextTextChapter = curTextChapter
             curTextChapter = prevTextChapter
             prevTextChapter = null
@@ -692,7 +706,7 @@ object ReadBook : CoroutineScope by MainScope() {
         forceReload: Boolean = false,
         success: (() -> Unit)? = null
     ) {
-        Coroutine.async {
+        Coroutine.async(this) {
             val book = book!!
             val chapter = appDb.bookChapterDao.getChapter(book.bookUrl, index)
                 ?: return@async
@@ -737,27 +751,11 @@ object ReadBook : CoroutineScope by MainScope() {
         resetPageOffset: Boolean,
         success: (() -> Unit)?
     ) {
-        Coroutine.async {
+        Coroutine.async(this) {
             val bookSource = bookSource!!
-            val lazyCallback = object : LazyContentCallback {
-                override fun onPageLoading(pageIndex: Int) {
-                    AppLog.putReaderDebug("懒加载: 章节${chapter.index} 第${pageIndex + 1}页 开始加载")
-                }
-                override fun onPageLoaded(pageIndex: Int, content: String) {
-                    AppLog.putReaderDebug("懒加载回调: 章节${chapter.index} 第${pageIndex + 1}页 加载完成，准备追加到排版")
-                    curTextChapter?.let { textChapter ->
-                        // 按段落分割，确保段落间距正常排版
-                        val paragraphs = content.split("\n").filter { it.isNotBlank() }
-                        textChapter.appendContent(paragraphs)
-                        AppLog.putReaderDebug("懒加载回调: 已追加到 TextChapter")
-                        kotlinx.coroutines.GlobalScope.launch(Main) {
-                            callBack?.upContent(0, false)
-                        }
-                    }
-                }
-            }
+            val lazyCallback = createLazyContentCallback(book, chapter)
             val (content, lazyContent) = WebBook.getContentLazyAwait(
-                scope = this,
+                scope = this@ReadBook,
                 bookSource = bookSource,
                 book = book,
                 bookChapter = chapter,
@@ -779,6 +777,49 @@ object ReadBook : CoroutineScope by MainScope() {
         }
     }
 
+    /** 续页只交给创建请求的排版对象，避免切章或同章重排后把旧响应追加到新正文。 */
+    internal fun createLazyContentCallback(book: Book, chapter: BookChapter): LazyContentCallback {
+        val bookUrl = book.bookUrl
+        return object : LazyContentCallback {
+            override fun onPageLoading(pageIndex: Int) {
+                AppLog.putReaderDebug("懒加载: 章节${chapter.index} 第${pageIndex + 1}页 开始加载")
+            }
+
+            override fun onPageLoaded(manager: LazyContentManager, pageIndex: Int, content: String) {
+                launch(Main) {
+                    if (ReadBook.book?.bookUrl != bookUrl) return@launch
+                    // 管理器才是本次加载的身份；重排可能复用同一个 BookChapter 实例。
+                    val textChapter = when {
+                        curTextChapter?.lazyContent === manager -> curTextChapter
+                        prevTextChapter?.lazyContent === manager -> prevTextChapter
+                        nextTextChapter?.lazyContent === manager -> nextTextChapter
+                        else -> null
+                    } ?: return@launch
+                    val paragraphs = content.split("\n").filter { it.isNotBlank() }
+                    textChapter.appendContent(paragraphs) { failure ->
+                        if (failure == null) manager.onContentAppended(pageIndex)
+                        this@ReadBook.launch(Main) completion@{
+                            if (ReadBook.book?.bookUrl != bookUrl) return@completion
+                            if (failure != null) {
+                                textChapter.cancelLayout()
+                                when {
+                                    curTextChapter === textChapter -> {
+                                        curTextChapter = null
+                                        upMsg("正文续页排版失败: ${failure.localizedMessage}")
+                                    }
+                                    prevTextChapter === textChapter -> prevTextChapter = null
+                                    nextTextChapter === textChapter -> nextTextChapter = null
+                                }
+                            } else if (curTextChapter === textChapter) {
+                                callBack?.upContent(0, false)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     suspend fun loadContentAwait(
         index: Int,
         upContent: Boolean = true,
@@ -794,23 +835,7 @@ object ReadBook : CoroutineScope by MainScope() {
                     val content = BookHelp.getContent(book, chapter)!!
                     contentLoadFinishAwait(book, chapter, content, upContent, resetPageOffset)
                 } else if (bookSource != null && bookSource.nextPageLazyLoad) {
-                    val lazyCallback = object : LazyContentCallback {
-                        override fun onPageLoading(pageIndex: Int) {
-                            AppLog.putReaderDebug("懒加载: 章节${chapter.index} 第${pageIndex + 1}页 开始加载")
-                        }
-                        override fun onPageLoaded(pageIndex: Int, content: String) {
-                            AppLog.putReaderDebug("懒加载回调: 章节${chapter.index} 第${pageIndex + 1}页 加载完成，准备追加到排版")
-                            curTextChapter?.let { textChapter ->
-                        // 按段落分割，确保段落间距正常排版
-                        val paragraphs = content.split("\n").filter { it.isNotBlank() }
-                        textChapter.appendContent(paragraphs)
-                                AppLog.putReaderDebug("懒加载回调: 已追加到 TextChapter")
-                                kotlinx.coroutines.GlobalScope.launch(Main) {
-                                    callBack?.upContent(0, false)
-                                }
-                            }
-                        }
-                    }
+                    val lazyCallback = createLazyContentCallback(book, chapter)
                     val (content, lazyContent) = WebBook.getContentLazyAwait(
                         scope = this@ReadBook,
                         bookSource = bookSource,
@@ -938,6 +963,7 @@ object ReadBook : CoroutineScope by MainScope() {
                 0 -> curChapterLoadingLock.withLock {
                     withContext(Main) {
                         ensureActive()
+                        curTextChapter?.cancelLayout()
                         curTextChapter = textChapter
                     }
                     callBack?.upMenuView()
@@ -965,6 +991,7 @@ object ReadBook : CoroutineScope by MainScope() {
                 -1 -> prevChapterLoadingLock.withLock {
                     withContext(Main) {
                         ensureActive()
+                        prevTextChapter?.cancelLayout()
                         prevTextChapter = textChapter
                     }
                     textChapter.layoutChannel.receiveAsFlow().collect()
@@ -974,6 +1001,7 @@ object ReadBook : CoroutineScope by MainScope() {
                 1 -> nextChapterLoadingLock.withLock {
                     withContext(Main) {
                         ensureActive()
+                        nextTextChapter?.cancelLayout()
                         nextTextChapter = textChapter
                     }
                     for (page in textChapter.layoutChannel) {
@@ -1270,6 +1298,9 @@ object ReadBook : CoroutineScope by MainScope() {
     }
     //取消预下载任务
     fun cancelPreDownloadTask() {
+        prevTextChapter?.cancelPendingLazyLoad()
+        curTextChapter?.cancelPendingLazyLoad()
+        nextTextChapter?.cancelPendingLazyLoad()
         if (contentLoadFinish) {
             preDownloadTask?.cancel()
             downloadScope.coroutineContext.cancelChildren()
@@ -1329,9 +1360,26 @@ object ReadBook : CoroutineScope by MainScope() {
         }
         releaseAndCancel()
     }
+    /** 宿主即将取消全部任务，未确认的续排可能已修改末页，不能作为完整章节保留。 */
+    internal fun discardPendingLazyLayouts() {
+        if (prevTextChapter?.cancelPendingLazyLoad() == true) {
+            prevTextChapter?.cancelLayout()
+            prevTextChapter = null
+        }
+        if (curTextChapter?.cancelPendingLazyLoad() == true) {
+            curTextChapter?.cancelLayout()
+            curTextChapter = null
+        }
+        if (nextTextChapter?.cancelPendingLazyLoad() == true) {
+            nextTextChapter?.cancelLayout()
+            nextTextChapter = null
+        }
+    }
+
     //释放资源并取消所有任务
     private fun releaseAndCancel() {
         msg = null
+        discardPendingLazyLayouts()
         preDownloadTask?.cancel()
         downloadScope.coroutineContext.cancelChildren()
         coroutineContext.cancelChildren()

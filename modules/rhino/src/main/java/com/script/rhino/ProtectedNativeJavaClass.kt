@@ -1,5 +1,6 @@
 package com.script.rhino
 
+import org.htmlunit.corejs.javascript.Context
 import org.htmlunit.corejs.javascript.NativeJavaClass
 import org.htmlunit.corejs.javascript.Scriptable
 import org.htmlunit.corejs.javascript.VarScope
@@ -10,20 +11,22 @@ class ProtectedNativeJavaClass(
     private val protectedName: Set<String> = emptySet()
 ) : NativeJavaClass(scope, javaClass) {
 
-    private val methodCache = CatchableJavaMethodCache(this)
+    private val targetClass = javaClass
+    private val methodCache = CatchableJavaMethodCache(this, javaClass)
 
     override fun has(
         name: String,
         start: Scriptable?
     ): Boolean {
-        if (protectedName.contains(name)) {
+        if (protectedName.contains(name.substringBefore('('))) {
             return false
         }
         return super.has(name, start)
     }
 
     override fun get(name: String, start: Scriptable?): Any? {
-        if (protectedName.contains(name)) {
+        ScriptPermissionAccess.checkClass(targetClass.name)
+        if (protectedName.contains(name.substringBefore('('))) {
             return NOT_FOUND
         }
         return catchJavaInvocation {
@@ -36,11 +39,26 @@ class ProtectedNativeJavaClass(
         start: Scriptable?,
         value: Any?
     ) {
-        if (protectedName.contains(name)) {
+        ScriptPermissionAccess.checkClass(targetClass.name)
+        if (protectedName.contains(name.substringBefore('('))) {
             return
         }
         catchJavaInvocation {
             super.put(name, start, value)
+        }
+    }
+
+    override fun call(context: Context, scope: VarScope, thisObject: Scriptable, arguments: Array<Any>): Any? {
+        ScriptPermissionAccess.checkClass(targetClass.name)
+        return ScriptPermissionAccess.withCallOwner(targetClass, null) {
+            super.call(context, scope, thisObject, arguments)
+        }
+    }
+
+    override fun construct(context: Context, scope: VarScope, arguments: Array<Any>): Scriptable {
+        ScriptPermissionAccess.checkClass(targetClass.name)
+        return ScriptPermissionAccess.withCallOwner(targetClass, null) {
+            super.construct(context, scope, arguments)
         }
     }
 

@@ -36,6 +36,33 @@
 | nextChapterUrl | 下一章节url                                                                                                              |
 | isFromBookInfo | 是否为详情页刷新                                                                                                             |
 
+## 权限管理
+
+入口：我的 → 精准管理 → 权限管理。这是所有脚本共用的全局开关，不是单个书源的配置，也不是 Android 系统授权页面；存储、通知等系统权限仍需在 Android 系统设置中管理。
+
+为兼容已有书源，以下 14 项权限默认全部开启。修改自动保存，对后续调用生效，不能中断已经执行中的调用。开启开关也不会解除安全沙箱强制保留的类、成员等黑名单限制。
+
+| 分组 | 开关 | 控制范围 |
+| --- | --- | --- |
+| Cookie | Cookie读取（`COOKIE_READ`） | 脚本读取 Cookie |
+| Cookie | Cookie写入（`COOKIE_WRITE`） | 脚本写入或替换 Cookie |
+| Cookie | Cookie删除（`COOKIE_DELETE`） | 脚本删除、清空 Cookie |
+| Book | Book读取（`BOOK_READ`） | 脚本读取 Book 对象及其数据 |
+| Book | Book修改（`BOOK_MODIFY`） | 脚本修改 Book 对象及其数据 |
+| Book | Book删除（`BOOK_DELETE`） | 脚本删除 Book 相关数据 |
+| Java API | java.lang 访问（`JAVA_LANG`） | 脚本访问 java.lang 类 |
+| Java API | java.io 访问（`JAVA_IO`） | 脚本访问 java.io 类 |
+| Java API | java.net 访问（`JAVA_NET`） | 脚本访问 java.net 类 |
+| Android API | android.content 访问（`ANDROID_CONTENT`） | 脚本访问 android.content API |
+| Android API | android.net 访问（`ANDROID_NET`） | 脚本访问 android.net API |
+| Android API | 系统信息读取（`ANDROID_OS`） | 脚本访问 android.os API |
+| Toast | Toast是否开启（`TOAST`） | 关闭后脚本 Toast 静默，不弹出提示 |
+| Toast | 允许长时间 Toast（`LONG_TOAST`） | 关闭后将脚本长提示改为短提示；仍需开启 Toast |
+
+- `cookie.setWebCookie` 会先删除会话（session）Cookie，因此必须同时开启 Cookie写入和 Cookie删除。
+- 关闭 Cookie删除时，脚本的 Cookie getter 仅做纯读取，不再自动清理 Cookie；将 `cookie.setCookie` 的值设为空来删除 Cookie，也需要 Cookie删除权限。
+- Book 权限也会检查变量 map、ReadConfig 及脚本已缓存的相关引用；修改开关会约束这些引用的后续调用，但不会收回脚本已经读取到的字符串等值。
+
 ## 当前类对象的可使用的部分方法
 
 函数带有默认值的函数会自动重载，可以不填。

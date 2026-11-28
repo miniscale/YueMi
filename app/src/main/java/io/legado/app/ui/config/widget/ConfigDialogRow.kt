@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import io.legado.app.ui.theme.AppDimens
 import io.legado.app.ui.theme.composeActionShape
@@ -58,6 +59,8 @@ fun ConfigDialogRow(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         if (colorPreview != null) {
             Box(
@@ -68,10 +71,13 @@ fun ConfigDialogRow(
             )
             Spacer(Modifier.width(AppDimens.panelRowTitleSpacing))
         }
+        // 两侧都约束宽度，避免长说明先占满整行后把标题挤到零宽。
         Text(
             text = value,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+            textAlign = TextAlign.End,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

@@ -15,7 +15,7 @@ import io.legado.app.data.entities.BookSource
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.CacheManager
 import io.legado.app.help.JsExtensions
-import io.legado.app.help.http.CookieStore
+import io.legado.app.help.http.ScriptCookieStore
 import io.legado.app.help.http.addHeaders
 import io.legado.app.help.http.newCallResponse
 import io.legado.app.help.http.okHttpClient
@@ -196,7 +196,7 @@ class JsSourceEngine(
             values["source"] = source
             values["sourceApi"] = source
             values["baseUrl"] = source.getKey()
-            values["cookie"] = CookieStore
+            values["cookie"] = ScriptCookieStore
             values["cache"] = CacheManager
             args.forEach { (key, value) -> values[key] = value }
         }

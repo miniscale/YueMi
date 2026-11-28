@@ -24,6 +24,7 @@
  */
 package com.script.rhino
 
+
 import android.os.Build
 import org.htmlunit.corejs.javascript.ClassShutter
 import org.htmlunit.corejs.javascript.Context
@@ -117,6 +118,7 @@ object RhinoClassShutter : ClassShutter {
             "cn.hutool.core.util.ClassUtil",
             "org.htmlunit.corejs.javascript.DefiningClassLoader",
             "org.htmlunit.corejs.javascript.NestedScriptScope",
+            "io.legado.app.help.config.ScriptPermissionConfig",
             "io.legado.app.data.AppDatabase",
             "io.legado.app.data.AppDatabase_Impl",
             "io.legado.app.data.AppDatabaseKt",
@@ -263,6 +265,8 @@ object RhinoClassShutter : ClassShutter {
     }
 
     override fun visibleToScripts(fullClassName: String): Boolean {
+        val permission = ScriptPermissionAccess.classPermission(fullClassName)
+        if (permission != null && !ScriptPermissionPolicy.check(permission)) return false
         if (protectedClassNamesMatcher.match(fullClassName)) {
             return false
         }

@@ -4,8 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.text.Spannable
-import android.text.SpannableString
 import android.text.style.BackgroundColorSpan
+import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -56,7 +56,7 @@ abstract class BaseContentEditDialog :
     protected var searchKeyword: String = ""
     protected var currentIndex: Int = -1
     protected var matchPositions: MutableList<Int> = mutableListOf()
-    protected var originalContent: SpannableString? = null
+    private val searchHighlightSpans = mutableListOf<BackgroundColorSpan>()
 
     // endregion
 
@@ -67,8 +67,7 @@ abstract class BaseContentEditDialog :
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             CodeEditLauncher.readText(result.data)?.let {
-                binding.contentView.setText(it)
-                originalContent = null
+                setEditorContent(it)
             }
         }
     }
@@ -122,6 +121,15 @@ abstract class BaseContentEditDialog :
      */
     open fun onSave(content: String): Boolean = true
 
+    /** 保存、复制与全屏编辑统一读取完整内容，允许子类只展示其中的文字。 */
+    protected open fun getEditorContent(): String = binding.contentView.text?.toString().orEmpty()
+
+    /** 初次加载、重置或全屏编辑返回时接收完整内容。 */
+    protected open fun setEditorContent(content: String) {
+        binding.contentView.setText(content)
+        refreshSearch()
+    }
+
     /** 重置逻辑，只读模式下无需覆写 */
     open fun onReset() {}
 
@@ -130,6 +138,9 @@ abstract class BaseContentEditDialog :
 
     /** 是否只读模式，只读时隐藏保存/重置按钮并禁用编辑 */
     open val isReadOnly: Boolean get() = false
+
+    /** 子类处理额外菜单项 */
+    protected open fun onMenuItemClick(item: MenuItem) {}
 
     /** 全屏编辑器的 sourceType 参数 */
     open fun getSourceType(): String = "content"
@@ -152,18 +163,18 @@ abstract class BaseContentEditDialog :
                 R.id.menu_search -> toggleSearchPanel()
                 R.id.menu_fullscreen_edit -> openCodeEditor()
                 R.id.menu_save -> {
-                    val content = binding.contentView.text?.toString() ?: ""
-                    if (onSave(content)) dismiss()
+                    if (onSave(getEditorContent())) dismiss()
                 }
                 R.id.menu_reset -> onReset()
                 R.id.menu_copy_all -> copyAll()
+                else -> onMenuItemClick(it)
             }
             true
         }
     }
 
     private fun openCodeEditor() {
-        val text = binding.contentView.text?.toString() ?: return
+        val text = getEditorContent()
         val title = binding.toolBar.title?.toString() ?: "content"
         val intent = Intent(requireContext(), CodeEditActivity::class.java).apply {
             CodeEditLauncher.putText(this, text)
@@ -176,7 +187,7 @@ abstract class BaseContentEditDialog :
 
     private fun copyAll() {
         val title = binding.toolBar.title?.toString() ?: ""
-        val content = binding.contentView.text?.toString() ?: ""
+        val content = getEditorContent()
         val text = if (title.isNotEmpty()) "$title\n$content" else content
         requireContext().sendToClip(text)
     }
@@ -223,7 +234,7 @@ abstract class BaseContentEditDialog :
         }
     }
 
-    private fun performSearch() {
+    private fun performSearch(scrollToFirst: Boolean = true) {
         if (searchKeyword.isEmpty()) {
             clearSearchHighlight()
             updateSearchResultText()
@@ -241,7 +252,7 @@ abstract class BaseContentEditDialog :
         if (matchPositions.isNotEmpty()) {
             currentIndex = 0
             highlightMatches()
-            scrollToMatch(0)
+            if (scrollToFirst) scrollToMatch(0)
         } else {
             currentIndex = -1
             clearSearchHighlight()
@@ -249,36 +260,36 @@ abstract class BaseContentEditDialog :
         updateSearchResultText()
     }
 
+    /** 切换显示内容后，搜索只针对当前编辑框中的可见文字。 */
+    protected fun refreshSearch() {
+        if (binding.searchPanel.isVisible) {
+            performSearch(scrollToFirst = false)
+        } else {
+            clearSearchHighlight()
+        }
+    }
+
     private fun highlightMatches() {
-        val content = binding.contentView.text?.toString() ?: return
-        if (originalContent == null) {
-            originalContent = SpannableString(content)
+        val content = binding.contentView.text ?: return
+        removeSearchSpans()
+        // 只改 span，不能用 setText 冒充整段编辑，否则会打乱隐藏标签的位置。
+        matchPositions.forEachIndexed { index, pos ->
+            if (pos + searchKeyword.length > content.length) return@forEachIndexed
+            val color = if (index == currentIndex) 0xFF00FFFF.toInt() else 0xFFFFFF00.toInt()
+            val span = BackgroundColorSpan(color)
+            searchHighlightSpans.add(span)
+            content.setSpan(span, pos, pos + searchKeyword.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        val spannable = SpannableString(content)
-        matchPositions.forEach { pos ->
-            spannable.setSpan(
-                BackgroundColorSpan(0xFFFFFF00.toInt()),
-                pos,
-                pos + searchKeyword.length,
-                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-            )
-        }
-        if (currentIndex >= 0 && currentIndex < matchPositions.size) {
-            val currentPos = matchPositions[currentIndex]
-            spannable.setSpan(
-                BackgroundColorSpan(0xFF00FFFF.toInt()),
-                currentPos,
-                currentPos + searchKeyword.length,
-                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-            )
-        }
-        binding.contentView.setText(spannable)
+    }
+
+    private fun removeSearchSpans() {
+        val content = binding.contentView.text
+        searchHighlightSpans.forEach { content?.removeSpan(it) }
+        searchHighlightSpans.clear()
     }
 
     private fun clearSearchHighlight() {
-        originalContent?.let {
-            binding.contentView.setText(it)
-        }
+        removeSearchSpans()
         matchPositions.clear()
         currentIndex = -1
     }

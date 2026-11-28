@@ -2,6 +2,8 @@ package io.legado.app.model
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Handler
+import android.os.Looper
 import android.util.Size
 import androidx.collection.LruCache
 import com.bumptech.glide.Glide
@@ -24,13 +26,19 @@ import io.legado.app.utils.FileUtils
 import io.legado.app.utils.SvgUtils
 import io.legado.app.utils.toastOnUi
 import io.legado.app.model.ParagraphBubbleRenderer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers.IO
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import splitties.init.appCtx
+import java.io.Closeable
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.min
 
 object ImageProvider {
@@ -103,6 +111,10 @@ object ImageProvider {
         return plan.render()?.also { put(plan.cacheKey, it) }
     }
 
+    /** Native-only cards retain one measured placeholder variant; drawing never reparses metadata. */
+    fun getNativeCardWithPlaceholder(plan: NativeReviewCardRenderer.Prepared): Bitmap =
+        getNativeCard(plan) ?: plan.placeholderFallback?.let(::getNativeCard) ?: errorBitmap
+
     /**
      * 从缓存获取位图
      * @param key 键
@@ -155,6 +167,25 @@ object ImageProvider {
         }
     }
 
+    /** Native-only preview/export uses bounded PNG output and never evaluates a book-source rule. */
+    private fun prepareNativeSource(src: String, width: Int, height: Int): NativeReviewCardRenderer.Prepared? {
+        val paint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = android.util.TypedValue.applyDimension(
+                android.util.TypedValue.COMPLEX_UNIT_SP, AppConfig.nativeReviewCardTextSize.toFloat(),
+                appCtx.resources.displayMetrics,
+            )
+        }
+        val template = NativeReviewCardTemplate.parse(
+            io.legado.app.help.config.BubblePackageManager.currentEntry().config.nativeReviewTemplate,
+        ) ?: NativeReviewCardTemplate.Config()
+        return NativeReviewCardRenderer.prepare(
+            src, width.coerceIn(1, 8192), height.coerceIn(1, 32768), paint,
+            io.legado.app.help.config.ReadBookConfig.textColor,
+            io.legado.app.help.config.ReadBookConfig.bgMeanColor,
+            template, isNightTheme = AppConfig.isNightTheme,
+        )
+    }
+
     /**
      *缓存网络图片和epub图片
      */
@@ -165,6 +196,22 @@ object ImageProvider {
     ): File {
         return withContext(IO) {
             val vFile = BookHelp.getImage(book, src)
+
+            if (NativeReviewCard.isNativeSource(src)) {
+                val plan = prepareNativeSource(src, 1080, 32768)
+                    ?: throw NoStackTraceException("原生评论无法导出为单张图片，请在阅读页查看完整文字")
+                return@withContext NativeReviewImageCache.write(vFile, plan.cacheKey) { staging ->
+                    val bitmap = plan.render()
+                        ?: throw NoStackTraceException("原生评论无法导出为单张图片，请在阅读页查看完整文字")
+                    try {
+                        FileOutputStream(staging).use { output ->
+                            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                        }
+                    } finally {
+                        bitmap.recycle()
+                    }
+                }
+            }
 
             // 拦截 dp: 协议，不进行任何下载操作
             if (src.startsWith("dp:", ignoreCase = true)) {
@@ -230,6 +277,8 @@ object ImageProvider {
         src: String,
         bookSource: BookSource?
     ): Boolean {
+        // 原生评论不读取图片文件头，也不下载虚拟协议。
+        if (NativeReviewCard.isNativeSource(src)) return false
         // 拦截 dp: 协议
         if (src.startsWith("dp:", ignoreCase = true)) {
             return false
@@ -258,24 +307,56 @@ object ImageProvider {
         }
     }
 
+    private val gifCleanupHandler by lazy { Handler(Looper.getMainLooper()) }
+
+    /** 持有 Glide 请求的使用权；关闭前调用方应先停止 drawable 并解除其视图回调。 */
+    class GifResource internal constructor(
+        val drawable: GifDrawable,
+        private val release: () -> Unit,
+    ) : Closeable {
+        override fun close() = release()
+    }
+
+    /**
+     * 加载可释放的 GIF，成功后由调用方关闭请求；失败或取消时仍由这里清理。
+     *
+     * 不直接 recycle drawable：归还 Glide 后仍可参与其正常缓存和引用计数。
+     */
     suspend fun getGifDrawable(
         book: Book,
         src: String,
         width: Int,
         height: Int,
         bookSource: BookSource?
-    ): GifDrawable? = withContext(IO) {
+    ): GifResource? {
         val vFile = cacheImage(book, src, bookSource)
-        if (!isGifFile(vFile)) {
-            return@withContext null
+        if (!withContext(IO) { isGifFile(vFile) }) return null
+        val manager = Glide.with(appCtx)
+        val target = manager.asGif()
+            .load(vFile)
+            .submit(width.coerceAtLeast(1), height.coerceAtLeast(1))
+        val released = AtomicBoolean(false)
+        val release = {
+            if (released.compareAndSet(false, true)) {
+                // clear 完成请求同样会归还资源；FutureTarget.cancel 对已完成请求无效。
+                gifCleanupHandler.post { manager.clear(target) }
+            }
+            Unit
         }
-        kotlin.runCatching {
-            Glide.with(appCtx)
-                .asGif()
-                .load(vFile)
-                .submit(width.coerceAtLeast(1), height.coerceAtLeast(1))
-                .get()
-        }.getOrNull()
+        var transferred = false
+        try {
+            val drawable = runInterruptible(IO) { target.get() }
+            currentCoroutineContext().ensureActive()
+            val resource = GifResource(drawable, release)
+            transferred = true
+            return resource
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return null
+        } finally {
+            if (!transferred) release()
+        }
     }
 
     /**
@@ -299,6 +380,11 @@ object ImageProvider {
                 //错误图片占位,防止重复获取
                 put(cacheKey, errorBitmap)
             }.getOrDefault(errorBitmap)
+        }
+
+        if (NativeReviewCard.isNativeSource(src)) {
+            val plan = prepareNativeSource(src, width, height ?: 32768) ?: return errorBitmap
+            return getNativeCard(plan) ?: errorBitmap
         }
 
         // 拦截 dp: 协议，返回错误占位图

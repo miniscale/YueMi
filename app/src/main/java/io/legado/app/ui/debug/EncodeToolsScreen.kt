@@ -288,8 +288,12 @@ private fun shaEncode(input: String, algorithm: String): String {
     return bytesToHex(digest)
 }
 
-private fun hexToBytes(hex: String): ByteArray {
+internal fun hexToBytes(hex: String): ByteArray {
     val cleanHex = hex.replace(" ", "").replace("\n", "")
+    require(cleanHex.length % 2 == 0) { "十六进制内容必须包含完整的字节对" }
+    require(cleanHex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+        "包含无效的十六进制字符"
+    }
     return ByteArray(cleanHex.length / 2) {
         cleanHex.substring(it * 2, it * 2 + 2).toInt(16).toByte()
     }

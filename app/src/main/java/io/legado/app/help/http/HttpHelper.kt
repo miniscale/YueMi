@@ -110,6 +110,8 @@ val okHttpClient: OkHttpClient by lazy {
             cachedAddress ?: Dns.SYSTEM.lookup(hostname)
         }
     }
+    builder.addInterceptor(UrlRecordInterceptor)
+    builder.addInterceptor(DecompressInterceptor)
     if (AppConfig.isCronet) {
         if (Cronet.loader?.install() == true) {
             Cronet.interceptor?.let {
@@ -117,8 +119,6 @@ val okHttpClient: OkHttpClient by lazy {
             }
         }
     }
-    builder.addInterceptor(DecompressInterceptor)
-    builder.addInterceptor(UrlRecordInterceptor)
     //Chucker只存在debug版本
     if (BuildConfig.DEBUG) {
         builder.addInterceptor(ChuckerInterceptor.Builder(appCtx).build())

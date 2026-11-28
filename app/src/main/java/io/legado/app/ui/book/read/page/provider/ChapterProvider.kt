@@ -502,8 +502,7 @@ object ChapterProvider {
         // prevTextChapter/nextTextChapter 中的页面按旧尺寸排版，
         // 若不清除，后续 moveToNextChapter/moveToPrevChapter 会直接使用旧排版数据，
         // 导致内容渲染不全（横竖屏切换/小窗全屏切换场景复现）
-        ReadBook.prevTextChapter = null
-        ReadBook.nextTextChapter = null
+        ReadBook.clearAdjacentTextChapters()
         postEvent(EventBus.UP_CONFIG, arrayListOf(5))
     }
 

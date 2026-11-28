@@ -16,6 +16,34 @@ class NativeReviewCardTest {
         "data:image/svg+xml;base64,PHN2Zy8+,{\"style\":\"FULL\",\"click\":\"https://example.invalid/\",\"nativeCard\":\"${json.encodeUtf8().base64()}\"}"
 
     @Test
+    fun `native only source carries complete data without SVG`() {
+        val legacy = src("""{"v":1,"kind":"authorSay","authorName":"作者","avatarUrl":"","text":"完整正文😀","groups":[],"replyCount":0,"footer":"页尾"}""")
+        val native = legacy.replace("data:image/svg+xml;base64,PHN2Zy8+", "native://review")
+        assertTrue(NativeReviewCard.isNativeSource(native))
+        assertTrue(NativeReviewCard.hasMetadata(native))
+        val card = NativeReviewCard.parse(native)!!
+        assertEquals("作者\n完整正文😀\n页尾", NativeReviewCard.fallbackText(card))
+        assertFalse(NativeReviewCard.isNativeSource("native://review-unknown,{}"))
+        assertNull(NativeReviewCard.parse(native.replace("native://review", "native://other")))
+    }
+
+    @Test
+    fun `plain text fallback preserves every exported field without truncation`() {
+        val text = "完整正文😀\n".repeat(1_000)
+        val author = NativeReviewCard.AuthorSay("作者", "https://example.test/avatar", text,
+            listOf(NativeReviewCard.Group("群名", "群说明", "12345", "https://example.test/group")),
+            9, "页尾")
+        assertEquals("作者\n${text}\n群名\n群说明\n12345\nhttps://example.test/group\n9条回复\n页尾",
+            NativeReviewCard.fallbackText(author))
+        val chapter = NativeReviewCard.ChapterSay(42, listOf(
+            NativeReviewCard.ChapterReview("读者", text, "2026-11-28", 7),
+        ))
+        assertEquals("本章说 42条评论\n读者\n${text}\n2026-11-28\n7赞", NativeReviewCard.fallbackText(chapter))
+        assertEquals("神评论\n${text}", NativeReviewCard.fallbackText(NativeReviewCard.Review("godReview", text, "1")))
+        assertEquals("作家评论\n${text}", NativeReviewCard.fallbackText(NativeReviewCard.Review("authorReview", text, "2")))
+    }
+
+    @Test
     fun `plain SVG stays on old path`() {
         assertFalse(NativeReviewCard.hasMetadata("data:image/svg+xml;base64,PHN2Zy8+"))
         assertNull(NativeReviewCard.parse("data:image/svg+xml;base64,PHN2Zy8+"))
@@ -54,13 +82,15 @@ class NativeReviewCardTest {
     }
 
     @Test
-    fun `chapter say preserves all provided review fields`() {
-        val json = """{"v":1,"kind":"chapterSay","totalCount":9,"reviews":[{"userName":"读者","text":"全文","createTime":"2026-01-01","agreeAmount":3}]}"""
+    fun `chapter say preserves avatar urls and reads older cards without avatar fields`() {
+        val json = """{"v":1,"kind":"chapterSay","totalCount":9,"reviews":[{"userName":"读者","text":"全文","createTime":"2026-01-01","agreeAmount":3,"avatarUrl":"https://example.invalid/user.png"},{"userName":"旧读者","text":"旧缓存","createTime":"","agreeAmount":0}]}"""
         val card = NativeReviewCard.parse(src(json)) as NativeReviewCard.ChapterSay
         assertEquals(9L, card.totalCount)
-        assertEquals("全文", card.reviews.single().text)
-        assertEquals("2026-01-01", card.reviews.single().createTime)
-        assertEquals(3L, card.reviews.single().agreeAmount)
+        assertEquals("全文", card.reviews[0].text)
+        assertEquals("2026-01-01", card.reviews[0].createTime)
+        assertEquals(3L, card.reviews[0].agreeAmount)
+        assertEquals("https://example.invalid/user.png", card.reviews[0].avatarUrl)
+        assertEquals("", card.reviews[1].avatarUrl)
     }
 
     @Test

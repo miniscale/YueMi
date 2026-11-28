@@ -57,6 +57,31 @@ class TextChapterCompletionTest {
         verify(exactly = 0) { manager.saveToCache() }
     }
 
+    @Test
+    fun `discarding chapter cancels lazy manager`() {
+        val manager = manager(AtomicBoolean(false))
+        val chapter = chapter().apply {
+            useLazyLoading = true
+            lazyContent = manager
+        }
+
+        chapter.cancelLayout()
+
+        verify(exactly = 1) { manager.cancel() }
+    }
+
+    @Test
+    fun `pausing reports pending layout while keeping the manager available for retry`() {
+        val manager = manager(AtomicBoolean(false))
+        every { manager.hasPendingContent() } returns true
+        val chapter = chapter().apply { lazyContent = manager }
+
+        assertTrue(chapter.cancelPendingLazyLoad())
+
+        verify(exactly = 1) { manager.cancelPrefetch() }
+        verify(exactly = 0) { manager.cancel() }
+    }
+
     private fun manager(completed: AtomicBoolean): LazyContentManager = mockk(relaxed = true) {
         every { isCompleted } returns completed
     }

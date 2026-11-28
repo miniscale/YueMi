@@ -51,7 +51,6 @@ class RssSourceJsonEditDialog(
         } catch (e: Exception) {
             sourceJson
         }
-        binding.contentView.setText(formattedJson)
-        originalContent = null
+        setEditorContent(formattedJson)
     }
 }

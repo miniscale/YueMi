@@ -1,14 +1,17 @@
 package io.legado.app.ui.config.bubble
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,8 +32,9 @@ import io.legado.app.ui.config.bubble.components.BubblePreview
 import io.legado.app.ui.config.widget.ConfigActionButton
 import io.legado.app.ui.config.widget.ConfigActionIconMenu
 import io.legado.app.ui.config.widget.ConfigAddBottomBar
+import io.legado.app.ui.config.widget.ConfigDialogRow
+import io.legado.app.ui.config.widget.ConfigSliderDialog
 import io.legado.app.ui.config.widget.ConfigItemMoreButton
-import io.legado.app.ui.config.widget.ConfigList
 import io.legado.app.ui.config.widget.ConfigManageCard
 import io.legado.app.ui.config.widget.ConfigManageScaffold
 import io.legado.app.ui.config.widget.ConfigManageState
@@ -39,6 +43,7 @@ import io.legado.app.ui.config.widget.ConfigMultiSelectTextAction
 import io.legado.app.ui.config.widget.ConfigUrlImportDialog
 import io.legado.app.ui.config.widget.rememberConfigManageState
 import io.legado.app.ui.widget.components.VerticalScrollbar
+import io.legado.app.ui.widget.components.navigationBarBottomInset
 import io.legado.app.ui.widget.components.dialog.AppConfirmDialog
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -48,6 +53,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -66,6 +72,8 @@ data class BubbleManageActions(
     val onPickZip: () -> Unit = {},
     val onPickColor: (target: Int, current: String) -> Unit = { _, _ -> },
     val onEditSvg: (String) -> Unit = {},
+    val onEditAudioBadgeSvg: (String?) -> Unit = {},
+    val onEditNativeReviewTemplate: (String?) -> Unit = {},
     val onHelp: () -> Unit = {},
     val onReaderConfigChanged: () -> Unit = {},
 )
@@ -83,11 +91,14 @@ fun BubbleManageScreen(
     modifier: Modifier = Modifier,
 ) {
     val state = rememberConfigManageState()
-    val items by viewModel.items.collectAsState()
-    val activeDirName by viewModel.activeDirName.collectAsState()
-    val draft by viewModel.draft.collectAsState()
-    val urlHistory by viewModel.urlHistory.collectAsState()
+    val items by viewModel.items.collectAsStateWithLifecycle()
+    val activeDirName by viewModel.activeDirName.collectAsStateWithLifecycle()
+    val draft by viewModel.draft.collectAsStateWithLifecycle()
+    val urlHistory by viewModel.urlHistory.collectAsStateWithLifecycle()
     val nativeCardsEnabled by viewModel.nativeReviewCardEnabled.collectAsStateWithLifecycle()
+    val nativeCardTextSize by viewModel.nativeReviewCardTextSize.collectAsStateWithLifecycle()
+    val showNativeCardTextSizeDialog by viewModel.showNativeReviewCardTextSizeDialog.collectAsStateWithLifecycle()
+    val nativeCardTextSizeFormat = stringResource(R.string.native_review_card_text_size_value)
     val lifecycleOwner = LocalLifecycleOwner.current
     var pendingDelete by remember { mutableStateOf<List<BubblePackageManager.Entry>>(emptyList()) }
     var showUrlDialog by remember { mutableStateOf(false) }
@@ -167,68 +178,84 @@ fun BubbleManageScreen(
             )
         },
     ) { contentPadding ->
-        Column(
+        BubbleList(
+            items = items,
+            state = state,
+            activeDirName = activeDirName,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(contentPadding)
-        ) {
-            // 顶部说明文字
-            Text(
-                text = stringResource(R.string.bubble_manage_summary),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            // 强制软件气泡开关（已有字符串，直接使用）
-            BubbleToggleCard(
-                title = stringResource(R.string.bubble_force_software),
-                summary = stringResource(R.string.bubble_force_software_summary),
-                checked = forceSoftwareBubble,
-                onCheckedChange = {
-                    forceSoftwareBubble = it
-                    AppConfig.forceSoftwareParagraphBubble = it
-                },
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            // dp 协议开关（默认开启）
-            BubbleToggleCard(
-                title = stringResource(R.string.bubble_dp_protocol),
-                summary = stringResource(R.string.bubble_dp_protocol_summary),
-                checked = dpProtocolEnabled,
-                onCheckedChange = {
-                    dpProtocolEnabled = it
-                    AppConfig.dpProtocolEnabled = it
-                },
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            BubbleToggleCard(
-                title = stringResource(R.string.native_review_card),
-                summary = stringResource(R.string.native_review_card_summary),
-                checked = nativeCardsEnabled,
-                onCheckedChange = viewModel::setNativeReviewCardEnabled,
-                modifier = Modifier.padding(horizontal = AppDimens.screenPadding),
-            )
-            Spacer(modifier = Modifier.height(AppDimens.panelTopPadding))
-            // 气泡列表占据剩余空间
-            BubbleList(
-                items = items,
-                state = state,
-                activeDirName = activeDirName,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                onApply = viewModel::applyEntry,
-                onEdit = viewModel::startEdit,
-                onDelete = { pendingDelete = listOf(it) },
-                onToTop = { viewModel.toTopEntries(listOf(it)) },
-                onExport = { viewModel.exportZip(listOf(it)) },
-                onShare = viewModel::shareJson,
-                onLongClick = { state.enterMultiSelect(it.dirName) },
-                onToggleSelect = { state.toggleSelection(it.dirName) },
-            )
-        }
+                .padding(contentPadding),
+            onApply = viewModel::applyEntry,
+            onEdit = viewModel::startEdit,
+            onDelete = { pendingDelete = listOf(it) },
+            onToTop = { viewModel.toTopEntries(listOf(it)) },
+            onExport = { viewModel.exportZip(listOf(it)) },
+            onShare = viewModel::shareJson,
+            onLongClick = { state.enterMultiSelect(it.dirName) },
+            onToggleSelect = { state.toggleSelection(it.dirName) },
+            header = {
+                Column {
+                    // 顶部说明文字
+                    Text(
+                        text = stringResource(R.string.bubble_manage_summary),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = AppDimens.panelTopPadding),
+                    )
+                    // 强制软件气泡开关（已有字符串，直接使用）
+                    BubbleToggleCard(
+                        title = stringResource(R.string.bubble_force_software),
+                        summary = stringResource(R.string.bubble_force_software_summary),
+                        checked = forceSoftwareBubble,
+                        onCheckedChange = {
+                            forceSoftwareBubble = it
+                            AppConfig.forceSoftwareParagraphBubble = it
+                        },
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    // dp 协议开关（默认开启）
+                    BubbleToggleCard(
+                        title = stringResource(R.string.bubble_dp_protocol),
+                        summary = stringResource(R.string.bubble_dp_protocol_summary),
+                        checked = dpProtocolEnabled,
+                        onCheckedChange = {
+                            dpProtocolEnabled = it
+                            AppConfig.dpProtocolEnabled = it
+                        },
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    BubbleToggleCard(
+                        title = stringResource(R.string.native_review_card),
+                        summary = stringResource(R.string.native_review_card_summary),
+                        checked = nativeCardsEnabled,
+                        onCheckedChange = viewModel::setNativeReviewCardEnabled,
+                    )
+                    Spacer(modifier = Modifier.height(AppDimens.panelTopPadding))
+                    ConfigDialogRow(
+                        title = stringResource(R.string.native_review_card_text_size),
+                        value = stringResource(R.string.native_review_card_text_size_value, nativeCardTextSize),
+                        modifier = Modifier
+                            .heightIn(min = AppDimens.panelRowMinHeight),
+                        onClick = { viewModel.setNativeReviewCardTextSizeDialogVisible(true) },
+                    )
+                    Spacer(modifier = Modifier.height(AppDimens.panelTopPadding))
+                }
+            },
+        )
+    }
+
+    if (showNativeCardTextSizeDialog) {
+        ConfigSliderDialog(
+            title = stringResource(R.string.native_review_card_text_size),
+            value = nativeCardTextSize,
+            range = AppConfig.NATIVE_REVIEW_CARD_TEXT_SIZE_MIN..AppConfig.NATIVE_REVIEW_CARD_TEXT_SIZE_MAX,
+            valueText = { nativeCardTextSizeFormat.format(it) },
+            onConfirm = {
+                viewModel.setNativeReviewCardTextSize(it)
+                viewModel.setNativeReviewCardTextSizeDialogVisible(false)
+            },
+            onDismissRequest = { viewModel.setNativeReviewCardTextSizeDialogVisible(false) },
+        )
     }
 
     draft?.let { config ->
@@ -239,6 +266,8 @@ fun BubbleManageScreen(
                 onDraftChange = viewModel::updateDraft,
                 onRequestColor = actions.onPickColor,
                 onEditSvg = { actions.onEditSvg(config.svgTemplate) },
+                onEditAudioBadgeSvg = { actions.onEditAudioBadgeSvg(config.audioBadgeSvgTemplate) },
+                onEditNativeReviewTemplate = { actions.onEditNativeReviewTemplate(config.nativeReviewTemplate) },
                 onSave = viewModel::saveDraft,
                 onDismiss = viewModel::clearDraft,
             ),
@@ -287,28 +316,48 @@ private fun BubbleList(
     onShare: (BubblePackageManager.Entry) -> Unit,
     onLongClick: (BubblePackageManager.Entry) -> Unit,
     onToggleSelect: (BubblePackageManager.Entry) -> Unit,
+    header: @Composable () -> Unit,
 ) {
     val listState = rememberLazyListState()
     Box(modifier = modifier) {
-        ConfigList(
-            items = items,
-            listState = listState,
-            itemKey = { it.dirName },
-            emptyText = stringResource(R.string.empty),
-        ) { item ->
-            BubbleCard(
-                entry = item,
-                isCurrent = item.dirName == activeDirName,
-                state = state,
-                onApply = { onApply(item) },
-                onEdit = { onEdit(item) },
-                onDelete = { onDelete(item) },
-                onToTop = { onToTop(item) },
-                onExport = { onExport(item) },
-                onShare = { onShare(item) },
-                onLongClick = { onLongClick(item) },
-                onToggleSelect = { onToggleSelect(item) },
-            )
+        // 设置与气泡共用滚动状态，避免短屏或大字号时设置挤占列表空间。
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = AppDimens.screenPadding,
+                end = AppDimens.screenPadding,
+                bottom = AppDimens.panelTopPadding + navigationBarBottomInset,
+            ),
+            verticalArrangement = Arrangement.spacedBy(AppDimens.panelTopPadding),
+        ) {
+            item(key = "bubble_settings") { header() }
+            if (items.isEmpty()) {
+                item(key = "bubble_empty") {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = stringResource(R.string.empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            items(items, key = { "bubble_entry:${it.dirName}" }) { item ->
+                BubbleCard(
+                    entry = item,
+                    isCurrent = item.dirName == activeDirName,
+                    state = state,
+                    onApply = { onApply(item) },
+                    onEdit = { onEdit(item) },
+                    onDelete = { onDelete(item) },
+                    onToTop = { onToTop(item) },
+                    onExport = { onExport(item) },
+                    onShare = { onShare(item) },
+                    onLongClick = { onLongClick(item) },
+                    onToggleSelect = { onToggleSelect(item) },
+                )
+            }
         }
         VerticalScrollbar(
             state = listState,

@@ -80,10 +80,15 @@ object DebugEventCenter {
      */
     fun getLatestLogByCategory(): Map<io.legado.app.model.debug.DebugCategory, DebugEvent> {
         return synchronized(_events) {
-            _events
-                .filter { it.category != io.legado.app.model.debug.DebugCategory.ALL }
-                .groupBy { it.category }
-                .mapValues { (_, events) -> events.first() }
+            buildMap {
+                _events.forEach { event ->
+                    if (event.category != io.legado.app.model.debug.DebugCategory.ALL &&
+                        !containsKey(event.category)
+                    ) {
+                        put(event.category, event)
+                    }
+                }
+            }
         }
     }
 
@@ -168,36 +173,36 @@ object DebugEventCenter {
      * 导出为纯文本格式
      */
     fun exportToText(): String {
-        return synchronized(_events) {
-            buildString {
-                append("=== 调试日志导出 ===\n")
-                append("导出时间: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(java.util.Date())}\n")
-                append("总条数: ${_events.size}\n\n")
+        val events = getRecentLogs()
+        val dateFormat = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.getDefault())
+        return buildString {
+            append("=== 调试日志导出 ===\n")
+            append("导出时间: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(java.util.Date())}\n")
+            append("总条数: ${events.size}\n\n")
 
-                _events.forEachIndexed { index, event ->
-                    append("--- [${index + 1}] ---\n")
-                    append("[${event.level.displayName}] [${event.category.displayName}]\n")
-                    append("时间: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS").format(java.util.Date(event.time))}\n")
-                    append("消息: ${event.message}\n")
+            events.forEachIndexed { index, event ->
+                append("--- [${index + 1}] ---\n")
+                append("[${event.level.displayName}] [${event.category.displayName}]\n")
+                append("时间: ${dateFormat.format(java.util.Date(event.time))}\n")
+                append("消息: ${event.message}\n")
 
-                    event.url?.let { append("URL: $it\n") }
-                    event.method?.let { append("方法: $it\n") }
-                    event.statusCode?.let { append("状态码: $it\n") }
-                    event.duration?.let { append("耗时: ${it}ms\n") }
-                    event.sourceName?.let { append("书源: $it\n") }
-                    event.sourceUrl?.let { append("书源URL: $it\n") }
-                    event.traceId?.let { append("TraceID: $it\n") }
+                event.url?.let { append("URL: $it\n") }
+                event.method?.let { append("方法: $it\n") }
+                event.statusCode?.let { append("状态码: $it\n") }
+                event.duration?.let { append("耗时: ${it}ms\n") }
+                event.sourceName?.let { append("书源: $it\n") }
+                event.sourceUrl?.let { append("书源URL: $it\n") }
+                event.traceId?.let { append("TraceID: $it\n") }
 
-                    event.detail?.let {
-                        append("\n详情:\n$it\n")
-                    }
-
-                    event.throwable?.let {
-                        append("\n异常:\n${it.stackTraceToString()}\n")
-                    }
-
-                    append("\n")
+                event.detail?.let {
+                    append("\n详情:\n$it\n")
                 }
+
+                event.throwable?.let {
+                    append("\n异常:\n${it.stackTraceToString()}\n")
+                }
+
+                append("\n")
             }
         }
     }

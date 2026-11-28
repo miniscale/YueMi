@@ -142,7 +142,7 @@ class ReadView(context: Context, attrs: AttributeSet) :
     private var magnifierAnchorX = 0f
     private var magnifierAnchorY = 0f
 
-    /** 放大镜绘制参数：圆形气泡、与文字的间隙、放大倍数、锚点在气泡内的偏移占比 */
+    /** 放大镜绘制参数：圆形气泡、与文字的间隙、放大倍数 */
     private val magnifierRect = RectF()
     private val magnifierPath = Path()
     private val magnifierBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -151,7 +151,6 @@ class ReadView(context: Context, attrs: AttributeSet) :
         strokeWidth = 1.dpToPx().toFloat()
     }
     private val magnifierZoom = 1.6f
-    private val magnifierAnchorInsideRatio = 0.45f
 
     /** 气泡直径按屏幕取，保证不同字号下都能看到几个字；与行的间隙按行高取 */
     private val magnifierSizeRatio = 0.45f
@@ -543,16 +542,11 @@ class ReadView(context: Context, attrs: AttributeSet) :
         )
         magnifierPath.reset()
         magnifierPath.addCircle(centerX, top + radius, radius, Path.Direction.CW)
-        // 锚点映射到圆心偏下（气泡在行上方）/偏上（气泡在行下方），文字朝远离手指的方向铺开
-        val anchorInsideY = top + radius + if (above) {
-            radius * magnifierAnchorInsideRatio
-        } else {
-            -radius * magnifierAnchorInsideRatio
-        }
         canvas.withClip(magnifierPath) {
             magnifierBgPaint.color = ReadBookConfig.bgMeanColor
             drawCircle(centerX, top + radius, radius, magnifierBgPaint)
-            withTranslation(centerX, anchorInsideY) {
+            // 气泡位置只负责避让手指，选区端点始终映射到圆心，贴边时也不偏移取景。
+            withTranslation(centerX, top + radius) {
                 scale(magnifierZoom, magnifierZoom)
                 translate(-magnifierAnchorX, -magnifierAnchorY)
                 page.drawContentText(this)

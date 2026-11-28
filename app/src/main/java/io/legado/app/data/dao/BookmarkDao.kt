@@ -42,10 +42,20 @@ interface BookmarkDao {
     @Query(
         """SELECT * FROM bookmarks 
         where bookName = :bookName and bookAuthor = :bookAuthor 
-        and (chapterName like '%'||:key||'%' or content like '%'||:key||'%')
-        order by chapterIndex"""
+        and ((not :hasChapter and not :hasBookText and not :hasContent)
+        or (:hasChapter and chapterName like '%'||:key||'%')
+        or (:hasBookText and bookText like '%'||:key||'%')
+        or (:hasContent and content like '%'||:key||'%'))
+        order by chapterIndex, chapterPos"""
     )
-    fun flowSearch(bookName: String, bookAuthor: String, key: String): Flow<List<Bookmark>>
+    fun flowSearch(
+        bookName: String,
+        bookAuthor: String,
+        key: String,
+        hasChapter: Boolean = true,
+        hasBookText: Boolean = true,
+        hasContent: Boolean = true
+    ): Flow<List<Bookmark>>
 
     @Query(
         """select * from bookmarks 

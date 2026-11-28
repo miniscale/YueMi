@@ -15,13 +15,14 @@ import kotlin.math.roundToInt
  *
  * 将 bubble://paragraph 协议的图片请求转换为 SVG 气泡位图。
  * 根据 [BubblePackageManager] 的当前配置渲染气泡，支持颜色区分（常规/强调）
- * 和数字显示。
+ * 和数字、配音等角标显示。
  *
  * URL 格式：bubble://paragraph?num=12&status=emphasis
  * - num: 气泡内显示的数字
  * - status: normal（常规色）或 emphasis（强调色）
  * - displayText: 可选，覆盖显示文本
  * - displayColor: 可选，覆盖显示颜色
+ * - badgeText / badge: 可选，右上角角标；badgeColor 缺省跟随气泡颜色
  */
 object ParagraphBubbleRenderer {
 
@@ -41,11 +42,14 @@ object ParagraphBubbleRenderer {
         return Size(side, side)
     }
 
-    /** 根据缩放比例计算内联气泡宽度 */
-    fun inlineWidth(baseWidth: Float): Float {
-        val scale = BubblePackageManager.currentEntry().config.sizeScale
+    /** 以当前字号为一字宽，避免叠加旧段评占位字符的额外放大。 */
+    fun inlineWidth(
+        textSize: Float,
+        sizeScale: Float = BubblePackageManager.currentEntry().config.sizeScale,
+    ): Float {
+        val scale = sizeScale
             .coerceIn(BubblePackageManager.MIN_SIZE_SCALE, BubblePackageManager.MAX_SIZE_SCALE)
-        return baseWidth * scale
+        return textSize * scale
     }
 
     /** 生成缓存 key，包含配置版本、缩放、模式、颜色等信息 */
@@ -53,6 +57,7 @@ object ParagraphBubbleRenderer {
         val config = BubblePackageManager.currentEntry().config
         val color = resolveColor(config, status(src), displayColor(src))
         return buildString {
+            append("paragraph-bubble/7#")
             append(src)
             append("#")
             append(width)
@@ -79,10 +84,54 @@ object ParagraphBubbleRenderer {
         val config = BubblePackageManager.currentEntry().config
         val color = resolveColor(config, status(src), displayColor(src))
         val text = displayText(src)
-        val svg = config.svgTemplate
-            .replaceBubbleValue(listOf("displayText", "num"), text)
-            .replaceBubbleValue(listOf("displayColor", "color"), color)
-        return SvgUtils.createBitmap(ByteArrayInputStream(svg.toByteArray()), width.coerceAtLeast(1), height)
+        return renderBitmap(
+            config.svgTemplate,
+            text,
+            color,
+            badgeText(src),
+            normalizeColor(queryValueOrNull(src, "badgeColor"), color),
+            ParagraphBubbleTemplate.badgeType(
+                listOf("badgeType", "type", "badgeText", "badge").mapNotNull { key ->
+                    queryValueOrNull(src, key)?.let { key to it }
+                }.toMap()
+            ),
+            audioBadgeSvgTemplate = config.audioBadgeSvgTemplate,
+            width = width,
+            height = height,
+        )
+    }
+
+    /** 渲染模板；导入或手动修改的配音模板无法被平台解析时，重试默认角标。 */
+    fun renderBitmap(
+        template: String,
+        text: String,
+        color: String,
+        badgeText: String = "",
+        badgeColor: String = color,
+        badgeType: Int = 0,
+        audioBadgeSvgTemplate: String? = null,
+        width: Int,
+        height: Int?,
+    ): Bitmap? {
+        fun decode(audioTemplate: String?): Bitmap? {
+            val svg = ParagraphBubbleTemplate.render(
+                template, text, color, badgeText, badgeColor, badgeType, audioTemplate,
+            )
+            return SvgUtils.createBitmap(
+                ByteArrayInputStream(svg.toByteArray()), width.coerceAtLeast(1), height,
+            )
+        }
+        return decode(audioBadgeSvgTemplate) ?: if (!audioBadgeSvgTemplate.isNullOrBlank()) {
+            decode(null)
+        } else null
+    }
+
+    /** 不读取配置地解析角标；显式空值须保留，以覆盖自动配音标记。 */
+    internal fun badgeText(src: String): String {
+        val options = listOf("badgeText", "badge", "hasAudio", "audioCount")
+            .mapNotNull { key -> queryValueOrNull(src, key)?.let { key to it } }
+            .toMap()
+        return ParagraphBubbleTemplate.badgeText(options)
     }
 
     private fun resolveColor(
@@ -104,6 +153,11 @@ object ParagraphBubbleRenderer {
         val value = overrideColor?.takeIf { it.isNotBlank() }
             ?: themeColor?.takeIf { it.isNotBlank() }
             ?: fallback
+        return normalizeColor(value, fallback)
+    }
+
+    private fun normalizeColor(value: String?, fallback: String): String {
+        if (value.isNullOrBlank()) return fallback
         return runCatching {
             val normalized = if (value.startsWith("#")) value else "#$value"
             Color.parseColor(normalized)
@@ -126,22 +180,15 @@ object ParagraphBubbleRenderer {
             .takeIf { it.isNotBlank() }
     }
 
-    private fun queryValue(src: String, key: String): String {
+    private fun queryValue(src: String, key: String): String = queryValueOrNull(src, key).orEmpty()
+
+    private fun queryValueOrNull(src: String, key: String): String? {
         val query = src.substringAfter('?', "")
-        if (query.isBlank()) return ""
+        if (query.isBlank()) return null
         return query.split('&')
             .firstOrNull { it.substringBefore('=').equals(key, ignoreCase = true) }
             ?.substringAfter('=', "")
             ?.let(Uri::decode)
-            .orEmpty()
     }
 
-    private fun String.replaceBubbleValue(names: List<String>, value: String): String {
-        val namePattern = names.joinToString("|") { Regex.escape(it) }
-        val regex = Regex(
-            """\$\{(?:$namePattern)\}|\$(?:$namePattern)\b|\{\{(?:$namePattern)\}\}""",
-            RegexOption.IGNORE_CASE
-        )
-        return replace(regex) { value }
-    }
 }

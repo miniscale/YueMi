@@ -32,4 +32,11 @@
         android:title="@string/copy_all"
         app:showAsAction="never" />
 
+    <item
+        android:id="@+id/menu_hide_images"
+        android:checkable="true"
+        android:title="@string/content_edit_hide_images"
+        android:visible="false"
+        app:showAsAction="never" />
+
 </menu>

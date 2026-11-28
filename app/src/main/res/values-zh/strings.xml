@@ -2517,12 +2517,20 @@
     <string name="bubble_select_at_least_one">请至少选择一个气泡包</string>
     <string name="bubble_import_count_success">成功导入 %1$d 个气泡包</string>
     <string name="bubble_svg_edit_title">SVG...</string>
-    <string name="bubble_svg_edit_hint">点击编辑，支持 ${color} 和 ${num}</string>
+    <string name="bubble_svg_edit_hint">支持 ${color}、${num}、${badgeText} 和 ${badgeColor}</string>
     <string name="bubble_svg_template_title">SVG 模板</string>
+    <string name="bubble_audio_badge_svg_title">配音角标 SVG 模板</string>
+    <string name="bubble_audio_badge_svg_hint">独立编辑配音角标 SVG，清空恢复默认圆环声波</string>
     <string name="bubble_source_builtin">内置</string>
     <string name="bubble_source_local">本地</string>
+    <string name="native_review_template_title">原生评论模板</string>
+    <string name="native_review_template_edit_hint">编辑间距、字号比例及标签文案（JSON）</string>
+    <string name="native_review_template_invalid">原生评论模板无效，请参照帮助检查版本、字段及取值</string>
     <string name="native_review_card">原生评论卡片</string>
-    <string name="native_review_card_summary">支持的神评、作家说和本章说使用阅读字体；关闭或卡片过长时保留原 SVG</string>
+    <string name="native_review_card_summary">支持的神评、作家说和本章说使用阅读字体、独立字号；关闭或卡片过长时保留原 SVG</string>
+    <string name="native_review_card_text_size">原生卡片字号</string>
+    <string name="native_review_card_text_size_value">%1$d sp</string>
+    <string name="content_edit_hide_images">隐藏所有图片标签</string>
     <string name="bubble_dp_protocol">dp 协议气泡</string>
     <string name="bubble_dp_protocol_summary">识别 dp: 协议的段评气泡，默认开启；关闭后 dp 协议气泡将不再显示</string>
     <string name="bubble_force_software">强制使用软件气泡</string>
@@ -2561,6 +2569,7 @@
     <!-- 权限管理 -->
     <string name="permission_manage">权限管理</string>
     <string name="permission_manage_summary">管理Cookie、Book对象、API和Toast的访问权限</string>
+    <string name="perm_manage_scope">全局脚本权限。修改自动保存，对后续调用生效；已有安全沙箱限制始终保留。</string>
     <string name="perm_section_cookie">Cookie管理</string>
     <string name="perm_section_book">Book对象管理</string>
     <string name="perm_section_java">Java API</string>
@@ -2592,8 +2601,8 @@
     <string name="perm_android_system_desc">控制读取系统信息的权限</string>
     <string name="perm_toast_enabled">Toast是否开启</string>
     <string name="perm_toast_enabled_desc">控制脚本能否弹出Toast</string>
-    <string name="perm_toast_duration">Toast时长控制</string>
-    <string name="perm_toast_duration_desc">控制Toast显示时长</string>
+    <string name="perm_toast_duration">允许长时间 Toast</string>
+    <string name="perm_toast_duration_desc">关闭后将脚本的长时间提示改为短时间提示</string>
     <!-- 精准管理：下载管理 -->
     <string name="download_manage_title">下载管理</string>
     <string name="download_manage_stats">下载中: %1$d  已完成: %2$d  失败: %3$d</string>

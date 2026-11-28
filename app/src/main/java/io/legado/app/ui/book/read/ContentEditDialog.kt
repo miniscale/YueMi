@@ -2,8 +2,8 @@ package io.legado.app.ui.book.read
 
 import android.app.Application
 import android.content.DialogInterface
-import android.os.Bundle
-import android.view.View
+import android.view.MenuItem
+import androidx.core.widget.addTextChangedListener
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.lifecycleScope
@@ -15,6 +15,7 @@ import io.legado.app.databinding.DialogEditTextBinding
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.ContentProcessor
 import io.legado.app.help.book.isLocal
+import io.legado.app.help.config.AppConfig
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.lib.dialogs.alert
 import io.legado.app.model.ReadBook
@@ -31,6 +32,52 @@ import kotlinx.coroutines.withContext
 class ContentEditDialog : BaseContentEditDialog() {
 
     val viewModel by viewModels<ContentEditViewModel>()
+    private var hideImages = AppConfig.contentEditHideImages
+    private var editorDocument = ImageTagEditorDocument("")
+    private var updatingEditor = false
+
+    override fun setupContentView() {
+        binding.contentView.addTextChangedListener(
+            onTextChanged = { text, start, before, count ->
+                if (hideImages && !updatingEditor) {
+                    editorDocument.replace(
+                        start, start + before, text?.subSequence(start, start + count)?.toString().orEmpty(),
+                    )
+                }
+            },
+            afterTextChanged = { text ->
+                if (!updatingEditor) {
+                    val input = text?.toString().orEmpty()
+                    if (hideImages && input != editorDocument.text) {
+                        // 按光标前实际隐藏的长度映射；光标后的图片不应把光标推向文本开头。
+                        val projection = ImageTagEditorDocument(input)
+                        val selection = binding.contentView.selectionStart.coerceIn(0, input.length)
+                        showEditorText(editorDocument.text, projection.visibleOffset(selection))
+                    }
+                    refreshSearch()
+                }
+            },
+        )
+    }
+
+    override fun getEditorContent(): String =
+        if (hideImages) editorDocument.source else super.getEditorContent()
+
+    override fun setEditorContent(content: String) {
+        editorDocument = ImageTagEditorDocument(content)
+        showEditorText(if (hideImages) editorDocument.text else content, 0)
+    }
+
+    private fun showEditorText(text: String, selection: Int) {
+        updatingEditor = true
+        try {
+            binding.contentView.setText(text)
+            binding.contentView.setSelection(selection.coerceIn(0, text.length))
+        } finally {
+            updatingEditor = false
+        }
+        refreshSearch()
+    }
 
     override fun getTitle(): CharSequence {
         return ReadBook.curTextChapter?.title ?: getString(R.string.edit_content)
@@ -41,6 +88,10 @@ class ContentEditDialog : BaseContentEditDialog() {
     override fun getSourceKey(): String = ReadBook.book?.bookUrl ?: ""
 
     override fun onContentReady() {
+        binding.toolBar.menu.findItem(R.id.menu_hide_images)?.apply {
+            isVisible = true
+            isChecked = hideImages
+        }
         // 点击标题编辑章节名
         binding.toolBar.setOnClickListener {
             lifecycleScope.launch {
@@ -57,15 +108,40 @@ class ContentEditDialog : BaseContentEditDialog() {
         }
         // 异步加载章节内容
         viewModel.initContent { content ->
-            binding.contentView.setText(content)
+            setEditorContent(content)
             binding.contentView.post {
                 binding.contentView.apply {
-                    val lineIndex = layout.getLineForOffset(ReadBook.durChapterPos)
+                    val pageText = ReadBook.curTextChapter
+                        ?.getPage(ReadBook.durPageIndex)
+                        ?.text
+                        .orEmpty()
+                    val sourceOffset = editorDocument.sourceOffsetForPage(pageText, ReadBook.durChapterPos)
+                    val offset = (if (hideImages) editorDocument.visibleOffset(sourceOffset) else sourceOffset)
+                        .coerceIn(0, text.length)
+                    // IME 展开会自动滚向光标，页首定位必须同步移动光标。
+                    setSelection(offset)
+                    val lineIndex = layout.getLineForOffset(offset)
                     val lineHeight = layout.getLineTop(lineIndex)
                     scrollTo(0, lineHeight)
                 }
             }
         }
+    }
+
+    override fun onMenuItemClick(item: MenuItem) {
+        if (item.itemId != R.id.menu_hide_images) return
+
+        val selection = binding.contentView.selectionStart.coerceAtLeast(0)
+        val sourceSelection = if (hideImages) editorDocument.sourceOffset(selection) else selection
+        val source = getEditorContent()
+        hideImages = !hideImages
+        item.isChecked = hideImages
+        AppConfig.contentEditHideImages = hideImages
+        editorDocument = ImageTagEditorDocument(source)
+        showEditorText(
+            if (hideImages) editorDocument.text else source,
+            if (hideImages) editorDocument.visibleOffset(sourceSelection) else sourceSelection,
+        )
     }
 
     override fun onSave(content: String): Boolean {
@@ -86,8 +162,7 @@ class ContentEditDialog : BaseContentEditDialog() {
 
     override fun onReset() {
         viewModel.initContent(true) { content ->
-            binding.contentView.setText(content)
-            originalContent = null
+            setEditorContent(content)
             ReadBook.loadContent(ReadBook.durChapterIndex, resetPageOffset = false)
         }
     }
@@ -95,7 +170,7 @@ class ContentEditDialog : BaseContentEditDialog() {
     override fun onCancel(dialog: DialogInterface) {
         super.onCancel(dialog)
         // 取消时自动保存
-        val content = binding.contentView.text?.toString() ?: return
+        val content = getEditorContent()
         if (content != viewModel.content) {
             Coroutine.async {
                 val book = ReadBook.book ?: return@async

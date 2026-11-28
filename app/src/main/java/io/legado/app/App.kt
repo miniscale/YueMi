@@ -83,6 +83,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        io.legado.app.help.config.ScriptPermissionConfig.initialize()
         CrashHandler(this)
         if (isDebuggable) {
             ThreadUtils.setThreadAssertsDisabledForTesting(true)

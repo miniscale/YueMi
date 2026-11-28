@@ -24,8 +24,9 @@ import io.legado.app.ui.widget.components.AppPageTopBar
 import io.legado.app.ui.widget.components.AppScaffold
 import io.legado.app.utils.sendToClip
 import io.legado.app.utils.toastOnUi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.net.InetAddress
 
@@ -54,6 +55,7 @@ fun PingTestScreen(
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     val coroutineScope = rememberCoroutineScope()
+    val pingSession = remember { PingTaskSession() }
     
     var host by remember { mutableStateOf("") }
     var count by remember { mutableStateOf("4") }
@@ -83,6 +85,8 @@ fun PingTestScreen(
                         Icon(Icons.Default.ContentPaste, contentDescription = stringResource(R.string.paste))
                     }
                     IconButton(onClick = {
+                        pingSession.cancel()
+                        isPinging = false
                         host = ""
                         pingResults = emptyList()
                         pingStats = null
@@ -177,6 +181,7 @@ fun PingTestScreen(
                                 return@Button
                             }
                             
+                            val requestHost = host
                             isPinging = true
                             pingResults = emptyList()
                             pingStats = null
@@ -191,21 +196,22 @@ fun PingTestScreen(
                             val strPackets = context.getString(R.string.debug_ping_packets)
                             val strError = context.getString(R.string.debug_error)
                             
-                            coroutineScope.launch {
+                            pingSession.launch(coroutineScope) {
                                 try {
                                     val output = StringBuilder()
                                     val results = mutableListOf<PingResult>()
                                     
-                                    output.append("PING $host\n")
+                                    output.append("PING $requestHost\n")
                                     
                                     val inetAddress = withContext(Dispatchers.IO) {
                                         try {
-                                            InetAddress.getByName(host)
+                                            InetAddress.getByName(requestHost)
                                         } catch (e: Exception) {
                                             null
                                         }
                                     }
                                     
+                                    ensureActive()
                                     if (inetAddress == null) {
                                         output.append("\n$strResolveFailed\n")
                                         pingOutput = output.toString()
@@ -219,7 +225,7 @@ fun PingTestScreen(
                                     val times = mutableListOf<Long>()
                                     
                                     for (i in 1..pingCount) {
-                                        if (!isPinging) break
+                                        ensureActive()
                                         
                                         currentProgress = i
                                         
@@ -242,6 +248,7 @@ fun PingTestScreen(
                                             }
                                         }
                                         
+                                        ensureActive()
                                         results.add(result)
                                         pingResults = results.toList()
                                         
@@ -253,7 +260,7 @@ fun PingTestScreen(
                                         }
                                     }
                                     
-                                    output.append("\n--- $host $strStatistics ---\n")
+                                    output.append("\n--- $requestHost $strStatistics ---\n")
                                     
                                     val stats = calculateStats(results, times)
                                     pingStats = stats
@@ -266,10 +273,16 @@ fun PingTestScreen(
                                     
                                     pingOutput = output.toString()
                                     
+                                } catch (e: CancellationException) {
+                                    throw e
                                 } catch (e: Exception) {
-                                    pingOutput = "$strError: ${e.message}"
+                                    if (pingSession.isCurrent(coroutineContext)) {
+                                        pingOutput = "$strError: ${e.message}"
+                                    }
                                 } finally {
-                                    isPinging = false
+                                    if (pingSession.isCurrent(coroutineContext)) {
+                                        isPinging = false
+                                    }
                                 }
                             }
                         },
@@ -306,7 +319,10 @@ fun PingTestScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         
                         OutlinedButton(
-                            onClick = { isPinging = false },
+                            onClick = {
+                                pingSession.cancel()
+                                isPinging = false
+                            },
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Default.Stop, contentDescription = null)

@@ -375,8 +375,7 @@ class ReadBookActivity :
         binding.readView.upStatusBar()
         // 横竖屏切换时提前清除缓存的预加载章节，防止后续章节切换使用旧容器尺寸的排版数据
         // ReadView.onSizeChanged 也会触发相同逻辑，此处作为兜底保障时序更早执行
-        ReadBook.prevTextChapter = null
-        ReadBook.nextTextChapter = null
+        ReadBook.clearAdjacentTextChapters()
     }
 
     override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
@@ -651,6 +650,7 @@ class ReadBookActivity :
                     upContent()
                 } else {
                     ReadBook.book?.let {
+                        ReadBook.curTextChapter?.cancelLayout()
                         ReadBook.curTextChapter = null
                         binding.readView.upContent()
                         viewModel.refreshContentDur(it)
@@ -1053,7 +1053,9 @@ class ReadBookActivity :
                 0
             }
         // 跨页选择时锚点手柄可能停在屏幕外，菜单定位点夹回屏幕内，避免菜单跑到屏幕外
-        val menuTop = binding.cursorLeft.y.toInt().coerceIn(0, binding.root.height)
+        val menuTop = (binding.cursorLeft.y + binding.cursorLeft.height)
+            .toInt()
+            .coerceIn(0, binding.root.height)
         val menuBottom = (binding.cursorRight.y.toInt() + binding.cursorRight.height)
             .coerceIn(0, binding.root.height)
         textActionMenu.show(
@@ -1770,6 +1772,7 @@ class ReadBookActivity :
                     } else if (it.isTrue()) {
                         // 购买成功后刷新目录
                         ReadBook.book?.let {
+                            ReadBook.curTextChapter?.cancelLayout()
                             ReadBook.curTextChapter = null
                             BookHelp.delContent(book, chapter)
                             loadChapterList(book)
@@ -2330,6 +2333,7 @@ class ReadBookActivity :
             // 书源js函数触发刷新
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                 ReadBook.book?.let {
+                    ReadBook.curTextChapter?.cancelLayout()
                     ReadBook.curTextChapter = null
                     binding.readView.upContent()
                     viewModel.refreshContentDur(it)

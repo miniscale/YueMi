@@ -104,8 +104,15 @@ class CodeEditActivity :
                 menuSaveBtn?.isVisible = viewModel.writable
                 menuDebugBtn?.isVisible = viewModel.jsSourceUrl != null
                 requestFocus()
-                postDelayed({
-                    val pos = cursor.indexer.getCharPosition(viewModel.cursorPosition)
+                val initialContent = text
+                val initialVersion = initialContent.documentVersion
+                postDelayed(restoreCursor@{
+                    // 用户可能已修改文本或保存退出，旧光标不能覆盖新文档，也不能越界。
+                    if (isFinishing || isDestroyed || text !== initialContent ||
+                        initialContent.documentVersion != initialVersion
+                    ) return@restoreCursor
+                    val index = viewModel.cursorPosition.coerceIn(0, initialContent.length)
+                    val pos = cursor.indexer.getCharPosition(index)
                     setSelection(pos.line, pos.column, true)
                 }, 360) // 进行延时,确保加载渲染完成,从而确保光标能显示跳转到长文本最后
             }

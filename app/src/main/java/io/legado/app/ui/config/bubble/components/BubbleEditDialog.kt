@@ -24,6 +24,8 @@ data class BubbleEditCallbacks(
     val onDraftChange: ((BubblePackageManager.Config) -> BubblePackageManager.Config) -> Unit = {},
     val onRequestColor: (target: Int, current: String) -> Unit = { _, _ -> },
     val onEditSvg: () -> Unit = {},
+    val onEditAudioBadgeSvg: () -> Unit = {},
+    val onEditNativeReviewTemplate: () -> Unit = {},
     val onSave: () -> Unit = {},
     val onDismiss: () -> Unit = {},
 )
@@ -59,6 +61,7 @@ fun BubbleEditDialog(
         onDismissRequest = callbacks.onDismiss,
         onConfirm = callbacks.onSave,
         confirmEnabled = config.name.isNotBlank(),
+        usePlatformDefaultWidth = true,
     ) {
         OutlinedTextField(
             value = config.name,
@@ -96,9 +99,19 @@ fun BubbleEditDialog(
         )
 
         ConfigDialogRow(
-            title = stringResource(R.string.bubble_svg_edit_title),
+            title = stringResource(R.string.bubble_svg_template_title),
             value = stringResource(R.string.bubble_svg_edit_hint),
             onClick = callbacks.onEditSvg,
+        )
+        ConfigDialogRow(
+            title = stringResource(R.string.bubble_audio_badge_svg_title),
+            value = stringResource(R.string.bubble_audio_badge_svg_hint),
+            onClick = callbacks.onEditAudioBadgeSvg,
+        )
+        ConfigDialogRow(
+            title = stringResource(R.string.native_review_template_title),
+            value = stringResource(R.string.native_review_template_edit_hint),
+            onClick = callbacks.onEditNativeReviewTemplate,
         )
     }
 

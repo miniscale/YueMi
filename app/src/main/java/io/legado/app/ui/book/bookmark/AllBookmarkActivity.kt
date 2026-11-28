@@ -3,11 +3,11 @@ package io.legado.app.ui.book.bookmark
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
-import android.view.MotionEvent
 import androidx.appcompat.widget.SearchView
 import androidx.activity.viewModels
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.RecyclerView
+import androidx.lifecycle.repeatOnLifecycle
 import io.legado.app.R
 import io.legado.app.base.VMBaseActivity
 import io.legado.app.constant.AppLog
@@ -53,7 +53,6 @@ class AllBookmarkActivity : VMBaseActivity<ActivityAllBookmarkBinding, AllBookma
     private var searchView: SearchView? = null
     // 折叠/展开全部按钮的菜单项引用，用于动态更新图标和标题
     private var collapseMenuItem: MenuItem? = null
-    private var allBookmarks: List<Bookmark> = emptyList()
 
     override fun onActivityCreated(savedInstanceState: Bundle?) {
         initView()
@@ -68,25 +67,18 @@ class AllBookmarkActivity : VMBaseActivity<ActivityAllBookmarkBinding, AllBookma
         binding.recyclerView.addItemDecoration(decoration)
         binding.recyclerView.adapter = adapter
         binding.recyclerView.applyNavigationBarPadding()
-        binding.recyclerView.addOnItemTouchListener(object : RecyclerView.OnItemTouchListener {
-            override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
-                if (e.action == MotionEvent.ACTION_UP) {
-                    val headerPosition = decoration.getHeaderPositionForTouch(rv, e)
-                    if (headerPosition >= 0) {
-                        if (adapter.toggleGroup(headerPosition)) {
-                            adapter.setItemsWithCollapse(allBookmarks)
-                            rv.post { rv.requestLayout() }
-                            return true
-                        }
-                    }
+        binding.recyclerView.setFastScrollEnabled(true)
+        binding.recyclerView.isVerticalScrollBarEnabled = false
+        binding.recyclerView.addOnItemTouchListener(BookmarkHeaderTouchListener(
+            binding.recyclerView,
+            { event -> decoration.getHeaderPositionForTouch(binding.recyclerView, event) },
+            { position ->
+                if (adapter.toggleGroup(position)) {
+                    binding.recyclerView.invalidateItemDecorations()
+                    updateCollapseIcon()
                 }
-                return false
             }
-
-            override fun onTouchEvent(rv: RecyclerView, e: MotionEvent) {}
-
-            override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {}
-        })
+        ))
     }
 
     override fun onCompatCreateOptionsMenu(menu: Menu): Boolean {
@@ -121,6 +113,7 @@ class AllBookmarkActivity : VMBaseActivity<ActivityAllBookmarkBinding, AllBookma
                 return true
             }
         })
+        updateCollapseIcon()
         return super.onCompatCreateOptionsMenu(menu)
     }
 
@@ -132,12 +125,13 @@ class AllBookmarkActivity : VMBaseActivity<ActivityAllBookmarkBinding, AllBookma
             } else {
                 appDb.bookmarkDao.flowSearchAll(searchKey)
             }
-            flow.catch {
-                AppLog.put("所有书签界面获取数据失败\n${it.localizedMessage}", it)
-            }.flowOn(IO).collect {
-                allBookmarks = it
-                adapter.setItemsWithCollapse(it)
-                updateCollapseIcon()
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                flow.catch {
+                    AppLog.put("所有书签界面获取数据失败\n${it.localizedMessage}", it)
+                }.flowOn(IO).collect {
+                    adapter.setItemsWithCollapse(it)
+                    updateCollapseIcon()
+                }
             }
         }
     }
@@ -152,8 +146,7 @@ class AllBookmarkActivity : VMBaseActivity<ActivityAllBookmarkBinding, AllBookma
                     adapter.collapseAll()
                 }
                 if (changed) {
-                    adapter.setItemsWithCollapse(allBookmarks)
-                    binding.recyclerView.post { binding.recyclerView.requestLayout() }
+                    binding.recyclerView.invalidateItemDecorations()
                     updateCollapseIcon()
                 }
             }

@@ -5,6 +5,8 @@ import android.webkit.WebSettings
 import androidx.annotation.Keep
 import cn.hutool.core.codec.Base64
 import cn.hutool.core.util.HexUtil
+import com.script.rhino.ScriptPermission
+import com.script.rhino.ScriptPermissionPolicy
 import com.script.rhino.rhinoContext
 import com.script.rhino.rhinoContextOrNull
 import io.legado.app.constant.AppConst
@@ -18,7 +20,7 @@ import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.http.BackstageWebView
 import io.legado.app.help.http.CookieManager.cookieJarHeader
-import io.legado.app.help.http.CookieStore
+import io.legado.app.help.http.ScriptCookieStore
 import io.legado.app.help.http.SSLHelper
 import io.legado.app.help.http.StrResponse
 import io.legado.app.help.source.SourceHelp
@@ -416,10 +418,13 @@ interface JsExtensions : JsEncodeUtils {
 
     @JavascriptInterface
     fun getCookie(tag: String, key: String?): String {
+        if (!ScriptPermissionPolicy.check(ScriptPermission.COOKIE_READ)) {
+            throw SecurityException("Script permission denied: COOKIE_READ")
+        }
         return if (key != null) {
-            CookieStore.getKey(tag, key)
+            ScriptCookieStore.getKey(tag, key)
         } else {
-            CookieStore.getCookie(tag)
+            ScriptCookieStore.getCookie(tag)
         }
     }
 
@@ -1092,6 +1097,7 @@ interface JsExtensions : JsEncodeUtils {
      * 弹窗提示
      */
     fun toast(msg: Any?) {
+        if (!ScriptPermissionPolicy.check(ScriptPermission.TOAST)) return
         rhinoContextOrNull?.ensureActive()
         val source = getSource()
         val (ruleType, ruleLine) = extractRuleInfo()
@@ -1112,6 +1118,11 @@ interface JsExtensions : JsEncodeUtils {
      * 弹窗提示 停留时间较长
      */
     fun longToast(msg: Any?) {
+        if (!ScriptPermissionPolicy.check(ScriptPermission.TOAST)) return
+        if (!ScriptPermissionPolicy.check(ScriptPermission.LONG_TOAST)) {
+            toast(msg)
+            return
+        }
         rhinoContextOrNull?.ensureActive()
         val source = getSource()
         val (ruleType, ruleLine) = extractRuleInfo()

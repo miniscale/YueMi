@@ -46,6 +46,7 @@ object RssParserByRule {
      * @param body 页面内容
      * @param rssSource 订阅源
      * @param ruleData 规则数据对象
+     * @param recorder 与网络请求共用的独立执行会话
      * @return 文章列表和下一页URL的Pair
      * @throws NoStackTraceException 当内容为空时抛出
      */
@@ -56,10 +57,10 @@ object RssParserByRule {
         redirectUrl: String,
         body: String?,
         rssSource: RssSource,
-        ruleData: RuleData
+        ruleData: RuleData,
+        recorder: RssExecutionRecorder.Session
     ): Pair<MutableList<RssArticle>, String?> {
         val sourceUrl = rssSource.sourceUrl
-        val recorder = RssExecutionRecorder
         var nextUrl: String? = null
         if (body.isNullOrBlank()) {
             recorder.failed(RssExecutionStep.PARSE_LIST, "响应内容为空")
@@ -201,7 +202,7 @@ object RssParserByRule {
         ruleImage: List<AnalyzeRule.SourceRule>,
         ruleLink: List<AnalyzeRule.SourceRule>,
         rssSource: RssSource,
-        recorder: RssExecutionRecorder
+        recorder: RssExecutionRecorder.Session
     ): RssArticle? {
         val rssArticle = RssArticle(variable = variable)
         analyzeRule.setRuleData(rssArticle)

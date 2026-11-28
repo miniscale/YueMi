@@ -21,17 +21,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.legado.app.R
-import io.legado.app.help.http.StrResponse
-import io.legado.app.help.http.newCallStrResponse
 import io.legado.app.ui.widget.components.AppPageTopBar
 import io.legado.app.ui.widget.components.AppScaffold
 import io.legado.app.utils.sendToClip
 import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
+import okhttp3.Call
+import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 data class ParsedCurl(
@@ -50,7 +50,8 @@ fun CurlTestScreen(
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     val coroutineScope = rememberCoroutineScope()
-    val client = remember { OkHttpClient.Builder().build() }
+    val client = remember { createDebugHttpClient() }
+    val requestSession = remember { PingTaskSession() }
 
     var curlCommand by remember { mutableStateOf("") }
     var parsedCurl by remember { mutableStateOf<ParsedCurl?>(null) }
@@ -172,6 +173,8 @@ fun CurlTestScreen(
                         Icon(Icons.Default.ContentPaste, contentDescription = stringResource(R.string.paste))
                     }
                     IconButton(onClick = {
+                        requestSession.cancel()
+                        isLoading = false
                         curlCommand = ""
                         parsedCurl = null
                         responseCode = 0
@@ -245,6 +248,7 @@ fun CurlTestScreen(
 
                                 if (parsed.errors.isNotEmpty()) {
                                     showParsedDialog = true
+                                    return@Button
                                 }
 
                                 isLoading = true
@@ -252,16 +256,19 @@ fun CurlTestScreen(
 
                                 val strError = context.getString(R.string.debug_error)
 
-                                coroutineScope.launch {
+                                requestSession.launch(coroutineScope) {
                                     try {
-                                        val response = withContext(Dispatchers.IO) {
+                                        val preview = withContext(Dispatchers.IO) {
                                             executeCurlRequest(client, parsed)
                                         }
+                                        coroutineContext.ensureActive()
+                                        if (!requestSession.isCurrent(coroutineContext)) return@launch
+                                        val response = preview.response
 
                                         responseCode = response.code()
                                         responseMessage = response.message()
                                         responseTime = response.raw.receivedResponseAtMillis - response.raw.sentRequestAtMillis
-                                        responseSize = response.body?.length?.toLong() ?: 0L
+                                        responseSize = preview.byteCount
 
                                         val headerBuilder = StringBuilder()
                                         response.raw.headers.forEach { (name, value) ->
@@ -270,10 +277,14 @@ fun CurlTestScreen(
                                         responseHeaders = headerBuilder.toString()
 
                                         responseBody = response.body ?: ""
+                                    } catch (e: CancellationException) {
+                                        throw e
                                     } catch (e: Exception) {
-                                        responseBody = "$strError: ${e.message}"
+                                        if (requestSession.isCurrent(coroutineContext)) {
+                                            responseBody = "$strError: ${e.message}"
+                                        }
                                     } finally {
-                                        isLoading = false
+                                        if (requestSession.isCurrent(coroutineContext)) isLoading = false
                                     }
                                 }
                             },
@@ -355,7 +366,7 @@ fun CurlTestScreen(
                                 value = "${responseTime}ms",
                             )
                             ResponseStatItem(
-                                label = stringResource(R.string.debug_size),
+                                label = "${stringResource(R.string.debug_size)}（预览）",
                                 value = formatSize(responseSize),
                             )
                         }
@@ -496,7 +507,7 @@ private fun tryFormatJson(json: String): String = try {
     }
 }
 
-private fun parseCurlCommand(curl: String): ParsedCurl {
+internal fun parseCurlCommand(curl: String): ParsedCurl {
     val errors = mutableListOf<String>()
     var url = ""
     var method = "GET"
@@ -599,12 +610,11 @@ private fun parseCurlCommand(curl: String): ParsedCurl {
                 }
             }
             token == "--compressed" -> {
-                headers["Accept-Encoding"] = "gzip, deflate"
+                // Let OkHttp negotiate and transparently decode gzip; explicit -H stays authoritative.
             }
-            token.startsWith("-") && !token.startsWith("http") -> {
-                if (i + 1 < tokens.size && !tokens[i + 1].startsWith("-")) {
-                    i++
-                }
+            token.startsWith("-") -> {
+                // 未知选项的参数个数不明确，不能猜测并吞掉后续 URL。
+                errors.add("不支持的选项: $token")
             }
         }
         i++
@@ -623,10 +633,10 @@ private fun parseCurlCommand(curl: String): ParsedCurl {
     )
 }
 
-private suspend fun executeCurlRequest(
-    client: OkHttpClient,
+internal suspend fun executeCurlRequest(
+    client: Call.Factory,
     parsed: ParsedCurl,
-): StrResponse = client.newCallStrResponse {
+): DebugHttpPreview = client.newCall(Request.Builder().apply {
     url(parsed.url)
 
     when (parsed.method) {
@@ -666,4 +676,4 @@ private suspend fun executeCurlRequest(
     parsed.headers.forEach { (key, value) ->
         addHeader(key, value)
     }
-}
+}.build()).awaitDebugPreview()

@@ -25,7 +25,7 @@
  * 架构说明：
  * - 数据类 MatchResultData：封装单个匹配结果
  * - 数据类 TestResult：封装完整测试结果
- * - 函数 findMatches：执行匹配逻辑
+ * - 函数 evaluateRegexTest：有界匹配与替换预览逻辑
  * - Composable RegexTestScreen：主界面
  * - Composable StatusCard：状态提示卡片
  * - Composable MatchInfoCard：匹配详情卡片
@@ -34,7 +34,7 @@
  */
 package io.legado.app.ui.debug
 
-import androidx.compose.foundation.background
+import android.content.Context
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -66,23 +66,15 @@ import io.legado.app.ui.widget.components.AppScaffold
 import io.legado.app.utils.sendToClip
 import io.legado.app.utils.toastOnUi
 import java.util.regex.PatternSyntaxException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 
-/**
- * 匹配结果数据类
- * 
- * 封装单个匹配项的信息，用于统一处理正则匹配和普通文本匹配的结果
- * 
- * @property start 匹配起始位置（包含）
- * @property end 匹配结束位置（不包含）
- * @property value 匹配的文本内容
- * @property groups 正则分组列表，普通文本匹配时为空
- */
-private data class MatchResultData(
-    val start: Int,
-    val end: Int,
-    val value: String,
-    val groups: List<String> = emptyList()
-)
+private const val REGEX_PREVIEW_DEBOUNCE_MS = 300L
+
+// Reference identity allows repeated explicit tests of the same immutable input snapshot.
+private class ManualRegexTest(val request: RegexTestRequest)
 
 /**
  * 测试结果数据类
@@ -104,7 +96,8 @@ private data class TestResult(
     val matches: List<MatchResultData> = emptyList(),
     val highlightedText: AnnotatedString? = null,
     val replacedText: String? = null,
-    val matchInfo: String? = null
+    val matchInfo: String? = null,
+    val running: Boolean = false
 )
 
 /**
@@ -129,6 +122,8 @@ fun RegexTestScreen(
     initialIsRegex: Boolean = true
 ) {
     val context = LocalContext.current
+    // A native find() may outlive this screen; the worker must not retain its Activity.
+    val appContext = context.applicationContext
     
     var pattern by remember { mutableStateOf(initialPattern) }         // 正则表达式
     var input by remember { mutableStateOf("") }                       // 待匹配文本
@@ -144,149 +139,50 @@ fun RegexTestScreen(
     // 测试结果状态
     var testResult by remember { mutableStateOf<TestResult?>(null) }
     
-    /**
-     * 执行匹配测试
-     * 
-     * 核心业务逻辑，处理流程：
-     * 1. 验证输入是否为空
-     * 2. 验证正则语法是否正确
-     * 3. 执行匹配并收集结果
-     * 4. 构建高亮文本和替换预览
-     * 5. 生成匹配详情信息
-     * 
-     * @return 测试结果 TestResult
-     */
-    fun performTest(): TestResult {
-        // 检查输入文本是否为空
-        if (input.isEmpty()) {
-            return TestResult(
-                success = false,
-                message = context.getString(R.string.debug_input_hint)
-            )
+    var manualTest by remember { mutableStateOf<ManualRegexTest?>(null) }
+    val request = RegexTestRequest(input, pattern, replacement, useRegex, ignoreCase, multiline, dotAll)
+
+    // Both manual and automatic tests use one immutable snapshot and the same cancellable effect.
+    LaunchedEffect(request, realtimePreview, manualTest) {
+        testResult = null
+        val automatic = realtimePreview
+        val explicit = manualTest
+        val submitted = if (automatic) {
+            request
+        } else {
+            explicit?.request?.takeIf { it == request } ?: return@LaunchedEffect
         }
-        
-        // 检查匹配模式是否为空
-        if (pattern.isEmpty()) {
-            return TestResult(
-                success = false,
-                message = context.getString(R.string.pattern_empty)
+        fun isCurrentSubmission(): Boolean =
+            automatic == realtimePreview && explicit === manualTest && submitted == RegexTestRequest(
+                input, pattern, replacement, useRegex, ignoreCase, multiline, dotAll
             )
-        }
-        
-        // 正则模式下验证语法
-        if (useRegex) {
-            try {
-                // 构建正则选项
-                val regexOptions = mutableSetOf<RegexOption>()
-                if (ignoreCase) regexOptions.add(RegexOption.IGNORE_CASE)
-                if (multiline) regexOptions.add(RegexOption.MULTILINE)
-                if (dotAll) regexOptions.add(RegexOption.DOT_MATCHES_ALL)
-                
-                // 尝试创建正则表达式，验证语法
-                kotlin.text.Regex(pattern, regexOptions)
-            } catch (e: PatternSyntaxException) {
-                return TestResult(
+        if (submitted.pattern.isEmpty() || submitted.input.isEmpty()) return@LaunchedEffect
+        if (automatic) {
+            delay(REGEX_PREVIEW_DEBOUNCE_MS)
+            if (!isCurrentSubmission()) return@LaunchedEffect
+            if (submitted.useRegex && submitted.pattern.length <= MAX_DEBUG_REGEX_PATTERN &&
+                requiresExplicitRegexTest(submitted.pattern)
+            ) {
+                testResult = TestResult(
                     success = false,
-                    message = context.getString(R.string.regex_syntax_error, e.localizedMessage)
+                    message = "检测到嵌套重复量词，已暂停自动预览。请关闭实时预览后点击测试；复杂正则可能长时间占用后台。"
                 )
+                return@LaunchedEffect
             }
         }
-        
-        try {
-            // 执行匹配
-            val matches = findMatches(input, pattern, useRegex, ignoreCase, multiline, dotAll)
-            
-            // 无匹配结果
-            if (matches.isEmpty()) {
-                return TestResult(
-                    success = false,
-                    message = context.getString(R.string.no_match_found),
-                    matchCount = 0
-                )
-            }
-            
-            // 构建高亮显示文本
-            val highlightColor = Color(0x40FFEB3B)  // 半透明黄色背景
-            val highlightedText = buildAnnotatedString {
-                var lastIndex = 0
-                val sortedMatches = matches.sortedBy { it.start }
-                
-                for (match in sortedMatches) {
-                    // 添加匹配前的普通文本
-                    if (match.start > lastIndex) {
-                        append(input.substring(lastIndex, match.start))
-                    }
-                    // 添加高亮的匹配文本
-                    withStyle(style = SpanStyle(background = highlightColor)) {
-                        append(match.value)
-                    }
-                    lastIndex = match.end
-                }
-                
-                // 添加最后的普通文本
-                if (lastIndex < input.length) {
-                    append(input.substring(lastIndex))
-                }
-            }
-            
-            // 计算替换后的文本
-            val replacedText = if (replacement.isNotEmpty()) {
-                if (useRegex) {
-                    // 正则替换 - 转义美元符号以避免 Illegal group reference 错误
-                    val regexOptions = mutableSetOf<RegexOption>()
-                    if (ignoreCase) regexOptions.add(RegexOption.IGNORE_CASE)
-                    if (multiline) regexOptions.add(RegexOption.MULTILINE)
-                    if (dotAll) regexOptions.add(RegexOption.DOT_MATCHES_ALL)
-                    val escapedReplacement = replacement.replace("$", "\\\$")
-                    input.replace(kotlin.text.Regex(pattern, regexOptions), escapedReplacement)
-                } else {
-                    // 普通文本替换
-                    input.replace(pattern, replacement)
-                }
-            } else null
-            
-            // 构建匹配详情信息
-            val infoBuilder = StringBuilder()
-            infoBuilder.append(context.getString(R.string.match_times, matches.size))
-            // 最多显示10个匹配位置
-            matches.take(10).forEachIndexed { index, match ->
-                infoBuilder.append("\n").append(
-                    context.getString(R.string.match_position, index + 1, match.start, match.end)
-                )
-            }
-            // 超过10个时显示省略提示
-            if (matches.size > 10) {
-                infoBuilder.append("\n...").append(
-                    context.getString(R.string.more_matches, matches.size - 10)
-                )
-            }
-            
-            return TestResult(
-                success = true,
-                message = context.getString(R.string.regex_valid_match_success),
-                matchCount = matches.size,
-                matches = matches,
-                highlightedText = highlightedText,
-                replacedText = replacedText,
-                matchInfo = infoBuilder.toString()
-            )
-            
-        } catch (e: Exception) {
-            return TestResult(
-                success = false,
-                message = e.message ?: context.getString(R.string.no_match_found)
-            )
+        testResult = TestResult(
+            success = false,
+            message = "正在等待或执行测试；复杂正则可能耗时较长，关闭页面也无法强制终止原生匹配。",
+            running = true
+        )
+        val result = sharedRegexTestExecutor.execute { checkCancellation ->
+            performRegexTest(appContext, submitted, checkCancellation)
         }
+        currentCoroutineContext().ensureActive()
+        // Input events can precede the recomposition that cancels this effect.
+        if (isCurrentSubmission()) testResult = result
     }
-    
-    // ========== 实时预览逻辑 ==========
-    // 监听所有相关状态变化，自动触发测试
-    LaunchedEffect(pattern, input, replacement, ignoreCase, multiline, dotAll, useRegex, realtimePreview) {
-        if (realtimePreview && pattern.isNotEmpty() && input.isNotEmpty()) {
-            testResult = performTest()
-        }
-    }
-    
+
     // ========== 界面布局 ==========
     AppScaffold(
         topBar = {
@@ -336,7 +232,7 @@ fun RegexTestScreen(
                             Spacer(modifier = Modifier.width(4.dp))
                             Switch(
                                 checked = realtimePreview,
-                                onCheckedChange = { realtimePreview = it },
+                                onCheckedChange = { realtimePreview = it; manualTest = null },
                                 modifier = Modifier.height(24.dp)
                             )
                         }
@@ -347,7 +243,7 @@ fun RegexTestScreen(
                     // 正则表达式输入框
                     OutlinedTextField(
                         value = pattern,
-                        onValueChange = { pattern = it },
+                        onValueChange = { pattern = it; manualTest = null },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 60.dp),
@@ -365,7 +261,7 @@ fun RegexTestScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(
                                 checked = useRegex,
-                                onCheckedChange = { useRegex = it }
+                                onCheckedChange = { useRegex = it; manualTest = null }
                             )
                             Text(
                                 text = stringResource(R.string.use_regex),
@@ -387,7 +283,7 @@ fun RegexTestScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(
                                     checked = ignoreCase,
-                                    onCheckedChange = { ignoreCase = it }
+                                    onCheckedChange = { ignoreCase = it; manualTest = null }
                                 )
                                 Text(
                                     text = stringResource(R.string.debug_regex_ignore_case),
@@ -399,7 +295,7 @@ fun RegexTestScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(
                                     checked = multiline,
-                                    onCheckedChange = { multiline = it }
+                                    onCheckedChange = { multiline = it; manualTest = null }
                                 )
                                 Text(
                                     text = stringResource(R.string.debug_regex_multiline),
@@ -411,7 +307,7 @@ fun RegexTestScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(
                                     checked = dotAll,
-                                    onCheckedChange = { dotAll = it }
+                                    onCheckedChange = { dotAll = it; manualTest = null }
                                 )
                                 Text(
                                     text = stringResource(R.string.debug_regex_dot_all),
@@ -443,7 +339,7 @@ fun RegexTestScreen(
                     
                     OutlinedTextField(
                         value = replacement,
-                        onValueChange = { replacement = it },
+                        onValueChange = { replacement = it; manualTest = null },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 60.dp),
@@ -472,7 +368,7 @@ fun RegexTestScreen(
                     
                     OutlinedTextField(
                         value = input,
-                        onValueChange = { input = it },
+                        onValueChange = { input = it; manualTest = null },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 100.dp),
@@ -498,7 +394,7 @@ fun RegexTestScreen(
                                 context.toastOnUi(R.string.input_is_empty)
                                 return@Button
                             }
-                            testResult = performTest()
+                            manualTest = ManualRegexTest(request)
                         },
                         modifier = Modifier.weight(1f)
                     ) {
@@ -512,6 +408,7 @@ fun RegexTestScreen(
                             input = ""
                             replacement = ""
                             testResult = null
+                            manualTest = null
                         },
                         modifier = Modifier.weight(1f)
                     ) {
@@ -528,7 +425,8 @@ fun RegexTestScreen(
                 StatusCard(
                     success = result.success,
                     message = result.message,
-                    matchCount = result.matchCount
+                    matchCount = result.matchCount,
+                    running = result.running
                 )
                 
                 // 匹配详情卡片（仅成功时显示）
@@ -558,59 +456,65 @@ fun RegexTestScreen(
     }
 }
 
-/**
- * 查找所有匹配项
- * 
- * 根据匹配模式（正则或普通文本）查找输入文本中的所有匹配项
- * 
- * @param input 输入文本
- * @param pattern 匹配模式
- * @param useRegex 是否使用正则模式
- * @param ignoreCase 忽略大小写（仅正则模式有效）
- * @param multiline 多行模式（仅正则模式有效）
- * @param dotAll 点匹配换行（仅正则模式有效）
- * @return 匹配结果列表
- */
-private fun findMatches(
-    input: String,
-    pattern: String,
-    useRegex: Boolean,
-    ignoreCase: Boolean,
-    multiline: Boolean,
-    dotAll: Boolean
-): List<MatchResultData> {
-    val results = mutableListOf<MatchResultData>()
-    
-    if (useRegex) {
-        // 正则模式：使用 Kotlin Regex API
-        val regexOptions = mutableSetOf<RegexOption>()
-        if (ignoreCase) regexOptions.add(RegexOption.IGNORE_CASE)
-        if (multiline) regexOptions.add(RegexOption.MULTILINE)
-        if (dotAll) regexOptions.add(RegexOption.DOT_MATCHES_ALL)
-        
-        val regex = kotlin.text.Regex(pattern, regexOptions)
-        regex.findAll(input).forEach { matchResult ->
-            results.add(
-                MatchResultData(
-                    start = matchResult.range.first,
-                    end = matchResult.range.last + 1,
-                    value = matchResult.value,
-                    groups = matchResult.groupValues.drop(1)  // 第一个元素是完整匹配，跳过
-                )
-            )
-        }
-    } else {
-        // 普通文本模式：使用 String.indexOf 循环查找
-        var startIndex = 0
-        while (true) {
-            val index = input.indexOf(pattern, startIndex)
-            if (index == -1) break
-            results.add(MatchResultData(index, index + pattern.length, pattern))
-            startIndex = index + pattern.length
-        }
+/** Builds all bounded display data on the executor's worker, never on the UI thread. */
+private fun performRegexTest(
+    context: Context,
+    request: RegexTestRequest,
+    checkCancellation: () -> Unit
+): TestResult {
+    if (request.input.isEmpty()) {
+        return TestResult(false, context.getString(R.string.debug_input_hint))
     }
-    
-    return results
+    if (request.pattern.isEmpty()) {
+        return TestResult(false, context.getString(R.string.pattern_empty))
+    }
+    try {
+        val evaluation = evaluateRegexTest(request, checkCancellation)
+        val matches = evaluation.matches
+        if (matches.isEmpty()) {
+            return TestResult(false, context.getString(R.string.no_match_found))
+        }
+        val highlightColor = Color(0x40FFEB3B)
+        val highlightedText = buildAnnotatedString {
+            var lastIndex = 0
+            // Matcher.find and literal indexOf already return ordered, non-overlapping positions.
+            for (match in matches) {
+                checkCancellation()
+                append(request.input.substring(lastIndex, match.start))
+                withStyle(SpanStyle(background = highlightColor)) { append(match.value) }
+                lastIndex = match.end
+            }
+            append(request.input.substring(lastIndex))
+        }
+        val matchInfo = buildString {
+            append(context.getString(R.string.match_times, matches.size))
+            matches.take(10).forEachIndexed { index, match ->
+                checkCancellation()
+                append("\n").append(
+                    context.getString(R.string.match_position, index + 1, match.start, match.end)
+                )
+            }
+            if (matches.size > 10) {
+                append("\n...").append(context.getString(R.string.more_matches, matches.size - 10))
+            }
+        }
+        checkCancellation()
+        return TestResult(
+            success = true,
+            message = context.getString(R.string.regex_valid_match_success),
+            matchCount = matches.size,
+            matches = matches,
+            highlightedText = highlightedText,
+            replacedText = evaluation.replacedText,
+            matchInfo = matchInfo
+        )
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: PatternSyntaxException) {
+        return TestResult(false, context.getString(R.string.regex_syntax_error, error.localizedMessage))
+    } catch (error: IllegalArgumentException) {
+        return TestResult(false, error.message ?: context.getString(R.string.no_match_found))
+    }
 }
 
 /**
@@ -627,15 +531,22 @@ private fun findMatches(
 private fun StatusCard(
     success: Boolean,
     message: String,
-    matchCount: Int
+    matchCount: Int,
+    running: Boolean = false
 ) {
     // 根据状态选择颜色和图标
-    val backgroundColor = if (success) {
+    val backgroundColor = if (running) {
+        MaterialTheme.colorScheme.surfaceVariant
+    } else if (success) {
         Color(0xFF4CAF50).copy(alpha = 0.15f)  // 绿色背景
     } else {
         Color(0xFFF44336).copy(alpha = 0.15f)  // 红色背景
     }
-    val iconColor = if (success) Color(0xFF4CAF50) else Color(0xFFF44336)
+    val iconColor = when {
+        running -> MaterialTheme.colorScheme.primary
+        success -> Color(0xFF4CAF50)
+        else -> Color(0xFFF44336)
+    }
     val icon: ImageVector = if (success) Icons.Default.Check else Icons.Default.Error
     
     Surface(
@@ -649,11 +560,18 @@ private fun StatusCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             // 状态图标
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconColor
-            )
+            if (running) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(24.dp),
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconColor
+                )
+            }
             Spacer(modifier = Modifier.width(12.dp))
             // 状态消息
             Column(modifier = Modifier.weight(1f)) {

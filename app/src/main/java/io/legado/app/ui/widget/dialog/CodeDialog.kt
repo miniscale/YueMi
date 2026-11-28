@@ -46,8 +46,7 @@ class CodeDialog() : BaseContentEditDialog() {
         arguments?.getString("code")?.let {
             val code: String? = IntentData.get(it)
             if (code != null) {
-                binding.contentView.setText(code)
-                originalContent = null
+                setEditorContent(code)
             }
         }
     }
@@ -64,8 +63,7 @@ class CodeDialog() : BaseContentEditDialog() {
         arguments?.getString("code")?.let {
             val code: String? = IntentData.get(it)
             if (code != null) {
-                binding.contentView.setText(code)
-                originalContent = null
+                setEditorContent(code)
             }
         }
     }

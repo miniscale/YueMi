@@ -37,6 +37,8 @@ import io.legado.app.ui.widget.components.AppPageTopBar
 import io.legado.app.ui.widget.components.AppScaffold
 import io.legado.app.utils.sendToClip
 import io.legado.app.utils.toastOnUi
+import java.text.ParseException
+import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -56,6 +58,21 @@ private val formats = listOf(
     "yyyyMMddHHmmss",
     "yyyyMMdd"
 )
+
+/** 严格校验日期值并要求消费全部输入，避免日期滚动与尾随内容被静默接受。 */
+internal fun parseDebugDate(value: String, pattern: String): Long {
+    val text = value.trim()
+    val format = SimpleDateFormat(pattern, Locale.getDefault()).apply {
+        timeZone = TimeZone.getDefault()
+        isLenient = false
+    }
+    val position = ParsePosition(0)
+    val date = format.parse(text, position)
+    if (date == null || position.index != text.length) {
+        throw ParseException("日期与所选格式不符: $pattern", position.errorIndex.takeIf { it >= 0 } ?: position.index)
+    }
+    return date.time
+}
 
 /**
  * 时间戳转换界面
@@ -272,15 +289,9 @@ fun TimestampConvertScreen(
                             }
                             
                             try {
-                                // 使用选中的格式解析日期
-                                val format = SimpleDateFormat(formats[currentFormatIndex], Locale.getDefault())
-                                format.timeZone = TimeZone.getDefault()
-                                val date = format.parse(dateStr.trim())
-                                date?.let {
-                                    val ts = it.time
-                                    timestamp = ts.toString()
-                                    result = formatTimestamp(ts)
-                                }
+                                val ts = parseDebugDate(dateStr, formats[currentFormatIndex])
+                                timestamp = ts.toString()
+                                result = formatTimestamp(ts)
                             } catch (e: Exception) {
                                 result = "错误: ${e.message}"
                             }

@@ -53,7 +53,6 @@ class SourceJsonEditDialog(
         } catch (e: Exception) {
             sourceJson
         }
-        binding.contentView.setText(formattedJson)
-        originalContent = null
+        setEditorContent(formattedJson)
     }
 }

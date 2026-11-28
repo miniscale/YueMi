@@ -5,7 +5,9 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import io.legado.app.R
 import io.legado.app.base.VMBaseFragment
 import io.legado.app.constant.AppLog
@@ -20,12 +22,11 @@ import io.legado.app.utils.applyNavigationBarPadding
 import io.legado.app.utils.setEdgeEffectColor
 import io.legado.app.utils.showDialogFragment
 import io.legado.app.utils.viewbindingdelegate.viewBinding
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Dispatchers.IO
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 
 class BookmarkFragment : VMBaseFragment<TocViewModel>(R.layout.fragment_bookmark),
@@ -36,18 +37,21 @@ class BookmarkFragment : VMBaseFragment<TocViewModel>(R.layout.fragment_bookmark
     private val mLayoutManager by lazy { UpLinearLayoutManager(requireContext()) }
     private val adapter by lazy { BookmarkAdapter(requireContext(), this) }
     private var durChapterIndex = 0
+    private var searchJob: Job? = null
     private val viewScope get() = viewLifecycleOwner.lifecycleScope
 
     override fun onFragmentCreated(view: View, savedInstanceState: Bundle?) {
         viewModel.bookMarkCallBack = this
         initRecyclerView()
-        viewModel.bookData.observe(this) {
+        viewModel.bookData.observe(viewLifecycleOwner) {
             durChapterIndex = it.durChapterIndex
             upBookmark(null)
         }
     }
 
     private fun initRecyclerView() {
+        binding.recyclerView.setFastScrollEnabled(true)
+        binding.recyclerView.isVerticalScrollBarEnabled = false
         binding.recyclerView.setEdgeEffectColor(primaryColor)
         binding.recyclerView.layoutManager = mLayoutManager
         binding.recyclerView.addItemDecoration(VerticalDivider(requireContext()))
@@ -56,40 +60,37 @@ class BookmarkFragment : VMBaseFragment<TocViewModel>(R.layout.fragment_bookmark
     }
 
     override fun upBookmark(searchKey: String?) {
+        searchJob?.cancel()
         val book = viewModel.bookData.value ?: return
-        viewScope.launch {
-            when {
-                searchKey.isNullOrBlank() -> appDb.bookmarkDao.flowByBook(book.name, book.author)
-                else -> {
-                    val hasChapter = viewModel.searchChapterName
-                    val hasBookText = viewModel.searchBookText
-                    val hasContent = viewModel.searchContent
-                    when {
-                        hasChapter && hasBookText && hasContent -> appDb.bookmarkDao.flowSearch(book.name, book.author, searchKey)
-                        hasChapter -> appDb.bookmarkDao.flowSearchChapter(book.name, book.author, searchKey)
-                        hasBookText -> appDb.bookmarkDao.flowSearchBookText(book.name, book.author, searchKey)
-                        hasContent -> appDb.bookmarkDao.flowSearchContent(book.name, book.author, searchKey)
-                        else -> appDb.bookmarkDao.flowByBook(book.name, book.author)
-                    }
+        val flow = if (searchKey.isNullOrBlank()) {
+            appDb.bookmarkDao.flowByBook(book.name, book.author)
+        } else {
+            appDb.bookmarkDao.flowSearch(
+                book.name, book.author, searchKey,
+                viewModel.searchChapterName, viewModel.searchBookText, viewModel.searchContent
+            )
+        }
+        searchJob = viewScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                flow.catch {
+                    AppLog.put("目录界面获取书签数据失败\n${it.localizedMessage}", it)
+                }.flowOn(IO).collect { bookmarks ->
+                    adapter.setItems(bookmarks)
+                    val nextChapter = bookmarks.indexOfFirst { it.chapterIndex >= durChapterIndex }
+                    val scrollPos = if (nextChapter < 0) bookmarks.lastIndex.coerceAtLeast(0)
+                        else (nextChapter - 1).coerceAtLeast(0)
+                    mLayoutManager.scrollToPositionWithOffset(scrollPos, 0)
                 }
-            }.catch {
-                AppLog.put("目录界面获取书签数据失败\n${it.localizedMessage}", it)
-            }.flowOn(IO).collect {
-                adapter.setItems(it)
-                var scrollPos = 0
-                withContext(Dispatchers.Default) {
-                    adapter.getItems().forEachIndexed { index, bookmark ->
-                        if (bookmark.chapterIndex >= durChapterIndex) {
-                            return@withContext
-                        }
-                        scrollPos = index
-                    }
-                }
-                mLayoutManager.scrollToPositionWithOffset(scrollPos, 0)
             }
         }
     }
 
+    override fun onDestroyView() {
+        searchJob?.cancel()
+        searchJob = null
+        if (viewModel.bookMarkCallBack === this) viewModel.bookMarkCallBack = null
+        super.onDestroyView()
+    }
 
     override fun onClick(bookmark: Bookmark) {
         activity?.run {

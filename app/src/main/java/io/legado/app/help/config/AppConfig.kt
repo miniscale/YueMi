@@ -1342,10 +1342,32 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
             appCtx.putPrefBoolean("nativeReviewCardEnabled", value)
         }
 
+    const val NATIVE_REVIEW_CARD_TEXT_SIZE_DEFAULT = 16
+    const val NATIVE_REVIEW_CARD_TEXT_SIZE_MIN = 10
+    const val NATIVE_REVIEW_CARD_TEXT_SIZE_MAX = 40
+
+    /** 原生评论卡片的独立字号，单位 sp，不随正文阅读字号变化。 */
+    var nativeReviewCardTextSize: Int
+        get() = appCtx.getPrefInt("nativeReviewCardTextSize", NATIVE_REVIEW_CARD_TEXT_SIZE_DEFAULT)
+            .coerceIn(NATIVE_REVIEW_CARD_TEXT_SIZE_MIN, NATIVE_REVIEW_CARD_TEXT_SIZE_MAX)
+        set(value) {
+            appCtx.putPrefInt(
+                "nativeReviewCardTextSize",
+                value.coerceIn(NATIVE_REVIEW_CARD_TEXT_SIZE_MIN, NATIVE_REVIEW_CARD_TEXT_SIZE_MAX),
+            )
+        }
+
     var forceSoftwareParagraphBubble: Boolean
         get() = appCtx.getPrefBoolean(PreferKey.forceSoftwareParagraphBubble, false)
         set(value) {
             appCtx.putPrefBoolean(PreferKey.forceSoftwareParagraphBubble, value)
+        }
+
+    /** 仅在正文编辑器中隐藏所有图片标签；沿用旧偏好键，保留升级前的开关状态。 */
+    var contentEditHideImages: Boolean
+        get() = appCtx.getPrefBoolean("contentEditHideDpImages", false)
+        set(value) {
+            appCtx.putPrefBoolean("contentEditHideDpImages", value)
         }
 
     /**

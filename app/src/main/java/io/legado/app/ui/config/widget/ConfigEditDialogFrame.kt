@@ -5,9 +5,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BasicAlertDialog
@@ -24,6 +29,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import io.legado.app.R
@@ -34,7 +40,7 @@ import io.legado.app.ui.widget.components.VerticalScrollbar
 /**
  * 配置编辑弹窗的统一外框：标题 + 内容（超高才滚动）+ 取消/保存。
  *
- * 弹窗高度按内容收缩，最多到屏幕 85%；内容区挂滚动块。
+ * 弹窗高度按内容收缩，最多到屏幕 85%，并避让软键盘与系统栏；内容区挂滚动块。
  * 旧版用 `alert { customView { ScrollView } }`，长表单（顶栏 12 项、底栏 5 项 +
  * 10 个图标行）既没有滚动块，也没有显式的高度上限，在矮屏上会被对话框裁切。
  *
@@ -43,6 +49,7 @@ import io.legado.app.ui.widget.components.VerticalScrollbar
  * @param onConfirm 保存回调
  * @param modifier Modifier
  * @param confirmEnabled 保存按钮是否可点（如名称非空）
+ * @param usePlatformDefaultWidth 是否采用平台默认的弹窗宽度，保留屏幕两侧留白
  * @param content 表单内容
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -53,6 +60,7 @@ fun ConfigEditDialogFrame(
     onConfirm: () -> Unit,
     modifier: Modifier = Modifier,
     confirmEnabled: Boolean = true,
+    usePlatformDefaultWidth: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // 弹窗总高必须能被屏幕装下：标题 + 表单 + 按钮加起来可能超过屏幕（矮屏 / 放大字号），
@@ -60,8 +68,20 @@ fun ConfigEditDialogFrame(
     val maxDialogHeight = (LocalConfiguration.current.screenHeightDp * 0.85f).dp
     BasicAlertDialog(
         onDismissRequest = onDismissRequest,
-        // 弹层是独立窗口，页面那层灰阶罩不到，这里再贴一次
-        modifier = modifier.eInkGrayscale(),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = usePlatformDefaultWidth,
+            decorFitsSystemWindows = false,
+        ),
+        // 独立窗口必须自己避让键盘，否则系统默认平移仍可能遮住底部按钮。
+        // safeDrawing 同时包含系统栏和 IME，并按实际窗口边界扣除已避让的部分。
+        modifier = modifier
+            .windowInsetsPadding(
+                // 平台宽度已从侧边留白，避免窄窗口重复扣除横向系统边距。
+                if (usePlatformDefaultWidth) WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)
+                else WindowInsets.safeDrawing,
+            )
+            // 弹层是独立窗口，页面那层灰阶罩不到，这里再贴一次
+            .eInkGrayscale(),
     ) {
         Surface(
             shape = MaterialTheme.shapes.large,
@@ -131,10 +151,18 @@ fun ConfigEditDialogFrame(
                 },
             ) { measurables, constraints ->
                 val fixedConstraints = constraints.copy(minHeight = 0)
-                val titlePlaceable = measurables[0].measure(fixedConstraints)
                 val buttonPlaceable = measurables[2].measure(fixedConstraints)
+                val titlePlaceable = measurables[0].measure(
+                    fixedConstraints.copy(maxHeight = Constraints.Infinity),
+                )
+                // 横屏大字加键盘可能连标题和操作行都放不下；省去标题，不能裁掉操作按钮。
+                val titleHeight = if (titlePlaceable.height + buttonPlaceable.height <= constraints.maxHeight) {
+                    titlePlaceable.height
+                } else {
+                    0
+                }
                 val contentMaxHeight = (
-                    constraints.maxHeight - titlePlaceable.height - buttonPlaceable.height
+                    constraints.maxHeight - titleHeight - buttonPlaceable.height
                     ).coerceAtLeast(0)
                 val contentPlaceable = measurables[1].measure(
                     Constraints(
@@ -144,17 +172,16 @@ fun ConfigEditDialogFrame(
                         maxHeight = contentMaxHeight,
                     ),
                 )
-                val height =
-                    titlePlaceable.height + contentPlaceable.height + buttonPlaceable.height
+                val height = titleHeight + contentPlaceable.height + buttonPlaceable.height
                 val width = if (constraints.hasBoundedWidth) {
                     constraints.maxWidth
                 } else {
                     maxOf(titlePlaceable.width, contentPlaceable.width, buttonPlaceable.width)
                 }
                 layout(width, height) {
-                    titlePlaceable.place(0, 0)
-                    contentPlaceable.place(0, titlePlaceable.height)
-                    buttonPlaceable.place(0, titlePlaceable.height + contentPlaceable.height)
+                    if (titleHeight > 0) titlePlaceable.place(0, 0)
+                    contentPlaceable.place(0, titleHeight)
+                    buttonPlaceable.place(0, titleHeight + contentPlaceable.height)
                 }
             }
         }

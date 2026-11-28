@@ -13,6 +13,7 @@ import io.legado.app.help.ConcurrentRateLimiter.Companion.updateConcurrentRate
 import io.legado.app.help.JsExtensions
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.crypto.SymmetricCryptoAndroid
+import io.legado.app.help.http.ScriptCookieStore
 import io.legado.app.help.http.CookieStore
 import io.legado.app.help.source.clearExploreKindsCache
 import io.legado.app.help.http.TaskCookieStore
@@ -370,7 +371,7 @@ interface BaseSource : JsExtensions {
             val taskScope = getKey().takeIf {
                 it.startsWith("${AutoTask.SOURCE_KEY}:") && enabledCookieJar == true
             }
-            bindings["cookie"] = taskScope?.let { TaskCookieStore(it) } ?: CookieStore
+            bindings["cookie"] = taskScope?.let { TaskCookieStore(it) } ?: ScriptCookieStore
             bindings["cache"] = CacheManager
             bindings.apply(bindingsConfig)
         }

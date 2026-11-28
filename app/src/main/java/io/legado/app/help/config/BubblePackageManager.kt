@@ -2,7 +2,10 @@ package io.legado.app.help.config
 
 import androidx.annotation.Keep
 import io.legado.app.R
+import io.legado.app.constant.EventBus
 import io.legado.app.constant.PreferKey
+import io.legado.app.model.ImageProvider
+import io.legado.app.model.NativeReviewCardTemplate
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.GSON
 import io.legado.app.utils.externalFiles
@@ -10,6 +13,7 @@ import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.getFile
 import io.legado.app.utils.getPrefString
 import io.legado.app.utils.normalizeFileName
+import io.legado.app.utils.postEvent
 import io.legado.app.utils.putPrefString
 import io.legado.app.utils.compress.ZipUtils
 import splitties.init.appCtx
@@ -18,12 +22,12 @@ import java.io.File
 /**
  * 段评气泡包管理器。
  *
- * 管理段评气泡的 SVG 模板、缩放比例和日夜间配色。
+ * 管理段评气泡的 SVG 模板、缩放比例、日夜间配色及原生评论卡片模板。
  * 配置以文件系统目录形式存储，每个包包含 bubble.json 配置文件。
  * 内置气泡包为只读，用户可创建自定义包或导入导出 zip。
  *
- * 气泡渲染由 [ParagraphBubbleRenderer] 负责，通过 SVG 模板
- * 替换 ${color} 和 ${num} 占位符生成位图。
+ * 气泡渲染由 [io.legado.app.model.ParagraphBubbleRenderer] 负责；原生评论模板
+ * 由 [NativeReviewCardTemplate] 解析，缺省时兼容旧包并沿用内置排版。
  */
 object BubblePackageManager {
 
@@ -67,6 +71,8 @@ object BubblePackageManager {
      * @property nightNormalColor 夜间常规色
      * @property nightEmphasisColor 夜间强调色
      * @property updatedAt 最后更新时间戳
+     * @property nativeReviewTemplate 原生评论 JSON 模板，空值使用内置模板
+     * @property audioBadgeSvgTemplate 音频角标 SVG 模板，空值使用内置模板
      */
     @Keep
     data class Config(
@@ -78,7 +84,9 @@ object BubblePackageManager {
         var dayEmphasisColor: String? = null,
         var nightNormalColor: String? = null,
         var nightEmphasisColor: String? = null,
-        var updatedAt: Long = System.currentTimeMillis()
+        var updatedAt: Long = System.currentTimeMillis(),
+        var nativeReviewTemplate: String? = null,
+        var audioBadgeSvgTemplate: String? = null
     )
 
     /** 配置条目：包含配置数据和来源信息 */
@@ -103,7 +111,8 @@ object BubblePackageManager {
             dayEmphasisColor = DEFAULT_EMPHASIS_COLOR,
             nightNormalColor = DEFAULT_NORMAL_COLOR,
             nightEmphasisColor = DEFAULT_EMPHASIS_COLOR,
-            updatedAt = 0L
+            updatedAt = 0L,
+            nativeReviewTemplate = NativeReviewCardTemplate.defaultJson()
         )
     }
 
@@ -132,10 +141,11 @@ object BubblePackageManager {
             ?: BUILTIN_DIR_NAME
     }
 
-    /** 应用指定气泡包：设置激活 key 并清除缓存 */
+    /** 应用指定气泡包：持久化激活 key、失效缓存后通知阅读页。 */
     fun apply(entry: Entry) {
         appCtx.putPrefString(PreferKey.paragraphBubblePackage, entry.dirName)
         invalidateCurrentEntry()
+        notifyReaderConfigChanged()
     }
 
     /**
@@ -161,8 +171,15 @@ object BubblePackageManager {
         cachedDirName = null
     }
 
-    /** 新增或更新配置。若为已有本地包则更新，否则创建新目录 */
+    private fun notifyReaderConfigChanged() {
+        // 包配置已落盘，阅读页刷新不能依赖管理 Activity 是否仍在收集事件。
+        ImageProvider.clear()
+        postEvent(EventBus.UP_CONFIG, arrayListOf(5))
+    }
+
+    /** 新增或更新配置。若为已有本地包则更新，否则创建新目录；仅更新活动包时通知阅读页。 */
     fun addOrUpdate(config: Config, oldEntry: Entry? = null): Entry {
+        requireValidNativeReviewTemplate(config)
         val normalized = normalizeConfig(config)
         val editableOldEntry = oldEntry?.takeIf {
             it.dirName.isNotBlank() && it.dirName != BUILTIN_DIR_NAME && it.source != Source.BUILTIN
@@ -180,6 +197,9 @@ object BubblePackageManager {
         )
         File(dir, packageFileName).writeText(GSON.toJson(next))
         invalidateCurrentEntry()
+        if (editableOldEntry?.dirName == activeDirName()) {
+            notifyReaderConfigChanged()
+        }
         return Entry(next, Source.LOCAL, dirName, dir)
     }
 
@@ -187,10 +207,14 @@ object BubblePackageManager {
     fun deleteLocal(entry: Entry) {
         if (entry.source == Source.BUILTIN || entry.dirName == BUILTIN_DIR_NAME) return
         FileUtils.delete(entry.localDir ?: localDir(entry.dirName), deleteRootDir = true)
-        if (activeDirName() == entry.dirName) {
+        val wasActive = activeDirName() == entry.dirName
+        if (wasActive) {
             appCtx.putPrefString(PreferKey.paragraphBubblePackage, BUILTIN_DIR_NAME)
         }
         invalidateCurrentEntry()
+        if (wasActive) {
+            notifyReaderConfigChanged()
+        }
     }
 
     /** 将气泡包导出为 zip 文件，返回生成的临时 zip 文件 */
@@ -250,6 +274,7 @@ object BubblePackageManager {
                 runCatching {
                     val config = normalizeConfig(
                         GSON.fromJsonObject<Config>(packageFile.readText()).getOrThrow()
+                            .also(::requireValidNativeReviewTemplate)
                     )
                     val dirName = uniqueDirName(
                         config.dirName.ifBlank { config.name.normalizeFileName() }
@@ -292,12 +317,19 @@ object BubblePackageManager {
         return config.copy(
             name = config.name.trim().ifBlank { appCtx.getString(R.string.bubble_default_name) },
             svgTemplate = config.svgTemplate.ifBlank { defaultSvgTemplate() },
+            audioBadgeSvgTemplate = config.audioBadgeSvgTemplate?.takeIf { it.isNotBlank() },
             sizeScale = size.coerceIn(MIN_SIZE_SCALE, MAX_SIZE_SCALE),
             dayNormalColor = normalizeColor(config.dayNormalColor, DEFAULT_NORMAL_COLOR),
             dayEmphasisColor = normalizeColor(config.dayEmphasisColor, DEFAULT_EMPHASIS_COLOR),
             nightNormalColor = normalizeColor(config.nightNormalColor, DEFAULT_NORMAL_COLOR),
             nightEmphasisColor = normalizeColor(config.nightEmphasisColor, DEFAULT_EMPHASIS_COLOR)
         )
+    }
+
+    private fun requireValidNativeReviewTemplate(config: Config) {
+        require(NativeReviewCardTemplate.parse(config.nativeReviewTemplate) != null) {
+            appCtx.getString(R.string.native_review_template_invalid)
+        }
     }
 
     private fun normalizeColor(value: String?, fallback: String): String {

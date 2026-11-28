@@ -4,17 +4,17 @@ import android.app.Application
 import androidx.core.graphics.toColorInt
 import io.legado.app.R
 import io.legado.app.base.BaseViewModel
-import io.legado.app.constant.EventBus
+import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.BubblePackageManager
 import io.legado.app.help.http.newCallResponseBody
 import io.legado.app.help.http.okHttpClient
-import io.legado.app.model.ImageProvider
+import io.legado.app.model.NativeReviewCardTemplate
+import io.legado.app.model.ParagraphBubbleTemplate
 import io.legado.app.utils.ACache
 import io.legado.app.utils.GSON
 import io.legado.app.utils.SvgUtils
 import io.legado.app.utils.externalFiles
 import io.legado.app.utils.getFile
-import io.legado.app.utils.postEvent
 import io.legado.app.utils.splitNotBlank
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,11 +52,39 @@ class BubbleManageViewModel @JvmOverloads constructor(
     private val _nativeReviewCardEnabled = MutableStateFlow(nativeReviewCardSettings.enabled)
     val nativeReviewCardEnabled: StateFlow<Boolean> = _nativeReviewCardEnabled.asStateFlow()
 
+    private val _nativeReviewCardTextSize = MutableStateFlow(
+        nativeReviewCardSettings.textSize.coerceIn(
+            AppConfig.NATIVE_REVIEW_CARD_TEXT_SIZE_MIN,
+            AppConfig.NATIVE_REVIEW_CARD_TEXT_SIZE_MAX,
+        ),
+    )
+    val nativeReviewCardTextSize: StateFlow<Int> = _nativeReviewCardTextSize.asStateFlow()
+
+    private val _showNativeReviewCardTextSizeDialog = MutableStateFlow(false)
+    val showNativeReviewCardTextSizeDialog: StateFlow<Boolean> =
+        _showNativeReviewCardTextSizeDialog.asStateFlow()
+
+    fun setNativeReviewCardTextSizeDialogVisible(visible: Boolean) {
+        _showNativeReviewCardTextSizeDialog.value = visible
+    }
+
     /** 配置已持久化，跨页面刷新由 Activity 消费事件后转发。 */
     fun setNativeReviewCardEnabled(enabled: Boolean) {
         if (enabled == _nativeReviewCardEnabled.value) return
         nativeReviewCardSettings.enabled = enabled
         _nativeReviewCardEnabled.value = enabled
+        _events.trySend(BubbleEvent.ReaderConfigChanged)
+    }
+
+    /** 字号使用独立配置；与卡片开关沿用同一阅读页重排事件。 */
+    fun setNativeReviewCardTextSize(textSize: Int) {
+        val size = textSize.coerceIn(
+            AppConfig.NATIVE_REVIEW_CARD_TEXT_SIZE_MIN,
+            AppConfig.NATIVE_REVIEW_CARD_TEXT_SIZE_MAX,
+        )
+        if (size == _nativeReviewCardTextSize.value) return
+        nativeReviewCardSettings.textSize = size
+        _nativeReviewCardTextSize.value = size
         _events.trySend(BubbleEvent.ReaderConfigChanged)
     }
 
@@ -117,10 +145,7 @@ class BubbleManageViewModel @JvmOverloads constructor(
                     config.copy(name = name, dirName = oldEntry?.dirName.orEmpty()),
                     oldEntry,
                 )
-            }.onSuccess { entry ->
-                if (oldEntry?.dirName == BubblePackageManager.activeDirName()) {
-                    notifyBubbleChanged()
-                }
+            }.onSuccess {
                 _draft.value = null
                 editingEntry = null
                 reload()
@@ -137,7 +162,6 @@ class BubbleManageViewModel @JvmOverloads constructor(
         }
         execute {
             BubblePackageManager.apply(entry)
-            notifyBubbleChanged()
             reload()
             _events.trySend(BubbleEvent.Toast(R.string.success))
         }
@@ -150,7 +174,6 @@ class BubbleManageViewModel @JvmOverloads constructor(
         if (removable.isEmpty()) return
         execute {
             removable.forEach { BubblePackageManager.deleteLocal(it) }
-            notifyBubbleChanged()
             reload()
         }
     }
@@ -232,20 +255,22 @@ class BubbleManageViewModel @JvmOverloads constructor(
         _activeDirName.value = BubblePackageManager.activeDirName()
     }
 
-    private fun notifyBubbleChanged() {
-        ImageProvider.clear()
-        postEvent(EventBus.UP_CONFIG, arrayListOf(5))
-    }
-
     private fun requireValidSvg(config: BubblePackageManager.Config) {
+        require(NativeReviewCardTemplate.parse(config.nativeReviewTemplate) != null) {
+            appCtx.getString(R.string.native_review_template_invalid)
+        }
         val color = config.dayNormalColor?.takeIf { it.isNotBlank() }
             ?: BubblePackageManager.DEFAULT_NORMAL_COLOR
         color.toColorInt()
-        val svg = config.svgTemplate
-            .replace("\${color}", color)
-            .replace("\${num}", "1")
-        require(SvgUtils.createBitmap(ByteArrayInputStream(svg.toByteArray()), 128, 128) != null) {
-            appCtx.getString(R.string.error_decode_bitmap)
+        // 与阅读页共用替换及角标逻辑，确保旧模板和带角标模板都能保存。
+        for (badge in listOf("", "♪")) {
+            val svg = ParagraphBubbleTemplate.render(
+                config.svgTemplate, "12", color, badge,
+                audioBadgeSvgTemplate = config.audioBadgeSvgTemplate,
+            )
+            val bitmap = SvgUtils.createBitmap(ByteArrayInputStream(svg.toByteArray()), 128, 128)
+            requireNotNull(bitmap) { appCtx.getString(R.string.error_decode_bitmap) }
+            bitmap.recycle()
         }
     }
 

@@ -42,6 +42,16 @@ class NativeReviewCardHtmlTest {
     }
 
     @Test
+    fun `native carriers including damaged metadata are protected before HTML parsing`() {
+        for (raw in listOf(source().replace("data:image/svg+xml;base64,PHN2Zy8+", "native://review"),
+            "native://review,{\"nativeCard\":\"broken\"}")) {
+            val protected = NativeReviewCardHtml.protect("<b>甲<img src=\"$raw\"/>乙</b>")
+            assertEquals(raw, protected.sources.values.single())
+            assertTrue(protected.html.startsWith("<b>甲<br>"))
+        }
+    }
+
+    @Test
     fun `ordinary SVG and text images stay untouched`() {
         val plain = "<b>正文</b><img src=\"data:image/svg+xml;base64,PHN2Zy8+\"/>"
         val result = NativeReviewCardHtml.protect(plain)

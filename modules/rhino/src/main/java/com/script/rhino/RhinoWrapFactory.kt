@@ -56,6 +56,7 @@ object RhinoWrapFactory : WrapFactory() {
         javaObject: Any,
         staticType: TypeInfo?
     ): Scriptable? {
+        ScriptPermissionAccess.inheritCallOwner(javaObject)
         if (!RhinoClassShutter.visibleToScripts(javaObject)) {
             return null
         }

@@ -23,6 +23,8 @@ import io.legado.app.help.book.ContentProcessor
 import io.legado.app.help.book.getExportFileName
 import io.legado.app.help.book.isLocalModified
 import io.legado.app.help.config.AppConfig
+import io.legado.app.model.ImageProvider
+import io.legado.app.model.NativeReviewCard
 import io.legado.app.model.ReadBook
 import io.legado.app.model.localBook.LocalBook
 import io.legado.app.ui.book.cache.CacheActivity
@@ -255,12 +257,48 @@ class ExportBookService : BaseService() {
         val imageBookDir = "${book.name}_${book.author}".toSafeFileName().ifBlank { "book" }
         bookDoc.openOutputStream().getOrThrow().bufferedWriter(charset).use { bw ->
             getAllContents(book) { text, srcList ->
-                bw.write(text)
+                var exportText = text
+                val nativeFiles = HashMap<String, java.io.File>()
+                srcList?.filter { NativeReviewCard.isNativeSource(it.src) }?.forEach { image ->
+                    val rendered = runCatching { ImageProvider.cacheImage(book, image.src, null) }
+                    rendered.onSuccess { nativeFiles[image.src] = it }
+                    if (rendered.isFailure) {
+                        val matcher = AppPattern.imgPattern.matcher(exportText)
+                        while (matcher.find()) {
+                            if (matcher.group(1) == image.src) {
+                                exportText = exportText.replace(
+                                    matcher.group(), NativeReviewCard.fallbackText(image.src) ?: "[原生评论数据损坏]"
+                                )
+                                break
+                            }
+                        }
+                    }
+                }
+                if (srcList == null) {
+                    val matcher = AppPattern.imgPattern.matcher(exportText)
+                    val nativeTags = mutableListOf<Pair<String, String>>()
+                    while (matcher.find()) {
+                        val src = matcher.group(1) ?: continue
+                        if (NativeReviewCard.isNativeSource(src)) {
+                            nativeTags.add(matcher.group() to src)
+                        }
+                    }
+                    nativeTags.forEach { (tag, src) ->
+                        exportText = exportText.replace(tag, NativeReviewCard.fallbackText(src) ?: "[原生评论数据损坏]")
+                    }
+                }
+                bw.write(exportText)
                 srcList?.forEach {
-                    val vFile = BookHelp.getImage(book, it.src)
-                    if (vFile.exists()) {
+                    val nativeCard = NativeReviewCard.isNativeSource(it.src)
+                    val vFile = if (nativeCard) {
+                        nativeFiles[it.src]
+                    } else {
+                        BookHelp.getImage(book, it.src)
+                    }
+                    if (vFile?.exists() == true) {
+                        val suffix = if (nativeCard) "png" else "jpg"
                         fileDoc.createFileIfNotExist(
-                            "${it.imageIndex}-${MD5Utils.md5Encode16(it.src)}.jpg",
+                            "${it.imageIndex}-${MD5Utils.md5Encode16(it.src)}.$suffix",
                             subDirs = arrayOf(
                                 imageBookDir,
                                 "images",
@@ -279,7 +317,7 @@ class ExportBookService : BaseService() {
 
     private suspend fun getAllContents(
         book: Book,
-        append: (text: String, srcList: ArrayList<SrcData>?) -> Unit,
+        append: suspend (text: String, srcList: ArrayList<SrcData>?) -> Unit,
     ) = coroutineScope {
         val useReplace = AppConfig.exportUseReplace && book.getUseReplaceRule()
         val contentProcessor = ContentProcessor.get(book.name, book.origin)
@@ -310,7 +348,7 @@ class ExportBookService : BaseService() {
         }
     }
 
-    private fun getExportData(
+    private suspend fun getExportData(
         book: Book,
         chapter: BookChapter,
         contentProcessor: ContentProcessor,
@@ -602,7 +640,7 @@ class ExportBookService : BaseService() {
         val chapter: BookChapter,
     )
 
-    private fun fixPic(
+    private suspend fun fixPic(
         book: Book,
         content: String,
         chapter: BookChapter,
@@ -619,13 +657,28 @@ class ExportBookService : BaseService() {
                         "${MD5Utils.md5Encode16(src)}.${BookHelp.getImageSuffix(src)}"
                     val href =
                         "Images/${MD5Utils.md5Encode16(src)}.${BookHelp.getImageSuffix(src)}"
-                    val vFile = BookHelp.getImage(book, src)
-                    val fp = FileResourceProvider(vFile.parent)
-                    if (vFile.exists()) {
+                    val nativeCard = NativeReviewCard.isNativeSource(src)
+                    val vFile = if (nativeCard) {
+                        runCatching { ImageProvider.cacheImage(book, src, null) }.getOrNull()
+                    } else {
+                        BookHelp.getImage(book, src)
+                    }
+                    val fp = vFile?.let { FileResourceProvider(it.parent) }
+                    if (vFile?.exists() == true && fp != null) {
                         val img = LazyResource(fp, href, originalHref)
                         resources.add(img)
+                        if (nativeCard) {
+                            text1 = text1.replace(matcher.group(), "<img src=\"../$href\"/>")
+                        } else {
+                            text1 = text1.replace(src, "../$href")
+                        }
+                    } else if (nativeCard) {
+                        val fallback = NativeReviewCard.fallbackText(src) ?: "[原生评论数据损坏]"
+                        text1 = text1.replace(matcher.group(), fallback.lineSequence()
+                            .joinToString("<br/>") { android.text.TextUtils.htmlEncode(it) })
+                    } else {
+                        text1 = text1.replace(src, "../$href")
                     }
-                    text1 = text1.replace(src, "../$href")
                 }
             }
             data.append(text1).append("\n")

@@ -2533,12 +2533,20 @@
     <string name="bubble_select_at_least_one">Please select at least one bubble package</string>
     <string name="bubble_import_count_success">Successfully imported %1$d bubble packages</string>
     <string name="bubble_svg_edit_title">SVG...</string>
-    <string name="bubble_svg_edit_hint">Tap to edit, supports ${color} and ${num}</string>
+    <string name="bubble_svg_edit_hint">Supports ${color}, ${num}, ${badgeText} and ${badgeColor}</string>
     <string name="bubble_svg_template_title">SVG template</string>
+    <string name="bubble_audio_badge_svg_title">Audio badge SVG template</string>
+    <string name="bubble_audio_badge_svg_hint">Edit the independent audio badge SVG; clear to restore the default ring waveform</string>
     <string name="bubble_source_builtin">Builtin</string>
     <string name="bubble_source_local">Local</string>
+    <string name="native_review_template_title">Native review template</string>
+    <string name="native_review_template_edit_hint">Edit spacing, font scales and labels (JSON)</string>
+    <string name="native_review_template_invalid">Invalid native review template. Check the version, fields and values in Help.</string>
     <string name="native_review_card">Native review cards</string>
-    <string name="native_review_card_summary">Use reading fonts for supported review cards; disabled or oversized cards keep their original SVG.</string>
+    <string name="native_review_card_summary">Use reading fonts with a separate text size for supported review cards; disabled or oversized cards keep their original SVG.</string>
+    <string name="native_review_card_text_size">Native card text size</string>
+    <string name="native_review_card_text_size_value">%1$d sp</string>
+    <string name="content_edit_hide_images">Hide all image tags</string>
     <string name="bubble_dp_protocol">dp agreement bubble</string>
     <string name="bubble_dp_protocol_summary">DP Recognition: The protocol’s segment comment bubble is enabled by default; when disabled, the DP protocol bubble will no longer be displayed.</string>
     <string name="bubble_force_software">Force software bubble</string>
@@ -2577,6 +2585,7 @@ Night: %5$s / %6$s / %7$s / %8$s</string>
     <!-- Permission manage -->
     <string name="permission_manage">Permission Management</string>
     <string name="permission_manage_summary">Manage permissions for cookies, book objects, APIs and Toast</string>
+    <string name="perm_manage_scope">Global script permissions. Changes apply to subsequent calls and are saved automatically. Existing sandbox restrictions still apply.</string>
     <string name="perm_section_cookie">Cookie Management</string>
     <string name="perm_section_book">Book Object Management</string>
     <string name="perm_section_java">Java API</string>
@@ -2608,8 +2617,8 @@ Night: %5$s / %6$s / %7$s / %8$s</string>
     <string name="perm_android_system_desc">Control reading system information</string>
     <string name="perm_toast_enabled">Toast Enabled</string>
     <string name="perm_toast_enabled_desc">Whether scripts can show Toast</string>
-    <string name="perm_toast_duration">Toast Duration</string>
-    <string name="perm_toast_duration_desc">Control Toast display duration</string>
+    <string name="perm_toast_duration">Allow long Toasts</string>
+    <string name="perm_toast_duration_desc">Use short Toasts when disabled.</string>
     <!-- Precise manage: download management -->
     <string name="download_manage_title">Download Management</string>
     <string name="download_manage_stats">Downloading: %1$d  Completed: %2$d  Failed: %3$d</string>

@@ -24,11 +24,15 @@ import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.ChapterTitleSplitter
 import io.legado.app.help.book.getBookSource
 import io.legado.app.help.config.AppConfig
+import io.legado.app.help.config.BubblePackageManager
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.model.ImageProvider
 import io.legado.app.model.NativeReviewCard
+import io.legado.app.model.NativeReviewAvatarCache
 import io.legado.app.model.NativeReviewCardRenderer
+import io.legado.app.model.NativeReviewCardTemplate
+import io.legado.app.model.ParagraphBubbleTemplate
 import io.legado.app.model.NativeReviewCardHtml
 import io.legado.app.model.ParagraphBubbleRenderer
 import io.legado.app.model.ReadBook
@@ -42,12 +46,15 @@ import io.legado.app.utils.fastSum
 import io.legado.app.utils.getTextWidthsCompat
 import io.legado.app.utils.splitNotBlank
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers.IO
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -55,7 +62,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import java.util.LinkedList
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 import android.util.Size
 import android.util.Base64
@@ -195,9 +204,10 @@ class TextChapterLayout(
     private var absStartX = paddingLeft
     private var floatArray = FloatArray(128)
     private val appendMutex = Mutex()
-    private val pendingLazyContents = ArrayList<String>()
-
-    private var isCompleted = false
+    private val initialLayoutCompleted = CompletableDeferred<Unit>()
+    private val appendJobs = ConcurrentHashMap.newKeySet<Job>()
+    @Volatile
+    private var isCancelled = false
     private val job: Coroutine<*>
 
     var exception: Throwable? = null
@@ -216,40 +226,53 @@ class TextChapterLayout(
             }
             getTextChapter(book, bookChapter, displayTitle, bookContent)
         }.onError {
+            initialLayoutCompleted.completeExceptionally(it)
             exception = it
             onException(it)
         }.onCancel {
+            initialLayoutCompleted.cancel()
             channel.cancel()
         }.onFinally {
-            isCompleted = true
+            initialLayoutCompleted.complete(Unit)
         }
         job.start()
     }
 
     fun cancel() {
+        isCancelled = true
+        initialLayoutCompleted.cancel()
+        appendJobs.forEach { it.cancel() }
         job.cancel()
         listener = null
     }
 
-    fun appendContent(newContents: List<String>) {
-        if (newContents.isEmpty()) return
+    /** 续排等待首排结束；完成全部状态更新后才确认消费，取消不确认。 */
+    fun appendContent(newContents: List<String>, onComplete: (Throwable?) -> Unit = {}) {
+        if (isCancelled) return
+        if (newContents.isEmpty()) {
+            onComplete(null)
+            return
+        }
 
-        kotlinx.coroutines.GlobalScope.launch(IO) {
-            try {
-                AppLog.putReaderDebug("懒加载排版: 请求追加内容，共${newContents.size}段，排版完成状态=$isCompleted")
+        val appendJob = scope.launch(IO, start = CoroutineStart.LAZY) {
+            val failure = try {
+                initialLayoutCompleted.await()
                 appendMutex.withLock {
-                    if (!isCompleted) {
-                        AppLog.putReaderDebug("懒加载排版: 初始排版未完成，内容入队等待")
-                        pendingLazyContents.addAll(newContents)
-                        return@withLock
-                    }
+                    currentCoroutineContext().ensureActive()
                     appendContentInternal(newContents)
                 }
-                AppLog.putReaderDebug("懒加载排版: 追加内容完成")
+                null
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 AppLog.put("追加内容失败: ${e.localizedMessage}", e)
+                e
             }
+            onComplete(failure)
         }
+        appendJobs.add(appendJob)
+        appendJob.invokeOnCompletion { appendJobs.remove(appendJob) }
+        if (isCancelled) appendJob.cancel() else appendJob.start()
     }
 
     private suspend fun appendContentInternal(newContents: List<String>) {
@@ -433,16 +456,7 @@ class TextChapterLayout(
                                     sb.setLength(0)
                                     isFirstLine = false
                                 }
-                                setTypeImage(
-                                    book,
-                                    img.src,
-                                    contentPaintTextHeight,
-                                    img.style,
-                                    img.size,
-                                    img.click,
-                                    img.isAnimated,
-                                    img.nativeCard,
-                                )
+                                setResolvedImage(img)
                                 // 大图不进排版文本，跳过全文中对应的占位字符
                                 layoutTextOffset += 1
                                 isSetTypedImage = true
@@ -477,7 +491,7 @@ class TextChapterLayout(
                 }
             }
             pendingTextPage.lines.lastOrNull()?.isParagraphEnd = true
-            stringBuilder.append("\n")
+            stringBuilder.finishParagraphText()
         }
         return wordCount
     }
@@ -517,38 +531,86 @@ class TextChapterLayout(
     }
 
     private fun containsNativeReviewCard(text: String): Boolean {
-        if (!AppConfig.nativeReviewCardEnabled) return false
         val matcher = AppPattern.imgPattern.matcher(text)
         while (matcher.find()) {
             val src = matcher.group(1) ?: continue
-            if (NativeReviewCard.parse(src) != null) return true
+            if (NativeReviewCard.isNativeSource(src) ||
+                AppConfig.nativeReviewCardEnabled && NativeReviewCard.parse(src) != null
+            ) return true
         }
         return false
     }
 
     /** 卡片按阅读字体测量；保留原 src 和 SVG 文件供点击、预览及导出使用。 */
     private suspend fun resolveNativeReviewCard(rawSrc: String): ResolvedImage? {
-        if (!AppConfig.nativeReviewCardEnabled || !NativeReviewCard.hasMetadata(rawSrc)) return null
+        if ((!AppConfig.nativeReviewCardEnabled && !NativeReviewCard.isNativeSource(rawSrc)) ||
+            !NativeReviewCard.hasMetadata(rawSrc)
+        ) return null
         // 先完成有界解析，不能在超大或损坏 options 上调用普通图片的宽松解析。
-        if (NativeReviewCard.parse(rawSrc) == null) return null
+        val card = NativeReviewCard.parse(rawSrc) ?: return null
         val matcher = paramPattern.matcher(rawSrc)
         if (!matcher.find()) return null
         val options = GSON.fromJsonObject<Map<String, String>>(rawSrc.substring(matcher.end()))
             .getOrNull() ?: return null
         // v1 只增强块级 SVG，不能把内联图片或普通插图改成卡片。
         if (!options["style"].equals("full", ignoreCase = true)) return null
-        val plan = NativeReviewCardRenderer.prepare(
-            rawSrc = rawSrc,
-            width = visibleWidth,
-            maxHeight = visibleHeight.toInt().coerceAtLeast(1),
-            textPaint = TextPaint(contentPaint),
-            textColor = ReadBookConfig.textColor,
-            bgColor = ReadBookConfig.bgMeanColor,
+        val template = NativeReviewCardTemplate.parse(BubblePackageManager.currentEntry().config.nativeReviewTemplate)
+            ?: NativeReviewCardTemplate.Config()
+        val paint = TextPaint(contentPaint).apply {
+            textSize = android.util.TypedValue.applyDimension(
+                android.util.TypedValue.COMPLEX_UNIT_SP,
+                AppConfig.nativeReviewCardTextSize.toFloat(),
+                appCtx.resources.displayMetrics
+            )
+        }
+        val width = visibleWidth
+        val height = visibleHeight.toInt().coerceAtLeast(1)
+        val textColor = ReadBookConfig.textColor
+        val bgColor = ReadBookConfig.bgMeanColor
+        val night = AppConfig.isNightTheme
+        // Reject cards that cannot fit before optional network work; preserve one theme/font snapshot.
+        val geometry = NativeReviewCardRenderer.prepare(
+            rawSrc, width, height, paint, textColor, bgColor, template, isNightTheme = night
         ) ?: return null
-        ImageProvider.cacheImage(book, rawSrc, ReadBook.bookSource)
+        val avatarUrls = if (template.showAvatar) {
+            when (card) {
+                is NativeReviewCard.AuthorSay -> listOf(card.avatarUrl)
+                is NativeReviewCard.ChapterSay -> card.reviews.map { it.avatarUrl }
+                is NativeReviewCard.Review -> emptyList()
+            }
+        } else emptyList()
+        val avatarBitmaps = NativeReviewAvatarCache.loadAll(avatarUrls)
+        val plan = if (avatarBitmaps.isEmpty()) geometry else NativeReviewCardRenderer.prepare(
+            rawSrc, width, height, paint, textColor, bgColor, template, avatarBitmaps, night
+        ) ?: return null
+        // Native-only metadata has no backing SVG; export is rendered lazily by ImageProvider.
+        if (!NativeReviewCard.isNativeSource(rawSrc)) {
+            ImageProvider.cacheImage(book, rawSrc, ReadBook.bookSource)
+        }
         val click = options["pclick"]?.takeIf { it.isNotBlank() }
             ?: options["click"]?.takeIf { it.isNotBlank() }
         return ResolvedImage(rawSrc, Book.imgStyleFull, plan.size, click, false, plan)
+    }
+
+    /** 无 SVG 载体不能缩成空白图片：超高卡片完整交给正文分页，且不解释正文中的 HTML。 */
+    private suspend fun setResolvedImage(image: ResolvedImage) {
+        val fallback = image.fallbackText
+        if (fallback == null) {
+            setTypeImage(book, image.src, contentPaintTextHeight, image.style,
+                image.size, image.click, image.isAnimated, image.nativeCard)
+            return
+        }
+        for (paragraph in fallback.split('\n')) {
+            currentCoroutineContext().ensureActive()
+            if (paragraph.isEmpty()) {
+                addBlankLine()
+                continue
+            }
+            setTypeText(book, paragraph, contentPaint, contentPaintTextHeight,
+                contentPaintFontMetrics, "TEXT", clickList = null)
+            pendingTextPage.lines.lastOrNull()?.isParagraphEnd = true
+            stringBuilder.finishParagraphText()
+        }
     }
 
     private class ResolvedImage(
@@ -558,6 +620,7 @@ class TextChapterLayout(
         val click: String?,
         val isAnimated: Boolean,
         val nativeCard: NativeReviewCardRenderer.Prepared? = null,
+        val fallbackText: String? = null,
     )
 
     /**
@@ -565,6 +628,12 @@ class TextChapterLayout(
      */
     private suspend fun resolveImage(rawImgSrc: String, imageStyle: String?): ResolvedImage {
         resolveNativeReviewCard(rawImgSrc)?.let { return it }
+        if (NativeReviewCard.isNativeSource(rawImgSrc)) {
+            return ResolvedImage(
+                rawImgSrc, Book.imgStyleFull, Size(0, 0), null, false,
+                fallbackText = NativeReviewCard.fallbackText(rawImgSrc) ?: "[原生评论数据损坏]",
+            )
+        }
         val bubbleResult = tryParseForcedBubbleSrcWithClick(rawImgSrc)
         val imgSrc = bubbleResult.renderSrc
         val isBubble = ParagraphBubbleRenderer.isBubbleSrc(imgSrc)
@@ -643,23 +712,6 @@ class TextChapterLayout(
         } finally {
             listener = null
         }
-
-        // 初始排版完成后，处理排队等待的懒加载内容
-        if (pendingLazyContents.isNotEmpty()) {
-            kotlinx.coroutines.GlobalScope.launch(IO) {
-                try {
-                    appendMutex.withLock {
-                        if (pendingLazyContents.isNotEmpty()) {
-                            AppLog.putReaderDebug("懒加载排版: 初始排版完成，处理排队内容${pendingLazyContents.size}段")
-                            appendContentInternal(pendingLazyContents)
-                            pendingLazyContents.clear()
-                        }
-                    }
-                } catch (e: Exception) {
-                    AppLog.put("处理排队懒加载内容失败: ${e.localizedMessage}", e)
-                }
-            }
-        }
     }
 
     private fun onException(e: Throwable) {
@@ -733,16 +785,7 @@ class TextChapterLayout(
                             reviewChar
                         }
                         else -> {
-                            setTypeImage(
-                                book,
-                                img.src,
-                                contentPaintTextHeight,
-                                img.style,
-                                img.size,
-                                img.click,
-                                img.isAnimated,
-                                img.nativeCard,
-                            )
+                            setResolvedImage(img)
                             null
                         }
                     }
@@ -975,10 +1018,7 @@ class TextChapterLayout(
                 .firstNotNullOfOrNull { span -> protectedCards.sources[span.source] }
             if (cardSource != null) {
                 val image = resolveImage(cardSource, imageStyle)
-                setTypeImage(
-                    book, image.src, contentPaintTextHeight, image.style,
-                    image.size, image.click, image.isAnimated, image.nativeCard,
-                )
+                setResolvedImage(image)
                 continue
             }
             val textLine = TextLine(isHtml = true)
@@ -1668,7 +1708,7 @@ class TextChapterLayout(
                 if (char == srcReplaceChar || char == reviewChar) {
                     val src = srcList.getOrNull(imageIndex)
                     if (src != null && ParagraphBubbleRenderer.isBubbleSrc(src)) {
-                        widthsArray[index] = ParagraphBubbleRenderer.inlineWidth(widthsArray[index])
+                        widthsArray[index] = ParagraphBubbleRenderer.inlineWidth(textPaint.textSize)
                     }
                     imageIndex++
                 }
@@ -2853,7 +2893,8 @@ class TextChapterLayout(
         val encodedStatus = Uri.encode(status)
         val pclick = option.valueIgnoreCase("pclick")?.takeIf { it.isNotBlank() }
         val click = option.valueIgnoreCase("click")?.takeIf { it.isNotBlank() }
-        val bubbleUrl = "bubble://paragraph?displayText=$encodedText&num=$encodedText&status=$encodedStatus$colorQuery"
+        val bubbleUrl = "bubble://paragraph?displayText=$encodedText&num=$encodedText&status=$encodedStatus$colorQuery" +
+            bubbleBadgeQuery(src, option)
         return ForcedBubbleResult(bubbleUrl, pclick ?: click)
     }
 
@@ -2888,8 +2929,25 @@ class TextChapterLayout(
         val encodedStatus = Uri.encode(status)
         val pclick = option.valueIgnoreCase("pclick")?.takeIf { it.isNotBlank() }
         val click = option.valueIgnoreCase("click")?.takeIf { it.isNotBlank() }
-        val bubbleUrl = "bubble://paragraph?displayText=$encodedText&num=$encodedText&status=$encodedStatus$colorQuery"
+        val bubbleUrl = "bubble://paragraph?displayText=$encodedText&num=$encodedText&status=$encodedStatus$colorQuery" +
+            bubbleBadgeQuery(src, option)
         return ForcedBubbleResult(bubbleUrl, pclick ?: click)
+    }
+
+    /** 将显式角标或已知旧 SVG 的配音标记带入内部 URL，保留原点击脚本。 */
+    private fun bubbleBadgeQuery(src: String, option: Map<String, String>): String {
+        val matcher = paramPattern.matcher(src)
+        val sourcePart = if (matcher.find()) src.substring(0, matcher.start()) else src
+        val svg = decodeDataSvg(sourcePart)
+        val type = ParagraphBubbleTemplate.badgeType(option, svg)
+        val badge = ParagraphBubbleTemplate.badgeText(option, svg)
+        val marker = when {
+            type > 0 -> "&badgeType=$type"
+            badge.isNotEmpty() -> "&badgeText=${Uri.encode(badge)}"
+            else -> return ""
+        }
+        val color = ParagraphBubbleTemplate.badgeColor(option)
+        return marker + color?.let { "&badgeColor=${Uri.encode(it)}" }.orEmpty()
     }
 
     /** 判断图片源是否像段评气泡入口 */
@@ -3010,9 +3068,11 @@ class TextChapterLayout(
         // js 可能返回 dp: 协议结果，开关关闭时这条路径也必须执行
         val source = ReadBook.bookSource ?: return contents
         val jsSemaphore = Semaphore(BUBBLE_JS_MAX_CONCURRENCY)
-        return contents.map { content ->
-            scope.async { preprocessBubbleJsInText(content, source, jsSemaphore) }
-        }.awaitAll()
+        return coroutineScope {
+            contents.map { content ->
+                async { preprocessBubbleJsInText(content, source, jsSemaphore) }
+            }.awaitAll()
+        }
     }
 
     /**
@@ -3035,14 +3095,16 @@ class TextChapterLayout(
         if (tasks.isEmpty()) return text
 
         // 段落内多个 img 的 JS 执行同样受全局信号量限制，避免并发请求轰炸书源服务器
-        val results = tasks.map { (_, _, src) ->
-            scope.async {
-                currentCoroutineContext().ensureActive()
-                jsSemaphore.withPermit {
-                    executeBubbleJs(src, source)
+        val results = coroutineScope {
+            tasks.map { (_, _, src) ->
+                async {
+                    currentCoroutineContext().ensureActive()
+                    jsSemaphore.withPermit {
+                        executeBubbleJs(src, source)
+                    }
                 }
-            }
-        }.awaitAll()
+            }.awaitAll()
+        }
 
         var result = text
         for (i in tasks.indices.reversed()) {
@@ -3070,7 +3132,7 @@ class TextChapterLayout(
      * - style=TEXT 或没有 style（参考强制气泡候选判断）
      */
     private fun isJsBubbleSrc(src: String): Boolean {
-        if (NativeReviewCard.hasMetadata(src)) return false
+        if (NativeReviewCard.isNativeSource(src) || NativeReviewCard.hasMetadata(src)) return false
         val urlMatcher = paramPattern.matcher(src)
         if (!urlMatcher.find()) return false
         val optionStr = src.substring(urlMatcher.end())
@@ -3113,6 +3175,8 @@ class TextChapterLayout(
             }.evalJS(js, urlNoOption)?.toString()
             // 过滤无效返回值，避免把 "undefined"/空串写进 src
             if (result.isNullOrBlank() || result == "undefined" || result == "null") null else result
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             AppLog.put("强制气泡JS执行失败: ${e.localizedMessage}", e)
             null

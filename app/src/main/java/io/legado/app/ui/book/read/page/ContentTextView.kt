@@ -110,6 +110,9 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
      * 设置内容
      */
     fun setContent(textPage: TextPage) {
+        if (this.textPage !== textPage) {
+            releaseAnimatedColumns()
+        }
         this.textPage = textPage
         // 非滑动翻页动画需要同步重绘，不然翻页可能会出现闪烁
         if (isScroll) {
@@ -254,22 +257,40 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
         while (iterator.hasNext()) {
             val column = iterator.next()
             if (!drawingAnimatedColumns.contains(column)) {
-                column.detachAnimatedView()
+                column.detachAnimatedView(this)
                 iterator.remove()
             }
         }
         drawingAnimatedColumns.forEach { column ->
-            if (activeAnimatedColumns.add(column)) {
-                column.attachAnimatedView(this)
-            }
+            activeAnimatedColumns.add(column)
+            // 绑定会复用已加载资源；失败后的下一次可见绘制可以重新申请。
+            column.attachAnimatedView(this)
+        }
+    }
+
+    private fun releaseAnimatedColumns() {
+        activeAnimatedColumns.forEach { it.detachAnimatedView(this) }
+        activeAnimatedColumns.clear()
+        drawingAnimatedColumns.clear()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != VISIBLE && isAttachedToWindow) {
+            releaseAnimatedColumns()
+        }
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE && isAttachedToWindow) {
+            releaseAnimatedColumns()
         }
     }
 
     override fun onDetachedFromWindow() {
         stopSelectAutoScroll()
-        activeAnimatedColumns.forEach { it.detachAnimatedView() }
-        activeAnimatedColumns.clear()
-        drawingAnimatedColumns.clear()
+        releaseAnimatedColumns()
         super.onDetachedFromWindow()
     }
 

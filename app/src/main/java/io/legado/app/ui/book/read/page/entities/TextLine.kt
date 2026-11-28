@@ -210,6 +210,15 @@ data class TextLine(
      * 绘制整行内容，包含优化渲染和普通渲染两种模式
      */
     fun draw(view: ContentTextView, canvas: Canvas) {
+        // 在真实目标画布上判断块图可见性；录制画布只知道整行范围，无法判断屏幕裁剪。
+        if (isImage && columns.size == 1) {
+            val image = columns[0] as? ImageColumn
+            if (image != null) {
+                @Suppress("DEPRECATION") // API 23 可用的重载。
+                val clippedOut = canvas.quickReject(image.start, 0f, image.end, height, Canvas.EdgeType.AA)
+                if (clippedOut) return
+            }
+        }
         if (AppConfig.optimizeRender && !hasAnimatedColumn) {
             canvasRecorder.recordIfNeededThenDraw(canvas, view.width, height.toInt()) {
                 drawTextLine(view, this)

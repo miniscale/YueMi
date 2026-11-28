@@ -29,6 +29,7 @@ import io.legado.app.help.glide.GlideHeaders
 import io.legado.app.help.http.BackstageWebView
 import io.legado.app.help.http.CookieManager
 import io.legado.app.help.http.CookieManager.mergeCookies
+import io.legado.app.help.http.ScriptCookieStore
 import io.legado.app.help.http.CookieStore
 import io.legado.app.help.http.RequestMethod
 import io.legado.app.help.http.StrResponse
@@ -376,7 +377,7 @@ class AnalyzeUrl(
         val bindings = buildScriptBindings { bindings ->
             bindings["java"] = this
             bindings["baseUrl"] = baseUrl
-            bindings["cookie"] = CookieStore
+            bindings["cookie"] = ScriptCookieStore
             bindings["cache"] = CacheManager
             bindings["page"] = page
             bindings["key"] = key

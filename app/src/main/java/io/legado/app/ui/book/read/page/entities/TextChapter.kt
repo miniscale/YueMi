@@ -42,8 +42,9 @@ data class TextChapter(
 
     val layoutChannel get() = layout!!.channel
 
-    fun appendContent(newContents: List<String>) {
-        layout?.appendContent(newContents)
+    /** 完整续排后回调；失败时回传异常，取消时不确认消费。 */
+    fun appendContent(newContents: List<String>, onComplete: (Throwable?) -> Unit = {}) {
+        layout?.appendContent(newContents, onComplete)
     }
 
     fun isFullyLoaded(): Boolean {
@@ -335,7 +336,18 @@ data class TextChapter(
         listener = null
     }
 
+    /**
+     * 暂停预取并允许在相同阅读位置恢复。
+     * @return 是否仍有未确认的续排；若接下来要取消宿主任务，必须丢弃该排版，避免恢复后缺页。
+     */
+    fun cancelPendingLazyLoad(): Boolean {
+        lazyContent?.cancelPrefetch()
+        lastLazyPrefetchReadPosition = -1f
+        return lazyContent?.hasPendingContent() == true
+    }
+
     fun cancelLayout() {
+        lazyContent?.cancel()
         layout?.cancel()
         listener = null
     }

@@ -10,160 +10,199 @@ import io.legado.app.model.debug.DebugLevel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
 import okhttp3.Interceptor
 import okhttp3.Response
+import okio.Buffer
+import okio.ForwardingSink
+import okio.buffer
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 /**
- * URL访问记录拦截器
+ * URL访问记录拦截器。
  *
- * OkHttp拦截器，用于记录所有网络请求的详细信息。
- * 通过 [AppConfig.recordUrl] 控制是否启用记录功能。
- *
- * 功能：
- * - 记录请求URL、域名、HTTP方法
- * - 记录响应状态码、请求耗时
- * - 记录POST请求体（限1000字符内）
- * - 记录请求来源（通过X-Source-Name请求头）
- * - 异步写入数据库，不阻塞请求
- * - 上报到调试事件中心，支持实时查看（新增）
+ * 数据库记录和调试采集由两个独立开关控制：关闭两者时保持请求链的零额外工作；
+ * 只开启调试采集时不会触碰 Room。请求体只读取已知长度、可重复且不超过 1000 字节的 POST。
  */
 object UrlRecordInterceptor : Interceptor {
 
+    private const val MAX_REQUEST_BODY_BYTES = 1000L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /**
-     * 拦截网络请求并记录信息
-     * @param chain 拦截器链
-     * @return 响应对象
-     * @throws IOException 网络请求异常
-     */
     @Throws(IOException::class)
     override fun intercept(chain: Interceptor.Chain): Response {
-        if (!AppConfig.recordUrl) {
+        val shouldRecordUrl = AppConfig.recordUrl
+        val shouldCollectDebugLog = AppConfig.debugLogFloatingBall
+        if (!shouldRecordUrl && !shouldCollectDebugLog) {
             return chain.proceed(chain.request())
         }
 
         val request = chain.request()
         val startTime = System.currentTimeMillis()
-        var response: Response? = null
-        var errorMsg: String? = null
+        val startNanos = System.nanoTime()
         var responseCode = 0
+        var failure: Throwable? = null
 
         try {
-            response = chain.proceed(request)
+            val response = chain.proceed(request)
             responseCode = response.code
             return response
-        } catch (e: Exception) {
-            errorMsg = e.message
-            throw e
+        } catch (t: Throwable) {
+            failure = t
+            throw t
         } finally {
-            val duration = System.currentTimeMillis() - startTime
-
-            val url = request.url.toString()
-            val domain = request.url.host
-
-            val sourceName = request.header("X-Source-Name")
-            val sourceUrl = request.header("X-Source-Url")
-
-            val requestBody = if (request.method.equals("POST", ignoreCase = true)) {
-                request.body?.let { body ->
-                    try {
-                        val buffer = okio.Buffer()
-                        body.writeTo(buffer)
-                        buffer.readUtf8().takeIf { it.length <= 1000 }
-                    } catch (e: Exception) {
-                        null
-                    }
-                }
-            } else null
-
-            // 原有逻辑：写入数据库
-            val record = UrlRecord(
-                url = url,
-                domain = domain,
-                method = request.method,
-                sourceName = sourceName,
-                sourceUrl = sourceUrl,
-                timestamp = startTime,
-                responseCode = responseCode,
-                duration = duration,
-                requestBody = requestBody,
-                errorMsg = errorMsg
-            )
-
-            scope.launch {
-                try {
-                    appDb.urlRecordDao.insert(record)
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
-
-                // 新增：上报到调试事件中心
-                try {
-                    val level = when {
-                        errorMsg != null -> DebugLevel.ERROR
-                        responseCode in 400..499 -> DebugLevel.WARN
-                        responseCode in 500..599 -> DebugLevel.ERROR
-                        else -> DebugLevel.INFO
-                    }
-
-                    // 简单的URL脱敏（移除敏感参数）
-                    val sanitizedUrl = sanitizeUrl(url)
-                    
-                    // 提取请求头信息
-                    val requestHeaders = request.headers.toMap()
-                    val userAgent = request.header("User-Agent")
-                    val cookies = request.header("Cookie")
-
-                    DebugEventCenter.emit(
-                        DebugEvent(
-                            level = level,
-                            category = DebugCategory.NETWORK,
-                            message = "${request.method} $sanitizedUrl $responseCode ${duration}ms",
-                            detail = buildString {
-                                appendLine("Domain: $domain")
-                                sourceName?.let { appendLine("Source: $it") }
-                                sourceUrl?.let { appendLine("SourceURL: $it") }
-                                requestBody?.let { appendLine("RequestBody: $it") }
-                                errorMsg?.let { appendLine("Error: $it") }
-                            },
-                            url = sanitizedUrl,
+            val duration = elapsedMillis(startNanos)
+            // Logging is best effort and must never replace the response or network exception.
+            try {
+                val requestBody = captureRequestBody(request)
+                val errorMessage = failure?.message ?: failure?.javaClass?.simpleName
+                val record = if (shouldRecordUrl) {
+                    runCatching {
+                        UrlRecord(
+                            url = request.url.toString(),
+                            domain = request.url.host,
                             method = request.method,
-                            statusCode = if (responseCode > 0) responseCode else null,
+                            sourceName = request.header("X-Source-Name"),
+                            sourceUrl = request.header("X-Source-Url"),
+                            timestamp = startTime,
+                            responseCode = responseCode,
                             duration = duration,
-                            requestHeaders = requestHeaders,
-                            userAgent = userAgent,
-                            cookies = cookies,
-                            sourceName = sourceName,
-                            sourceUrl = sourceUrl,
-                            throwable = if (errorMsg != null) IOException(errorMsg) else null,
-                            tags = mapOf(
-                                "domain" to domain,
-                                "responseCode" to responseCode.toString()
-                            )
+                            requestBody = requestBody,
+                            errorMsg = errorMessage
                         )
-                    )
-                } catch (e: Exception) {
-                    e.printStackTrace()
+                    }.getOrNull()
+                } else {
+                    null
                 }
+                val event = if (shouldCollectDebugLog) {
+                    runCatching {
+                        createDebugEvent(
+                            request = request,
+                            responseCode = responseCode,
+                            duration = duration,
+                            requestBody = requestBody,
+                            failure = failure,
+                            errorMessage = errorMessage
+                        )
+                    }.getOrNull()
+                } else {
+                    null
+                }
+                enqueueLog {
+                    event?.let {
+                        runCatching { DebugEventCenter.emit(it) }
+                    }
+                    record?.let {
+                        runCatching { appDb.urlRecordDao.insert(it) }
+                    }
+                }
+            } catch (_: Throwable) {
+                // Diagnostics must not change the request outcome.
             }
         }
     }
 
-    /**
-     * URL简单脱敏
-     * 移除常见的敏感查询参数（token、key、password等）
-     */
+    private fun createDebugEvent(
+        request: okhttp3.Request,
+        responseCode: Int,
+        duration: Long,
+        requestBody: String?,
+        failure: Throwable?,
+        errorMessage: String?
+    ): DebugEvent {
+        val url = request.url.toString()
+        val domain = request.url.host
+        val sourceName = request.header("X-Source-Name")
+        val sourceUrl = request.header("X-Source-Url")
+        val sanitizedUrl = sanitizeUrl(url)
+        val level = when {
+            failure != null -> DebugLevel.ERROR
+            responseCode in 400..499 -> DebugLevel.WARN
+            responseCode in 500..599 -> DebugLevel.ERROR
+            else -> DebugLevel.INFO
+        }
+        return DebugEvent(
+            level = level,
+            category = DebugCategory.NETWORK,
+            message = "${request.method} $sanitizedUrl $responseCode ${duration}ms",
+            detail = buildString {
+                appendLine("Domain: $domain")
+                sourceName?.let { appendLine("Source: $it") }
+                sourceUrl?.let { appendLine("SourceURL: $it") }
+                requestBody?.let { appendLine("RequestBody: $it") }
+                errorMessage?.let { appendLine("Error: $it") }
+            },
+            url = sanitizedUrl,
+            method = request.method,
+            statusCode = if (responseCode > 0) responseCode else null,
+            duration = duration,
+            requestHeaders = request.headers.toMap(),
+            userAgent = request.header("User-Agent"),
+            cookies = request.header("Cookie"),
+            sourceName = sourceName,
+            sourceUrl = sourceUrl,
+            throwable = failure,
+            tags = mapOf(
+                "domain" to domain,
+                "responseCode" to responseCode.toString()
+            )
+        )
+    }
+
+    private fun captureRequestBody(request: okhttp3.Request): String? {
+        if (!request.method.equals("POST", ignoreCase = true)) return null
+        val body = request.body ?: return null
+        return try {
+            if (body.isOneShot() || body.isDuplex()) return null
+            val length = body.contentLength()
+            if (length < 0L || length > MAX_REQUEST_BODY_BYTES) return null
+            val buffer = Buffer()
+            val limitedSink = object : ForwardingSink(buffer) {
+                private var written = 0L
+
+                override fun write(source: Buffer, byteCount: Long) {
+                    if (byteCount > MAX_REQUEST_BODY_BYTES - written) {
+                        throw IOException("Request body exceeds preview limit")
+                    }
+                    super.write(source, byteCount)
+                    written += byteCount
+                }
+            }.buffer()
+            body.writeTo(limitedSink)
+            limitedSink.flush()
+            buffer.readUtf8()
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun enqueueLog(block: suspend () -> Unit) {
+        try {
+            scope.launch {
+                try {
+                    block()
+                } catch (_: Throwable) {
+                    // Logging is intentionally isolated from the request call.
+                }
+            }
+        } catch (_: Throwable) {
+            // A cancelled diagnostic scope is not a request failure.
+        }
+    }
+
+    private fun elapsedMillis(startNanos: Long): Long {
+        val elapsedNanos = System.nanoTime() - startNanos
+        return if (elapsedNanos <= 0L) 0L else TimeUnit.NANOSECONDS.toMillis(elapsedNanos)
+    }
+
+    /** 调试 URL 脱敏，移除用户信息和常见敏感查询参数。 */
     private fun sanitizeUrl(url: String): String {
         return try {
             val uri = java.net.URI(url)
-            val query = uri.query ?: return url
-
-            val sanitizedQuery = query.split("&")
-                .mapNotNull { param ->
+            val sanitizedQuery = uri.query?.split("&")
+                ?.map { param ->
                     val key = param.split("=").firstOrNull()?.lowercase()
                     when {
                         key in setOf(
@@ -175,27 +214,23 @@ object UrlRecordInterceptor : Interceptor {
                         else -> param
                     }
                 }
-                .joinToString("&")
-
+                ?.joinToString("&")
             java.net.URI(
                 uri.scheme,
-                uri.userInfo,
+                null,
                 uri.host,
                 uri.port,
                 uri.path,
                 sanitizedQuery,
                 uri.fragment
             ).toString()
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             url
         }
     }
 
-    /**
-     * 取消所有正在进行的数据库写入操作
-     * 在不再需要记录时调用，释放资源
-     */
+    /** 取消当前批次的写入，但保留 scope 供后续请求继续记录。 */
     fun cancelAll() {
-        scope.cancel()
+        scope.coroutineContext.cancelChildren()
     }
 }

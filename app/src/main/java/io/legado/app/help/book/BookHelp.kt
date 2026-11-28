@@ -182,6 +182,7 @@ object BookHelp {
                 while (matcher.find()) {
                     val src = matcher.group(1) ?: continue
 
+                    if (io.legado.app.model.NativeReviewCard.isNativeSource(src)) continue
                     // 跳过 dp 和 bubble 协议
                     if (src.startsWith("dp:", ignoreCase = true) || src.startsWith("bubble:", ignoreCase = true)) {
                         continue
@@ -279,6 +280,8 @@ object BookHelp {
         src: String,
         chapter: BookChapter? = null
     ) {
+        // 原生卡片仅包含元数据，阅读时直接排版；PNG 在预览/导出时按需生成。
+        if (io.legado.app.model.NativeReviewCard.isNativeSource(src)) return
         // 截 dp 和 bubble 协议
         if (src.startsWith("dp:", ignoreCase = true) || src.startsWith("bubble:", ignoreCase = true)) {
             return
@@ -345,6 +348,7 @@ object BookHelp {
     }
 
     fun getImageSuffix(src: String): String {
+        if (io.legado.app.model.NativeReviewCard.isNativeSource(src)) return "png"
         return UrlUtil.getSuffix(src, "jpg")
     }
 
@@ -460,6 +464,7 @@ object BookHelp {
             while (matcher.find()) {
                 val src = matcher.group(1)!!
 
+                if (io.legado.app.model.NativeReviewCard.isNativeSource(src)) continue
                 // 跳过 dp 和 bubble 协议
                 if (src.startsWith("dp:", ignoreCase = true) || src.startsWith("bubble:", ignoreCase = true)) {
                     continue

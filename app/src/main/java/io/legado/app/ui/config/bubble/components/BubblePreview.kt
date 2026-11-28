@@ -20,12 +20,11 @@ import io.legado.app.ui.theme.AppDimens
 import io.legado.app.ui.theme.composeActionShape
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayInputStream
 
 /**
  * 气泡包预览图。
  *
- * SVG 渲染在 IO 线程完成，键取「目录 + 更新时间 + 模板 + 强调色」，
+ * SVG 渲染在 IO 线程完成，键取「目录 + 更新时间 + 气泡/角标模板 + 强调色」，
  * 只有包内容真的变了才重新渲染（旧版靠 ImageView tag 做同样的失效判断）。
  *
  * @param config 气泡配置
@@ -41,6 +40,7 @@ fun BubblePreview(
         config.dirName,
         config.updatedAt,
         config.svgTemplate,
+        config.audioBadgeSvgTemplate,
         config.dayEmphasisColor,
     ) {
         value = withContext(Dispatchers.IO) { renderPreview(config)?.asImageBitmap() }
@@ -68,8 +68,9 @@ fun BubblePreview(
 private fun renderPreview(config: BubblePackageManager.Config): android.graphics.Bitmap? = runCatching {
     val color = config.dayEmphasisColor?.takeIf { it.isNotBlank() }
         ?: BubblePackageManager.DEFAULT_EMPHASIS_COLOR
-    val svg = config.svgTemplate
-        .replace("\${color}", color)
-        .replace("\${num}", "12")
-    io.legado.app.utils.SvgUtils.createBitmap(ByteArrayInputStream(svg.toByteArray()), 128, 128)
+    io.legado.app.model.ParagraphBubbleRenderer.renderBitmap(
+        config.svgTemplate, "12", color, badgeText = "♪",
+        audioBadgeSvgTemplate = config.audioBadgeSvgTemplate,
+        width = 128, height = 128,
+    )
 }.getOrNull()

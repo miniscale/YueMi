@@ -14,7 +14,6 @@ import io.legado.app.data.repository.debug.FlowLogRecorder
 import io.legado.app.data.repository.debug.RssExecutionRecorder
 import io.legado.app.model.debug.DebugCategory
 import io.legado.app.model.debug.DebugEvent
-import io.legado.app.model.debug.DebugLevel
 import io.legado.app.model.debug.DebugLogUtils
 import io.legado.app.model.debug.FlowLogItem
 import io.legado.app.model.debug.FlowStage
@@ -23,6 +22,8 @@ import io.legado.app.model.debug.RssRuleExecutionRecord
 import io.legado.app.model.debug.SourceSubCategory
 import io.legado.app.model.debug.ToastContext
 import io.legado.app.utils.toastOnUi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -32,13 +33,14 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import splitties.init.appCtx
 
 /**
@@ -52,7 +54,12 @@ import splitties.init.appCtx
  *
  * @param application Application 实例
  */
-class DebugLogViewModel(application: Application) : BaseViewModel(application) {
+class DebugLogViewModel internal constructor(
+    application: Application,
+    private val notify: (String) -> Unit
+) : BaseViewModel(application) {
+
+    constructor(application: Application) : this(application, { appCtx.toastOnUi(it) })
 
     /**
      * UI 状态数据类
@@ -81,9 +88,8 @@ class DebugLogViewModel(application: Application) : BaseViewModel(application) {
     /** 对外暴露的 UI 状态只读流 */
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
-    /** 所有日志的内存缓存 */
-    @Volatile
-    private var _allLogs = listOf<DebugEvent>()
+    private val logSnapshots = _uiState.map { it.logs }.distinctUntilChanged()
+    private val flowLogSnapshots = _uiState.map { it.flowLogs }.distinctUntilChanged()
 
     /** 当前选中的分类 */
     private val _selectedCategory = MutableStateFlow(DebugCategory.ALL)
@@ -145,40 +151,8 @@ class DebugLogViewModel(application: Application) : BaseViewModel(application) {
      * 2. 按子分类过滤（仅 SOURCE 分类支持）
      * 3. 按搜索关键词过滤（匹配消息、详情、URL、书源名）
      */
-    val filteredLogs = combine(_uiState, _selectedCategory, _selectedSubCategory, _searchQuery) { uiState, category, subCategory, query ->
-        var result = uiState.logs
-
-        // 按分类过滤
-        if (category != DebugCategory.ALL) {
-            result = result.filter {
-                when (category) {
-                    // SOURCE 分类包含 SOURCE 和 RULE 两类
-                    DebugCategory.SOURCE -> {
-                        it.category == DebugCategory.SOURCE || it.category == DebugCategory.RULE
-                    }
-                    else -> it.category == category
-                }
-            }
-        }
-
-        // 按子分类过滤（SOURCE 和 RSS 分类支持）
-        if (subCategory != null && (category == DebugCategory.SOURCE || category == DebugCategory.RSS)) {
-            result = result.filter { it.subCategory == subCategory }
-        }
-
-        // 按搜索关键词过滤
-        query?.let { q ->
-            if (q.isNotBlank()) {
-                result = result.filter { log ->
-                    log.message.contains(q, ignoreCase = true) ||
-                    log.detail?.contains(q, ignoreCase = true) == true ||
-                    log.url?.contains(q, ignoreCase = true) == true ||
-                    log.sourceName?.contains(q, ignoreCase = true) == true
-                }
-            }
-        }
-
-        result
+    val filteredLogs = combine(logSnapshots, _selectedCategory, _selectedSubCategory, _searchQuery) { logs, category, subCategory, query ->
+        DebugLogFilter.events(logs, category, subCategory, query)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Lazily,
@@ -191,8 +165,7 @@ class DebugLogViewModel(application: Application) : BaseViewModel(application) {
      * 用于在分类标签页显示每个分类的日志数量统计。
      * 数量会随日志列表的更新而自动更新。
      */
-    val categoryCounts = _uiState.map { uiState ->
-        val logs = uiState.logs
+    val categoryCounts = logSnapshots.map { logs ->
         mapOf(
             DebugCategory.ALL to logs.size,
             DebugCategory.APP to logs.count { it.category == DebugCategory.APP },
@@ -218,36 +191,8 @@ class DebugLogViewModel(application: Application) : BaseViewModel(application) {
      * 1. 按流程阶段过滤
      * 2. 按搜索关键词过滤（匹配消息、详情、URL、书源名、规则、结果）
      */
-    val filteredFlowLogs = combine(_uiState, _selectedFlowStage, _searchQuery, _selectedCategory) { uiState, stage, query, category ->
-        var result = uiState.flowLogs
-
-        // 按源类型过滤（书源只看书源流程日志，订阅源只看订阅源流程日志）
-        result = when (category) {
-            DebugCategory.SOURCE -> result.filter { it.sourceType == io.legado.app.model.debug.SourceType.BOOK }
-            DebugCategory.RSS -> result.filter { it.sourceType == io.legado.app.model.debug.SourceType.RSS }
-            else -> result
-        }
-
-        // 按流程阶段过滤
-        if (stage != null) {
-            result = result.filter { it.stage == stage }
-        }
-
-        // 按搜索关键词过滤
-        query?.let { q ->
-            if (q.isNotBlank()) {
-                result = result.filter { log ->
-                    log.message.contains(q, ignoreCase = true) ||
-                    log.detail?.contains(q, ignoreCase = true) == true ||
-                    log.url?.contains(q, ignoreCase = true) == true ||
-                    log.sourceName?.contains(q, ignoreCase = true) == true ||
-                    log.rule?.contains(q, ignoreCase = true) == true ||
-                    log.result?.contains(q, ignoreCase = true) == true
-                }
-            }
-        }
-
-        result
+    val filteredFlowLogs = combine(flowLogSnapshots, _selectedFlowStage, _searchQuery, _selectedCategory) { logs, stage, query, category ->
+        DebugLogFilter.flows(logs, category, stage, query)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Lazily,
@@ -267,7 +212,7 @@ class DebugLogViewModel(application: Application) : BaseViewModel(application) {
      * 3. 订阅流程日志流（内部会立即刷新一次流程日志）
      */
     init {
-        loadHistoryLogs()
+        refreshLogs()
         subscribeToEventFlow()
         subscribeToFlowLogs()
         subscribeToRssExecutionRecords()
@@ -276,11 +221,8 @@ class DebugLogViewModel(application: Application) : BaseViewModel(application) {
 
     private fun subscribeToRssExecutionRecords() {
         RssExecutionRecorder.recordsFlow
-            .onEach { records ->
-                _rssExecutionRecords.value = records
-            }
-            .launchIn(viewModelScope)
-        refreshRssExecutionRecords()
+            .onSubscription { if (!_isPaused.value) refreshRssExecutionRecords() }
+            .observeSnapshots(::refreshRssExecutionRecords)
     }
 
     fun refreshRssExecutionRecords() {
@@ -295,11 +237,8 @@ class DebugLogViewModel(application: Application) : BaseViewModel(application) {
      */
     private fun subscribeToRssRuleRecords() {
         RssExecutionRecorder.ruleRecordsFlow
-            .onEach { records ->
-                _rssRuleRecords.value = records
-            }
-            .launchIn(viewModelScope)
-        refreshRssRuleRecords()
+            .onSubscription { if (!_isPaused.value) refreshRssRuleRecords() }
+            .observeSnapshots(::refreshRssRuleRecords)
     }
 
     /**
@@ -319,12 +258,8 @@ class DebugLogViewModel(application: Application) : BaseViewModel(application) {
      */
     private fun subscribeToFlowLogs() {
         FlowLogRecorder.logs
-            .onEach { logs ->
-                _uiState.value = _uiState.value.copy(flowLogs = logs)
-            }
-            .launchIn(viewModelScope)
-        // 订阅建立时立即加载当前数据，避免等待 SharedFlow 首次 emit
-        refreshFlowLogs()
+            .onSubscription { if (!_isPaused.value) refreshFlowLogs() }
+            .observeSnapshots(::refreshFlowLogs)
     }
 
     /**
@@ -335,7 +270,7 @@ class DebugLogViewModel(application: Application) : BaseViewModel(application) {
      */
     fun refreshFlowLogs() {
         val currentLogs = FlowLogRecorder.getCurrentLogs()
-        _uiState.value = _uiState.value.copy(flowLogs = currentLogs)
+        _uiState.update { it.copy(flowLogs = currentLogs) }
     }
 
     /**
@@ -345,14 +280,8 @@ class DebugLogViewModel(application: Application) : BaseViewModel(application) {
      * 用于打开界面时或切换分类时加载最新数据。
      */
     fun refreshLogs() {
-        val newLogs = DebugEventCenter.getRecentLogs(DebugEventCenter.MAX_EVENTS)
-        synchronized(this) {
-            _allLogs = newLogs
-        }
-        _uiState.value = _uiState.value.copy(
-            logs = newLogs,
-            isEmpty = newLogs.isEmpty()
-        )
+        val newLogs = DebugEventCenter.getRecentLogs(MAX_DISPLAY_LOGS)
+        _uiState.update { it.copy(logs = newLogs, isEmpty = newLogs.isEmpty(), isLoading = false) }
     }
 
     /**
@@ -366,6 +295,8 @@ class DebugLogViewModel(application: Application) : BaseViewModel(application) {
         _selectedCategory.value = category
         if (category != DebugCategory.SOURCE && category != DebugCategory.RSS) {
             _selectedSubCategory.value = null
+        } else if (_selectedSubCategory.value == SourceSubCategory.ENTITY) {
+            selectSubCategory(SourceSubCategory.ENTITY)
         }
     }
 
@@ -544,7 +475,13 @@ class DebugLogViewModel(application: Application) : BaseViewModel(application) {
     fun togglePause() {
         val newPauseState = !_isPaused.value
         _isPaused.value = newPauseState
-        _uiState.value = _uiState.value.copy(isPaused = newPauseState)
+        _uiState.update { it.copy(isPaused = newPauseState) }
+        if (!newPauseState) {
+            refreshLogs()
+            refreshFlowLogs()
+            refreshRssExecutionRecords()
+            refreshRssRuleRecords()
+        }
 
         if (newPauseState) {
             showToast("已暂停采集")
@@ -559,23 +496,23 @@ class DebugLogViewModel(application: Application) : BaseViewModel(application) {
      * 同时清空 DebugEventCenter 中的日志和本地缓存。
      */
     fun clearLogs() {
-        execute {
-            DebugEventCenter.clear()
-            RssExecutionRecorder.clear()
-            synchronized(this) {
-                _allLogs = emptyList()
-            }
-            _uiState.value = UiState(
+        // 三个中心只清理有界内存；同步完成可避免后台加载或排队快照恢复旧记录。
+        DebugEventCenter.clearSync()
+        FlowLogRecorder.clear()
+        RssExecutionRecorder.clear()
+        _rssExecutionRecords.value = emptyList()
+        _rssRuleRecords.value = emptyList()
+        _uiState.update {
+            it.copy(
                 logs = emptyList(),
-                isEmpty = true,
-                isPaused = _isPaused.value
+                flowLogs = emptyList(),
+                selectedLog = null,
+                selectedFlowLog = null,
+                isLoading = false,
+                isEmpty = true
             )
-        }.onSuccess {
-            showToast("已清空所有日志")
-        }.onError { e ->
-            e.printStackTrace()
-            showToast("清空失败：${e.message}")
         }
+        showToast("已清空所有日志")
     }
 
     /**
@@ -636,22 +573,18 @@ class DebugLogViewModel(application: Application) : BaseViewModel(application) {
      * @return 导出的日志文本
      */
     fun exportFilteredLogs(): String {
-        val logs = run {
-            val current = _uiState.value
-            var result = current.logs
-
-            if (_selectedCategory.value != DebugCategory.ALL) {
-                result = result.filter { it.category == _selectedCategory.value }
-            }
-
-            _searchQuery.value?.let { query ->
-                if (!query.isBlank()) {
-                    result = result.filter { it.message.contains(query, ignoreCase = true) }
-                }
-            }
-
-            result
+        val current = _uiState.value
+        val category = _selectedCategory.value
+        val subCategory = _selectedSubCategory.value
+        val query = _searchQuery.value
+        if ((category == DebugCategory.SOURCE || category == DebugCategory.RSS) &&
+            subCategory == SourceSubCategory.FLOW
+        ) {
+            return exportFlowLogs(DebugLogFilter.flows(
+                current.flowLogs, category, _selectedFlowStage.value, query
+            ))
         }
+        val logs = DebugLogFilter.events(current.logs, category, subCategory, query)
 
         return buildString {
             appendLine("=== 调试日志导出 ===")
@@ -678,6 +611,30 @@ class DebugLogViewModel(application: Application) : BaseViewModel(application) {
         }
     }
 
+    private fun exportFlowLogs(logs: List<FlowLogItem>): String = buildString {
+        appendLine("=== 流程日志导出 ===")
+        appendLine("导出时间: ${formatTime(System.currentTimeMillis())}")
+        appendLine("总条数: ${logs.size}\n")
+        logs.forEachIndexed { index, log ->
+            appendLine("--- [${index + 1}] ---")
+            appendLine("[${log.stage.displayName}] ${log.sourceName ?: "未知来源"}")
+            appendLine("时间: ${formatTime(log.startTime)}")
+            appendLine("消息: ${log.message}")
+            log.sourceUrl?.let { appendLine("源URL: $it") }
+            log.operation?.let { appendLine("操作: $it") }
+            log.url?.let { appendLine("请求URL: $it") }
+            log.method?.let { appendLine("请求方法: $it") }
+            log.statusCode?.let { appendLine("状态码: $it") }
+            log.duration?.let { appendLine("耗时: ${it}ms") }
+            log.rule?.let { appendLine("规则: $it") }
+            log.originalValue?.let { appendLine("原始数据: $it") }
+            log.result?.let { appendLine("结果: $it") }
+            log.detail?.let { appendLine("详情:\n$it") }
+            log.error?.let { appendLine("异常:\n${it.stackTraceToString()}") }
+            appendLine()
+        }
+    }
+
     /**
      * 导出所有日志
      *
@@ -689,76 +646,24 @@ class DebugLogViewModel(application: Application) : BaseViewModel(application) {
         return DebugEventCenter.exportToText()
     }
 
-    /**
-     * 加载历史日志
-     *
-     * 从 DebugEventCenter 获取最近的日志历史记录。
-     */
-    private fun loadHistoryLogs() {
-        _uiState.value = _uiState.value.copy(isLoading = true)
-
-        execute {
-            val loadedLogs = DebugEventCenter.getRecentLogs(DebugEventCenter.MAX_EVENTS)
-            val deduplicated = synchronized(this) {
-                // 去重：移除已被事件流接收的重复事件
-                val existingIds = _allLogs.mapTo(mutableSetOf()) { it.id }
-                val filtered = if (existingIds.isEmpty()) loadedLogs else loadedLogs.filter { it.id !in existingIds }
-                val merged = filtered + _allLogs
-                _allLogs = merged
-                merged
-            }
-
-            _uiState.value = UiState(
-                logs = deduplicated,
-                isEmpty = deduplicated.isEmpty(),
-                isLoading = false,
-                isPaused = _isPaused.value
-            )
-        }.onError { e ->
-            e.printStackTrace()
-            _uiState.value = _uiState.value.copy(isLoading = false, isEmpty = true)
-            showToast("加载历史日志失败：${e.message}")
-        }
+    private fun subscribeToEventFlow() {
+        DebugEventCenter.eventFlow
+            .onSubscription { if (!_isPaused.value) refreshLogs() }
+            .observeSnapshots(::refreshLogs)
     }
 
     /**
-     * 订阅日志事件流
-     *
-     * 从 DebugEventCenter.eventFlow 接收实时日志事件，
-     * 并更新到本地缓存和 UI 状态中。
-     * 当暂停采集时，会丢弃新事件。
+     * 事件仅作失效通知：合并高频更新后读取中心快照，不按单条事件复制或去重列表。
+     * 只保留 Unit，避免采样窗口额外持有旧快照；清空后排队的通知也只会读取新数据。
+     * 暂停冻结实时展示，继续或手动刷新时仍可从中心补齐有界历史。
      */
-    private fun subscribeToEventFlow() {
-        DebugEventCenter.eventFlow
-            .filter { !_isPaused.value }
-            .onEach { event ->
-                val newLogs = synchronized(this) {
-                    // 去重：如果事件已存在于历史日志中则跳过
-                    if (_allLogs.any { it.id == event.id }) {
-                        return@synchronized null
-                    }
-
-                    val updatedLogs = mutableListOf(event)
-                    updatedLogs.addAll(_allLogs)
-
-                    // 保持日志数量不超过上限
-                    if (updatedLogs.size > DebugEventCenter.MAX_EVENTS) {
-                        updatedLogs.removeAt(updatedLogs.lastIndex)
-                    }
-
-                    val result = updatedLogs.toList()
-                    _allLogs = result
-                    result
-                }
-
-                // 去重返回 null 时不更新 UI
-                newLogs ?: return@onEach
-
-                _uiState.value = _uiState.value.copy(
-                    logs = newLogs,
-                    isEmpty = false,
-                    isPaused = _isPaused.value
-                )
+    private fun Flow<*>.observeSnapshots(refresh: () -> Unit) {
+        map { Unit }
+            .conflate()
+            .onEach {
+                // 有通知才启动短窗口，空闲或暂停时不持续轮询中心。
+                delay(LOG_REFRESH_INTERVAL_MS)
+                if (!_isPaused.value) refresh()
             }
             .catch { e ->
                 e.printStackTrace()
@@ -773,7 +678,7 @@ class DebugLogViewModel(application: Application) : BaseViewModel(application) {
      * @param message 消息内容
      */
     private fun showToast(message: String) {
-        appCtx.toastOnUi(message)
+        notify(message)
     }
 
     /**
@@ -798,6 +703,8 @@ class DebugLogViewModel(application: Application) : BaseViewModel(application) {
     }
 
     companion object {
+        private const val LOG_REFRESH_INTERVAL_MS = 100L
+
         /** 最大显示日志数量 */
         const val MAX_DISPLAY_LOGS = DebugEventCenter.MAX_EVENTS
     }

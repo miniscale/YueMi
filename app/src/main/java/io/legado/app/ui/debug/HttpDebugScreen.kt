@@ -43,16 +43,17 @@ import io.legado.app.BuildConfig
 import io.legado.app.R
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.http.StrResponse
-import io.legado.app.help.http.newCallStrResponse
 import io.legado.app.ui.widget.components.AppPageTopBar
 import io.legado.app.ui.widget.components.AppScaffold
 import io.legado.app.utils.sendToClip
 import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
+import okhttp3.Call
+import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /** HTTP请求方法列表 */
@@ -96,7 +97,8 @@ fun HttpDebugScreen(
     val coroutineScope = rememberCoroutineScope()
 
     // OkHttp客户端
-    val client = remember { OkHttpClient.Builder().build() }
+    val client = remember { createDebugHttpClient() }
+    val requestSession = remember { PingTaskSession() }
     val uaValues = remember { getUaValues() }
 
     // 请求参数状态
@@ -256,6 +258,8 @@ fun HttpDebugScreen(
                                 text = { Text(stringResource(R.string.clear)) },
                                 onClick = {
                                     showMenu = false
+                                    requestSession.cancel()
+                                    isLoading = false
                                     url = ""
                                     headers = ""
                                     body = ""
@@ -473,32 +477,26 @@ fun HttpDebugScreen(
                     responseBody = context.getString(R.string.debug_loading)
                     responseHeaders = ""
 
-                    // 使用协程发送异步请求
-                    coroutineScope.launch {
+                    // Capture Compose inputs and the selected app UA before dispatching to IO.
+                    val request = HttpDebugRequestSnapshot(
+                        url = url,
+                        methodIndex = methodIndex,
+                        headersText = headers,
+                        bodyText = body,
+                        userAgent = getSelectedUa(uaIndex, uaValues, customUa),
+                    )
+                    lastResponse = null
+                    lastRequestSrc = null
+                    requestSession.launch(coroutineScope) {
                         try {
-                            // 在IO线程执行网络请求
                             val response = withContext(Dispatchers.IO) {
-                                doHttpRequest(
-                                    client = client,
-                                    url = url,
-                                    methodIndex = methodIndex,
-                                    headersText = headers,
-                                    bodyText = body,
-                                    uaIndex = uaIndex,
-                                    uaValues = uaValues,
-                                    customUa = customUa,
-                                )
+                                request.execute(client).response
                             }
+                            coroutineContext.ensureActive()
+                            if (!requestSession.isCurrent(coroutineContext)) return@launch
 
-                            // 保存响应用于查看源码
                             lastResponse = response
-                            lastRequestSrc = buildRequestSrc(
-                                url = url,
-                                methodIndex = methodIndex,
-                                headersText = headers,
-                                bodyText = body,
-                                userAgent = getSelectedUa(uaIndex, uaValues, customUa),
-                            )
+                            lastRequestSrc = request.requestSource()
 
                             // 显示响应头信息
                             val sb = StringBuilder()
@@ -507,10 +505,14 @@ fun HttpDebugScreen(
                             sb.append("耗时: ${response.raw.receivedResponseAtMillis - response.raw.sentRequestAtMillis}ms")
                             responseHeaders = sb.toString()
                             responseBody = response.body ?: ""
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
-                            responseBody = "错误: ${e.message}"
+                            if (requestSession.isCurrent(coroutineContext)) {
+                                responseBody = "错误: ${e.message}"
+                            }
                         } finally {
-                            isLoading = false
+                            if (requestSession.isCurrent(coroutineContext)) isLoading = false
                         }
                     }
                 },
@@ -627,54 +629,34 @@ private fun getSelectedUa(uaIndex: Int, uaValues: List<String>, customUa: String
     else -> uaValues[uaIndex] // 预设UA
 }
 
-/**
- * 执行HTTP请求
- *
- * @param client OkHttp客户端
- * @param url 请求URL
- * @param methodIndex 请求方法索引（0=GET, 1=POST）
- * @param headersText 请求头文本
- * @param bodyText 请求体内容
- * @param uaIndex UA索引
- * @param uaValues UA值列表
- * @param customUa 自定义UA
- * @return 响应对象
- */
-private suspend fun doHttpRequest(
-    client: OkHttpClient,
-    url: String,
-    methodIndex: Int,
-    headersText: String,
-    bodyText: String,
-    uaIndex: Int,
-    uaValues: List<String>,
-    customUa: String,
-): StrResponse {
-    val userAgent = getSelectedUa(uaIndex, uaValues, customUa)
+/** Immutable inputs shared by the sent request and its source view. */
+internal data class HttpDebugRequestSnapshot(
+    val url: String,
+    val methodIndex: Int,
+    val headersText: String,
+    val bodyText: String,
+    val userAgent: String,
+) {
+    suspend fun execute(client: Call.Factory): DebugHttpPreview =
+        client.newCall(buildRequest()).awaitDebugPreview()
 
-    return client.newCallStrResponse {
-        url(url)
-        // 根据方法类型设置请求
-        when (methodIndex) {
-            0 -> get()
-            1 -> {
-                if (bodyText.isNotEmpty()) {
-                    val requestBody = bodyText.toRequestBody("application/json; charset=UTF-8".toMediaType())
-                    post(requestBody)
-                }
-            }
-        }
-        // 添加User-Agent头
+    fun buildRequest(): Request = Request.Builder().apply {
+        url(this@HttpDebugRequestSnapshot.url)
+        debugHttpMethod(methodIndex, bodyText)
         addHeader("User-Agent", userAgent)
-        // 解析并添加自定义请求头
-        if (headersText.isNotEmpty()) {
-            parseHeaders(headersText).forEach { (key, value) ->
-                // 跳过User-Agent，使用上面设置的值
-                if (!key.equals("User-Agent", ignoreCase = true)) {
-                    addHeader(key, value)
-                }
-            }
+        parseHeaders(headersText).forEach { (key, value) ->
+            if (!key.equals("User-Agent", ignoreCase = true)) addHeader(key, value)
         }
+    }.build()
+
+    fun requestSource(): String = buildRequestSrc(url, methodIndex, headersText, bodyText, userAgent)
+}
+
+// POST 即使没有内容也必须设置空请求体，否则 Builder 会保留默认的 GET。
+internal fun Request.Builder.debugHttpMethod(methodIndex: Int, bodyText: String): Request.Builder = apply {
+    when (methodIndex) {
+        0 -> get()
+        1 -> post(bodyText.toRequestBody("application/json; charset=UTF-8".toMediaType()))
     }
 }
 

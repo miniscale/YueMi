@@ -14,10 +14,12 @@ import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 
 /**
- * 起点 SVG 图片尾部 URL 选项中的纯数据协议。解析不求值脚本，也不访问头像或 actionUrl。
+ * 评论图片尾部 URL 选项中的纯数据协议，兼容 SVG 及不携带图片的 native://review。
+ * 解析不求值脚本，也不访问头像或 actionUrl。
  *
- * 只有完整、受限的 v1 元数据才接受；[hasMetadata] 与 [parse] 分离，让损坏元数据仍走
- * 原 SVG 路径，而不是误认成旧式段评气泡。列表或正文超限时整卡拒绝，绝不截断内容。
+ * 只有完整、受限的 v1 元数据才接受；[hasMetadata] 与 [parse] 分离，让损坏元数据
+ * 不会误认成旧式段评气泡。列表或正文超限时整卡拒绝，绝不截断内容；旧 SVG 可回退原图，
+ * 纯原生卡片无法完整排版时使用 [fallbackText] 交回正文分页。
  */
 object NativeReviewCard {
     private const val MAX_RAW_SIZE = 2_097_152
@@ -30,7 +32,7 @@ object NativeReviewCard {
     private val metadataName = Regex("\"nativeCard\"\\s*:")
     private val countSyntax = Regex("0|[1-9][0-9]{0,18}")
 
-    /** Accepted immutable card data; links are inert data and remain handled by the original SVG. */
+    /** Accepted immutable card data; links are inert data handled by the reader's image click path. */
     sealed interface Card {
         val kind: String
     }
@@ -58,7 +60,8 @@ object NativeReviewCard {
         val userName: String,
         val text: String,
         val createTime: String,
-        val agreeAmount: Long
+        val agreeAmount: Long,
+        val avatarUrl: String = ""
     )
 
     data class ChapterSay(val totalCount: Long, val reviews: List<ChapterReview>) : Card {
@@ -83,12 +86,48 @@ object NativeReviewCard {
         }
     }
 
-    /** Returns null for absent, unsupported, malformed or oversized SVG metadata; never partial data. */
+    /** Dedicated metadata carrier; no generated image or network resource is required. */
+    fun isNativeSource(rawSrc: String): Boolean = rawSrc.startsWith("native://review,")
+
+    /** Complete plain-text fallback for native-only cards that cannot fit on a reader page. */
+    fun fallbackText(rawSrc: String): String? = parse(rawSrc)?.let(::fallbackText)
+
+    fun fallbackText(card: Card): String = buildList {
+        when (card) {
+            is Review -> {
+                add(if (card.kind == "godReview") "神评论" else "作家评论")
+                add(card.text)
+            }
+            is AuthorSay -> {
+                add(card.authorName)
+                add(card.text)
+                card.groups.forEach { group ->
+                    add(group.name)
+                    add(group.tips)
+                    add(group.number)
+                    add(group.actionUrl)
+                }
+                if (card.replyCount > 0) add("${card.replyCount}条回复")
+                add(card.footer)
+            }
+            is ChapterSay -> {
+                add("本章说 ${card.totalCount}条评论")
+                card.reviews.forEach { review ->
+                    add(review.userName)
+                    add(review.text)
+                    add(review.createTime)
+                    add("${review.agreeAmount}赞")
+                }
+            }
+        }
+    }.filter { it.isNotBlank() }.joinToString("\n")
+
+    /** Returns null for absent, unsupported, malformed or oversized metadata; never partial data. */
     fun parse(rawSrc: String): Card? {
         val prefix = "data:image/svg+xml"
-        if (rawSrc.length > MAX_RAW_SIZE || !rawSrc.startsWith(prefix, ignoreCase = true) ||
-            rawSrc.getOrNull(prefix.length) !in listOf(';', ',')
-        ) return null
+        val legacy = rawSrc.startsWith(prefix, ignoreCase = true) &&
+            rawSrc.getOrNull(prefix.length) in listOf(';', ',')
+        if (rawSrc.length > MAX_RAW_SIZE || (!legacy && !isNativeSource(rawSrc))) return null
         return try {
             parseOptions(rawSrc)
         } catch (_: Exception) {
@@ -137,7 +176,8 @@ object NativeReviewCard {
                         review.string("userName", MAX_LABEL_LENGTH),
                         review.string("text", MAX_TEXT_LENGTH),
                         review.string("createTime", MAX_LABEL_LENGTH),
-                        review.count("agreeAmount")
+                        review.count("agreeAmount"),
+                        review.optionalString("avatarUrl", MAX_URL_LENGTH)
                     )
                 }
             )
@@ -174,6 +214,9 @@ object NativeReviewCard {
             }
         }
     }
+
+    private fun JsonObject.optionalString(name: String, limit: Int): String =
+        if (has(name)) string(name, limit) else ""
 
     private fun JsonObject.count(name: String): Long {
         val value = get(name)

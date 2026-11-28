@@ -19,6 +19,7 @@ import io.legado.app.constant.AppLog
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.repository.debug.DebugEventCenter
 import io.legado.app.data.repository.debug.FlowLogRecorder
+import io.legado.app.data.repository.debug.RssExecutionRecorder
 import io.legado.app.help.config.AppConfig
 import io.legado.app.ui.debuglog.components.DebugFloatingBall
 import io.legado.app.ui.theme.LegadoTheme
@@ -48,6 +49,7 @@ object DebugFloatingBallManager {
         } else {
             hide()
             FlowLogRecorder.clear()
+            RssExecutionRecorder.clear()
             DebugEventCenter.clearSync()
         }
     }
@@ -83,12 +85,14 @@ object DebugFloatingBallManager {
                 AppLog.putReaderDebug("DebugFloatingBall: show() failed - rootView is null")
                 hasLoggedShow = true
             }
-            isAttaching = false
+            clearPendingShow(currentToken, null)
             return
         }
-        
+
+        var pendingView: ComposeView? = null
         try {
             val composeView = createComposeView(activity)
+            pendingView = composeView
             floatingBallView = composeView
             
             rootView.post {
@@ -97,8 +101,7 @@ object DebugFloatingBallManager {
                         AppLog.putReaderDebug("DebugFloatingBall: show() cancelled - token invalid or activity state changed")
                         hasLoggedShow = true
                     }
-                    isAttaching = false
-                    floatingBallView = null
+                    clearPendingShow(currentToken, composeView)
                     return@post
                 }
                 
@@ -107,8 +110,7 @@ object DebugFloatingBallManager {
                         AppLog.putReaderDebug("DebugFloatingBall: show() cancelled - view already has parent")
                         hasLoggedShow = true
                     }
-                    isAttaching = false
-                    floatingBallView = null
+                    clearPendingShow(currentToken, composeView)
                     return@post
                 }
                 
@@ -128,8 +130,7 @@ object DebugFloatingBallManager {
                         AppLog.putReaderDebug("DebugFloatingBall: show() failed to add view - ${e.message}")
                         hasLoggedShow = true
                     }
-                    isAttaching = false
-                    floatingBallView = null
+                    clearPendingShow(currentToken, composeView)
                 }
             }
             
@@ -138,8 +139,7 @@ object DebugFloatingBallManager {
                 AppLog.putReaderDebug("DebugFloatingBall: show() exception - ${e.message}")
                 hasLoggedShow = true
             }
-            isAttaching = false
-            floatingBallView = null
+            clearPendingShow(currentToken, pendingView)
         }
     }
     
@@ -245,6 +245,13 @@ object DebugFloatingBallManager {
         appCtx.removePref(PreferKey.debugFloatingBallPosY)
     }
     
+    /** 过期回调只能释放自己的 pending 状态，不能清除后续 show 创建的视图。 */
+    internal fun clearPendingShow(token: Int, view: ComposeView?) {
+        if (token != showToken || floatingBallView !== view) return
+        isAttaching = false
+        floatingBallView = null
+    }
+
     private fun validateShowToken(token: Int, activity: Activity): Boolean {
         return token == showToken &&
                currentActivity == activity &&
