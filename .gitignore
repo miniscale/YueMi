@@ -38,3 +38,7 @@ node_modules/
 /.agent2-test.log
 /.dsh/
 /Temp/
+/.husky/
+/.claude/
+/.logistics/
+/.logistics/
