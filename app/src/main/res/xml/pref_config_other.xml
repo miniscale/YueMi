@@ -172,7 +172,7 @@
             android:title="@string/web_service_wake_lock" />
 
         <io.legado.app.lib.prefs.SwitchPreference
-            android:defaultValue="false"
+            android:defaultValue="true"
             android:key="webServiceAuthEnabled"
             android:summary="@string/web_service_auth_summary"
             android:title="@string/web_service_auth_title" />

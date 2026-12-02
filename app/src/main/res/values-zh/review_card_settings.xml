@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_review_card_settings_title">原生卡片设置</string>
+    <string name="review_settings_title">评论与气泡</string>
+    <string name="native_review_card_settings_entry_summary">打开卡片设置：显示、各内容项字号与行距</string>
+    <string name="native_review_card_offline_preview">离线示例预览 · 复用正文卡片渲染器（隐藏类型仍可预览编辑）</string>
+</resources>

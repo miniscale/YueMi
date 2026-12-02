@@ -64,6 +64,7 @@ object BookContent {
         body: String?,
         nextChapterUrl: String?,
         callback: LazyContentCallback? = null,
+        reviewResponse: ReviewCardResponseCapture.Handle? = null,
     ): Pair<String, LazyContentManager?> {
         body ?: throw NoStackTraceException(
             appCtx.getString(R.string.error_get_web_content, baseUrl),
@@ -95,6 +96,7 @@ object BookContent {
                 bookSource,
                 mNextChapterUrl,
             )
+            ReviewCardResponseCapture.record(reviewResponse, contentData.first, body, redirectUrl)
             return Pair(contentData.first, null)
         }
 
@@ -150,6 +152,7 @@ object BookContent {
 
         AppLog.put("懒加载: 创建 LazyContentManager 成功，第一页内容长度=${content.length}, nextUrl=$nextUrl")
 
+        ReviewCardResponseCapture.record(reviewResponse, content, body, redirectUrl)
         return Pair(content, lazyManager)
     }
 
@@ -178,6 +181,7 @@ object BookContent {
         body: String?,
         nextChapterUrl: String?,
         needSave: Boolean = true,
+        reviewResponse: ReviewCardResponseCapture.Handle? = null,
     ): String {
         body ?: throw NoStackTraceException(
             appCtx.getString(R.string.error_get_web_content, baseUrl),
@@ -409,6 +413,7 @@ object BookContent {
             bookSource = bookSource,
         )
 
+        ReviewCardResponseCapture.record(reviewResponse, contentStr, body, redirectUrl)
         if (needSave) {
             BookHelp.saveContent(bookSource, book, bookChapter, contentStr)
         }

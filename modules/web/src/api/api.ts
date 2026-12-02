@@ -2,7 +2,8 @@
 /** https://github.com/gedoor/legado/tree/master/app/src/main/java/io/legado/app/web */
 
 import type { webReadConfig } from '@/web'
-import ajax from './axios'
+import ajax, { authSession } from './axios'
+import { reportServiceFailure, serviceFetch } from './auth'
 import type {
   BaseBook,
   Book,
@@ -34,23 +35,33 @@ export const setApiEntryPoint = (
   http_entry_point: string,
   webSocket_entry_point: string,
 ) => {
-  legado_http_entry_point = new URL(http_entry_point).toString()
+  legado_http_entry_point = authSession.normalizeServiceUrl(http_entry_point)
   legado_webSocket_entry_point = new URL(webSocket_entry_point).toString()
   ajax.defaults.baseURL = legado_http_entry_point
 }
 
 // 书架API
 // Http
-const getReadConfig = async (http_url = legado_http_entry_point) => {
+const getReadConfig = async (http_url = legado_http_entry_point, token?: string) => {
   const { data } = await ajax.get<LeagdoApiResponse<string>>('getReadConfig', {
     baseURL: http_url.toString(),
     timeout: 3000,
+    // Validate candidate credentials without changing any running request's session.
+    ...(token !== undefined ? { headers: { Authorization: token ? `Bearer ${token}` : '' } } : {}),
   })
-  if (data.isSuccess) {
+  if (data?.isSuccess === true) {
     try {
-      return JSON.parse(data.data) as webReadConfig
-    } catch {}
+      if (typeof data.data !== 'string') throw new Error()
+      const config: unknown = JSON.parse(data.data)
+      if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error()
+      return config as webReadConfig
+    } catch {
+      throw new Error('阅读配置格式无效')
+    }
   }
+  // Only this explicit server result means a fresh service should use defaults.
+  if (data?.isSuccess === false && data.errorMsg === '没有配置') return undefined
+  throw new Error(data?.errorMsg || '阅读配置读取失败')
 }
 const saveReadConfig = (config: webReadConfig) =>
   ajax.post<LeagdoApiResponse<string>>('saveReadConfig', config)
@@ -62,11 +73,27 @@ const saveBookProgress = (bookProgress: BookProgress) =>
 /**主要在直接关闭浏览器情况下可靠发送书籍进度 */
 const saveBookProgressWithBeacon = (bookProgress: BookProgress) => {
   if (!bookProgress) return
-  // 常规请求可能会被取消 使用Fetch keep-alive 或者 navigator.sendBeacon
-  navigator.sendBeacon(
-    new URL('saveBookProgress', legado_http_entry_point),
-    JSON.stringify(bookProgress),
-  )
+  const url = new URL('saveBookProgress', legado_http_entry_point).toString()
+  // sendBeacon cannot attach Authorization; keepalive fetch preserves the session auth header.
+  return serviceFetch(url, legado_http_entry_point, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(bookProgress),
+    keepalive: true,
+  }).then(async response => {
+    if (!response.ok) {
+      reportServiceFailure('阅读进度保存失败，请稍后重试')
+      return
+    }
+    try {
+      const payload = await response.clone().json()
+      if (payload?.isSuccess === false) {
+        reportServiceFailure('阅读进度保存失败，请稍后重试')
+      }
+    } catch {
+      // Keepalive requests may be interrupted while the page is closing.
+    }
+  }).catch(() => undefined)
 }
 
 const getBookShelf = () => ajax.get<LeagdoApiResponse<Book[]>>('getBookshelf')
@@ -79,13 +106,25 @@ const getChapterList = (/** @type {string} */ bookUrl: string) =>
 const getBookContent = (
   /** @type {string} */ bookUrl: string,
   /** @type {number} */ chapterIndex: number,
+  includeTitle = false,
 ) =>
   ajax.get<LeagdoApiResponse<string>>(
     'getBookContent?url=' +
       encodeURIComponent(bookUrl) +
       '&index=' +
-      chapterIndex,
+      chapterIndex +
+      (includeTitle ? '&includeTitle=true' : ''),
   )
+
+const getParagraphReviews = (request: {
+  bookUrl: string
+  chapterIndex: number
+  paragraphId: string
+  page: number
+  filter: string
+  rootId?: string
+  sessionId?: string
+}) => ajax.post<LeagdoApiResponse<import('@/types/paragraphReview').ParagraphReviewResult>>('getParagraphReviews', request)
 
 // webSocket
 const search = (
@@ -93,13 +132,15 @@ const search = (
   onReceive: (data: SeachBook[]) => void,
   onFinish: () => void,
 ) => {
-  const socket = new WebSocket(
-    new URL('searchBook', legado_webSocket_entry_point),
+  const socketUrl = authSession.withWebSocketToken(
+    new URL('searchBook', legado_webSocket_entry_point).toString(),
+    legado_http_entry_point,
   )
+  const socket = new WebSocket(socketUrl)
   socket.onerror = wsOnError
 
   socket.onopen = () => {
-    socket.send(`{"key":"${searchKey}"}`)
+    socket.send(JSON.stringify({ key: searchKey }))
   }
   socket.onmessage = event => {
     try {
@@ -113,6 +154,7 @@ const search = (
   socket.onclose = () => {
     onFinish()
   }
+  return socket
 }
 
 const saveBook = (book: BaseBook) =>
@@ -154,7 +196,9 @@ const debug = (
     legado_webSocket_entry_point,
   )
 
-  const socket = new WebSocket(url)
+  const socket = new WebSocket(
+    authSession.withWebSocketToken(url.toString(), legado_http_entry_point),
+  )
   socket.onerror = wsOnError
   socket.onopen = () => {
     socket.send(JSON.stringify({ tag: sourceUrl, key: searchKey }))
@@ -174,11 +218,14 @@ const debug = (
  * @param {string} coverUrl
  */
 const getProxyCoverUrl = (coverUrl: string) => {
-  if (coverUrl.startsWith(legado_http_entry_point)) return coverUrl
-  return new URL(
-    'cover?path=' + encodeURIComponent(coverUrl),
-    legado_http_entry_point,
-  ).toString()
+  if (/^(?:data|blob):/i.test(coverUrl)) return coverUrl
+  const url = /^https?:\/\//i.test(coverUrl) && authSession.isServiceUrl(coverUrl, legado_http_entry_point)
+    ? coverUrl
+    : new URL(
+        'cover?path=' + encodeURIComponent(coverUrl),
+        legado_http_entry_point,
+      ).toString()
+  return authSession.withHttpToken(url, legado_http_entry_point)
 }
 /**
  * 从阅读获取需要特定处理的图片
@@ -191,16 +238,19 @@ const getProxyImageUrl = (
   src: string,
   width: number | `${number}`,
 ) => {
-  if (src.startsWith(legado_http_entry_point)) return src
-  return new URL(
-    'image?path=' +
-      encodeURIComponent(src) +
-      '&url=' +
-      encodeURIComponent(bookUrl) +
-      '&width=' +
-      width,
-    legado_http_entry_point,
-  ).toString()
+  if (/^(?:data|blob):/i.test(src)) return src
+  const url = /^https?:\/\//i.test(src) && authSession.isServiceUrl(src, legado_http_entry_point)
+    ? src
+    : new URL(
+        'image?path=' +
+          encodeURIComponent(src) +
+          '&url=' +
+          encodeURIComponent(bookUrl) +
+          '&width=' +
+          width,
+        legado_http_entry_point,
+      ).toString()
+  return authSession.withHttpToken(url, legado_http_entry_point)
 }
 
 // 备份API
@@ -222,7 +272,11 @@ export interface BackupOverview {
 const getBackupPreview = () =>
   ajax.get<LeagdoApiResponse<BackupOverview>>('backupPreview')
 
-const getBackupUrl = () => `${legado_http_entry_point}backup`
+const getBackupUrl = () => new URL('backup', legado_http_entry_point).toString()
+const downloadBackup = () => {
+  const url = new URL('backup', legado_http_entry_point).toString()
+  return serviceFetch(url, legado_http_entry_point)
+}
 
 export default {
   getReadConfig,
@@ -232,6 +286,7 @@ export default {
   getBookShelf,
   getChapterList,
   getBookContent,
+  getParagraphReviews,
   search,
   saveBook,
   deleteBook,
@@ -247,4 +302,5 @@ export default {
 
   getBackupPreview,
   getBackupUrl,
+  downloadBackup,
 }

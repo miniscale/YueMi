@@ -1,0 +1,47 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Web认证本地回归</title><pre id="result">运行中</pre><div id="app"></div>
+<script type="module">
+import { createApp, h, nextTick } from 'vue'
+import { createRouter, createMemoryHistory } from 'vue-router'
+import pinia from '/src/store/index.ts'
+import {useConnectionStore} from '/src/store/connectionStore.ts'
+import API,{setApiEntryPoint} from '/src/api/index.ts'
+import ajax,{authSession} from '/src/api/axios.ts'
+import {serviceFetch} from '/src/api/auth.ts'
+import Auth from '/src/components/AuthSettings.vue'
+import Review from '/src/views/ReviewCardSettings.vue'
+import '/node_modules/element-plus/dist/index.css'
+const base='http://fixture.invalid:9527/legado/',other='http://other.invalid:9527/legado/'
+const report=[],requests=[],sockets=[]
+const check=(value,name)=>{if(!value)throw Error(name);report.push('PASS '+name)}
+const flush=async()=>{await nextTick();await new Promise(r=>setTimeout(r,60));await nextTick()}
+window.WebSocket=class{constructor(url){sockets.push(String(url))}close(){}send(){}}
+const snapshot={v:1,revision:1,showTypes:[],convertLegacySvg:false,template:{paddingEm:1,gapEm:1,cornerRadiusEm:1},typography:{v:2,items:{}}}
+ajax.defaults.adapter=async config=>{requests.push(config);if(config.url==='unauthorized')throw {response:{status:401}};return {status:200,statusText:'OK',headers:{},config,data:{isSuccess:true,errorMsg:'',data:config.url==='getReviewCardSettings'?JSON.stringify(snapshot):config.url==='getBookshelf'?[]:'{}'}}}
+window.fetch=async(url,init)=>{requests.push({url,headers:init.headers});return new Response('{}',{status:200})}
+const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',component:Review}]})
+const app=createApp({render:()=>h('div',[h(Auth),h(Review)])});app.use(pinia).use(router)
+try{
+setApiEntryPoint(base,'ws://fixture.invalid:9528/legado/');app.mount('#app');await flush()
+const connection=useConnectionStore();connection.authSettingsVisible=true;await flush()
+check(document.querySelector('#service-token').type==='password','共用表单使用密码输入')
+const input=(id,value)=>{const el=document.querySelector(id);el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}))}
+input('#service-token','fixture-secret');await flush()
+const click=text=>[...document.querySelectorAll('button')].find(el=>el.textContent.trim()===text).click()
+click('验证并保存');await flush();check(authSession.getToken(base)==='fixture-secret','共用表单保存会话令牌')
+await API.getBookShelf();check(requests.at(-1).headers.get('Authorization')==='Bearer fixture-secret','真实axios请求带Bearer')
+await ajax.get('https://foreign.invalid/image');check(!requests.at(-1).headers.get('Authorization'),'外域请求不附令牌')
+API.search('x',()=>{},()=>{});API.debug('remote-source','x',()=>{},()=>{});check(sockets.length===2&&sockets.every(url=>new URL(url).searchParams.get('token')==='fixture-secret'),'search/debug WS query编码')
+await serviceFetch(base+'backup',base);check(requests.at(-1).headers.get('Authorization')==='Bearer fixture-secret','备份fetch带Bearer')
+check(new URL(API.getProxyCoverUrl('https://remote.invalid/cover')).searchParams.get('token')==='fixture-secret','封面仅代理服务URL附令牌')
+try{await ajax.get('unauthorized')}catch{}
+await flush();check(connection.authRequired&&connection.authSettingsVisible,'401引导共用设置且不重试')
+input('#service-address',other);await flush();check(document.querySelector('#service-token').value==='','换地址清空旧令牌输入')
+input('#service-address',base);await flush();click('清除令牌');await flush();check(authSession.getToken(base)==='','可清除当前服务会话令牌')
+check(!Object.values(localStorage).some(value=>String(value).includes('fixture-secret'))&&!location.href.includes('fixture-secret'),'令牌不写持久存储或地址栏')
+const edit=document.querySelector('.review-settings .el-input-number input');edit.value='2';edit.dispatchEvent(new Event('input',{bubbles:true}));edit.dispatchEvent(new Event('change',{bubbles:true}));await flush()
+check(document.querySelector('.review-settings').textContent.includes('有未保存的编辑'),'卡片dirty保留')
+check(!window.dispatchEvent(new Event('legado:before-service-change',{cancelable:true})),'dirty阻止切换服务而不销毁草稿')
+report.push('ALL PASS')
+}catch(error){report.push('FAIL '+error.stack)}
+document.getElementById('result').textContent=report.join('\n')
+</script></html>

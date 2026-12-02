@@ -14,6 +14,10 @@ class ScriptPermissionEvalTest {
 
     private fun scenario(block: () -> Unit) {
         val cx = Context.enter()
+        // Other engine tests may have installed the production execution gate globally.
+        val rhinoContext = cx as? RhinoContext
+        val previousAllowScriptRun = rhinoContext?.allowScriptRun ?: false
+        rhinoContext?.allowScriptRun = true
         try {
             cx.wrapFactory = RhinoWrapFactory
             val scope = cx.initStandardObjects()
@@ -23,7 +27,11 @@ class ScriptPermissionEvalTest {
             val run: (String) -> Unit = { cx.evaluateString(scope, it, "permissions", 1, null); Unit }
             blockRunner = run
             block()
-        } finally { blockRunner = null; Context.exit() }
+        } finally {
+            blockRunner = null
+            if (rhinoContext != null) rhinoContext.allowScriptRun = previousAllowScriptRun
+            Context.exit()
+        }
     }
     private var blockRunner: ((String) -> Unit)? = null
     private fun eval(js: String) { blockRunner!!(js) }

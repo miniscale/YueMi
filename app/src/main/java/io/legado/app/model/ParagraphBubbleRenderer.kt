@@ -101,6 +101,21 @@ object ParagraphBubbleRenderer {
         )
     }
 
+    /** Exports the same active template, colors and badge composition without rasterizing it. */
+    fun renderSvg(src: String): String {
+        val config = BubblePackageManager.currentEntry().config
+        val color = resolveColor(config, status(src), displayColor(src))
+        return ParagraphBubbleTemplate.render(
+            config.svgTemplate, displayText(src), color, badgeText(src),
+            normalizeColor(queryValueOrNull(src, "badgeColor"), color),
+            ParagraphBubbleTemplate.badgeType(
+                listOf("badgeType", "type", "badgeText", "badge").mapNotNull { key ->
+                    queryValueOrNull(src, key)?.let { key to it }
+                }.toMap()
+            ), config.audioBadgeSvgTemplate,
+        )
+    }
+
     /** 渲染模板；导入或手动修改的配音模板无法被平台解析时，重试默认角标。 */
     fun renderBitmap(
         template: String,

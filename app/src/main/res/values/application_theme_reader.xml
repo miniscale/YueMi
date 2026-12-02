@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="application_theme_reader_bubble">气泡样式</string>
+    <string name="application_theme_reader_card">原生卡片样式</string>
+    <string name="application_theme_reader_apply_hint">仅应用勾选且主题中存在的组件。未选或缺失的组件保持当前；恢复默认需单独选择。卡片主题只更换模板和样式来源，保留个人字号、行距、显示种类与 SVG 转换设置。</string>
+    <string name="application_theme_reader_import_hint">仅导入到主题库，不会立即应用。可独立选择气泡与卡片；未导入的组件在以后应用时保持当前。</string>
+    <string name="application_theme_reader_keep">保持当前</string>
+    <string name="application_theme_reader_set">使用主题组件</string>
+    <string name="application_theme_reader_reset">恢复内置默认</string>
+    <string name="application_theme_reader_missing">此主题未包含该组件，应用时保持当前。</string>
+    <string name="application_theme_reader_card_only">仅卡片样式</string>
+    <string name="application_theme_reader_apply_selected">应用选中组件</string>
+    <string name="application_theme_reader_import_library">导入到主题库</string>
+    <string name="application_theme_reader_preparing">正在读取组件与当前个人设置…</string>
+    <string name="application_theme_reader_applying">正在应用选中组件…</string>
+    <string name="application_theme_reader_draft_title">卡片存在未应用草稿</string>
+    <string name="application_theme_reader_draft_hint">应用此卡片样式或恢复默认会与个人草稿冲突。继续编辑将返回卡片设置；仅在明确放弃草稿后才应用主题。个人字号、行距等设置仍会保留。</string>
+    <string name="application_theme_reader_continue_edit">继续编辑草稿</string>
+    <string name="application_theme_reader_discard_apply">放弃草稿并应用</string>
+    <string name="application_theme_reader_preview">气泡与卡片预览</string>
+    <string name="application_theme_reader_preview_hint">离线示例，复用实际渲染器，不请求书源或网络。卡片使用当前个人字号与行距；预览不会保存或应用任何设置。</string>
+    <string name="application_theme_reader_preview_hidden">此类型已在个人设置中隐藏，此处仅预览样式。</string>
+    <string name="application_theme_reader_preview_failed">无法渲染该气泡组件，请检查模板及本地资源。</string>
+    <string name="application_theme_reader_preview_current">保持当前气泡，不预览未选或缺失的主题组件。</string>
+    <string name="application_theme_reader_capture_current">捕获当前已应用样式</string>
+    <string name="application_theme_reader_choose_library">从气泡库选择</string>
+    <string name="application_theme_reader_keep_component">不包含此组件（应用时保持当前）</string>
+    <string name="application_theme_reader_card_template_only">仅模板与样式来源；不包含个人字号、行距、显示与转换设置</string>
+    <string name="application_theme_reader_captured">已加入主题草稿，保存主题后才入库；未应用到阅读界面。</string>
+    <string name="application_theme_reader_god_review">神评</string>
+    <string name="application_theme_reader_author_review">热评</string>
+    <string name="application_theme_reader_author_say">作者说</string>
+    <string name="application_theme_reader_chapter_say">本章说</string>
+    <string name="application_theme_reader_has_reviews">本章说有评论</string>
+    <string name="application_theme_reader_retry">重试</string>
+    <string name="application_theme_reader_use_builtin">使用内置默认样式</string>
+</resources>

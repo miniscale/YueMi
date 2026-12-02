@@ -9,7 +9,7 @@ import io.legado.app.help.globalExecutor
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonObject
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
+import java.util.LinkedHashMap
 
 /**
  * 书籍缓存清单（book_cache/<书>/cache_manifest.json）
@@ -34,11 +34,25 @@ object CacheManifestHelper {
     fun read(book: Book): CacheBookManifest? = read(manifestFile(book))
 
     fun read(file: File): CacheBookManifest? {
-        if (!file.isFile) return null
+        val generation = synchronized(manifestMemoLock) { memoGeneration }
         val path = file.absolutePath
+        if (!file.isFile) {
+            synchronized(manifestMemoLock) {
+                manifestMemo.remove(path)?.let {
+                    memoWeight -= it.weight
+                    memoGeneration++
+                }
+            }
+            return null
+        }
         val modified = file.lastModified()
-        manifestMemo[path]?.let { (memoModified, manifest) ->
-            if (memoModified == modified) return manifest
+        val length = file.length()
+        synchronized(manifestMemoLock) {
+            if (generation == memoGeneration) {
+                manifestMemo[path]?.let { entry ->
+                    if (entry.modified == modified && entry.length == length) return entry.manifest
+                }
+            }
         }
         val manifest = runCatching {
             GSON.fromJsonObject<CacheBookManifest>(file.readText()).getOrNull()
@@ -49,21 +63,72 @@ object CacheManifestHelper {
             ?.takeIf { parsed ->
                 runCatching { parsed.chapters.forEach { it.index >= 0 } }.isSuccess
             }
-        manifestMemo[path] = modified to manifest
+        if (file.isFile && file.lastModified() == modified && file.length() == length) {
+            rememberMemo(path, modified, length, manifest, generation)
+        }
         return manifest
     }
 
     /**
-     * 清单解析结果的内存记忆（文件路径 -> 最后修改时间 to 清单）
-     *
-     * 逐章判定（缓存整本、导出、缓存管理页）会反复读同一份清单，每次都做一遍整份 JSON 解析、
-     * 上千章的书就是上千次解析；清单只在缓存变动时重写，用最后修改时间判断能否复用即可。
-     * 写入与删除处会主动失效，避免同一秒内重写时时间戳不变而取到旧清单。
+     * 解析结果按最近使用顺序限量持有。权重估算包含字符内容、章节对象和惰性索引，
+     * 不是实际堆大小；最小权重同时将条目限制在 32 项，大清单仍可读取但不驻留全局缓存。
      */
-    private val manifestMemo = ConcurrentHashMap<String, Pair<Long, CacheBookManifest?>>()
+    private const val MAX_MEMO_WEIGHT = 8L * 1024 * 1024
+    private const val MIN_MEMO_WEIGHT = 256L * 1024
+    private val manifestMemoLock = Any()
+    private data class ManifestMemoEntry(
+        val modified: Long,
+        val length: Long,
+        val manifest: CacheBookManifest?,
+        val weight: Long,
+    )
+    private val manifestMemo = LinkedHashMap<String, ManifestMemoEntry>(32, 0.75f, true)
+    private var memoWeight = 0L
+    private var memoGeneration = 0L
+
+    private fun rememberMemo(
+        path: String,
+        modified: Long,
+        length: Long,
+        manifest: CacheBookManifest?,
+        generation: Long,
+    ) {
+        val weight = (length * 2 + (manifest?.chapters?.size ?: 0) * 256L + path.length * 2L + 512)
+            .coerceAtLeast(MIN_MEMO_WEIGHT)
+        synchronized(manifestMemoLock) {
+            // 删除/清空与解析可以并行；旧读取不得在失效完成后重新持有旧快照。
+            if (generation != memoGeneration) return
+            manifestMemo.remove(path)?.let { memoWeight -= it.weight }
+            if (weight > MAX_MEMO_WEIGHT) return
+            manifestMemo[path] = ManifestMemoEntry(modified, length, manifest, weight)
+            memoWeight += weight
+            val iterator = manifestMemo.entries.iterator()
+            while (memoWeight > MAX_MEMO_WEIGHT && iterator.hasNext()) {
+                memoWeight -= iterator.next().value.weight
+                iterator.remove()
+            }
+        }
+    }
 
     private fun invalidateMemo(file: File) {
-        manifestMemo.remove(file.absolutePath)
+        synchronized(manifestMemoLock) {
+            memoGeneration++
+            manifestMemo.remove(file.absolutePath)?.let { memoWeight -= it.weight }
+        }
+    }
+
+    /** 清除某个缓存目录对应的清单快照，供删除目录的统一入口使用。 */
+    internal fun invalidateCacheDir(cacheDir: File) {
+        invalidateMemo(File(cacheDir, MANIFEST_FILE_NAME))
+    }
+
+    /** 清空清单快照；不会触发磁盘 IO 或额外后台任务。 */
+    internal fun clearMemoryCache() {
+        synchronized(manifestMemoLock) {
+            memoGeneration++
+            manifestMemo.clear()
+            memoWeight = 0L
+        }
     }
 
     fun listManifests(): List<CacheBookManifest> = listManifests(listCacheDirs())
@@ -100,7 +165,7 @@ object CacheManifestHelper {
         // 这份清单是"这本书还有缓存"的唯一凭据，删了就再也管不到它
         if (cachedCount <= 0 && !book.isAudio && !book.isVideo) {
             if (!file.parentFile.hasContent()) {
-                file.delete()
+                delete(book)
             }
             return null
         }
@@ -146,7 +211,12 @@ object CacheManifestHelper {
                 )
             },
         )
-        file.writeText(GSON.toJson(manifest))
+        try {
+            file.writeText(GSON.toJson(manifest))
+        } finally {
+            // 写入期间可能有旧文件读取完成；成功或失败都不能复用那份快照。
+            invalidateMemo(file)
+        }
         return manifest
     }
 
@@ -175,9 +245,11 @@ object CacheManifestHelper {
             // 同一章判定两次要花掉两遍缓存查询，这里按序号记一份结果
             val cachedUrlByIndex = HashMap<Int, String?>()
             val cachedUrlOf: (BookChapter) -> String? = { chapter ->
-                cachedUrlByIndex.getOrPut(chapter.index) {
-                    cachedMediaUrl(book, chapter, oldManifest)
+                // getOrPut 会把已记下的 null 当作缺项；未缓存章节也只核对一次。
+                if (!cachedUrlByIndex.containsKey(chapter.index)) {
+                    cachedUrlByIndex[chapter.index] = cachedMediaUrl(book, chapter, oldManifest)
                 }
+                cachedUrlByIndex[chapter.index]
             }
             val manifestChapters = if (book.isAudio || book.isVideo) {
                 chapters.map { chapter ->
@@ -217,8 +289,11 @@ object CacheManifestHelper {
 
     fun delete(book: Book) {
         val file = manifestFile(book)
-        file.delete()
-        invalidateMemo(file)
+        try {
+            file.delete()
+        } finally {
+            invalidateMemo(file)
+        }
     }
 
     /**
@@ -237,12 +312,15 @@ object CacheManifestHelper {
         manifest: CacheBookManifest? = read(book),
     ): String? {
         if (!book.isAudio && !book.isVideo) return null
+        val current = chapter.resourceUrl?.takeIf { it.isNotBlank() }
+        if (current != null && isMediaCached(current, book)) return current
+        // 当前地址命中就不查清单；正文文件是最后一道兜底，不能提前读。
         val recorded = manifest?.let { manifestMediaUrl(it, chapter) }
-        return sequenceOf(chapter.resourceUrl, recorded, contentMediaUrl(book, chapter))
-            .filterNotNull()
-            .filter { it.isNotBlank() }
-            .distinct()
-            .firstOrNull { isMediaCached(it, book) }
+        if (recorded != null && recorded != current && isMediaCached(recorded, book)) {
+            return recorded
+        }
+        // contentMediaUrl 已逐个核对正文里的候选地址，不再重复核对命中的地址。
+        return contentMediaUrl(book, chapter)
     }
 
     /**
@@ -263,9 +341,7 @@ object CacheManifestHelper {
 
     /** 清单里记录的该章媒体地址（缓存时缓存用的那个） */
     fun manifestMediaUrl(manifest: CacheBookManifest, chapter: BookChapter): String? {
-        val recorded = manifest.chapters.firstOrNull { it.index == chapter.index }
-            ?: manifest.chapters.firstOrNull { it.url == chapter.url }
-            ?: return null
+        val recorded = manifestChapter(manifest, chapter) ?: return null
         return (recorded.resourceUrl ?: recorded.url).takeIf { it.isNotBlank() }
     }
 
@@ -277,11 +353,8 @@ object CacheManifestHelper {
     }
 
     /** 清单里记录的该章（缓存当时的序号与标题） */
-    fun manifestChapter(manifest: CacheBookManifest?, chapter: BookChapter): CacheChapterManifest? {
-        if (manifest == null) return null
-        return manifest.chapters.firstOrNull { it.index == chapter.index }
-            ?: manifest.chapters.firstOrNull { it.url == chapter.url }
-    }
+    fun manifestChapter(manifest: CacheBookManifest?, chapter: BookChapter): CacheChapterManifest? =
+        manifest?.findChapter(chapter.index, chapter.url)
 
     /** 用清单记录的信息拼一个最小章节对象（只用于按清单取文件名 / 判定缓存） */
     fun toChapter(recorded: CacheChapterManifest, bookUrl: String): BookChapter = BookChapter(
@@ -372,9 +445,12 @@ object CacheManifestHelper {
     fun delete(manifest: CacheBookManifest) {
         val folderName = manifest.folderName.takeIf { it.isNotBlank() }
             ?: toBook(manifest).getFolderName()
-        File(File(BookHelp.cachePath), folderName)
-            .resolve(MANIFEST_FILE_NAME)
-            .delete()
+        val file = File(File(BookHelp.cachePath), folderName).resolve(MANIFEST_FILE_NAME)
+        try {
+            file.delete()
+        } finally {
+            invalidateMemo(file)
+        }
     }
 
     /**
@@ -470,6 +546,7 @@ private fun File?.hasContent(): Boolean {
     return listFiles()?.any { it.name != CacheManifestHelper.MANIFEST_FILE_NAME } == true
 }
 
+/** 章节列表按不可变快照使用；变更时以新列表 copy，避免已建索引与章节脱节。 */
 data class CacheBookManifest(
     val version: Int = 1,
     val bookUrl: String = "",
@@ -488,6 +565,26 @@ data class CacheBookManifest(
     val updatedAt: Long = 0L,
     val chapters: List<CacheChapterManifest> = emptyList(),
 ) {
+    /** 索引跟随这一份清单，延迟构建且不写入 JSON；副本会按自己的章节重新构建。 */
+    @delegate:Transient
+    private val chapterLookup by lazy { ChapterLookup(chapters) }
+
+    /** 序号优先、URL 兜底；重复 key 保留清单中的第一条，与原 firstOrNull 语义一致。 */
+    internal fun findChapter(index: Int, url: String): CacheChapterManifest? =
+        chapterLookup.byIndex[index] ?: chapterLookup.byUrl[url]
+
+    private class ChapterLookup(chapters: List<CacheChapterManifest>) {
+        val byIndex = HashMap<Int, CacheChapterManifest>()
+        val byUrl = HashMap<String, CacheChapterManifest>()
+
+        init {
+            chapters.forEach { chapter ->
+                if (!byIndex.containsKey(chapter.index)) byIndex[chapter.index] = chapter
+                if (!byUrl.containsKey(chapter.url)) byUrl[chapter.url] = chapter
+            }
+        }
+    }
+
     val cachedChapterCount: Int
         get() = chapters.count { it.cached }
 

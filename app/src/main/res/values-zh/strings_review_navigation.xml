@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="review_nav_scope">全局显示设置</string>
+    <string name="review_nav_scope_description">气泡样式和正文卡片显示对所有书源生效；数据能力由当前书源决定。</string>
+    <string name="review_nav_bubble">气泡样式</string>
+    <string name="review_nav_bubble_summary">当前应用：%1$s · 管理气泡外观、图片和卡片模板</string>
+    <string name="review_nav_cards">正文卡片显示</string>
+    <string name="review_nav_cards_summary">已启用 %1$d 类卡片 · 显示类型、过滤与排版</string>
+    <string name="review_nav_source">当前书源卡片数据</string>
+    <string name="review_nav_source_data">当前书源卡片规则</string>
+    <string name="review_nav_context_missing">当前源上下文不可用：未提供完整书章身份，或书源、书籍、章节已失效。请从有效阅读章节重新进入。</string>
+    <string name="review_nav_source_summary">%1$s · %2$s</string>
+    <string name="review_nav_god">神评</string>
+    <string name="review_nav_author_review">作家评论</string>
+    <string name="review_nav_author_say">作家说</string>
+    <string name="review_nav_chapter_say">本章说</string>
+    <string name="review_nav_provider_body">provider：沿用正文</string>
+    <string name="review_nav_provider_rule">provider：独立规则</string>
+    <string name="review_nav_provider_invalid">provider：无效配置</string>
+    <string name="review_nav_diagnostic">最近一次已有诊断</string>
+    <string name="review_nav_no_diagnostic">暂无此书源、书籍、章节及当前规则和账号下的诊断；本页不会发起取数。</string>
+    <string name="review_nav_more">更多设置</string>
+</resources>

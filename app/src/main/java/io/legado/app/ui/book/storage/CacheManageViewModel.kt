@@ -767,13 +767,17 @@ class CacheManageViewModel(
      * 会删不掉缓存
      */
     private fun clearBookCache(book: Book) {
-        CacheBook.cacheBookMap[book.bookUrl]?.stop()
         val cacheDir = cacheDirOf(book, findManifestDeep(book))
-        if (cacheDir.exists()) {
-            ExoPlayerHelper.releaseBookMediaCacheOf(cacheDir)
-            FileUtils.delete(cacheDir.absolutePath)
-        } else {
-            BookHelp.clearCache(book)
+        try {
+            CacheBook.cacheBookMap[book.bookUrl]?.stop()
+            if (cacheDir.exists()) {
+                ExoPlayerHelper.releaseBookMediaCacheOf(cacheDir)
+                FileUtils.delete(cacheDir.absolutePath)
+            } else {
+                BookHelp.clearCache(book)
+            }
+        } finally {
+            CacheManifestHelper.invalidateCacheDir(cacheDir)
         }
     }
 

@@ -8,7 +8,6 @@ import io.legado.app.data.entities.RssSource
 import io.legado.app.help.source.SourceHelp
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonArray
-import io.legado.app.utils.fromJsonObject
 
 object RssSourceController {
 
@@ -22,11 +21,7 @@ object RssSourceController {
         }
 
     fun saveSource(postData: String?): ReturnData {
-        val returnData = ReturnData()
-        postData ?: return returnData.setErrorMsg("数据不能为空")
-        GSON.fromJsonObject<RssSource>(postData).onFailure {
-            returnData.setErrorMsg("转换源失败${it.localizedMessage}")
-        }.onSuccess { source ->
+        return saveJsonObject<RssSource>(postData, { "转换源失败${it.localizedMessage}" }) { source, returnData ->
             if (TextUtils.isEmpty(source.sourceName) || TextUtils.isEmpty(source.sourceUrl)) {
                 returnData.setErrorMsg("源名称和URL不能为空")
             } else {
@@ -34,7 +29,6 @@ object RssSourceController {
                 returnData.setData("")
             }
         }
-        return returnData
     }
 
     fun saveSources(postData: String?): ReturnData {

@@ -12,6 +12,10 @@ import android.graphics.Shader
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.MetricAffectingSpan
+import android.text.style.LineHeightSpan
 import android.text.TextUtils
 import android.util.Size
 import okio.ByteString.Companion.encodeUtf8
@@ -36,7 +40,7 @@ object NativeReviewCardRenderer {
     private const val MAX_WIDTH = 8_192
     private const val MAX_HEIGHT = 32_768
     private const val MAX_PIXELS = 8_388_608L
-    private const val RENDER_VERSION = "native-review-card/8"
+    private const val RENDER_VERSION = "native-review-card/12"
 
     /** Measured draw plan. Its paint/layout snapshots are independent of subsequent reader changes. */
     class Prepared internal constructor(
@@ -111,7 +115,10 @@ object NativeReviewCardRenderer {
     /**
      * Returns null for bad metadata/geometry or any full-text clipping risk. [maxHeight] is a hard
      * bound, not a crop target. The supplied paint is never modified and no bitmap is allocated here.
-     * [template] controls only geometry and labels; full body/group/footer text is always preserved.
+     * [template] controls geometry and labels; full body/group/footer text is always preserved.
+     * A null [typography] retains legacy paint/scale behavior. Otherwise all item sizes are absolute
+     * sp converted using the caller's actual [scaledDensity]; template font scales are not reapplied.
+     * Extra paragraph spacing uses [density], independently of the reader's font scaling.
      */
     fun prepare(
         rawSrc: String,
@@ -122,9 +129,14 @@ object NativeReviewCardRenderer {
         bgColor: Int,
         template: NativeReviewCardTemplate.Config = NativeReviewCardTemplate.Config(),
         avatarBitmaps: Map<String, Bitmap> = emptyMap(),
-        isNightTheme: Boolean = false
+        isNightTheme: Boolean = false,
+        typography: NativeReviewCardTypography.Config? = null,
+        scaledDensity: Float = 1f,
+        density: Float = 1f
     ): Prepared? {
         if (width !in 1..MAX_WIDTH || maxHeight <= 0 ||
+            typography != null && (!scaledDensity.isFinite() || scaledDensity !in 0.5f..8f ||
+                !density.isFinite() || density !in 0.5f..8f) ||
             !textPaint.textSize.isFinite() || textPaint.textSize !in 1f..512f ||
             !textPaint.textScaleX.isFinite() || textPaint.textScaleX !in 0.1f..10f ||
             !textPaint.textSkewX.isFinite() || textPaint.textSkewX !in -1f..1f ||
@@ -134,7 +146,7 @@ object NativeReviewCardRenderer {
         return try {
             measure(
                 card, rawSrc, width, minOf(maxHeight, MAX_HEIGHT), textPaint, textColor, bgColor,
-                template, avatarBitmaps, isNightTheme
+                template, avatarBitmaps, isNightTheme, typography, scaledDensity, density
             )
         } catch (_: Exception) {
             null
@@ -163,7 +175,10 @@ object NativeReviewCardRenderer {
         bgColor: Int,
         template: NativeReviewCardTemplate.Config,
         avatarBitmaps: Map<String, Bitmap>,
-        isNightTheme: Boolean
+        isNightTheme: Boolean,
+        typography: NativeReviewCardTypography.Config?,
+        scaledDensity: Float,
+        density: Float
     ): Prepared? {
         val styled = card is NativeReviewCard.AuthorSay || card is NativeReviewCard.ChapterSay
         val night = isNightTheme || (Color.red(bgColor) * 299 + Color.green(bgColor) * 587 +
@@ -179,18 +194,67 @@ object NativeReviewCardRenderer {
         val detailColor = if (styled) {
             themed(if (author) "#39443a" else "#999999", if (author) "#aeaeb2" else "#8e8e93")
         } else mix(bgColor, textColor, 0.72f)
-        val bodyPaint = snapshot(sourcePaint, bodyColor).apply { textSize *= template.bodyTextScale }
+        val bodyItem = when (card) {
+            is NativeReviewCard.Review -> if (card.kind == "godReview") NativeReviewCardTypography.Item.GOD_REVIEW_BODY else NativeReviewCardTypography.Item.AUTHOR_REVIEW_BODY
+            is NativeReviewCard.AuthorSay -> NativeReviewCardTypography.Item.AUTHOR_SAY_BODY
+            is NativeReviewCard.ChapterSay -> NativeReviewCardTypography.Item.CHAPTER_SAY_BODY
+        }
+        val titleItem = when (card) {
+            is NativeReviewCard.Review -> if (card.kind == "godReview") NativeReviewCardTypography.Item.GOD_REVIEW_LABEL else NativeReviewCardTypography.Item.AUTHOR_REVIEW_LABEL
+            is NativeReviewCard.AuthorSay -> NativeReviewCardTypography.Item.AUTHOR_SAY_TITLE
+            is NativeReviewCard.ChapterSay -> NativeReviewCardTypography.Item.CHAPTER_SAY_TITLE
+        }
+        val detailItem = when (card) {
+            is NativeReviewCard.AuthorSay -> NativeReviewCardTypography.Item.AUTHOR_SAY_REPLY
+            is NativeReviewCard.ChapterSay -> NativeReviewCardTypography.Item.CHAPTER_SAY_TOTAL_COUNT
+            is NativeReviewCard.Review -> bodyItem
+        }
+        fun itemSize(item: NativeReviewCardTypography.Item, oldSize: Float): Float =
+            typography?.let { it[item].sizeSp * scaledDensity } ?: oldSize
+        fun itemSpacing(item: NativeReviewCardTypography.Item): Float =
+            typography?.get(item)?.lineSpacingMultiplier ?: 1f
+        fun itemParagraphGap(item: NativeReviewCardTypography.Item): Int =
+            ceil((typography?.get(item)?.paragraphSpacingDp ?: 0f) * density).toInt()
+        val bodyPaint = snapshot(sourcePaint, bodyColor).apply {
+            textSize = itemSize(bodyItem, sourcePaint.textSize * template.bodyTextScale)
+        }
         val titlePaint = snapshot(bodyPaint, titleColor).apply {
             isFakeBoldText = true
-            textSize *= template.titleTextScale
+            textSize = itemSize(titleItem, bodyPaint.textSize * template.titleTextScale)
         }
         val detailPaint = snapshot(bodyPaint, detailColor).apply {
-            textSize *= template.detailTextScale
+            textSize = itemSize(detailItem, bodyPaint.textSize * template.detailTextScale)
         }
-        val linkPaint = snapshot(bodyPaint, themed("#49986f", "#30d158"))
-        val likesPaint = snapshot(detailPaint, themed("#666666", "#aeaeb2"))
+        val linkPaint = snapshot(bodyPaint, themed("#49986f", "#30d158")).apply {
+            textSize = itemSize(NativeReviewCardTypography.Item.AUTHOR_SAY_GROUP_NUMBER, bodyPaint.textSize)
+        }
+        val likesPaint = snapshot(detailPaint, themed("#666666", "#aeaeb2")).apply {
+            textSize = itemSize(NativeReviewCardTypography.Item.CHAPTER_SAY_LIKES, detailPaint.textSize)
+        }
+        val paintItems = java.util.IdentityHashMap<TextPaint, NativeReviewCardTypography.Item>().apply {
+            put(bodyPaint, bodyItem)
+            put(titlePaint, titleItem)
+            put(detailPaint, detailItem)
+            put(linkPaint, NativeReviewCardTypography.Item.AUTHOR_SAY_GROUP_NUMBER)
+            put(likesPaint, NativeReviewCardTypography.Item.CHAPTER_SAY_LIKES)
+        }
+        fun itemPaint(item: NativeReviewCardTypography.Item, legacy: TextPaint): TextPaint =
+            snapshot(legacy, legacy.color).apply {
+                textSize = itemSize(item, legacy.textSize)
+                paintItems[this] = item
+            }
+        fun layout(text: CharSequence, paint: TextPaint, available: Int, singleLine: Boolean): StaticLayout =
+            NativeReviewCardRenderer.layout(text, paint, available, singleLine,
+                paintItems[paint]?.let(::itemSpacing) ?: 1f,
+                paintItems[paint]?.let(::itemParagraphGap) ?: 0)
         val padding = ceil(bodyPaint.textSize * template.paddingEm).toInt()
+        // Template gaps still define horizontal controls and the compatibility-only path.
         val gap = ceil(bodyPaint.textSize * template.gapEm).toInt()
+        fun blockGap(paint: TextPaint): Int = if (typography == null) gap else
+            paintItems[paint]?.let(::itemParagraphGap) ?: 0
+        fun rowGap(parts: List<Pair<String, NativeReviewCardTypography.Item>>): Int =
+            if (typography == null) gap else parts.filter { it.first.isNotBlank() }
+                .maxOfOrNull { itemParagraphGap(it.second) } ?: 0
         val contentWidth = width - padding * 2
         if (contentWidth <= 0) return null
         val blocks = ArrayList<TextBlock>()
@@ -199,7 +263,34 @@ object NativeReviewCardRenderer {
         val decorations = ArrayList<Pair<Path, Paint>>()
         // The reference summary bubble reserves its top 20/1000 width for the upward pointer.
         val pointerHeight = if (card is NativeReviewCard.Review) width * 0.02f else 0f
+        // Explicit item sizes are real SP, including the decorative label. Grow its band instead
+        // of fitting text back to the old fixed band; an over-wide label rejects the whole plan.
+        val badgePaint = if (author && typography != null) {
+            itemPaint(NativeReviewCardTypography.Item.AUTHOR_SAY_RIBBON_BADGE,
+                snapshot(titlePaint, Color.WHITE))
+        } else null
+        val badgeLayout = badgePaint?.let {
+            layout("作家说", it, ceil(it.measureText("作家说")).toInt().coerceAtLeast(1), false)
+        }
+        val normalBandWidth = width * 0.232472f
+        val normalBandHeight = width * 0.057827f
+        val badgeBandWidth = badgeLayout?.let { max(normalBandWidth, it.width * (0.232472f / 0.20f)) }
+            ?: normalBandWidth
+        val badgeBandHeight = badgeLayout?.let { max(normalBandHeight, it.height.toFloat()) }
+            ?: normalBandHeight
+        require(badgeBandWidth <= width)
         var y = padding + pointerHeight
+        var trailingGap = 0
+        fun advance(height: Int, spaceAfter: Int) {
+            y += height + spaceAfter
+            trailingGap = spaceAfter
+            require(y - trailingGap + padding <= maxHeight)
+        }
+        if (badgeBandWidth > normalBandWidth || badgeBandHeight > normalBandHeight) {
+            val bandGap = if (typography == null) gap else
+                itemParagraphGap(NativeReviewCardTypography.Item.AUTHOR_SAY_RIBBON_BADGE)
+            y = max(y, badgeBandHeight + bandGap)
+        }
 
         fun addPair(left: String, right: String, leftPaint: TextPaint, rightPaint: TextPaint, thumb: Boolean = false) {
             val iconWidth = if (thumb) bodyPaint.textSize else 0f
@@ -229,34 +320,61 @@ object NativeReviewCardRenderer {
                     strokeJoin = Paint.Join.ROUND
                 })
             }
-            y += rowHeight + gap
-            require(y - gap + padding <= maxHeight)
+            val spaceAfter = if (typography == null) gap else max(
+                if (left.isNotBlank()) blockGap(leftPaint) else 0,
+                if (right.isNotBlank()) blockGap(rightPaint) else 0,
+            )
+            advance(rowHeight, spaceAfter)
         }
 
-        fun addText(text: String, paint: TextPaint = bodyPaint, singleLine: Boolean = false) {
+        fun addText(text: CharSequence, paint: TextPaint = bodyPaint, singleLine: Boolean = false,
+            paragraphAfter: Int = blockGap(paint)) {
             val content = trimBlankOuterLines(text)
             // Empty metadata is not a paragraph; keep deliberate blank lines inside real content.
             if (content.isBlank()) return
             val layout = layout(content, paint, contentWidth, singleLine)
             blocks.add(TextBlock(layout, padding.toFloat(), y))
-            y += layout.height + gap
-            require(y - gap + padding <= maxHeight)
+            advance(layout.height, paragraphAfter)
         }
 
-        fun addHeader(name: String, label: String, avatarUrl: String = "") {
+        // A single layout preserves the old inline geometry. Runs own float-sized font snapshots;
+        // a wrapped line uses the largest requested line height among the items present on that line.
+        fun richText(parts: List<Pair<String, NativeReviewCardTypography.Item>>, legacy: TextPaint): CharSequence {
+            val joined = parts.joinToString("") { it.first }
+            if (typography == null) return joined
+            if (parts.all { (_, item) -> itemSize(item, legacy.textSize) == legacy.textSize &&
+                    itemSpacing(item) == 1f && itemParagraphGap(item) == 0 }) return joined
+            val result = SpannableStringBuilder()
+            parts.forEach { (text, item) ->
+                if (text.isNotEmpty()) {
+                    val start = result.length
+                    result.append(text)
+                    val paint = itemPaint(item, legacy)
+                    result.setSpan(InlineSizeSpan(paint, itemSpacing(item)), start, result.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    val paragraphGap = itemParagraphGap(item)
+                    if (paragraphGap > 0) result.setSpan(ParagraphGap(paragraphGap), start,
+                        result.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+            if (parts.any { itemSpacing(it.second) != 1f } && result.isNotEmpty()) {
+                result.setSpan(InlineSpacingSpan(), 0, result.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            return result
+        }
+
+        fun addHeader(name: String, label: String, avatarUrl: String = "", paint: TextPaint = titlePaint) {
             val available = contentWidth - if (author) ceil(width * 0.24f).toInt() else 0
             if (!template.showAvatar) {
                 require(available > 0)
-                val title = layout(label, titlePaint, available, false)
+                val title = layout(label, paint, available, false)
                 blocks.add(TextBlock(title, padding.toFloat(), y))
-                y += title.height + gap
-                require(y - gap + padding <= maxHeight)
+                advance(title.height, blockGap(paint))
                 return
             }
             val diameter = ceil(bodyPaint.textSize * 2f).toInt()
             val headerWidth = available - diameter - gap
             require(headerWidth > 0)
-            val layout = layout(label, titlePaint, headerWidth, false)
+            val layout = layout(label, paint, headerWidth, false)
             val rowHeight = max(diameter, layout.height)
             val initial = if (name.isEmpty()) "评" else name.substring(0, name.offsetByCodePoints(0, 1))
             val avatarBitmap = avatarBitmaps[avatarUrl]?.takeUnless(Bitmap::isRecycled)
@@ -271,19 +389,24 @@ object NativeReviewCardRenderer {
                 )
             )
             blocks.add(TextBlock(layout, (padding + diameter + gap).toFloat(), y + (rowHeight - layout.height) / 2f))
-            y += rowHeight + gap
-            require(y - gap + padding <= maxHeight)
+            advance(rowHeight, blockGap(paint))
         }
 
         fun divider() {
-            rules.add(y)
-            y += gap
+            if (typography == null) {
+                rules.add(y)
+                y += gap
+            } else {
+                // A physical one-pixel rule owns its stroke; it adds no hidden template margin.
+                rules.add(y + 0.5f)
+                y += 1f
+            }
         }
 
         when (card) {
             is NativeReviewCard.Review -> {
                 val god = card.kind == "godReview"
-                val labelPaint = snapshot(titlePaint, Color.WHITE)
+                val labelPaint = itemPaint(titleItem, titlePaint).apply { color = Color.WHITE }
                 val label = if (god) template.godReviewTitle else template.authorReviewTitle
                 val inset = ceil(bodyPaint.textSize * 0.3f).toInt()
                 val labelWidth = ceil(labelPaint.measureText(label)).toInt().coerceAtLeast(1)
@@ -302,79 +425,112 @@ object NativeReviewCardRenderer {
                 })
                 blocks.add(TextBlock(labelLayout, (padding + inset).toFloat(), badgeTop))
                 blocks.add(TextBlock(textLayout, (padding + labelBoxWidth + gap).toFloat(), y))
-                y += rowHeight + gap
-                require(y - gap + padding <= maxHeight)
+                advance(rowHeight, rowGap(listOf(label to titleItem, card.text to bodyItem)))
             }
             is NativeReviewCard.AuthorSay -> {
                 addHeader(card.authorName, NativeReviewCardTemplate.format(
-                    template.authorSayTitle, mapOf("authorName" to card.authorName)), card.avatarUrl)
-                addText(card.text)
-                if (card.groups.isNotEmpty()) addText("欢迎加入本作品书友群")
+                    template.authorSayTitle, mapOf("authorName" to card.authorName)), card.avatarUrl,
+                    itemPaint(NativeReviewCardTypography.Item.AUTHOR_SAY_TITLE, titlePaint))
+                addText(card.text, itemPaint(NativeReviewCardTypography.Item.AUTHOR_SAY_BODY, bodyPaint))
+                if (card.groups.isNotEmpty()) addText("欢迎加入本作品书友群",
+                    itemPaint(NativeReviewCardTypography.Item.AUTHOR_SAY_GROUP_INTRO, bodyPaint))
                 card.groups.forEach { group ->
-                    addText(group.name + if (group.tips.isEmpty()) "" else "(${group.tips})")
+                    val groupParts = listOf(
+                        group.name to NativeReviewCardTypography.Item.AUTHOR_SAY_GROUP_NAME,
+                        (if (group.tips.isEmpty()) "" else "(${group.tips})") to NativeReviewCardTypography.Item.AUTHOR_SAY_GROUP_TIPS
+                    )
+                    addText(richText(groupParts, bodyPaint), snapshot(bodyPaint, bodyPaint.color),
+                        paragraphAfter = rowGap(groupParts))
                     if (group.number.isNotEmpty()) addText(NativeReviewCardTemplate.format(
-                        template.groupNumber, mapOf("number" to group.number)), linkPaint)
+                        template.groupNumber, mapOf("number" to group.number)),
+                        itemPaint(NativeReviewCardTypography.Item.AUTHOR_SAY_GROUP_NUMBER, linkPaint))
                 }
                 if (card.replyCount > 0) addText(NativeReviewCardTemplate.format(
-                    template.replyCount, mapOf("replyCount" to card.replyCount.toString())), detailPaint)
-                val footer = trimBlankOuterLines(card.footer)
+                    template.replyCount, mapOf("replyCount" to card.replyCount.toString())),
+                    itemPaint(NativeReviewCardTypography.Item.AUTHOR_SAY_REPLY, detailPaint))
+                val footer = trimBlankOuterLines(card.footer).toString()
                 if (footer.isNotBlank()) addText(
-                    (if (card.authorName.isEmpty()) "" else "${card.authorName}：") + footer, detailPaint)
+                    (if (card.authorName.isEmpty()) "" else "${card.authorName}：") + footer,
+                    itemPaint(NativeReviewCardTypography.Item.AUTHOR_SAY_FOOTER, detailPaint))
             }
             is NativeReviewCard.ChapterSay -> {
                 val total = if (card.totalCount > 9_999) "9999+" else card.totalCount.toString()
                 addPair(NativeReviewCardTemplate.format(template.chapterSayTitle,
-                    mapOf("totalCount" to card.totalCount.toString())), "${total}条评论 ❯", titlePaint, detailPaint)
+                    mapOf("totalCount" to card.totalCount.toString())), "${total}条评论 ❯",
+                    itemPaint(NativeReviewCardTypography.Item.CHAPTER_SAY_TITLE, titlePaint),
+                    itemPaint(NativeReviewCardTypography.Item.CHAPTER_SAY_TOTAL_COUNT, detailPaint))
                 card.reviews.forEachIndexed { index, review ->
                     if (index > 0) divider()
-                    addHeader(review.userName, review.userName, review.avatarUrl)
-                    addText(review.text)
+                    addHeader(review.userName, review.userName, review.avatarUrl,
+                        itemPaint(NativeReviewCardTypography.Item.CHAPTER_SAY_USER_NAME, titlePaint))
+                    addText(review.text, itemPaint(NativeReviewCardTypography.Item.CHAPTER_SAY_BODY, bodyPaint))
                     val date = displayTime(review.createTime)
                     val details = if (date.isEmpty()) template.reviewDetailsNoTime else template.reviewDetails
                     val defaults = NativeReviewCardTemplate.Config()
                     val defaultDetails = if (date.isEmpty()) defaults.reviewDetailsNoTime else defaults.reviewDetails
                     val count = review.agreeAmount.toString()
                     if (details == defaultDetails) {
-                        addPair(date, count, detailPaint, likesPaint, thumb = true)
+                        addPair(date, count,
+                            itemPaint(NativeReviewCardTypography.Item.CHAPTER_SAY_TIME, detailPaint),
+                            itemPaint(NativeReviewCardTypography.Item.CHAPTER_SAY_LIKES, likesPaint), thumb = true)
                     } else {
                         // Custom template labels remain literal and complete, including their placeholders.
-                        addText(NativeReviewCardTemplate.format(details,
-                            mapOf("time" to date, "agreeAmount" to count)), detailPaint)
+                        val parts = ArrayList<Pair<String, NativeReviewCardTypography.Item>>()
+                        val token = Regex("\\$\\{(time|agreeAmount)\\}")
+                        var offset = 0
+                        token.findAll(details).forEach { match ->
+                            parts.add(details.substring(offset, match.range.first) to NativeReviewCardTypography.Item.CHAPTER_SAY_TIME)
+                            parts.add(if (match.groupValues[1] == "time") {
+                                date to NativeReviewCardTypography.Item.CHAPTER_SAY_TIME
+                            } else {
+                                count to NativeReviewCardTypography.Item.CHAPTER_SAY_LIKES
+                            })
+                            offset = match.range.last + 1
+                        }
+                        parts.add(details.substring(offset) to NativeReviewCardTypography.Item.CHAPTER_SAY_TIME)
+                        addText(richText(parts, detailPaint), snapshot(detailPaint, detailPaint.color),
+                            paragraphAfter = rowGap(parts))
                     }
                 }
             }
         }
         if (author) {
             val w = width.toFloat()
+            val scaleX = badgeBandWidth / normalBandWidth
+            val scaleY = badgeBandHeight / normalBandHeight
+            fun ribbonX(fraction: Float) = if (scaleX == 1f) w * fraction else w + (w * fraction - w) * scaleX
+            fun ribbonY(fraction: Float) = if (scaleY == 1f) w * fraction else w * fraction * scaleY
             val ribbon = Path().apply {
-                moveTo(w * 0.767528f, 0f)
-                // The card's shared corner clip defines the outer edge; a second curve leaves a wedge.
+                moveTo(ribbonX(0.767528f), 0f)
+                // Preserve the original shape and shared corner clip at its natural size.
                 lineTo(w, 0f)
-                lineTo(w, w * 0.057683f)
-                lineTo(w * 0.815652f, w * 0.057827f)
-                cubicTo(w * 0.775814f, w * 0.046159f, w * 0.786328f, w * 0.016096f,
-                    w * 0.767528f, 0f)
+                lineTo(w, ribbonY(0.057683f))
+                lineTo(ribbonX(0.815652f), ribbonY(0.057827f))
+                cubicTo(ribbonX(0.775814f), ribbonY(0.046159f), ribbonX(0.786328f), ribbonY(0.016096f),
+                    ribbonX(0.767528f), 0f)
                 close()
             }
             decorations.add(ribbon to Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = LinearGradient(w * 0.767528f, 0f, w, w * 0.057827f,
+                shader = LinearGradient(ribbonX(0.767528f), 0f, w, ribbonY(0.057827f),
                     Color.rgb(139, 171, 245), Color.rgb(104, 133, 218), Shader.TileMode.CLAMP)
             })
-            val ribbonPaint = snapshot(titlePaint, Color.WHITE).apply { textSize *= 0.8f }
-            val ribbonWidth = ceil(w * 0.20f).toInt().coerceAtLeast(1)
-            val metrics = ribbonPaint.fontMetrics
-            // 缎带按卡片宽度定高；放大正文时仍须完整保留这三个固定标签字。
-            ribbonPaint.textSize *= minOf(
-                1f,
-                ribbonWidth / ribbonPaint.measureText("作家说").coerceAtLeast(1f),
-                w * 0.057827f / (metrics.bottom - metrics.top).coerceAtLeast(1f),
-            ) * 0.95f
-            val ribbonText = layout("作家说", ribbonPaint, ribbonWidth, false)
+            val ribbonPaint = badgePaint ?: snapshot(titlePaint, Color.WHITE).apply { textSize *= 0.8f }
+            val ribbonWidth = ceil(w * 0.20f * scaleX).toInt().coerceAtLeast(1)
+            if (badgePaint == null) {
+                // Compatibility-only callers retain the previous fitted decorative label.
+                val metrics = ribbonPaint.fontMetrics
+                ribbonPaint.textSize *= minOf(
+                    1f,
+                    ribbonWidth / ribbonPaint.measureText("作家说").coerceAtLeast(1f),
+                    normalBandHeight / (metrics.bottom - metrics.top).coerceAtLeast(1f),
+                ) * 0.95f
+            }
+            val ribbonText = badgeLayout ?: layout("作家说", ribbonPaint, ribbonWidth, false)
             require(ribbonText.lineCount == 1)
-            blocks.add(TextBlock(ribbonText, w * 0.80f + (ribbonWidth - ribbonPaint.measureText("作家说")) / 2f,
-                max(0f, (w * 0.057827f - ribbonText.height) / 2f)))
+            blocks.add(TextBlock(ribbonText, ribbonX(0.80f) + (ribbonWidth - ribbonPaint.measureText("作家说")) / 2f,
+                max(0f, (badgeBandHeight - ribbonText.height) / 2f)))
         }
-        val height = ceil(y - gap + padding).toInt()
+        val height = ceil(y - trailingGap + padding).toInt()
         if (height !in 1..maxHeight || width.toLong() * height > MAX_PIXELS) return null
         val size = Size(width, height)
         val surfaceColor = themed(if (styled) "#e6ecda" else "#eaeede", "#2c2c2e")
@@ -409,6 +565,8 @@ object NativeReviewCardRenderer {
         val key = buildString {
             append(RENDER_VERSION).append('|').append(rawSrc.encodeUtf8().sha256().hex())
             append('|').append(template.toJson().encodeUtf8().sha256().hex())
+            append('|').append(typography?.toJson()?.encodeUtf8()?.sha256()?.hex() ?: "legacy")
+            if (typography != null) append('|').append(scaledDensity).append('|').append(density)
             append('|').append(width).append('x').append(height)
             append('|').append(textColor).append('|').append(bgColor).append('|').append(isNightTheme)
             append('|').append(System.identityHashCode(bodyPaint.typeface))
@@ -495,7 +653,93 @@ object NativeReviewCardRenderer {
             }, draw = { drawCard(it, initials) })
     }
 
-    private fun trimBlankOuterLines(text: String): String {
+    private class InlineSizeSpan(val paint: TextPaint, val spacing: Float) : MetricAffectingSpan() {
+        override fun updateDrawState(paint: TextPaint) { paint.textSize = this.paint.textSize }
+        override fun updateMeasureState(paint: TextPaint) { paint.textSize = this.paint.textSize }
+    }
+
+    // StaticLayout measures this span before the ordinary full-height and fallback checks. A line
+    // shared by several items takes their maximum requested height; the final line keeps glyph pad.
+    private class InlineSpacingSpan : LineHeightSpan {
+        override fun chooseHeight(text: CharSequence, start: Int, end: Int,
+            spanstartv: Int, v: Int, fm: Paint.FontMetricsInt) {
+            if (end >= text.length || text !is Spanned) return
+            val present = text.getSpans(start, end, InlineSizeSpan::class.java).filter {
+                text.getSpanStart(it) < end && text.getSpanEnd(it) > start
+            }
+            if (present.isEmpty() || present.all { it.spacing == 1f }) return
+            // Like StaticLayout's multiplier, compact spacing may overlap neighboring line
+            // boxes. Keep the last line unchanged above so its descenders still fit the card.
+            val currentHeight = fm.descent - fm.ascent
+            val requested = present.maxOf { run ->
+                val metrics = run.paint.fontMetricsInt
+                ceil((metrics.descent - metrics.ascent) * run.spacing).toInt()
+            }
+            fm.descent += requested - currentHeight
+            fm.bottom = max(fm.bottom, fm.descent)
+        }
+    }
+
+    private class ParagraphGap(val pixels: Int)
+
+    /**
+     * Replays measured baselines, adding space only after a real paragraph boundary. Reusing the
+     * original line metrics avoids multiplying dp gaps by line spacing or adding font padding for
+     * every paragraph. Zero internal spacing keeps the original text layout; spacing between
+     * content blocks is handled separately by the explicit item after-gap policy.
+     */
+    private fun withParagraphSpacing(original: StaticLayout, defaultGap: Int): StaticLayout {
+        val text = original.text
+        val gaps = IntArray(original.lineCount)
+        for (line in gaps.indices) {
+            val end = original.getLineEnd(line)
+            if (end <= 0 || end >= text.length || text[end - 1] != '\n') continue
+            val inlineGap = if (text is Spanned) {
+                text.getSpans(end - 1, end, ParagraphGap::class.java)
+                    .filter { text.getSpanEnd(it) >= end }
+                    .maxOfOrNull { it.pixels } ?: 0
+            } else 0
+            gaps[line] = max(defaultGap, inlineGap)
+        }
+        if (gaps.all { it == 0 }) return original
+        val content = SpannableStringBuilder(text)
+        // Their effects are already captured in original's line metrics; do not apply them twice.
+        content.getSpans(0, content.length, LineHeightSpan::class.java).forEach(content::removeSpan)
+        content.setSpan(ParagraphLineHeightSpan(original, gaps), 0, content.length,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return StaticLayout.Builder.obtain(content, 0, content.length, original.paint, original.width)
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            // StaticLayout does not call LineHeightSpan for its synthetic trailing empty line.
+            // Keep that line's original font padding; replayed lines already have top == ascent
+            // and bottom == descent, so includePad adds nothing to their captured metrics.
+            .setIncludePad(true)
+            .setLineSpacing(0f, 1f)
+            .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
+            .build().also { spaced ->
+                require(spaced.lineCount == original.lineCount)
+                for (line in gaps.indices) {
+                    require(spaced.getLineStart(line) == original.getLineStart(line) &&
+                        spaced.getLineEnd(line) == original.getLineEnd(line))
+                }
+            }
+    }
+
+    private class ParagraphLineHeightSpan(
+        private val original: StaticLayout,
+        private val gaps: IntArray,
+    ) : LineHeightSpan {
+        override fun chooseHeight(text: CharSequence, start: Int, end: Int,
+            spanstartv: Int, v: Int, fm: Paint.FontMetricsInt) {
+            val line = original.getLineForOffset(start)
+            val baseline = original.getLineBaseline(line)
+            fm.ascent = original.getLineTop(line) - baseline
+            fm.descent = original.getLineBottom(line) - baseline + gaps[line]
+            fm.top = fm.ascent
+            fm.bottom = fm.descent
+        }
+    }
+
+    private fun trimBlankOuterLines(text: CharSequence): CharSequence {
         var first = 0
         while (first < text.length && text[first].isWhitespace()) first++
         if (first == text.length) return ""
@@ -506,7 +750,7 @@ object NativeReviewCardRenderer {
         var end = last + 1
         while (end < text.length && text[end] != '\r' && text[end] != '\n') end++
         // Preserve indentation, trailing spaces and internal line separators byte for byte.
-        return if (start == 0 && end == text.length) text else text.substring(start, end)
+        return if (start == 0 && end == text.length) text else text.subSequence(start, end)
     }
 
     private fun snapshot(source: TextPaint, color: Int) = TextPaint(source).apply {
@@ -526,13 +770,15 @@ object NativeReviewCardRenderer {
         isAntiAlias = true
     }
 
-    private fun layout(text: CharSequence, paint: TextPaint, width: Int, singleLine: Boolean): StaticLayout {
+    private fun layout(text: CharSequence, paint: TextPaint, width: Int, singleLine: Boolean,
+        lineSpacing: Float = 1f, paragraphGap: Int = 0): StaticLayout {
         val content = if (singleLine) {
             TextUtils.ellipsize(text.toString().replace('\n', ' ').replace('\r', ' '), paint, width.toFloat(), TextUtils.TruncateAt.END)
         } else text
         val result = StaticLayout.Builder.obtain(content, 0, content.length, paint, width)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
             .setIncludePad(true)
+            .setLineSpacing(0f, lineSpacing)
             .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
             .build()
         require(result.lineCount > 0 && result.getLineEnd(result.lineCount - 1) == content.length)
@@ -541,7 +787,7 @@ object NativeReviewCardRenderer {
         for (line in 0 until result.lineCount) {
             require(result.getLineLeft(line) >= 0f && result.getLineRight(line) <= width + 0.5f)
         }
-        return result
+        return if (singleLine) result else withParagraphSpacing(result, paragraphGap)
     }
 
     /** Mirrors the SVG millisecond-date convention; nonnumeric display strings are already text. */

@@ -309,6 +309,7 @@ object WebBook {
                 canReName = canReName
             )
         } else {
+            val reviewBookInfo = ReviewCardResponseCapture.beginBookInfo(bookSource, book)
             val analyzeUrl = AnalyzeUrl(
                 mUrl = book.bookUrl,
                 baseUrl = bookSource.bookSourceUrl,
@@ -351,6 +352,7 @@ object WebBook {
                 body = res.body,
                 canReName = canReName
             )
+            ReviewCardResponseCapture.rememberBookInfo(reviewBookInfo, res.body.orEmpty(), res.url)
         }
         return book
     }
@@ -683,17 +685,21 @@ object WebBook {
             return bookChapter.tag ?: ""
         }
         return if (bookChapter.url == book.bookUrl && !book.tocHtml.isNullOrEmpty()) {
+            // Reuse only a response tied to its original request identity; unknown HTML is a miss.
+            val reviewResponse = ReviewCardResponseCapture.beginFromTocHtml(bookSource, book, bookChapter)
             BookContent.analyzeContent(
                 bookSource = bookSource,
                 book = book,
                 bookChapter = bookChapter,
                 baseUrl = bookChapter.getAbsoluteURL(),
-                redirectUrl = bookChapter.getAbsoluteURL(),
+                redirectUrl = reviewResponse?.capturedResponseBase ?: bookChapter.getAbsoluteURL(),
                 body = book.tocHtml,
                 nextChapterUrl = nextChapterUrl,
-                needSave = needSave
+                needSave = needSave,
+                reviewResponse = reviewResponse
             )
         } else {
+            val reviewResponse = ReviewCardResponseCapture.begin(bookSource, book, bookChapter)
             val analyzeUrl = AnalyzeUrl(
                 mUrl = bookChapter.getAbsoluteURL(),
                 baseUrl = book.tocUrl,
@@ -740,7 +746,8 @@ object WebBook {
                 redirectUrl = res.url,
                 body = res.body,
                 nextChapterUrl = nextChapterUrl,
-                needSave = needSave
+                needSave = needSave,
+                reviewResponse = reviewResponse
             )
         }
     }
@@ -764,18 +771,22 @@ object WebBook {
             return Pair(bookChapter.tag ?: "", null)
         }
         return if (bookChapter.url == book.bookUrl && !book.tocHtml.isNullOrEmpty()) {
+            // Reuse only a response tied to its original request identity; unknown HTML is a miss.
+            val reviewResponse = ReviewCardResponseCapture.beginFromTocHtml(bookSource, book, bookChapter)
             BookContent.analyzeContentLazy(
                 scope = scope,
                 bookSource = bookSource,
                 book = book,
                 bookChapter = bookChapter,
                 baseUrl = bookChapter.getAbsoluteURL(),
-                redirectUrl = bookChapter.getAbsoluteURL(),
+                redirectUrl = reviewResponse?.capturedResponseBase ?: bookChapter.getAbsoluteURL(),
                 body = book.tocHtml,
                 nextChapterUrl = nextChapterUrl,
-                callback = callback
+                callback = callback,
+                reviewResponse = reviewResponse
             )
         } else {
+            val reviewResponse = ReviewCardResponseCapture.begin(bookSource, book, bookChapter)
             val analyzeUrl = AnalyzeUrl(
                 mUrl = bookChapter.getAbsoluteURL(),
                 baseUrl = book.tocUrl,
@@ -823,7 +834,8 @@ object WebBook {
                 redirectUrl = res.url,
                 body = res.body,
                 nextChapterUrl = nextChapterUrl,
-                callback = callback
+                callback = callback,
+                reviewResponse = reviewResponse
             )
         }
     }

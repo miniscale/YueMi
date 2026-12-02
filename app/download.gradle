@@ -40,6 +40,12 @@ tasks.register('downloadJar', Download) {
     overwrite true
     onlyIfModified false
 }
+// Cronet 仍由显式下载任务更新，普通离线构建不触发网络下载。
+// 两类任务同次执行时，Java 编译必须等待 jar 更新完成。
+tasks.withType(org.gradle.api.tasks.compile.JavaCompile).configureEach {
+    mustRunAfter(tasks.named('downloadJar'))
+}
+
 /**
  * 下载Cronet的arm64-v8a so
  */

@@ -1,6 +1,5 @@
 package io.legado.app.ui.debuglog.components
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,7 +19,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,15 +32,18 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
+import io.legado.app.R
 import io.legado.app.constant.PreferKey
+import io.legado.app.ui.debuglog.DebugBallPosition
+import io.legado.app.ui.theme.AppDimens
+import io.legado.app.utils.defaultSharedPreferences
 import io.legado.app.utils.getPrefInt
-import io.legado.app.utils.putPrefInt
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DebugFloatingBall(
     onClick: () -> Unit,
@@ -52,61 +53,60 @@ fun DebugFloatingBall(
 ) {
     if (!isVisible) return
 
-    val ballSize = 56.dp
-    val endMargin = 16.dp
-    val bottomMargin = 100.dp
-    val initialInset = 8.dp
-    val snapThreshold = 84.dp
+    val ballSize = AppDimens.debugBallSize
     var offset by remember { mutableStateOf(Offset.Zero) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var initialized by remember { mutableStateOf(false) }
-    val density = androidx.compose.ui.platform.LocalDensity.current
+    val density = LocalDensity.current
     val context = LocalContext.current
-
+    val preferences = remember(context) { context.defaultSharedPreferences }
     val ballSizePx = with(density) { ballSize.toPx() }
-    val endMarginPx = with(density) { endMargin.toPx() }
-    val bottomMarginPx = with(density) { bottomMargin.toPx() }
-    val initialInsetPx = with(density) { initialInset.toPx() }
-    val snapThresholdPx = with(density) { snapThreshold.toPx() }
-    val halfBallSizePx = ballSizePx / 2f
-
-    var currentUnread by remember { mutableIntStateOf(unreadCount) }
-
-    LaunchedEffect(unreadCount) {
-        currentUnread = unreadCount
-    }
+    val endMarginPx = with(density) { AppDimens.debugBallEndMargin.toPx() }
+    val bottomMarginPx = with(density) { AppDimens.debugBallBottomMargin.toPx() }
+    val initialInsetPx = with(density) { AppDimens.debugBallInitialInset.toPx() }
+    val snapThresholdPx = with(density) { AppDimens.debugBallSnapThreshold.toPx() }
 
     fun savePosition(pos: Offset) {
-        context.putPrefInt(PreferKey.debugFloatingBallPosX, pos.x.roundToInt())
-        context.putPrefInt(PreferKey.debugFloatingBallPosY, pos.y.roundToInt())
+        // 一次 apply 保存完整坐标，避免两次写入及只更新一个轴的中间状态。
+        preferences.edit()
+            .putInt(PreferKey.debugFloatingBallPosX, pos.x.roundToInt())
+            .putInt(PreferKey.debugFloatingBallPosY, pos.y.roundToInt())
+            .apply()
     }
 
-    fun snapHalfIntoHorizontalEdge(currentOffset: Offset): Offset {
+    fun snapToEdge(position: Offset): Offset {
         val maxX = (containerSize.width - ballSizePx).coerceAtLeast(0f)
-        val maxY = (containerSize.height - ballSizePx).coerceAtLeast(0f)
-        val clampedY = currentOffset.y.coerceIn(0f, maxY)
         val targetX = when {
-            currentOffset.x <= snapThresholdPx -> -halfBallSizePx
-            maxX - currentOffset.x <= snapThresholdPx -> maxX + halfBallSizePx
-            else -> currentOffset.x.coerceIn(0f, maxX)
+            position.x <= snapThresholdPx -> -ballSizePx / 2f
+            maxX - position.x <= snapThresholdPx -> maxX + ballSizePx / 2f
+            else -> position.x
         }
-        return Offset(targetX, clampedY)
+        return DebugBallPosition.constrain(
+            Offset(targetX, position.y), containerSize, ballSizePx
+        )
     }
 
-    LaunchedEffect(containerSize) {
-        if (initialized || containerSize.width <= 0 || containerSize.height <= 0) return@LaunchedEffect
-        val savedX = context.getPrefInt(PreferKey.debugFloatingBallPosX, -1)
-        val savedY = context.getPrefInt(PreferKey.debugFloatingBallPosY, -1)
-        if (savedX >= 0 && savedY >= 0) {
-            offset = Offset(savedX.toFloat(), savedY.toFloat())
+    LaunchedEffect(containerSize, ballSizePx) {
+        if (containerSize.width <= 0 || containerSize.height <= 0) return@LaunchedEffect
+        val position = if (initialized) {
+            offset
         } else {
             val maxX = (containerSize.width - ballSizePx).coerceAtLeast(0f)
             val maxY = (containerSize.height - ballSizePx).coerceAtLeast(0f)
-            offset = Offset(
-                x = (maxX - endMarginPx - initialInsetPx).coerceAtLeast(0f),
-                y = (maxY - bottomMarginPx - initialInsetPx).coerceAtLeast(0f)
+            DebugBallPosition.restore(
+                context.getPrefInt(PreferKey.debugFloatingBallPosX).takeIf {
+                    preferences.contains(PreferKey.debugFloatingBallPosX)
+                },
+                context.getPrefInt(PreferKey.debugFloatingBallPosY).takeIf {
+                    preferences.contains(PreferKey.debugFloatingBallPosY)
+                },
+                Offset(
+                    (maxX - endMarginPx - initialInsetPx).coerceAtLeast(0f),
+                    (maxY - bottomMarginPx - initialInsetPx).coerceAtLeast(0f)
+                )
             )
         }
+        offset = DebugBallPosition.constrain(position, containerSize, ballSizePx)
         initialized = true
     }
 
@@ -114,30 +114,29 @@ fun DebugFloatingBall(
     val endColor = lerp(MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.tertiary, 0.22f)
     val ringColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
     val glowColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.18f)
+    val gradient = remember(startColor, endColor) {
+        Brush.linearGradient(colors = listOf(startColor, endColor))
+    }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .onSizeChanged { containerSize = it }
-    ) {
+    Box(modifier = modifier.fillMaxSize().onSizeChanged { containerSize = it }) {
         if (initialized) {
             Box(
                 modifier = Modifier
+                    // 在布局阶段读取，拖拽不必重组整棵球的内容。
                     .offset { IntOffset(offset.x.roundToInt(), offset.y.roundToInt()) }
                     .size(ballSize)
-                    .shadow(elevation = 12.dp, shape = CircleShape, ambientColor = startColor, spotColor = endColor)
+                    .shadow(AppDimens.debugBallElevation, CircleShape, ambientColor = startColor, spotColor = endColor)
                     .clip(CircleShape)
-                    .background(Brush.linearGradient(colors = listOf(startColor, endColor)))
-                    .border(1.5.dp, ringColor, CircleShape)
-                    .pointerInput(Unit) {
+                    .background(gradient)
+                    .border(AppDimens.debugBallBorderWidth, ringColor, CircleShape)
+                    .pointerInput(ballSizePx, snapThresholdPx, containerSize) {
                         detectDragGestures(
-                            onDragStart = { },
                             onDragCancel = {
-                                offset = snapHalfIntoHorizontalEdge(offset)
+                                offset = snapToEdge(offset)
                                 savePosition(offset)
                             },
                             onDragEnd = {
-                                offset = snapHalfIntoHorizontalEdge(offset)
+                                offset = snapToEdge(offset)
                                 savePosition(offset)
                             },
                             onDrag = { change, dragAmount ->
@@ -145,8 +144,8 @@ fun DebugFloatingBall(
                                 val maxX = (containerSize.width - ballSizePx).coerceAtLeast(0f)
                                 val maxY = (containerSize.height - ballSizePx).coerceAtLeast(0f)
                                 offset = Offset(
-                                    x = (offset.x + dragAmount.x).coerceIn(0f, maxX),
-                                    y = (offset.y + dragAmount.y).coerceIn(0f, maxY)
+                                    (offset.x + dragAmount.x).coerceIn(0f, maxX),
+                                    (offset.y + dragAmount.y).coerceIn(0f, maxY)
                                 )
                             }
                         )
@@ -155,27 +154,26 @@ fun DebugFloatingBall(
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
-                    modifier = Modifier.size(42.dp),
+                    modifier = Modifier.size(AppDimens.debugBallGlowSize),
                     shape = CircleShape,
                     color = glowColor
                 ) {}
-
                 Icon(
                     imageVector = Icons.Default.Info,
-                    contentDescription = "调试日志",
+                    contentDescription = stringResource(R.string.debug_log),
                     tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(AppDimens.debugBallIconSize)
                 )
-
-                if (currentUnread > 0) {
+                if (unreadCount > 0) {
                     Badge(
                         containerColor = MaterialTheme.colorScheme.error,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .offset(x = (-4).dp, y = 4.dp)
+                        modifier = Modifier.align(Alignment.TopEnd).offset(
+                            x = -AppDimens.debugBallBadgeInset,
+                            y = AppDimens.debugBallBadgeInset
+                        )
                     ) {
                         Text(
-                            text = currentUnread.coerceAtMost(99).toString(),
+                            text = unreadCount.coerceAtMost(99).toString(),
                             color = MaterialTheme.colorScheme.onError,
                             style = MaterialTheme.typography.labelSmall
                         )
@@ -193,12 +191,7 @@ fun SmartDebugFloatingBall(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shouldShow = currentRoute !in blackListRoutes
-
-    if (shouldShow) {
-        DebugFloatingBall(
-            onClick = onClick,
-            modifier = modifier
-        )
+    if (currentRoute !in blackListRoutes) {
+        DebugFloatingBall(onClick = onClick, modifier = modifier)
     }
 }

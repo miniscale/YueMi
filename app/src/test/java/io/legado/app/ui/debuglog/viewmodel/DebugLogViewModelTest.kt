@@ -7,6 +7,7 @@ import io.legado.app.data.repository.debug.FlowLogRecorder
 import io.legado.app.data.repository.debug.RssExecutionRecorder
 import io.legado.app.model.debug.*
 import io.mockk.Runs
+import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.just
 import io.mockk.spyk
@@ -18,6 +19,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.*
 import org.junit.After
 import org.junit.Assert.*
@@ -29,8 +32,8 @@ class DebugLogViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val eventSignals = MutableSharedFlow<DebugEvent>(extraBufferCapacity = 1)
     private val flowSignals = MutableSharedFlow<List<FlowLogItem>>(extraBufferCapacity = 1)
-    private val rssSignals = MutableSharedFlow<List<RssExecutionRecord>>(extraBufferCapacity = 1)
-    private val ruleSignals = MutableSharedFlow<List<RssRuleExecutionRecord>>(extraBufferCapacity = 1)
+    private val rssSignals = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val ruleSignals = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private var events = emptyList<DebugEvent>()
     private var flows = emptyList<FlowLogItem>()
     private var rss = emptyList<RssExecutionRecord>()
@@ -87,8 +90,8 @@ class DebugLogViewModelTest {
         rules = listOf(mockk())
         eventSignals.emit(events.single())
         flowSignals.emit(flows)
-        rssSignals.emit(rss)
-        ruleSignals.emit(rules)
+        rssSignals.emit(Unit)
+        ruleSignals.emit(Unit)
         advanceTimeBy(200)
         runCurrent()
         assertTrue(vm.uiState.value.logs.isEmpty())
@@ -121,8 +124,8 @@ class DebugLogViewModelTest {
         vm.refreshRssExecutionRecords()
         vm.selectFlowLog(oldFlow)
         flowSignals.emit(flows)
-        ruleSignals.emit(rules)
-        rssSignals.emit(rss)
+        ruleSignals.emit(Unit)
+        rssSignals.emit(Unit)
         vm.togglePause()
         vm.clearLogs()
         advanceTimeBy(200)
@@ -185,6 +188,142 @@ class DebugLogViewModelTest {
         assertTrue(vm.exportFilteredLogs().contains("flow message"))
         assertFalse(vm.exportFilteredLogs().contains("wrong stage"))
     }
+
+    @Test
+    fun `derived streams do no filtering or counting before their first subscriber`() = runTest(dispatcher) {
+        mockkObject(DebugLogFilter)
+        events = listOf(event("unobserved"))
+        flows = listOf(flow())
+        vm.refreshLogs()
+        vm.refreshFlowLogs()
+        vm.selectCategory(DebugCategory.SOURCE)
+        vm.setSearchQuery("unobserved")
+        runCurrent()
+        verify(exactly = 0) { DebugLogFilter.events(any(), any(), any(), any()) }
+        verify(exactly = 0) { DebugLogFilter.flows(any(), any(), any(), any()) }
+        verify(exactly = 0) { DebugLogFilter.categoryCounts(any()) }
+        assertTrue(vm.filteredLogs.value.isEmpty())
+        assertTrue(vm.filteredFlowLogs.value.isEmpty())
+        assertTrue(vm.categoryCounts.value.isEmpty())
+    }
+
+    @Test
+    fun `derived streams stop release cached lists and resubscribe to the latest snapshot`() = runTest(dispatcher) {
+        mockkObject(DebugLogFilter)
+        events = listOf(event("old"))
+        flows = listOf(flow())
+        vm.refreshLogs()
+        vm.refreshFlowLogs()
+        val eventCollector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.filteredLogs.collect {} }
+        val countCollector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.categoryCounts.collect {} }
+        val flowCollector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.filteredFlowLogs.collect {} }
+        runCurrent()
+        assertEquals(events, vm.filteredLogs.value)
+        assertEquals(flows, vm.filteredFlowLogs.value)
+        assertEquals(1, vm.categoryCounts.value[DebugCategory.ALL])
+        eventCollector.cancel()
+        countCollector.cancel()
+        flowCollector.cancel()
+        runCurrent()
+        assertTrue(vm.filteredLogs.value.isEmpty())
+        assertTrue(vm.filteredFlowLogs.value.isEmpty())
+        assertTrue(vm.categoryCounts.value.isEmpty())
+        clearMocks(DebugLogFilter, answers = false)
+        events = listOf(event("latest").copy(category = DebugCategory.RULE), event("drop"))
+        flows = listOf(flow().copy(message = "latest"), flow().copy(message = "drop"))
+        vm.refreshLogs()
+        vm.refreshFlowLogs()
+        vm.selectCategory(DebugCategory.SOURCE)
+        vm.selectFlowStage(FlowStage.PARSE)
+        vm.setSearchQuery("latest")
+        runCurrent()
+        verify(exactly = 0) { DebugLogFilter.events(any(), any(), any(), any()) }
+        verify(exactly = 0) { DebugLogFilter.flows(any(), any(), any(), any()) }
+        verify(exactly = 0) { DebugLogFilter.categoryCounts(any()) }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.filteredLogs.collect {} }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.categoryCounts.collect {} }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.filteredFlowLogs.collect {} }
+        runCurrent()
+        assertEquals(listOf(events.first()), vm.filteredLogs.value)
+        assertEquals(listOf(flows.first()), vm.filteredFlowLogs.value)
+        assertEquals(2, vm.categoryCounts.value[DebugCategory.ALL])
+        assertEquals(1, vm.categoryCounts.value[DebugCategory.SOURCE])
+        assertEquals(1, vm.categoryCounts.value[DebugCategory.RULE])
+        verify(exactly = 1) { DebugLogFilter.events(any(), any(), any(), any()) }
+        verify(exactly = 1) { DebugLogFilter.flows(any(), any(), any(), any()) }
+        verify(exactly = 1) { DebugLogFilter.categoryCounts(any()) }
+    }
+
+    @Test
+    fun `hidden panel unsubscribes all centers cancels queued refresh and restores latest history`() = runTest(dispatcher) {
+        runCurrent()
+        assertEquals(listOf(1, 1, 1, 1), centerSubscriptionCounts())
+        events = listOf(event("queued"))
+        eventSignals.emit(events.single())
+        flowSignals.emit(emptyList())
+        rssSignals.emit(Unit)
+        ruleSignals.emit(Unit)
+        runCurrent()
+        vm.setUiActive(false)
+        runCurrent()
+        assertEquals(listOf(0, 0, 0, 0), centerSubscriptionCounts())
+        clearMocks(DebugEventCenter, FlowLogRecorder, RssExecutionRecorder, answers = false)
+        events = listOf(event("background"))
+        flows = listOf(flow())
+        rss = listOf(mockk())
+        rules = listOf(mockk())
+        eventSignals.emit(events.single())
+        flowSignals.emit(flows)
+        rssSignals.emit(Unit)
+        ruleSignals.emit(Unit)
+        advanceTimeBy(1_000)
+        runCurrent()
+        verify(exactly = 0) { DebugEventCenter.getRecentLogs(any()) }
+        verify(exactly = 0) { FlowLogRecorder.getCurrentLogs() }
+        verify(exactly = 0) { RssExecutionRecorder.getCurrentRecords() }
+        verify(exactly = 0) { RssExecutionRecorder.getCurrentRuleRecords() }
+        assertTrue(vm.uiState.value.logs.isEmpty())
+        vm.setUiActive(true)
+        runCurrent()
+        assertEquals(listOf(1, 1, 1, 1), centerSubscriptionCounts())
+        assertEquals(events, vm.uiState.value.logs)
+        assertEquals(flows, vm.uiState.value.flowLogs)
+        assertEquals(rss, vm.rssExecutionRecords.value)
+        assertEquals(rules, vm.rssRuleRecords.value)
+        assertFalse(vm.isPaused.value)
+    }
+
+    @Test
+    fun `visibility changes preserve user pause until explicit resume`() = runTest(dispatcher) {
+        runCurrent()
+        vm.togglePause()
+        vm.setUiActive(false)
+        runCurrent()
+        events = listOf(event("while paused"))
+        flows = listOf(flow())
+        rss = listOf(mockk())
+        rules = listOf(mockk())
+        vm.setUiActive(true)
+        runCurrent()
+        assertTrue(vm.isPaused.value)
+        assertTrue(vm.uiState.value.isPaused)
+        assertTrue(vm.uiState.value.logs.isEmpty())
+        assertTrue(vm.uiState.value.flowLogs.isEmpty())
+        assertTrue(vm.rssExecutionRecords.value.isEmpty())
+        assertTrue(vm.rssRuleRecords.value.isEmpty())
+        vm.togglePause()
+        assertEquals(events, vm.uiState.value.logs)
+        assertEquals(flows, vm.uiState.value.flowLogs)
+        assertEquals(rss, vm.rssExecutionRecords.value)
+        assertEquals(rules, vm.rssRuleRecords.value)
+    }
+
+    private fun centerSubscriptionCounts() = listOf(
+        eventSignals.subscriptionCount.value,
+        flowSignals.subscriptionCount.value,
+        rssSignals.subscriptionCount.value,
+        ruleSignals.subscriptionCount.value
+    )
 
     private fun event(id: String) = DebugEvent(id = id, level = DebugLevel.INFO,
         category = DebugCategory.APP, message = id)

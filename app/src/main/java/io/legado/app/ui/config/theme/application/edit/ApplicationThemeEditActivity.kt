@@ -24,6 +24,7 @@ class ApplicationThemeEditActivity : BaseComposeActivity() {
             viewModel = viewModel,
             onBackClick = { finish() },
             onToast = { toastOnUi(it) },
+            onToastMsg = { toastOnUi(it) },
             onFinished = { finish() },
         )
     }

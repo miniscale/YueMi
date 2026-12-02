@@ -27,6 +27,7 @@ import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -126,9 +127,15 @@ class JsSourceEngine(
 
     /**
      * 仅单文件 JS 运行时可达；解开 Base64 中的 gzip/zlib 数据。未压缩输入按 UTF-8 原样返回。
+     *
+     * 压缩前后均限制为 8 MiB，防止小体积压缩数据耗尽阅读进程内存；分块响应书源任务取消。
      */
     fun decompressBase64ToUtf8(value: String): String {
+        coroutineContext?.ensureActive()
+        require(value.length <= MAX_COMPRESSION_BASE64_CHARS) { "Base64 input exceeds 8 MiB budget" }
         val input = Base64.decode(value)
+        require(input.size <= MAX_COMPRESSION_BYTES) { "Compressed input exceeds 8 MiB budget" }
+        coroutineContext?.ensureActive()
         val stream = when {
             input.size >= 2 && input[0] == 0x1f.toByte() && input[1] == 0x8b.toByte() ->
                 GZIPInputStream(ByteArrayInputStream(input))
@@ -136,9 +143,23 @@ class JsSourceEngine(
             input.size >= 2 && input[0] == 0x78.toByte() ->
                 InflaterInputStream(ByteArrayInputStream(input))
 
-            else -> ByteArrayInputStream(input)
+            else -> return input.toString(Charsets.UTF_8)
         }
-        return stream.use { it.readBytes().toString(Charsets.UTF_8) }
+        return stream.use { compressed ->
+            val output = ByteArrayOutputStream(minOf(input.size, DEFAULT_BUFFER_SIZE))
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            var total = 0
+            while (true) {
+                coroutineContext?.ensureActive()
+                val count = compressed.read(buffer)
+                if (count < 0) break
+                require(count <= MAX_COMPRESSION_BYTES - total) { "Expanded data exceeds 8 MiB budget" }
+                output.write(buffer, 0, count)
+                total += count
+            }
+            coroutineContext?.ensureActive()
+            output.toString(Charsets.UTF_8.name())
+        }
     }
 
     fun callFunction(name: String, args: List<Pair<String, Any?>>): String? {
@@ -228,6 +249,8 @@ class JsSourceEngine(
     companion object {
 
         private const val MAX_BINARY_REQUEST_BYTES = 512 * 1024
+        private const val MAX_COMPRESSION_BYTES = 8 * 1024 * 1024
+        private const val MAX_COMPRESSION_BASE64_CHARS = ((MAX_COMPRESSION_BYTES + 2) / 3) * 4
         private val scriptCache = LruCache<String, CompiledScript>(64)
 
         private fun compile(script: String): CompiledScript {

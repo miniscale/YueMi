@@ -5,7 +5,9 @@ import fi.iki.elonen.NanoHTTPD
 import io.legado.app.api.ReturnData
 import io.legado.app.api.controller.BackupController
 import io.legado.app.api.controller.BookController
+import io.legado.app.api.controller.ParagraphReviewController
 import io.legado.app.api.controller.BookSourceController
+import io.legado.app.api.controller.ReviewCardSettingsController
 import io.legado.app.api.controller.ReplaceRuleController
 import io.legado.app.api.controller.RssSourceController
 import io.legado.app.constant.ReadConstants
@@ -29,6 +31,7 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
         "/getBookSource", "/getBookSources",
         "/getBookshelf", "/getChapterList", "/refreshToc", "/getBookContent",
         "/cover", "/image", "/getReadConfig",
+        "/getReviewCardSettings", "/saveReviewCardSettings", "/getParagraphReviews",
         "/getRssSource", "/getRssSources",
         "/getReplaceRules", "/backupPreview", "/backup", "/backup/",
         "/saveBookSource", "/saveBookSources", "/deleteBookSources",
@@ -40,12 +43,14 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
     private fun isApiRequest(uri: String): Boolean = uri in apiPaths
 
     private fun checkAuth(session: IHTTPSession): Response? {
-        if (!AppConfig.webServiceAuthEnabled) return null
-        val token = session.parameters["token"]?.firstOrNull()
-            ?: session.headers["authorization"]?.removePrefix("Bearer ")
-            ?: session.headers["token"]
-        if (token.isNullOrBlank() || token != AppConfig.webServiceToken) {
-            return newFixedLengthResponse(
+        if (WebServiceAuth.isAuthorized(
+                enabled = AppConfig.webServiceAuthEnabled,
+                expectedToken = AppConfig.webServiceToken,
+                parameters = session.parameters,
+                headers = session.headers,
+            )
+        ) return null
+        return newFixedLengthResponse(
                 Response.Status.UNAUTHORIZED,
                 "application/json",
                 """{"isSuccess":false,"errorMsg":"Unauthorized: invalid or missing token"}"""
@@ -53,8 +58,6 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
                 addHeader("Access-Control-Allow-Origin", session.headers["origin"] ?: "*")
                 addHeader("WWW-Authenticate", "Bearer realm=\"legado\"")
             }
-        }
-        return null
     }
 
     override fun serve(session: IHTTPSession): Response {
@@ -67,7 +70,7 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
 
         val startAt = System.currentTimeMillis()
         LogUtils.d(TAG) {
-            "${session.method.name} - $uri - ${session.queryParameterString} - Start($startAt)"
+            "${session.method.name} - $uri - Start($startAt)"
         }
 
         try {
@@ -92,17 +95,20 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
                         session.parseBody(files)
                         postData = files["postData"]
                     } else {
-                        val contentLength = session.headers["content-length"]?.toIntOrNull() ?: 0
-                        if (contentLength > 0) {
-                            val inputStream = session.inputStream
-                            val buffer = ByteArray(contentLength)
-                            var offset = 0
-                            while (offset < contentLength) {
-                                val read = inputStream.read(buffer, offset, contentLength - offset)
-                                if (read == -1) break
-                                offset += read
+                        try {
+                            postData = RequestBodyReader.read(
+                                session.headers["content-length"], session.inputStream
+                            )
+                        } catch (e: RequestBodyException) {
+                            return newFixedLengthResponse(
+                                if (e.tooLarge) Response.Status.PAYLOAD_TOO_LARGE
+                                else Response.Status.BAD_REQUEST,
+                                "application/json",
+                                GSON.toJson(ReturnData().setErrorMsg(e.message ?: "Invalid request body"))
+                            ).apply {
+                                addHeader("Access-Control-Allow-Origin", session.headers["origin"] ?: "*")
+                                addHeader("Connection", "close")
                             }
-                            postData = String(buffer, 0, offset, Charsets.UTF_8)
                         }
                     }
 
@@ -114,11 +120,13 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
                             "/saveRssSource" -> RssSourceController.saveSource(postData)
                             "/saveRssSources" -> RssSourceController.saveSources(postData)
                             "/deleteRssSources" -> RssSourceController.deleteSources(postData)
+                            "/getParagraphReviews" -> ParagraphReviewController.load(postData)
                             "/saveBook" -> BookController.saveBook(postData)
                             "/deleteBook" -> BookController.deleteBook(postData)
                             "/saveBookProgress" -> BookController.saveBookProgress(postData)
                             "/addLocalBook" -> BookController.addLocalBook(session.parameters, files)
                             "/saveReadConfig" -> BookController.saveWebReadConfig(postData)
+                            "/saveReviewCardSettings" -> ReviewCardSettingsController.saveReviewCardSettings(postData)
                             "/saveReplaceRule" -> ReplaceRuleController.saveRule(postData)
                             "/deleteReplaceRule" -> ReplaceRuleController.delete(postData)
                             "/testReplaceRule" -> ReplaceRuleController.testRule(postData)
@@ -157,6 +165,7 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
                         "/cover" -> BookController.getCover(parameters)
                         "/image" -> BookController.getImg(parameters)
                         "/getReadConfig" -> BookController.getWebReadConfig()
+                        "/getReviewCardSettings" -> ReviewCardSettingsController.getReviewCardSettings()
                         "/getRssSource" -> RssSourceController.getSource(parameters)
                         "/getRssSources" -> RssSourceController.sources
                         "/getReplaceRules" -> ReplaceRuleController.allRules
@@ -174,7 +183,14 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
                 return assetsWeb.getResponse(uri)
             }
 
-            val response = if (returnData.data is Bitmap) {
+            val response = if (returnData.data is io.legado.app.model.WebSvgImage.Response) {
+                val svg = (returnData.data as io.legado.app.model.WebSvgImage.Response).svg
+                newFixedLengthResponse(Response.Status.OK, "image/svg+xml; charset=utf-8", svg).apply {
+                    addHeader("Cache-Control", "no-store")
+                    addHeader("X-Content-Type-Options", "nosniff")
+                    addHeader("Content-Security-Policy", "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox")
+                }
+            } else if (returnData.data is Bitmap) {
                 val outputStream = ByteArrayOutputStream()
                 (returnData.data as Bitmap).compress(Bitmap.CompressFormat.PNG, 100, outputStream)
                 val byteArray = outputStream.toByteArray()
@@ -207,14 +223,14 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
             response.addHeader("Access-Control-Allow-Methods", "GET, POST")
             response.addHeader("Access-Control-Allow-Origin", session.headers["origin"])
             LogUtils.d(TAG) {
-                "${session.method.name} - $uri - ${session.queryParameterString} - End($startAt)"
+                "${session.method.name} - $uri - End($startAt)"
             }
             return response
         } catch (e: Exception) {
             LogUtils.d(TAG) {
-                "${session.method.name} - $uri - ${session.queryParameterString} - Error End($startAt)\n$e\n${e.stackTraceStr}"
+                "${session.method.name} - $uri - Error End($startAt): ${e.javaClass.simpleName}"
             }
-            return newFixedLengthResponse(e.message)
+            return newFixedLengthResponse("请求处理失败")
         }
 
     }

@@ -6,6 +6,8 @@ export const useConnectionStore = defineStore('connection', {
       connectStatus: '正在连接后端服务器……',
       connectType: 'primary' as 'primary' | 'success' | 'danger',
       newConnect: false,
+      authSettingsVisible: false,
+      authRequired: false,
     }
   },
   actions: {

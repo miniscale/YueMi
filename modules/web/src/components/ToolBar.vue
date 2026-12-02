@@ -141,7 +141,11 @@ const conver2Tab = () => {
   store.changeEditTabSource(store.currentSource)
 }
 const conver2Source = () => {
-  store.changeCurrentSource(store.editTabSource)
+  if (!store.editTabValid) {
+    ElMessage({ message: '请先修正 JSON 格式再编辑源', type: 'error' })
+    return
+  }
+  store.changeCurrentSource(store.editTabSource, true)
 }
 
 const undo = () => {
@@ -157,16 +161,11 @@ const clearEdit = () => {
 }
 
 const redo = () => {
-  store.clearEdit()
-  store.clearAllHistory()
-  ElMessage({
-    message: '已清除所有历史记录',
-    type: 'success',
-  })
+  store.editHistoryRedo()
 }
 
 const saveSource = () => {
-  const source = store.currentSource
+  const source = JSON.parse(JSON.stringify(store.currentSource))
   if (isInvaildSource(source)) {
     normalizeSource(source)
     API.saveSource(source).then(({ data }) => {
@@ -177,7 +176,7 @@ const saveSource = () => {
           type: 'success',
         })
         //save to store
-        store.saveCurrentSource()
+        store.saveCurrentSource(source)
       } else {
         ElMessage({
           message: `源《${sourceName}》保存失败!\nErrorMsg: ${data.errorMsg}`,

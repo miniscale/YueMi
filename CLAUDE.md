@@ -15,7 +15,7 @@ CLAUDE.md 是项目级稳定契约，不是状态记录。只收录：固定规�
 Gradle wrapper（Windows 下 `gradlew.bat`），JDK 17。常用命令（完整矩阵与解释见 [docs/project-rules/build-commands.md](docs/project-rules/build-commands.md)）：
 
 ```bash
-./gradlew assembleDebug            # Debug 构建（默认 flavor：appMax）
+./gradlew assembleAppMaxDebug      # 主开发目标；assembleDebug 聚合所有 flavor
 ./gradlew installAppMaxDebug       # 安装到设备
 ./gradlew test                     # 单元测试
 ./gradlew lint                     # Android Lint，本地最后门禁（验证顺序：单测 → lint）
@@ -39,14 +39,14 @@ MVVM pattern with AndroidViewModel + ViewBinding + Coroutines.
 
 - **Coroutine helper**: `BaseViewModel.execute()` wraps `Coroutine.async()`. Use this instead of raw `viewModelScope.launch`.
 - **Event bus**: `LiveEventBus` for cross-component events. Subscribe via `observeEvent<T>(key) { ... }` in `observeLiveBus()`.
-- **Database**: Room (`AppDatabase` v101), singleton at `appDb`. DAOs in `data/`, entities in `data/entities/`. Uses KSP (not kapt).
+- **Database**: Room (`AppDatabase` 当前 v103，版本以 `data/AppDatabase.kt` 的 `@Database` 为准), singleton at `appDb`. DAOs in `data/`, entities in `data/entities/`. Uses KSP (not kapt).
 - **Book source rules**: HtmlUnit core-js (Rhino fork, `:modules:rhino` module) evaluates user-defined rules. Declarative rules are parsed by `model/analyzeRule/`; 单文件 JS 书源（`book_sources.mainJs`）run through `model/jsSource/`.
 - **Singletons in model/**: `ReadBook`, `CacheBook`, `AudioPlay` manage global reading state.
 - **Config packages**: `TopBarConfig` and `BubblePackageManager` store configs as file system directories (JSON + assets like wallpapers/icons), not SharedPreferences. `NavigationBarConfig` uses SharedPreferences. `ApplicationThemeManager` combines all sub-configs into exportable/importable theme packages (zip).
 
 ### Modules
 
-The project has three library modules in `modules/`:
+The `modules/` directory contains two Android library modules and one standalone Web frontend:
 
 - `modules/book` — fork of epublib (EPUB parsing), package `me.ag2s.epublib`
 - `modules/rhino` — wraps HtmlUnit core-js (the HtmlUnit fork of Rhino; engine classes live in `org.htmlunit.corejs.javascript`), module package `com.script`. Evaluates user-defined book source rules at runtime. Release builds must keep `org.htmlunit.corejs.javascript.**` (see `modules/rhino/consumer-rules.pro`); update that rule whenever the engine artifact/package changes, otherwise R8 minification breaks every script at runtime while debug builds keep working.

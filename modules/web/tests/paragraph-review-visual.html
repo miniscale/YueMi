@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>段评视觉回归（示例数据）</title>
+<style>
+* { box-sizing:border-box; } body { margin:0; } .fixture-tools { padding:10px 12px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; font:14px sans-serif; } .fixture-tools button { min-height:36px; cursor:pointer; } #stage { margin:0 auto; width:min(440px,100%); } #metrics { max-width:900px; margin:16px auto; white-space:pre-wrap; overflow-wrap:anywhere; padding:12px; font:12px monospace; }
+</style></head>
+<body><div class="fixture-tools"><span>段评视觉回归（示例数据）</span><button id="serif">宋体</button><button id="kai">楷体</button><button id="bottom">滚动到底</button><button id="expand">展开回复</button></div><div id="stage"></div><pre id="metrics">准备中</pre>
+<script type="module">
+import { createApp, h, nextTick, reactive } from '/node_modules/.vite/deps/vue.js'
+import API from '/src/api/index.ts'
+import Panel from '/src/components/ParagraphReviewPanel.vue'
+import '/node_modules/element-plus/dist/index.css'
+const requests = []
+const props = reactive({ bookUrl:'visual-fixture-book', chapterIndex:0, paragraphId:'1', fontFamily:'SimSun, serif', fontSize:16 })
+const avatar = location.origin + '/favicon.ico'
+const item = (id, extra = {}) => ({ id, userId:id, userName:'示例读者', avatar, content:'这是一条用于检查排版的示例评论。', likes:3, replyCount:0, createdAt:'12月01日 08:00', location:'上海', badges:[], badgeDetails:[], replies:[], audioSeconds:0, isGod:false, authorLiked:false, authorName:'', replyToName:'', replyToId:'', ...extra })
+const root = item('root', { userName:'很长很长的示例读者昵称需要在同一行中正确省略', isGod:true, floor:1, replyCount:3, badges:['舵主','耳听八方','长期阅读','示例徽章'], replies:[item('inline', { userName:'内嵌回复示例', content:'这条内嵌回复应当与主评论保持一个整体，并且不会重复出现。', replyToName:'示例读者', replyToId:'root', floor:2 })], content:'这段示例评论用于检查字体、段落行高，以及头像、昵称和徽章是否处于同一行。\n遇到长内容时，评论应自然换行，卡片保持清晰的层级。' })
+const quote = '这是一段默认直接可见的引用正文，用于检查两行预览和点击后展开全部原文的效果。长引用必须留在评论滚动容器内，不能挤占整个页面。'.repeat(5)
+API.getParagraphReviews = async input => {
+  requests.push({ page:input.page, filter:input.filter, root:Boolean(input.rootId), session:Boolean(input.sessionId) })
+  const items = input.rootId ? (input.page === 0 ? [item('inline'), item('reply2', { userName:'展开回复示例', replyToName:'内嵌回复示例', replyToId:'inline', floor:3 }), item('reply3', { content:'最后一条回复，用于检查回复加载完后的提示。', floor:4 })] : []) : input.page === 0 ? [root, item('ordinary', { userName:'普通评论示例', badges:['书友'], content:'普通评论与神评应有一致的排版，区别只体现在手机端已有的视觉提示上。', floor:5 })] : input.page === 1 ? [item('last', { userName:'末页评论示例', content:'这是最后一页。请检查到达底部后已没有加载更多按钮。', floor:6 })] : []
+  return { data:{ isSuccess:true, data:{ mode:'native', sessionId:'visual-session', items, page:input.page, hasMore:!input.rootId && input.page === 0, pageKey:(input.rootId || input.filter)+'-'+input.page, quote, total:6 } } }
+}
+createApp({ render:() => h(Panel, { ...props, style:'height:calc(100vh - 72px);min-height:400px;width:100%' }) }).mount('#stage')
+const stage = document.querySelector('#stage')
+const metrics = document.querySelector('#metrics')
+const pause = () => new Promise(resolve => setTimeout(resolve, 100))
+const rect = node => { if (!node) return null; const r = node.getBoundingClientRect(); return { x:Math.round(r.x), y:Math.round(r.y), width:Math.round(r.width), height:Math.round(r.height) } }
+const measure = () => {
+  const panel = stage.querySelector('.panel'), quoteNode = stage.querySelector('.quote'), card = stage.querySelector('.review-card'), name = card?.querySelector('.identity strong'), badge = card?.querySelector('.badge'), body = card?.querySelector('.review-body p'), scroller = stage.querySelector('.items')
+  const report = { sampleData:true, requestedFont:props.fontFamily, panelFont:panel && getComputedStyle(panel).fontFamily, commentFont:body && getComputedStyle(body).fontFamily, quoteFont:quoteNode && getComputedStyle(quoteNode).fontFamily, panel:rect(panel), quote:rect(quoteNode), name:rect(name), badge:rect(badge), identitySameRow:!!(name && badge && Math.abs(name.getBoundingClientRect().y - badge.getBoundingClientRect().y) < 12), horizontalOverflow:!!(scroller && scroller.scrollWidth > scroller.clientWidth + 1), requests, endVisible:stage.textContent.includes('已经到底了'), visibleText:stage.textContent.replace(/\s+/g,' ').slice(-180) }
+  metrics.textContent = JSON.stringify(report, null, 2); document.documentElement.dataset.ready = 'true'; return report
+}
+const bottom = async () => { for (let i=0;i<6;i++) { const node = stage.querySelector('.items'); if (node) { node.scrollTop = node.scrollHeight; node.dispatchEvent(new Event('scroll')) } await pause() } measure() }
+document.querySelector('#serif').onclick = async () => { props.fontFamily='SimSun, serif'; await nextTick(); measure() }
+document.querySelector('#kai').onclick = async () => { props.fontFamily='KaiTi, cursive'; await nextTick(); measure() }
+document.querySelector('#bottom').onclick = bottom
+document.querySelector('#expand').onclick = async () => { [...stage.querySelectorAll('button')].find(button => button.textContent.trim().startsWith('展开'))?.click(); await pause(); measure() }
+setTimeout(async () => { await nextTick(); if (new URLSearchParams(location.search).get('at') === 'end') await bottom(); if (new URLSearchParams(location.search).get('font') === 'kai') { props.fontFamily='KaiTi, cursive'; await nextTick() } measure() }, 1200)
+</script></body></html>

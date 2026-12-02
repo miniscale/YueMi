@@ -162,6 +162,7 @@ class WebService : BaseService() {
         }
         val addressList = NetworkUtils.getLocalIPAddress()
         if (addressList.any()) {
+            AppConfig.initializeWebServiceAuth()
             val port = getPort()
             httpServer = HttpServer(port)
             webSocketServer = WebSocketServer(port + 1)

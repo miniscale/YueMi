@@ -5,8 +5,8 @@
 
 ## 关键事实（已核对代码）
 - 两个编辑界面都有唯一保存收口 `saveSource(source, onSuccess)`，调试/登录/搜索/源所用API/设置源变量/保存全部经它：
-  - [BookSourceEditActivity.saveSource](file:///g:/Project/legado-Max-Suml/Legado_Max/app/src/main/java/io/legado/app/ui/book/source/edit/BookSourceEditActivity.kt#L786-L808)（入口见 `onCompatOptionsItemSelected` L430-L484）
-  - [RssSourceEditActivity.saveSource](file:///g:/Project/legado-Max-Suml/Legado_Max/app/src/main/java/io/legado/app/ui/rss/source/edit/RssSourceEditActivity.kt#L160-L174)
+  - [`BookSourceEditActivity.saveSource`](../../app/src/main/java/io/legado/app/ui/book/source/edit/BookSourceEditActivity.kt)（入口历史行号 `onCompatOptionsItemSelected` L430-L484）
+  - [`RssSourceEditActivity.saveSource`](../../app/src/main/java/io/legado/app/ui/rss/source/edit/RssSourceEditActivity.kt)
   只需在这两个方法前加检测即可覆盖全部路径，无需逐菜单改。
 - `bookSourceUrl` / `sourceUrl` 均为 Room `@PrimaryKey`，insert 用 `OnConflictStrategy.REPLACE`（`BookSourceDao.kt` L273、`RssSourceDao.kt` L113），故"相同 URL 保存"必然是覆盖另一条主键相同的记录。
 - 按 URL 查已有源：`appDb.bookSourceDao.getBookSource(url)`（BookSourceDao L262）、`appDb.rssSourceDao.getByKey(url)`（RssSourceDao L25），返回可含 `bookSourceName`/`sourceName` 用于提示。
@@ -39,7 +39,7 @@
 - `source_url_duplicate_cover_msg`（已存在相同地址的书源"%1$s"，保存将覆盖它，是否继续？）
 - `rss_source_url_duplicate_title` / `rss_source_url_duplicate_cover_msg`（订阅源版）
 按钮复用现有 `overwrite` 与 `cancel`。
-文件：[values/strings.xml](file:///g:/Project/legado-Max-Suml/Legado_Max/app/src/main/res/values/strings.xml)、values-zh、values-zh-rTW、values-zh-rHK（HK/TW 用繁体）。
+文件：[`values/strings.xml`](../../app/src/main/res/values/strings.xml)、`app/src/main/res/values-zh/strings.xml`、`app/src/main/res/values-zh-rTW/strings.xml`、`app/src/main/res/values-zh-rHK/strings.xml`（HK/TW 用繁体）。
 
 ## 不在本次范围
 - 书源/订阅源列表页的批量导入、检查替换等"多源批量保存"路径（需求限定"源编辑界面"，且批量导入非单条覆盖确认场景）。如需一并处理再单独提出。

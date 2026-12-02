@@ -3,6 +3,7 @@
     <div class="backup-card">
       <h1 class="title">数据备份</h1>
       <p class="subtitle">一键备份您的所有阅读数据</p>
+      <el-button @click="connection.authSettingsVisible = true">连接与令牌</el-button>
 
       <button
         class="download-btn"
@@ -91,6 +92,11 @@
 import { ref, computed, reactive } from 'vue'
 import { useBookStore } from '@/store'
 import { legado_http_entry_point } from '@/api'
+import { serviceFetch } from '@/api/auth'
+
+const connection = useConnectionStore()
+let backupController: AbortController | undefined
+onBeforeUnmount(() => backupController?.abort())
 
 const store = useBookStore()
 const isNight = computed(() => store.isNight)
@@ -208,9 +214,11 @@ const handleBackup = async () => {
   backupOverview.value = null
   Object.keys(expandedCategories).forEach(k => delete expandedCategories[k])
 
+  backupController = new AbortController()
   try {
-    const response = await fetch(`${legado_http_entry_point}backup`, {
+    const response = await serviceFetch(new URL('backup', legado_http_entry_point).toString(), legado_http_entry_point, {
       method: 'GET',
+      signal: backupController.signal,
     })
 
     if (!response.ok) {
@@ -235,7 +243,7 @@ const handleBackup = async () => {
     document.body.removeChild(a)
     window.URL.revokeObjectURL(url)
 
-    const previewResponse = await fetch(`${legado_http_entry_point}backupPreview`)
+    const previewResponse = await serviceFetch(new URL('backupPreview', legado_http_entry_point).toString(), legado_http_entry_point, { signal: backupController.signal })
     const previewData = await previewResponse.json()
 
     if (previewData.isSuccess && previewData.data && Array.isArray(previewData.data.items)) {

@@ -25,6 +25,7 @@ import io.legado.app.ui.book.storage.StorageManageActivity
 import io.legado.app.ui.book.toc.rule.TxtTocRuleActivity
 import io.legado.app.ui.config.ConfigActivity
 import io.legado.app.ui.config.ConfigTag
+import io.legado.app.ui.config.review.ReviewSettingsActivity
 import io.legado.app.ui.debug.DebugToolsActivity
 import io.legado.app.ui.dict.rule.DictRuleActivity
 import io.legado.app.ui.main.MainActivity
@@ -226,6 +227,7 @@ class MyFragment() : BaseFragment(R.layout.fragment_my_config), MainFragmentInte
                 putExtra("configTag", ConfigTag.THEME_CONFIG)
             }
 
+            "reviewAndBubbleSettings" -> startActivity<ReviewSettingsActivity>()
             "readRecord" -> startActivity<ReadRecordActivity>()
             "storageManage" -> startActivity<StorageManageActivity>()
             "about" -> startActivity<AboutActivity>()

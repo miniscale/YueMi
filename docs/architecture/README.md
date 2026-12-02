@@ -7,14 +7,19 @@
 ## 一、模块架构与设计说明
 
 > 想了解某个模块"现在是怎么设计的"，先查这张表。
-> ⚠️ 本组多为已落地功能的设计快照（已归档），架构类文档会随代码演进滞后；发现与代码不符时一律**以代码为准**，并顺手修正或标注文档。
+> ⚠️ 本组包含已落地功能的设计说明与实现快照（并非 archive 历史方案），架构类文档会随代码演进滞后；发现与代码不符时一律**以代码为准**，并顺手修正或标注文档。
 
 | 文件                                                               | 讲什么                                                                                               | 什么时候读                                                                |
 | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | [Web服务代码架构.md](./Web服务代码架构.md)                         | 内置 HTTP/WebSocket 服务的代码结构与路由                                                             | 改 `web/`、`api/` 或 WebSocket 端点前                                     |
 | [cookie-management-design.md](./cookie-management-design.md)       | Cookie 管理设计（存储、作用域、随请求携带）                                                          | 动网络层 Cookie 逻辑、排查登录态问题时                                    |
-| [cache-management.md](./cache-management.md)                       | 文件缓存容量与并发、内存有效期、正则编译模式隔离及回归验证                                           | 修改 `ACache`、`CacheManager` 或 `RegexCache` 时                           |
-| [native-review-card.md](./native-review-card.md) | 原生评论卡片 v1 协议、Canvas 排版、SVG 回退与验证 | 改 nativeCard、评论卡片图片加载或排版时 |
+| [cache-management.md](./cache-management.md)                       | 文件缓存容量与并发、内存有效期、正则编译模式隔离及回归验证                                           | 修改 `ACache`、`CacheManager` 或 `RegexCache` 时                          |
+| [audio-playback-concurrency.md](./audio-playback-concurrency.md)   | 音频播放选择 key、URL 加载去重、播放器绑定、进度保存与旧请求隔离                                     | 修改 `AudioPlay`、`AudioPlayService` 或音频进度回归测试时                 |
+| [native-review-card.md](./native-review-card.md)                   | 原生评论卡片 v1 协议、Canvas 排版、SVG 回退与验证                                                    | 改 nativeCard、评论卡片图片加载或排版时                                   |
+| [review-card-settings-design.md](./review-card-settings-design.md) | 评论与气泡统一设置的设计及实现说明：入口、书源规则、草稿返回、独立卡片样式与主题迁移；附离线交互原型 | 设计神评／作家说等卡片配置或整合阅读／气泡／书源／主题入口前              |
+| [native-paragraph-review.md](./native-paragraph-review.md)         | 正文段评原生底部弹窗、主子评论同卡、书源协议、生命周期与旧页面回退                                   | 改段评气泡点击、评论分页/回复/媒体或书源桥接时                            |
+| [rhino-initialization.md](./rhino-initialization.md)               | Rhino 冷启动初始化顺序、包装器注册与并发回归                                                         | 修改引擎初始化或排查段评、登录共同卡死时                                  |
+| [shared-image-viewer.md](./shared-image-viewer.md)                 | 全局原图查看器、来源兼容、分块解码与文件租约生命周期                                                 | 改 `PhotoDialog`、段评原图预览或公共图片查看组件时                        |
 | [highlight-rule-architecture.md](./highlight-rule-architecture.md) | 正文高亮规则架构                                                                                     | 改高亮匹配 / 段落气泡渲染相关代码时                                       |
 | [rss-debug-design.md](./rss-debug-design.md)                       | 订阅源（RSS）调试功能的设计与实现结构                                                                | 动 `ui/rss/source/debug/` 或对照书源调试能力时                            |
 | [TextMenuCustomization.md](./TextMenuCustomization.md)             | 阅读页文本选择菜单项自定义功能说明                                                                   | 改正文选择菜单、菜单 ID 与 `res/menu/` 映射时                             |
@@ -43,3 +48,14 @@
 | 文件                                                             | 讲什么                                                               | 什么时候读                                         |
 | ---------------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------- |
 | [AI指令文档维护与有效性验证.md](./AI指令文档维护与有效性验证.md) | CLAUDE.md / AGENTS.md / `docs/project-rules/` 的维护方法与有效性验证 | 想改 AI 指令文件、评估"改了规范到底有没有更有效"时 |
+
+## 五、其他目录入口
+
+- [项目规范索引](../project-rules/README.md)：构建、数据层、协程、Compose、兼容与验收规则。
+- [UI 文件组织 ADR](../adr/0001-ui-file-organization.md)：已接受的目录归属决策；ADR 记录决策背景，不替代当前文件清单。
+- [Git 提交与钩子](../git-hook/commit-spec.md)、[被拦提交示例](../git-hook/invalid-commit-examples.md)：提交约定及实例。
+- [帮助文档同步机制](../help-doc-sync/pre-commit-hook自动运行机制.md)、[映射表](../help-doc-sync/map.json)：受管代码与文档的门禁入口。
+- [脚本权限](../权限/README.md)：当前全局权限实现及早期按书源提案的边界。
+- [WebBook 网络请求笔记](../离线缓存模块/书源网络请求-WebBook.md)、[ExportBookService 导出笔记](../离线缓存模块/导出书籍服务-ExportBookService.md)：长篇走读，先看开头的适用范围与当前源码入口。
+- [历史方案索引](../archive/README.md)：历史计划、分析及快照；不作为当前实现契约。
+- [顶栏阴影计划](../superpowers/plans/2026-09-04-topbar-shadow-color-fix.md)：保留原位置的专项计划；是否落地以源码与验证为准。

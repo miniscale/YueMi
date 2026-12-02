@@ -9,7 +9,7 @@ import io.legado.app.R
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.utils.applyTint
 
-class EditTextPreference(context: Context, attrs: AttributeSet) :
+class EditTextPreference(context: Context, attrs: AttributeSet? = null) :
     androidx.preference.EditTextPreference(context, attrs) {
 
     private var mOnBindEditTextListener: OnBindEditTextListener? = null

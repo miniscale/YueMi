@@ -1,16 +1,19 @@
 package io.legado.app.ui.main.homepage.modules
 
+import android.graphics.drawable.Drawable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.bumptech.glide.RequestBuilder
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import io.legado.app.help.config.AppConfig
@@ -35,7 +38,14 @@ fun HomepageBookCover(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 8.dp,
     identity: String? = null,
+    onAspectRatioReady: ((Float) -> Unit)? = null,
 ) {
+    val sizeListener = remember(onAspectRatioReady) {
+        onAspectRatioReady?.let(::WaterfallCoverSizeListener)
+    }
+    val requestTransform = remember(sizeListener) {
+        { request: RequestBuilder<Drawable> -> waterfallCoverRequestBuilder(request, sizeListener) }
+    }
     val galleryDefaultCover = BookCover.getGalleryDefaultCover(identity, coverUrl)
     val useDefaultCover = AppConfig.useDefaultCover
     val coverShadowEnabled = AppConfig.bookCoverShadow
@@ -56,14 +66,16 @@ fun HomepageBookCover(
                 model = displayCover,
                 contentDescription = name,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                requestBuilderTransform = requestTransform,
             )
         } else {
             GlideImage(
                 model = BookCover.defaultDrawable,
                 contentDescription = name,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                requestBuilderTransform = requestTransform,
             )
         }
 

@@ -12,6 +12,7 @@ import io.legado.app.R
 import io.legado.app.data.entities.Bookmark
 import io.legado.app.help.book.isOnLineTxt
 import io.legado.app.help.config.AppConfig
+import io.legado.app.model.NativeReviewPage
 import io.legado.app.model.ReadBook
 import io.legado.app.ui.association.OpenUrlConfirmActivity
 import io.legado.app.ui.book.read.page.delegate.PageDelegate
@@ -40,6 +41,26 @@ import java.util.IdentityHashMap
 import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.min
+
+/**
+ * Dispatches an image action, falling back to the built-in image preview for plain images.
+ *
+ * The reader supplies the callbacks so this decision remains independent from the view and
+ * can be covered without constructing Android UI objects.
+ */
+internal fun dispatchReaderImageClick(
+    click: String?,
+    onClick: (String) -> Unit,
+    onPreview: () -> Boolean,
+): Boolean {
+    val action = click?.takeIf { it.isNotBlank() }
+    return if (action != null) {
+        onClick(action)
+        true
+    } else {
+        onPreview()
+    }
+}
 
 /**
  * 阅读内容视图
@@ -346,45 +367,56 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
                     handled = true
                 }
 
-                is ImageColumn -> when (AppConfig.clickImgWay) {
-                    "1" -> { //预览图片
-                        activity?.showDialogFragment(PhotoDialog(column.src, isBook = true))
-                        handled = true
+                is ImageColumn -> {
+                    val clickWay = AppConfig.clickImgWay
+                    val nativeClickAllowed = clickWay != "1" && clickWay != "3" &&
+                        (if (clickWay == "4") doubleClick else !debounceClick) &&
+                        (clickWay != "2" || ReadBook.book?.isOnLineTxt == true)
+                    if (nativeClickAllowed && NativeReviewPage.canOpen(column.src)) {
+                        handled = activity?.let { NativeReviewPage.open(it, column.src) } == true
                     }
-                    "2" -> { //兼容处理
-                        if (!debounceClick) {
-                            if (ReadBook.book?.isOnLineTxt == true) {
-                                val click = column.click
-                                val src = column.src
-                                if (!click.isNullOrBlank()) {
-                                    callBack.clickImg(click, src)
-                                    handled = true
-                                } else {
-                                    handled = callBack.oldClickImg(src)
+                    if (!handled) {
+                        when (clickWay) {
+                            "1" -> { //预览图片
+                                activity?.showDialogFragment(PhotoDialog(column.src, isBook = true))
+                                handled = true
+                            }
+                            "2" -> { //兼容处理
+                                if (!debounceClick) {
+                                    if (ReadBook.book?.isOnLineTxt == true) {
+                                        val click = column.click
+                                        val src = column.src
+                                        if (!click.isNullOrBlank()) {
+                                            callBack.clickImg(click, src)
+                                            handled = true
+                                        } else {
+                                            handled = callBack.oldClickImg(src) || previewImage(src)
+                                        }
+                                    }
                                 }
                             }
-                        }
-                    }
-                    "3" -> { //关闭
-                        handled = false
-                    }
-                    "4" -> { //双击
-                        if (doubleClick) {
-                            val click = column.click
-                            if (!click.isNullOrBlank()) {
-                                callBack.clickImg(click, column.src)
-                                handled = true
+                            "3" -> { //关闭
+                                handled = false
                             }
-                        } else {
-                            handled = true
-                        }
-                    }
-                    else -> { //默认点击
-                        if (!debounceClick) {
-                            val click = column.click
-                            if (!click.isNullOrBlank()) {
-                                callBack.clickImg(click, column.src)
-                                handled = true
+                            "4" -> { //双击
+                                if (doubleClick) {
+                                    handled = dispatchReaderImageClick(
+                                        column.click,
+                                        { callBack.clickImg(it, column.src) },
+                                        { previewImage(column.src) },
+                                    )
+                                } else {
+                                    handled = true
+                                }
+                            }
+                            else -> { //默认点击
+                                if (!debounceClick) {
+                                    handled = dispatchReaderImageClick(
+                                        column.click,
+                                        { callBack.clickImg(it, column.src) },
+                                        { previewImage(column.src) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -400,6 +432,15 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
             }
         }
         return handled
+    }
+
+    /**
+     * Opens the same viewer used by the reader's long-press image action.
+     */
+    private fun previewImage(src: String): Boolean {
+        val activity = activity ?: return false
+        activity.showDialogFragment(PhotoDialog(src, isBook = true))
+        return true
     }
 
     /**

@@ -1,16 +1,22 @@
 package io.legado.app.ui.config.theme.application
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,6 +29,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.legado.app.R
 import io.legado.app.help.config.ApplicationThemeManager
+import io.legado.app.lib.theme.eInkGrayscale
+import io.legado.app.ui.config.theme.application.components.ThemeComponentDialogOptions
+import io.legado.app.ui.config.theme.application.components.ThemeComponentPurpose
+import io.legado.app.ui.config.theme.application.components.ThemeReaderPreview
 import io.legado.app.ui.config.theme.application.components.ApplicationThemePreview
 import io.legado.app.ui.config.theme.application.components.ThemeComponentOptionsDialog
 import io.legado.app.ui.config.theme.application.components.ThemeComponentSelection
@@ -51,6 +61,7 @@ data class ApplicationThemeActions(
     val onOpenEditor: (String?) -> Unit = {},
     val onPickImportFile: () -> Unit = {},
     val onRestart: () -> Unit = {},
+    val onOpenCardEditor: () -> Unit = {},
 )
 
 /**
@@ -67,9 +78,11 @@ fun ApplicationThemeScreen(
     modifier: Modifier = Modifier,
 ) {
     val state = rememberConfigManageState(ConfigTab.DAY)
-    val items by viewModel.items.collectAsState()
-    val summaries by viewModel.summaries.collectAsState()
-    val currentId by viewModel.currentId.collectAsState()
+    val items by viewModel.items.collectAsStateWithLifecycle()
+    val summaries by viewModel.summaries.collectAsStateWithLifecycle()
+    val currentId by viewModel.currentId.collectAsStateWithLifecycle()
+    val applyDialog by viewModel.applyDialog.collectAsStateWithLifecycle()
+    val previewDialog by viewModel.previewDialog.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var showImportOptions by remember { mutableStateOf(false) }
@@ -91,6 +104,7 @@ fun ApplicationThemeScreen(
                     is ApplicationThemeEvent.CopyText -> actions.onCopyText(event.text)
                     is ApplicationThemeEvent.ExportFile -> actions.onExportFile(event.file)
                     ApplicationThemeEvent.Applied -> actions.onRestart()
+                    ApplicationThemeEvent.OpenCardEditor -> actions.onOpenCardEditor()
                 }
             }
         }
@@ -210,6 +224,9 @@ fun ApplicationThemeScreen(
                                         },
                                     )
                                 }
+                                add(ConfigMenuItem(stringResource(R.string.application_theme_reader_preview)) {
+                                    viewModel.preview(item)
+                                })
                                 add(
                                     ConfigMenuItem(stringResource(R.string.copy)) {
                                         viewModel.copyJson(item)
@@ -257,6 +274,7 @@ fun ApplicationThemeScreen(
     deleteTarget?.let { target ->
         ThemeComponentOptionsDialog(
             title = stringResource(R.string.application_theme_delete_options_hint, target.name),
+            options = ThemeComponentDialogOptions(purpose = ThemeComponentPurpose.DELETE),
             selection = deleteSelection,
             onConfirm = { selection ->
                 deleteSelection = selection
@@ -310,6 +328,72 @@ fun ApplicationThemeScreen(
             onDismissRequest = { pendingDelete = emptyList() },
         )
     }
+
+    applyDialog?.let { pending ->
+        when (pending.phase) {
+            ThemeApplyPhase.SELECTING -> ThemeComponentOptionsDialog(
+                title = pending.config.name,
+                selection = pending.selection,
+                onConfirm = viewModel::confirmApply,
+                onDismissRequest = viewModel::cancelApply,
+                options = ThemeComponentDialogOptions(
+                    purpose = ThemeComponentPurpose.APPLY,
+                    bubbleAvailable = pending.config.bubble != null,
+                    cardStyleAvailable = pending.config.cardStyle != null,
+                    onSelectionChange = viewModel::updateApplySelection,
+                    onPreview = { viewModel.preview(pending.config, it) },
+                ),
+            )
+            ThemeApplyPhase.DRAFT_CONFLICT -> AlertDialog(
+                modifier = Modifier.eInkGrayscale(),
+                onDismissRequest = viewModel::cancelApply,
+                title = { Text(stringResource(R.string.application_theme_reader_draft_title)) },
+                text = { Text(stringResource(R.string.application_theme_reader_draft_hint)) },
+                confirmButton = {
+                    Column {
+                        TextButton(onClick = viewModel::continueCardDraft) {
+                            Text(stringResource(R.string.application_theme_reader_continue_edit))
+                        }
+                        TextButton(onClick = viewModel::discardDraftAndApply) {
+                            Text(stringResource(R.string.application_theme_reader_discard_apply))
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = viewModel::cancelApply) { Text(stringResource(R.string.cancel)) }
+                },
+            )
+            ThemeApplyPhase.PREPARING, ThemeApplyPhase.APPLYING -> AlertDialog(
+                modifier = Modifier.eInkGrayscale(),
+                onDismissRequest = viewModel::cancelApply,
+                text = { Text(stringResource(if (pending.phase == ThemeApplyPhase.PREPARING)
+                    R.string.application_theme_reader_preparing else R.string.application_theme_reader_applying)) },
+                confirmButton = {},
+                dismissButton = {
+                    if (pending.phase == ThemeApplyPhase.PREPARING) {
+                        TextButton(onClick = viewModel::cancelApply) { Text(stringResource(R.string.cancel)) }
+                    }
+                },
+            )
+        }
+    }
+    previewDialog?.let { preview ->
+        AlertDialog(
+            modifier = Modifier.eInkGrayscale(),
+            onDismissRequest = viewModel::dismissPreview,
+            title = { Text(stringResource(R.string.application_theme_reader_preview)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    preview.data?.let { ThemeReaderPreview(it) }
+                        ?: Text(stringResource(R.string.application_theme_reader_preparing))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::dismissPreview) { Text(stringResource(R.string.ok)) }
+            },
+        )
+    }
+
 }
 
 @Composable

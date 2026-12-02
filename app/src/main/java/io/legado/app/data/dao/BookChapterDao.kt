@@ -4,7 +4,9 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
+import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 
 /**
@@ -47,6 +49,20 @@ interface BookChapterDao {
 
     /** 每本书的章节数（一次查全，避免逐本读章节表） */
     data class BookChapterCount(val bookUrl: String, val count: Int)
+
+    /**
+     * 目录和刷新后的书籍信息必须一起提交，防止并发刷新混合目录或写入失败清空旧目录。
+     * 调用前应已完成本地解析或网络请求，事务内只执行数据库写入。
+     */
+    @Transaction
+    fun replaceForBook(book: Book, chapters: List<BookChapter>) {
+        delByBook(book.bookUrl)
+        insert(*chapters.toTypedArray())
+        updateBook(book)
+    }
+
+    @Update
+    fun updateBook(book: Book)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insert(vararg bookChapter: BookChapter)

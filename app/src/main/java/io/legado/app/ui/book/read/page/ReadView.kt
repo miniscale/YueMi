@@ -70,6 +70,8 @@ class ReadView(context: Context, attrs: AttributeSet) :
             field = value
             upContent()
         }
+    override val pageIndex: Int
+        get() = ReadBook.durPageIndex
     override var isScroll = false
     val prevPage by lazy { PageView(context) }
     val curPage by lazy { PageView(context) }

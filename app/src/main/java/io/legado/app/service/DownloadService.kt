@@ -254,8 +254,8 @@ class DownloadService : BaseService() {
                 do {
                     val id = cursor.getLong(idIndex)
                     observedIds.add(id)
-                    val progress = cursor.getInt(progressIndex)
-                    val max = cursor.getInt(fileSizeIndex)
+                    val progress = cursor.getLong(progressIndex)
+                    val max = cursor.getLong(fileSizeIndex)
                     val statusInt = cursor.getInt(statusIndex)
                     val alreadyReportedTerminal = when (statusInt) {
                         DownloadManager.STATUS_SUCCESSFUL -> id in completeDownloads
@@ -288,7 +288,7 @@ class DownloadService : BaseService() {
                         DownloadManager.STATUS_FAILED -> DownloadStatus.FAILED
                         else -> DownloadStatus.PENDING
                     }
-                    val progressPercent = if (max > 0) (progress * 100 / max) else 0
+                    val progressPercent = DownloadProgress.calculate(progress, max)
                     DownloadState.updateTask(id, dlStatus, progressPercent, max, progress)
                     if (!alreadyReportedTerminal) {
                         downloads[id]?.let { downloadInfo ->
@@ -344,8 +344,8 @@ class DownloadService : BaseService() {
         downloadId: Long,
         notificationId: Int,
         content: String,
-        max: Int,
-        progress: Int,
+        max: Long,
+        progress: Long,
         startTime: Long
     ) {
         val notificationBuilder = NotificationCompat.Builder(this, AppConst.channelIdDownload)
@@ -366,8 +366,8 @@ class DownloadService : BaseService() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setGroup(groupKey)
             .setWhen(startTime)
-        if (progress < max) {
-            notificationBuilder.setProgress(max, progress, false)
+        if (max > 0L && progress < max) {
+            notificationBuilder.setProgress(100, DownloadProgress.calculate(progress, max), false)
         }
         notificationManager.notify(notificationId, notificationBuilder.build())
     }

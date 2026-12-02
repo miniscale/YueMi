@@ -145,21 +145,22 @@ npm run commit
 
 ## 9. 组件分工与钩子机制
 
-| 组件                       | 角色                                                                         |
-| -------------------------- | ---------------------------------------------------------------------------- |
-| **husky**                  | git 钩子管理器。把 `.husky/` 下的脚本注册到 `.git/hooks/`，git 操作自动触发  |
-| **commitlint**             | 提交消息校验器（规则在 `.commitlintrc.js`）                                  |
-| **cz / commitizen**        | 交互式提交引导（`npm run commit`）                                           |
-| **lint-staged + prettier** | pre-commit 对暂存的 js/ts/jsx/tsx/vue/md 跑格式化                            |
-| **help-doc-sync**          | pre-commit 校验受管代码区域与帮助文档的同步（`docs/help-doc-sync/map.json`） |
-| **conventional-changelog** | 从 git 历史自动生成 CHANGELOG.md                                             |
+| 组件                       | 角色                                                                                                     |
+| -------------------------- | -------------------------------------------------------------------------------------------------------- |
+| **husky**                  | git 钩子管理器。Husky 9 将 `core.hooksPath` 设为 `.husky/_`，由生成的包装脚本调用 `.husky/` 中的受管脚本 |
+| **commitlint**             | 提交消息校验器（规则在 `.commitlintrc.js`）                                                              |
+| **cz / commitizen**        | 交互式提交引导（`npm run commit`）                                                                       |
+| **lint-staged + prettier** | pre-commit 对暂存的 js/ts/jsx/tsx/vue/md 跑格式化                                                        |
+| **help-doc-sync**          | pre-commit 校验受管代码区域与帮助文档的同步（`docs/help-doc-sync/map.json`）                             |
+| **conventional-changelog** | 从 git 历史自动生成 CHANGELOG.md                                                                         |
 
 ### 钩子文件
 
 ```
 .husky/
 ├── commit-msg    # npx --no -- commitlint --edit "$1"（校验提交消息）
-└── pre-commit    # npx lint-staged + node scripts/help-doc-sync.mjs（两步）
+├── pre-commit    # npx lint-staged + node scripts/help-doc-sync.mjs（两步）
+└── pre-push      # 拦截 main/master 目标和 non-fast-forward 推送
 ```
 
 ### 触发流程
@@ -176,15 +177,15 @@ husky 触发 commit-msg 钩子 → commitlint 校验消息
 
 ### 生效条件（新人必读）
 
-**必须跑过 `npm install`**。`package.json` 中 `"prepare": "husky"` 是 npm 生命周期脚本，`npm install` 结束后自动运行，把 `.husky/` 下的钩子注册到 `.git/hooks/`，不需要任何额外配置。
+**首次使用先跑 `npm install`**。`package.json` 中 `"prepare": "husky"` 是 npm 生命周期脚本；正常安装后将 `core.hooksPath` 设为 `.husky/_`，生成包装脚本再调用 `.husky/` 下的受管脚本，并非复制到 `.git/hooks/`。若安装时用了 `--ignore-scripts`，依赖就绪后需另跑 `npm run prepare`。
 
 ```
 clone / fork 仓库 → npm install → prepare 自动执行 → 钩子接上 → git commit 自动拦截
 ```
 
-clone 之后直接 `git commit`、不装依赖 → 钩子文件在但未注册 → 不会拦截。验证方法：装完依赖后跑一条 `git commit -m "修了个 bug"`，被拦即生效。
+clone 后跳过依赖安装及初始化，不能仅凭钩子文件存在认定门禁生效。验证时先运行只读命令 `git config --get core.hooksPath`，应为 `.husky/_`；再用 `printf '%s\n' 'fix(文档): 修正示例' | npx --no -- commitlint` 单独验证消息校验器，无须创建试验提交。此命令只测 commitlint，不等同于验证完整 pre-commit 链。
 
-`.husky/` 脚本需要可执行权限：Windows clone 一般没问题；个别环境（如 SSH 拉取）可能丢可执行位，husky v9 会自动兼容修复。
+Git 调用 Husky 生成的包装脚本，再以 `sh` 执行 `.husky/` 下的受管脚本。若入口缺失或不可执行，应检查初始化结果与执行环境，不要假定 Windows 或 SSH clone 会自动修好所有权限问题。
 
 ### 临时跳过
 
@@ -209,7 +210,7 @@ git commit --no-verify -m "..."    # 仅限紧急修复
 ```
 
 > `[2, ...]` = error，拒绝提交；`[1, ...]` = warning，仅提示；`[0]` = 关闭。
-> `.commitlintrc.js` 的 `ignores` 精确放行了钩子生效前的历史遗留裸「更新日志」提交（CI 按整分支校验时需要）。
+> `.commitlintrc.js` 的 `ignores` 精确放行了钩子生效前的历史遗留裸「更新日志」「调整日志」提交（CI 按整分支校验时需要）。
 
 ---
 
@@ -263,7 +264,7 @@ docs/git-hook/
 └── invalid-commit-examples.md   # 真实被拦实例（含被拦原因）
 
 项目根目录：
-├── .husky/                      # git 钩子脚本（commit-msg / pre-commit）
+├── .husky/                      # git 钩子脚本（commit-msg / pre-commit / pre-push）
 ├── .commitlintrc.js             # commitlint 规则配置
 ├── package.json                 # 依赖 + 脚本 + lint-staged 配置
 ├── scripts/help-doc-sync.mjs    # 帮助文档同步门禁脚本

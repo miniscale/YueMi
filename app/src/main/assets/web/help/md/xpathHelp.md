@@ -1,23 +1,23 @@
 # xpath 路径表达式详解
 
-_注：本文所有代码均通过 Chrome(版本 123.0.6312.86) 验证_
+> 本文是 XPath 学习示例，`$x()` 是浏览器开发者工具函数，不能直接放进书源规则。应用中请使用 `@XPath:`；具体支持范围以应用的 XPath 解析器与调试结果为准。
 
 > XPath 规范中定义了 13 种不同的轴（axes）。  
 > 轴表示与元素的关系，并用于定位元素树上相对于该元素的元素。
 
--   `namespace`（不支持）
--   `attribute` 元素的属性。它可以缩写为 `@`
--   `self` 表示元素本身。它可以缩写为 `.`
--   `parent` 当前元素的父元素。它可以缩写为 `..`
--   `child` 当前元素的子元素。
--   `ancestor` 当前元素的所有直属祖先。
--   `ancestor-or-self` 当前元素及其所有直属祖先。
--   `descendant` 当前元素的所有递归子元素。
--   `descendant-or-self` 当前元素及其所有递归子元素。
--   `following` 当前元素之后出现的所有元素。无视元素层级，但不含直属后代。
--   `following-sibling` 当前元素之后出现的所有同级元素。
--   `preceding` 当前元素之前出现的所有元素。无视元素层级，但不含直属祖先。
--   `preceding-sibling` 当前元素之前出现的所有同级元素。
+- `namespace`（不支持）
+- `attribute` 元素的属性。它可以缩写为 `@`
+- `self` 表示元素本身。它可以缩写为 `.`
+- `parent` 当前元素的父元素。它可以缩写为 `..`
+- `child` 当前元素的子元素。
+- `ancestor` 当前元素的所有直属祖先。
+- `ancestor-or-self` 当前元素及其所有直属祖先。
+- `descendant` 当前元素的所有递归子元素。
+- `descendant-or-self` 当前元素及其所有递归子元素。
+- `following` 当前元素之后出现的所有元素。无视元素层级，但不含直属后代。
+- `following-sibling` 当前元素之后出现的所有同级元素。
+- `preceding` 当前元素之前出现的所有元素。无视元素层级，但不含直属祖先。
+- `preceding-sibling` 当前元素之前出现的所有同级元素。
 
 ```js
 // 轴的用法-> 轴名::表达式
@@ -54,30 +54,30 @@ _注：本文所有代码均通过 Chrome(版本 123.0.6312.86) 验证_
 ```html
 <!DOCTYPE html>
 <html>
-    <head>
-        <meta charset="utf-8" />
-        <title>标题</title>
-        <meta property=author" content="作者" />
-    </head>
-    <body>
-        <div>
-            <title lang="eng">Harry Potter</title>
-            <p>29.39</p>
-            <p>usd</p>
-        </div>
-        <div>
-            <title lang="cn">Cpp高级编程</title>
-            <p>39.95</p>
-            <p>rmb</p>
-        </div>
-        <div id="list">
-            <dl>
-                <dd><a href="/1">一</a></dd>
-                <dd><a href="/2">二</a></dd>
-                <dd><a href="/3">三</a></dd>
-            </dl>
-        </div>
-    </body>
+  <head>
+    <meta charset="utf-8" />
+    <title>标题</title>
+    <meta property="author" content="作者" />
+  </head>
+  <body>
+    <div>
+      <title lang="eng">Harry Potter</title>
+      <p>29.39</p>
+      <p>usd</p>
+    </div>
+    <div>
+      <title lang="cn">Cpp高级编程</title>
+      <p>39.95</p>
+      <p>rmb</p>
+    </div>
+    <div id="list">
+      <dl id="chapters">
+        <dd><a href="/1">一</a></dd>
+        <dd><a href="/2">二</a></dd>
+        <dd><a href="/3">三</a></dd>
+      </dl>
+    </div>
+  </body>
 </html>
 ```
 
@@ -136,7 +136,7 @@ _注：本文所有代码均通过 Chrome(版本 123.0.6312.86) 验证_
 < [title] // <title lang="eng">Harry Potter</title>
 // 例14
 > $x('/html/body/div[dl]') // 选择 body 的 div 子元素，且被选中 的 div 元素必须带有 dl 子元素。
-< [div] // <div id="list"><dl id="list">...</dl></div>
+< [div] // <div id="list"><dl id="chapters">...</dl></div>
 // 例15
 > $x('/html/body/div[p>35.00]') // 选取 body 的 div 子元素，且被选中 div 元素的 p 子元素的值必须大于 35.00。
 < [div] // <div><title lang="cn">Cpp高级编程</title><p>39.95</p><p>rmb</p></div>
@@ -152,8 +152,8 @@ _注：本文所有代码均通过 Chrome(版本 123.0.6312.86) 验证_
 
 ### 五、通配符
 
--   `\*` 表示匹配任何元素。
--   `@\*` 表示匹配任何属性名。
+- `*` 表示匹配任何元素。
+- `@*` 表示匹配任何属性名。
 
 ```js
 // 例18
@@ -163,7 +163,7 @@ _注：本文所有代码均通过 Chrome(版本 123.0.6312.86) 验证_
 > $x('/*/*') // 选取所有第二层的元素
 < [head, body] // <head>...</head>, <body>...</body>
 // 例20
-> $x('//dl[@id="list"]/*') // 选取 id="list" 的 dl 元素的所有子元素。
+> $x('//dl[@id="chapters"]/*') // 选取 id="list" 的 dl 元素的所有子元素。
 < [dd, dd, dd] // <dd><a href="/1">一</a></dd>, <dd><a href="/2">二</a></dd>, <dd><a href="/3">三</a></dd>
 // 例21
 > $x('//title[@*]') // 选取所有带有属性的 title 元素。
@@ -172,7 +172,7 @@ _注：本文所有代码均通过 Chrome(版本 123.0.6312.86) 验证_
 
 ### 六、选择多个路径
 
--   用 `|` 合并多个表达式的选取结果。
+- 用 `|` 合并多个表达式的选取结果。
 
 ```js
 // 例22
@@ -214,15 +214,15 @@ _注：本文所有代码均通过 Chrome(版本 123.0.6312.86) 验证_
 > $x('count(//p)')
 < 4
 // id(expression) 根据 id 属性选取元素，若参数为表达式，将获取表达式结果作为id查询。
-> $x('id(//dl/@id)') // 等效于 $x('id("list")')
-< [dl#list] // <dl id="list">...</dl>
+> $x('id(//dl/@id)') // 等效于 $x('id("chapters")')
+< [dl#chapters] // <dl id="chapters">...</dl>
 // last() 返回当前路径表达式匹配的同级元素集合的成员数量。
 > $x('//p[last()]')
 < [p, p] // <p>usd</p>, <p>rmb</p>
 // name([node-set]) 返回表达式选取集合的首个成员带命名空间的元素名，HTML中与local-name([node-set])等价。
 // local-name([node-set]) 返回表达式选取集合的首个成员本地元素名。
 > $x('local-name(//*[@id])') //
-< 'dl'
+< 'div'
 // namespace-uri([node-set]) 获取选定节点集中第一个节点的命名空间URI。
 > $x('namespace-uri(//div)')
 < 'http://www.w3.org/1999/xhtml' // HTML通常都返回这个固定值
@@ -234,7 +234,7 @@ _注：本文所有代码均通过 Chrome(版本 123.0.6312.86) 验证_
 < [title] // <title>标题</title>
 // position() 返回选定元素处于路径表达式匹配的同级元素集合中的位置。
 > $x('//meta[position()=2]')
-< [meta] // <meta property=author" content="作者" />
+< [meta] // <meta property="author" content="作者" />
 // starts-with(haystack, needle) 检查某个字符串 haystack 是否以另一个字符串 needle 开始。
 > $x('//title[starts-with(., "Cpp")]')
 < [title] // <title lang="cn">Cpp高级编程</title]

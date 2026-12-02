@@ -41,6 +41,6 @@ CI 里默认「有 Error 就构建失败」（`abortOnError`），Warning 和 Hi
 ## 4. 项目里的用法
 
 - 入口任务与 CI：`./gradlew :app:lintAppMaxDebug`（CI 同命令，见 lint.yaml「Android Lint」步骤）。
-- **基线机制**：存量问题全部进了 `app/lint-baseline.xml`（约 740KB，91 errors / 1569 warnings 固化），配置在 app/build.gradle 的 `lint { baseline = file("lint-baseline.xml") }`。底线之后 lint 只拦**新增**问题，存量不再提示也不阻塞。
+- **基线机制**：已纳入基线的存量问题记录在 `app/lint-baseline.xml`（数量随基线维护变化，以当前文件与本次报告为准），配置在 app/build.gradle 的 `lint { baseline = file("lint-baseline.xml") }`。底线之后 lint 只拦**新增**问题，存量不再提示也不阻塞。
 - 本地看报告：跑完任务后打开 `app/build/reports/lint-results-appMaxDebug.html`，按条有解释与跳转，比终端好看。
 - 更新基线时机：当你**有意修掉一批存量问题**或升级 AGP 导致大量噪音时，跑一次 `./gradlew :app:updateLintBaselineAppMaxDebug` 重新拍快照（全量分析约 10 分钟）。平时不要主动更新基线，否则等于把新问题也豁免了。

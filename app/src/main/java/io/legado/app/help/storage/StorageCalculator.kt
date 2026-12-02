@@ -1,4 +1,4 @@
-﻿package io.legado.app.help.storage
+package io.legado.app.help.storage
 
 import io.legado.app.constant.AppLog
 import io.legado.app.data.appDb
@@ -240,7 +240,12 @@ object StorageCalculator {
             if (book != null) {
                 BookHelp.clearCache(book)
             } else {
-                FileUtils.delete(appCtx.externalFiles.getFile("book_cache", bookUrl).absolutePath)
+                val cacheDir = appCtx.externalFiles.getFile("book_cache", bookUrl)
+                try {
+                    FileUtils.delete(cacheDir.absolutePath)
+                } finally {
+                    CacheManifestHelper.invalidateCacheDir(cacheDir)
+                }
             }
         }
     }

@@ -16,6 +16,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.BufferedSink
 import org.junit.After
 import org.junit.Assert.*
@@ -163,6 +165,32 @@ class UrlRecordInterceptorTest {
     }
 
     @Test
+    fun debugUrlSanitizationPreservesEncodingAndOnlyRedactsSensitiveParameterValues() {
+        val original = Request.Builder()
+            .url("https://user:password@example.org/a%2Fb?keep=a%26b%3Dc&ToKeN=first&token=second&%74oken=third&tokenized=keep&x%3Dtoken=visible#part%26value")
+            .build()
+        val chain = mockk<Interceptor.Chain>()
+        every { chain.request() } returns original
+        every { chain.proceed(original) } returns Response.Builder()
+            .request(original).protocol(Protocol.HTTP_1_1).code(200).message("OK").build()
+
+        val response = UrlRecordInterceptor.intercept(chain)
+        awaitLogging()
+
+        assertEquals(200, response.code)
+        verify(exactly = 1) { chain.proceed(original) }
+        val eventUrl = DebugEventCenter.getRecentLogs().single().url!!
+        assertEquals(
+            "https://example.org/a%2Fb?keep=a%26b%3Dc&ToKeN=***&token=***&%74oken=***&tokenized=keep&x%3Dtoken=visible#part%26value",
+            eventUrl
+        )
+        assertEquals(
+            "https://user:password@example.org/a%2Fb?keep=a%26b%3Dc&ToKeN=first&token=second&%74oken=third&tokenized=keep&x%3Dtoken=visible#part%26value",
+            original.url.toString()
+        )
+    }
+
+    @Test
     fun bodyInspectionFailureDoesNotReplaceResponseOrNetworkFailure() {
         val body = object : RequestBody() {
             override fun contentType(): MediaType? = null
@@ -192,6 +220,76 @@ class UrlRecordInterceptorTest {
         intercept(request)
         awaitLogging()
         assertEquals(1, DebugEventCenter.eventCount)
+    }
+
+    @Test
+    fun responseIsAssociatedWithItsDebugEventAndOnlyCapturedWhenEnabled() {
+        val body = "response".toResponseBody("application/json".toMediaType())
+        val response = interceptResponse(body)
+        awaitLogging()
+        val event = DebugEventCenter.getRecentLogs().single()
+        assertEquals("", DebugResponseStore.snapshot(event.id)!!.text)
+        assertEquals("response", response.body!!.string())
+        assertEquals("response", DebugResponseStore.snapshot(event.id)!!.text)
+
+        every { AppConfig.debugLogFloatingBall } returns false
+        every { AppConfig.recordUrl } returns true
+        val urlOnly = "url only".toResponseBody("text/plain".toMediaType())
+        assertSame(urlOnly, interceptResponse(urlOnly).body)
+        every { AppConfig.recordUrl } returns false
+        val disabled = "disabled".toResponseBody("text/plain".toMediaType())
+        assertSame(disabled, interceptResponse(disabled).body)
+    }
+
+    @Test
+    fun clearingEventsInvalidatesInFlightResponseTokens() {
+        for (suspendClear in listOf(false, true)) {
+            val response = interceptResponse("body".toResponseBody("text/plain".toMediaType()))
+            awaitLogging()
+            val event = DebugEventCenter.getRecentLogs().single()
+            assertNotNull(DebugResponseStore.snapshot(event.id))
+            if (suspendClear) runBlocking { DebugEventCenter.clear() } else DebugEventCenter.clearSync()
+            assertEquals("body", response.body!!.string())
+            assertNull(DebugResponseStore.snapshot(event.id))
+        }
+    }
+
+    @Test
+    fun responseReturningAfterClearOrDisableDoesNotReviveOldDebugData() {
+        for (disable in listOf(false, true)) {
+            DebugEventCenter.clearSync()
+            every { AppConfig.debugLogFloatingBall } returns true
+            val body = "old".toResponseBody("text/plain".toMediaType())
+            val chain = mockk<Interceptor.Chain>()
+            every { chain.request() } returns request
+            every { chain.proceed(request) } answers {
+                if (disable) every { AppConfig.debugLogFloatingBall } returns false
+                DebugEventCenter.clearSync()
+                // Re-enable before this old request returns: the generation must still reject it.
+                every { AppConfig.debugLogFloatingBall } returns true
+                Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                    .code(200).message("OK").body(body).build()
+            }
+            val response = UrlRecordInterceptor.intercept(chain)
+            awaitLogging()
+            assertSame(body, response.body)
+            assertEquals("old", response.body!!.string())
+            assertEquals(0, DebugEventCenter.eventCount)
+            val fresh = interceptResponse("new".toResponseBody("text/plain".toMediaType()))
+            awaitLogging()
+            val event = DebugEventCenter.getRecentLogs().single()
+            assertEquals("new", fresh.body!!.string())
+            assertEquals("new", DebugResponseStore.snapshot(event.id)!!.text)
+        }
+    }
+
+    private fun interceptResponse(body: ResponseBody): Response {
+        val chain = mockk<Interceptor.Chain>()
+        every { chain.request() } returns request
+        every { chain.proceed(request) } returns Response.Builder()
+            .request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+            .body(body).build()
+        return UrlRecordInterceptor.intercept(chain)
     }
 
     private fun intercept(request: Request, failure: IOException? = null): Response {

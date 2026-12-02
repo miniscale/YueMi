@@ -523,6 +523,25 @@ interface BookDao {
         insert(newBook)
     }
 
+    /** Persist audio coordinates without replacing concurrently changed book settings. */
+    @Query("""
+        UPDATE books SET lastCheckCount = 0, durChapterTime = :time,
+            durChapterIndex = :chapterIndex, durChapterPos = :position, variable = :variable
+        WHERE bookUrl = :bookUrl
+    """)
+    fun saveAudioProgress(bookUrl: String, chapterIndex: Int, position: Int, time: Long, variable: String?)
+
+    /** Only update the title while the saved chapter still matches. */
+    @Query("""
+        UPDATE books SET durChapterTitle = :title
+        WHERE bookUrl = :bookUrl AND durChapterIndex = :chapterIndex
+    """)
+    fun saveAudioChapterTitle(bookUrl: String, chapterIndex: Int, title: String)
+
+    /** Persist audio settings without replacing progress or unrelated book columns. */
+    @Query("UPDATE books SET readConfig = :readConfig WHERE bookUrl = :bookUrl")
+    fun saveAudioReadConfig(bookUrl: String, readConfig: String)
+
     @Query("update books set durChapterPos = :pos where bookUrl = :bookUrl")
     fun upProgress(bookUrl: String, pos: Int)
 

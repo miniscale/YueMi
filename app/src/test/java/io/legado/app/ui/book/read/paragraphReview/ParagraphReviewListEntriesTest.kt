@@ -1,0 +1,110 @@
+package io.legado.app.ui.book.read.paragraphReview
+
+import io.legado.app.domain.model.ParagraphReviewItem
+import org.junit.Assert.*
+import org.junit.Test
+
+class ParagraphReviewListEntriesTest {
+    @Test fun `first loaded rows do not inherit the initial loading footer anchor`() {
+        val empty = paragraphReviewListEntries(ParagraphReviewUiState(loading = true))
+        val first = paragraphReviewListEntries(ParagraphReviewUiState(items = listOf(ParagraphReviewItem(id = "first"))))
+        assertNotEquals(empty.last().key, first.last().key)
+        val appended = paragraphReviewListEntries(ParagraphReviewUiState(items = listOf(
+            ParagraphReviewItem(id = "first"), ParagraphReviewItem(id = "second"))))
+        assertEquals(first.last().key, appended.last().key)
+        assertEquals(first.first().key, appended.first().key)
+    }
+
+    @Test fun `empty filtered pages advance auto load projection even when loading transition is skipped`() {
+        val state = ParagraphReviewUiState(page = 0, pageKey = "first", hasMore = true)
+        val before = paragraphReviewListEntries(state)
+        val after = paragraphReviewListEntries(state.copy(page = 1, pageKey = "second"))
+        assertNotEquals(before, after)
+        assertEquals(before.map { it.key }, after.map { it.key })
+        assertTrue(after.filterIsInstance<ParagraphReviewListEntry.Footer>().single().hasMore)
+    }
+
+    @Test fun `hundreds of replies are separate lazy entries with stable keys`() {
+        val replies = (1..500).map { ParagraphReviewItem(id = "r$it") }
+        val state = ParagraphReviewUiState(items = listOf(ParagraphReviewItem(id = "root")),
+            replies = mapOf("root" to ParagraphRepliesState(expanded = true, items = replies, hasMore = false)))
+        val entries = paragraphReviewListEntries(state)
+        assertEquals(503, entries.size)
+        assertEquals(500, entries.filterIsInstance<ParagraphReviewListEntry.Reply>().size)
+        assertEquals(entries.size, entries.map { it.key }.distinct().size)
+        assertEquals(ParagraphReviewCardSegment.FIRST, (entries.first() as ParagraphReviewListEntry.Root).segment)
+        assertTrue(entries[501] is ParagraphReviewListEntry.ReplyFooter)
+        assertTrue(entries.last() is ParagraphReviewListEntry.Footer)
+        assertEquals(entries.map { it.key }, paragraphReviewListEntries(state.copy(loading = true)).map { it.key })
+    }
+
+    @Test fun `collapsed rows retain deduplicated inline preview and remaining count`() {
+        val root = ParagraphReviewItem(id = "root", replyCount = 5,
+            replies = listOf(ParagraphReviewItem(id = "a"), ParagraphReviewItem(id = "a")))
+        val entries = paragraphReviewListEntries(ParagraphReviewUiState(items = listOf(root)))
+        assertEquals(1, entries.filterIsInstance<ParagraphReviewListEntry.Reply>().size)
+        assertEquals(4, entries.filterIsInstance<ParagraphReviewListEntry.ReplyToggle>().single().count)
+        assertFalse(entries.any { it is ParagraphReviewListEntry.ReplyFooter })
+    }
+
+    @Test fun `expanded replies keep first occurrence and scan each input only once`() {
+        val inline = CountingList((0 until 100).map { ParagraphReviewItem(id = "r$it", content = "inline") })
+        val loaded = CountingList((50 until 550).map { ParagraphReviewItem(id = "r$it", content = "loaded") })
+        val root = ParagraphReviewItem(id = "root", replies = inline)
+        val entries = paragraphReviewListEntries(ParagraphReviewUiState(items = listOf(root),
+            replies = mapOf("root" to ParagraphRepliesState(expanded = true, items = loaded))))
+        val replies = entries.filterIsInstance<ParagraphReviewListEntry.Reply>()
+        assertEquals((0 until 550).map { "r$it" }, replies.map { it.item.id })
+        assertEquals("inline", replies[50].item.content)
+        assertEquals("loaded", replies[100].item.content)
+        assertTrue(replies.all { it.segment == ParagraphReviewCardSegment.MIDDLE })
+        assertEquals(100, inline.reads)
+        assertEquals(500, loaded.reads)
+    }
+
+    @Test fun `loading quote and page updates reuse conversation rows without rescanning replies`() {
+        val inline = CountingList((0 until 100).map { ParagraphReviewItem(id = "r$it") })
+        val loaded = CountingList((50 until 550).map { ParagraphReviewItem(id = "r$it") })
+        val state = ParagraphReviewUiState(items = listOf(ParagraphReviewItem(id = "root", replies = inline)),
+            replies = mapOf("root" to ParagraphRepliesState(expanded = true, items = loaded)))
+        val projector = ParagraphReviewListProjector()
+        val before = projector.project(state)
+        val after = projector.project(state.copy(loading = true, page = 1, quote = "quote", quoteExpanded = true))
+        assertEquals(100, inline.reads)
+        assertEquals(500, loaded.reads)
+        assertSame(before.first(), after[1])
+        assertTrue((after.first() as ParagraphReviewListEntry.Quote).expanded)
+        assertTrue((after.last() as ParagraphReviewListEntry.Footer).loading)
+        assertEquals(1, (after.last() as ParagraphReviewListEntry.Footer).page)
+        assertEquals(paragraphReviewListEntries(state.copy(loading = true, page = 1, quote = "quote", quoteExpanded = true)), after)
+    }
+
+    @Test fun `conversation projection invalidates for changed replies and changed root list`() {
+        val projector = ParagraphReviewListProjector()
+        val root = ParagraphReviewItem(id = "root", replyCount = 1)
+        val state = ParagraphReviewUiState(items = listOf(root))
+        projector.project(state)
+        val expanded = state.copy(replies = mapOf("root" to ParagraphRepliesState(expanded = true,
+            items = listOf(ParagraphReviewItem(id = "reply")), hasMore = false)))
+        assertEquals(paragraphReviewListEntries(expanded), projector.project(expanded))
+        val replaced = state.copy(items = listOf(ParagraphReviewItem(id = "new")))
+        val entries = projector.project(replaced)
+        assertEquals(paragraphReviewListEntries(replaced), entries)
+        assertEquals("root:new", entries.first().key)
+    }
+
+    private class CountingList<T>(private val values: List<T>) : AbstractList<T>() {
+        var reads = 0
+        override val size get() = values.size
+        override fun get(index: Int): T { reads++; return values[index] }
+    }
+
+    @Test fun `inline only conversation ends on last reply and standalone root has all corners`() {
+        val root = ParagraphReviewItem(id = "root", replies = listOf(ParagraphReviewItem(id = "a")))
+        val entries = paragraphReviewListEntries(ParagraphReviewUiState(items = listOf(root, ParagraphReviewItem(id = "next"))))
+        assertEquals(ParagraphReviewCardSegment.LAST, entries.filterIsInstance<ParagraphReviewListEntry.Reply>().single().segment)
+        val next = entries.filterIsInstance<ParagraphReviewListEntry.Root>().last()
+        assertEquals(ParagraphReviewCardSegment.SINGLE, next.segment)
+        assertFalse(next.hasToggle)
+    }
+}

@@ -1,5 +1,8 @@
 # 导出书籍服务（ExportBookService）详解
 
+> 适用范围：TXT/EPUB 导出链路学习笔记，示例只保留核心步骤；当前实现以 [`ExportBookService.kt`](../../app/src/main/java/io/legado/app/service/ExportBookService.kt) 为准。后续增加的原生评论卡片回退、图片安全文件名与 EPUB 惰性资源处理不能因复制旧示例而丢失，卡片导出边界见[原生评论卡片](../architecture/native-review-card.md)。
+> `exportProgress` 是供缓存页展示的章节量纲进度值：普通导出写章节索引，自定义分卷把正文生成和写盘两阶段折算为 `totalChapterNum` 量纲；它不是统一的“已完成章节数”，也不是 0–100 百分比。
+
 主要内容 ：
 
 - 导出流程（Txt/Epub/自定义分卷）
@@ -11,10 +14,10 @@
 - 与 CacheActivity 的交互
 - 错误处理与性能优化
 
-
 ## 概述
 
 `ExportBookService` 是一个**前台 Service**，负责将缓存的书籍导出为 `txt` 或 `epub` 格式。支持：
+
 - 单本导出 / 批量导出
 - 自定义导出（epub 分卷）
 - 导出到本地存储或 WebDAV
@@ -39,7 +42,7 @@ data class ExportConfig(
 
 ```kotlin
 companion object {
-    // bookUrl -> 导出进度（已导出章节数）
+    // bookUrl -> 章节量纲的导出进度（普通导出为索引，自定义分卷为两阶段折算值）
     val exportProgress = ConcurrentHashMap<String, Int>()
 
     // bookUrl -> 导出状态消息（"等待中"、"导出成功"、"错误信息"）
@@ -281,6 +284,7 @@ private suspend fun getAllContents(
 ```
 
 **关键点**：
+
 - 使用 `flow` + `mapAsync` 实现并发获取章节内容
 - `collectIndexed` 实时更新进度
 - `contentProcessor` 应用替换规则格式化内容
@@ -473,17 +477,17 @@ override fun exportMsg(bookUrl: String): String? {
 
 ## 配置选项
 
-| 配置项 | 说明 |
-|--------|------|
-| `exportUseReplace` | 导出时启用正文替换规则 |
-| `exportNoChapterName` | 导出时不包含章节标题 |
-| `exportPictureFile` | Txt 导出时包含图片文件 |
-| `exportToWebDav` | 导出后同步到 WebDAV |
-| `parallelExportBook` | 并行导出章节 |
-| `exportCharset` | Txt 导出编码（默认 UTF-8） |
-| `exportType` | 默认导出类型（0=txt, 1=epub） |
-| `enableCustomExport` | 启用自定义导出（分卷） |
-| `episodeExportFileName` | Epub 分卷文件名模板 |
+| 配置项                  | 说明                          |
+| ----------------------- | ----------------------------- |
+| `exportUseReplace`      | 导出时启用正文替换规则        |
+| `exportNoChapterName`   | 导出时不包含章节标题          |
+| `exportPictureFile`     | Txt 导出时包含图片文件        |
+| `exportToWebDav`        | 导出后同步到 WebDAV           |
+| `parallelExportBook`    | 并行导出章节                  |
+| `exportCharset`         | Txt 导出编码（默认 UTF-8）    |
+| `exportType`            | 默认导出类型（0=txt, 1=epub） |
+| `enableCustomExport`    | 启用自定义导出（分卷）        |
+| `episodeExportFileName` | Epub 分卷文件名模板           |
 
 ---
 

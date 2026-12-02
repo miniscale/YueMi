@@ -49,11 +49,51 @@ class NativeReviewCardRendererTest {
                 assertTrue(plan.drawTo(canvas, destination, false))
                 assertEquals(saveCount, canvas.saveCount)
                 android.graphics.Canvas(expected).drawBitmap(exported, 10f, 15f, null)
-                assertTrue("Direct pixels must match export for $json", direct.sameAs(expected))
+                assertMatchingPixelsAtClipBoundary(expected, direct, destination)
+                val atOrigin = Bitmap.createBitmap(exported.width, exported.height, Bitmap.Config.ARGB_8888)
+                try {
+                    assertTrue(plan.drawTo(android.graphics.Canvas(atOrigin),
+                        android.graphics.RectF(0f, 0f, exported.width.toFloat(), exported.height.toFloat()), false))
+                    assertTrue("Untranslated drawing must exactly match export for $json", atOrigin.sameAs(exported))
+                } finally {
+                    atOrigin.recycle()
+                }
             } finally {
                 exported.recycle(); direct.recycle(); expected.recycle()
             }
         }
+    }
+
+    /**
+     * Software Canvas clips a translated antialiased path slightly differently at the bitmap edge.
+     * An isolated round-rect probe reproduces this without card code or text. Keep opaque pixels,
+     * text, outside pixels and geometry exact; allow only tiny coverage rounding at the clip edge.
+     */
+    private fun assertMatchingPixelsAtClipBoundary(
+        expected: Bitmap,
+        actual: Bitmap,
+        destination: android.graphics.RectF
+    ) {
+        assertEquals(expected.width, actual.width)
+        assertEquals(expected.height, actual.height)
+        var edgeDifferences = 0
+        for (y in 0 until expected.height) for (x in 0 until expected.width) {
+            val a = expected.getPixel(x, y)
+            val b = actual.getPixel(x, y)
+            if (a == b) continue
+            val inside = x >= destination.left && x < destination.right &&
+                y >= destination.top && y < destination.bottom
+            val edge = x == destination.left.toInt() || x == destination.right.toInt() - 1 ||
+                y == destination.top.toInt() || y == destination.bottom.toInt() - 1
+            assertTrue("Only partially covered clip-edge pixels may differ at ($x,$y)",
+                inside && edge && Color.alpha(a) in 1..254 && Color.alpha(b) in 1..254)
+            for (shift in intArrayOf(0, 8, 16, 24)) {
+                val difference = kotlin.math.abs((a ushr shift and 255) - (b ushr shift and 255))
+                assertTrue("Clip-edge channel delta exceeds 4 at ($x,$y)", difference <= 4)
+            }
+            edgeDifferences++
+        }
+        assertTrue("Unexpected number of clip-edge differences: $edgeDifferences", edgeDifferences <= 4)
     }
 
     @Test

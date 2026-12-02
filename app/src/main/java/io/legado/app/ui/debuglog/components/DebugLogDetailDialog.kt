@@ -42,8 +42,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +53,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -60,6 +64,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import io.legado.app.R
+import io.legado.app.help.http.DebugResponseStore
 import io.legado.app.model.debug.DebugCategory
 import io.legado.app.model.debug.DebugEvent
 import io.legado.app.model.debug.DebugLevel
@@ -68,7 +74,12 @@ import io.legado.app.model.debug.ToastContext
 import io.legado.app.model.debug.ToastRuleType
 import io.legado.app.model.debug.ToastSourceType
 import io.legado.app.model.debug.highlightText
+import io.legado.app.ui.theme.AppDimens
 import io.legado.app.utils.toastOnUi
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun DebugLogDetailDialog(
@@ -78,7 +89,7 @@ fun DebugLogDetailDialog(
 ) {
     var showSearch by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
-    
+
     Dialog(onDismissRequest = onDismiss) {
         Card(
             modifier = Modifier
@@ -135,7 +146,7 @@ fun DebugLogDetailDialog(
                         }
                     }
                 }
-                
+
                 if (showSearch) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -199,7 +210,7 @@ fun DebugLogDetailDialog(
                     DetailSection(title = "消息", searchQuery = searchQuery) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.small, 
+                            shape = MaterialTheme.shapes.small,
                             color = MaterialTheme.colorScheme.surfaceVariant
                         ) {
                             Text(
@@ -214,6 +225,10 @@ fun DebugLogDetailDialog(
 
                     when (log.category) {
                         DebugCategory.NETWORK -> {
+                            key(log.id) {
+                                NetworkResponseCopySection(log.id, searchQuery)
+                            }
+                            Spacer(Modifier.height(AppDimens.cardSpacing))
                             if (log.url != null) {
                                 DetailSection(title = "请求信息", searchQuery = searchQuery) {
                                     DetailRow("URL", log.url, searchQuery)
@@ -226,13 +241,13 @@ fun DebugLogDetailDialog(
                                 if (log.userAgent != null || log.cookies != null || !log.requestHeaders.isNullOrEmpty()) {
                                     Spacer(Modifier.height(12.dp))
                                     DetailSection(title = "请求详情", searchQuery = searchQuery) {
-                                        log.userAgent?.let { 
-                                            DetailRow("User-Agent", it, searchQuery) 
+                                        log.userAgent?.let {
+                                            DetailRow("User-Agent", it, searchQuery)
                                         }
-                                        log.cookies?.let { 
-                                            DetailRow("Cookie", it, searchQuery) 
+                                        log.cookies?.let {
+                                            DetailRow("Cookie", it, searchQuery)
                                         }
-                                        
+
                                         // 显示其他请求头
                                         log.requestHeaders?.forEach { (key, value) ->
                                             if (key !in listOf("User-Agent", "Cookie", "X-Source-Name", "X-Source-Url")) {
@@ -251,7 +266,7 @@ fun DebugLogDetailDialog(
                                 }
                             }
                         }
-                        
+
                         DebugCategory.SOURCE, DebugCategory.RULE -> {
                             if (log.sourceName != null || log.sourceUrl != null || log.url != null) {
                                 DetailSection(title = "书源信息", searchQuery = searchQuery) {
@@ -264,7 +279,7 @@ fun DebugLogDetailDialog(
                                 }
                             }
                         }
-                        
+
                         DebugCategory.RSS -> {
                             if (log.sourceName != null || log.sourceUrl != null || log.url != null) {
                                 DetailSection(title = "订阅源信息", searchQuery = searchQuery) {
@@ -277,35 +292,35 @@ fun DebugLogDetailDialog(
                                 }
                             }
                         }
-                        
+
                         DebugCategory.TOAST -> {
                             val toastContext = ToastContext.fromTagsMap(log.tags)
-                            
+
                             if (toastContext.activityName != null) {
                                 DetailSection(title = "显示位置", searchQuery = searchQuery) {
                                     DetailRow("界面", toastContext.activityName, searchQuery)
                                 }
                             }
-                            
+
                             if (toastContext.hasSourceContext()) {
                                 Spacer(Modifier.height(12.dp))
                                 DetailSection(title = "源信息", searchQuery = searchQuery) {
-                                    toastContext.sourceName?.let { 
-                                        DetailRow("源名称", it, searchQuery) 
+                                    toastContext.sourceName?.let {
+                                        DetailRow("源名称", it, searchQuery)
                                     }
-                                    toastContext.sourceType?.let { 
-                                        DetailRow("源类型", it.displayName, searchQuery) 
+                                    toastContext.sourceType?.let {
+                                        DetailRow("源类型", it.displayName, searchQuery)
                                     }
-                                    toastContext.ruleType?.let { 
-                                        DetailRow("规则类型", it.displayName, searchQuery) 
+                                    toastContext.ruleType?.let {
+                                        DetailRow("规则类型", it.displayName, searchQuery)
                                     }
-                                    toastContext.ruleLine?.let { 
-                                        DetailRow("规则行号", "第${it}行", searchQuery) 
+                                    toastContext.ruleLine?.let {
+                                        DetailRow("规则行号", "第${it}行", searchQuery)
                                     }
                                 }
                             }
                         }
-                        
+
                         else -> {
                             if (log.sourceName != null || log.sourceUrl != null) {
                                 DetailSection(title = "来源信息", searchQuery = searchQuery) {
@@ -381,6 +396,70 @@ fun DebugLogDetailDialog(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun NetworkResponseCopySection(eventId: String, searchQuery: String) {
+    val scope = rememberCoroutineScope()
+    val clipboardManager = LocalClipboardManager.current
+    var copying by remember(eventId) { mutableStateOf(false) }
+    var resultMessage by remember(eventId) { mutableStateOf<Int?>(null) }
+
+    DetailSection(title = stringResource(R.string.debug_log_response), searchQuery = searchQuery) {
+        Text(
+            text = stringResource(R.string.debug_log_response_hint),
+            style = MaterialTheme.typography.bodySmall
+        )
+        OutlinedButton(
+            enabled = !copying,
+            onClick = {
+                if (!copying) {
+                    copying = true
+                    resultMessage = null
+                    scope.launch {
+                        try {
+                            // Decode only on demand; never retain response text in composition state.
+                            val result: Pair<AnnotatedString?, Int> = withContext(Dispatchers.Default) {
+                                val snapshot = DebugResponseStore.snapshot(eventId)
+                                when {
+                                    snapshot == null -> null to R.string.debug_log_response_unavailable
+                                    snapshot.text.isEmpty() -> null to if (snapshot.complete) {
+                                        R.string.debug_log_response_empty
+                                    } else {
+                                        R.string.debug_log_response_unread
+                                    }
+                                    else -> AnnotatedString(snapshot.text) to when {
+                                        snapshot.truncated && !snapshot.complete ->
+                                            R.string.debug_log_response_partial_truncated_copied
+                                        snapshot.truncated -> R.string.debug_log_response_truncated_copied
+                                        !snapshot.complete -> R.string.debug_log_response_partial_copied
+                                        else -> R.string.debug_log_response_copied
+                                    }
+                                }
+                            }
+                            result.first?.let { clipboardManager.setText(it) }
+                            resultMessage = result.second
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            resultMessage = R.string.debug_log_response_copy_failed
+                        } finally {
+                            copying = false
+                        }
+                    }
+                }
+            }
+        ) {
+            Text(
+                stringResource(
+                    if (copying) R.string.debug_log_copying_response else R.string.debug_log_copy_response
+                )
+            )
+        }
+        resultMessage?.let { message ->
+            Text(text = stringResource(message), style = MaterialTheme.typography.bodySmall)
         }
     }
 }

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="review_card_editor_fields">%1$s · 各内容项独立字号、行距与段距</string>
+    <string name="review_card_editor_restore">恢复本类默认字号、行距和段距（仍需应用）</string>
+    <string name="review_card_editor_template_summary">控制现有布局参数、标题与占位符；字号、行距和段距由上方各项控制</string>
+    <string name="review_card_editor_number_label">%1$s · %2$s（%3$s）</string>
+    <string name="review_card_editor_number_value">%1$s %2$s</string>
+    <string name="review_card_editor_size">字号</string>
+    <string name="review_card_editor_line_spacing">行距</string>
+    <string name="review_card_editor_paragraph_spacing">段距</string>
+    <string name="review_card_editor_sp" translatable="false">sp</string>
+    <string name="review_card_editor_dp" translatable="false">dp</string>
+    <string name="review_card_editor_multiplier">倍</string>
+</resources>

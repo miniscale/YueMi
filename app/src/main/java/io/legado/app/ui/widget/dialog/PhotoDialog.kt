@@ -1,28 +1,28 @@
 package io.legado.app.ui.widget.dialog
 
-import android.annotation.SuppressLint
 import android.os.Bundle
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import com.bumptech.glide.load.engine.DiskCacheStrategy
-import com.bumptech.glide.load.resource.bitmap.DownsampleStrategy
-import com.bumptech.glide.request.RequestOptions
-import io.legado.app.R
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import io.legado.app.base.BaseDialogFragment
-import io.legado.app.databinding.DialogPhotoViewBinding
 import io.legado.app.help.book.BookHelp
-import io.legado.app.help.glide.ImageLoader
-import io.legado.app.help.glide.OkHttpModelLoader
-import io.legado.app.model.BookCover
 import io.legado.app.model.ImageProvider
+import io.legado.app.model.NativeReviewCard
 import io.legado.app.model.ReadBook
-import io.legado.app.utils.setLayout
-import io.legado.app.utils.viewbindingdelegate.viewBinding
+import io.legado.app.ui.theme.LegadoTheme
+import io.legado.app.ui.widget.components.image.AppImagePreviewContent
+import io.legado.app.ui.widget.components.image.AppImagePreviewSource
+import io.legado.app.ui.widget.components.image.configureAppImagePreviewWindow
 
 /**
- * 显示图片
+ * Restorable entry point for existing image-preview callers.
+ *
+ * This Fragment supplies the only dialog window. Reading-session files and bitmap-cache snapshots
+ * are adapted here so the shared image engine has no dependency on the reading feature.
  */
-class PhotoDialog() : BaseDialogFragment(R.layout.dialog_photo_view) {
+class PhotoDialog() : BaseDialogFragment(0, adaptationSoftKeyboard = true) {
 
     constructor(src: String, sourceOrigin: String? = null, isBook: Boolean = false) : this() {
         arguments = Bundle().apply {
@@ -32,42 +32,48 @@ class PhotoDialog() : BaseDialogFragment(R.layout.dialog_photo_view) {
         }
     }
 
-    private val binding by viewBinding(DialogPhotoViewBinding::bind)
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?,
+    ): View {
+        val src = arguments?.getString("src").orEmpty()
+        val book = if (arguments?.getBoolean("isBook") == true) ReadBook.book else null
+        val source = AppImagePreviewSource(
+            sourceOrigin = arguments?.getString("sourceOrigin"),
+            localFile = { url ->
+                book?.let {
+                    if (NativeReviewCard.isNativeSource(url)) {
+                        // Native cards use style-aware cache keys, not the virtual source URL.
+                        ImageProvider.cacheImage(it, url, null)
+                    } else {
+                        BookHelp.getImage(it, url)
+                    }
+                }
+            },
+            snapshot = { url, destination -> ImageProvider.writeSnapshot(url, destination) },
+        )
+        return ComposeView(requireContext()).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                LegadoTheme {
+                    AppImagePreviewContent(
+                        imageUrl = src,
+                        source = source,
+                        onDismiss = { dismiss() },
+                    )
+                }
+            }
+        }
+    }
 
     override fun onStart() {
         super.onStart()
-        setLayout(1f, ViewGroup.LayoutParams.MATCH_PARENT)
-    }
-
-    @SuppressLint("CheckResult")
-    override fun onFragmentCreated(view: View, savedInstanceState: Bundle?) {
-        val arguments = arguments ?: return
-        val src = arguments.getString("src") ?: return
-        ImageProvider.get(src)?.let {
-            binding.photoView.setImageBitmap(it)
-            return
-        }
-        val isBook = arguments.getBoolean("isBook")
-        val file = if (isBook) ReadBook.book?.let { book ->
-            BookHelp.getImage(book, src)
-        } else null
-        if (file?.exists() == true) {
-            ImageLoader.load(requireContext(), file)
-                .error(R.drawable.image_loading_error)
-                .dontTransform()
-                .downsample(DownsampleStrategy.NONE)
-                .diskCacheStrategy(DiskCacheStrategy.NONE)
-                .into(binding.photoView)
-        } else {
-            ImageLoader.load(requireContext(), src).apply {
-                arguments.getString("sourceOrigin")?.let { sourceOrigin ->
-                    apply(RequestOptions().set(OkHttpModelLoader.sourceOriginOption, sourceOrigin))
-                }
-            }.error(if (isBook) BookCover.defaultDrawable else R.drawable.image_loading_error)
-                .dontTransform()
-                .downsample(DownsampleStrategy.NONE)
-                .into(binding.photoView)
+        dialog?.window?.let { window ->
+            configureAppImagePreviewWindow(window)
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
     }
 
+    override fun onFragmentCreated(view: View, savedInstanceState: Bundle?) = Unit
 }

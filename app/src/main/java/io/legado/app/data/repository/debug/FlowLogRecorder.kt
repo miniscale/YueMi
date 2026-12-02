@@ -15,6 +15,7 @@ import io.legado.app.model.debug.JsExecutionContext
 import io.legado.app.model.debug.RuleExecutionTree
 import io.legado.app.model.debug.RuleType
 import io.legado.app.model.debug.BookDataFlow
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -49,13 +50,15 @@ object FlowLogRecorder {
     // 日志列表，使用MutableSharedFlow实现响应式更新，设置缓冲区避免丢失更新
     private val _logs = MutableSharedFlow<List<FlowLogItem>>(
         replay = 1, // 保留最新的1个值，新订阅者可以立即收到
-        extraBufferCapacity = 64// 缓冲区大小，减少丢失更新的风险
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
     val logs: SharedFlow<List<FlowLogItem>> = _logs.asSharedFlow()
     
      // 请求会话映射：书源URL -> 请求ID
     private val logDeque = ArrayDeque<FlowLogItem>()
     private val pendingUpdate = AtomicBoolean(false)
+    private var generation: Long = 0L
 
     private val requestSessions = ConcurrentHashMap<String, String>()
     
@@ -207,15 +210,20 @@ object FlowLogRecorder {
         bookChapter: BookChapter? = null,
         bookSource: BookSource? = null
     ) {
-        if (!isEnabled) return
+        val expectedGeneration = synchronized(logDeque) {
+            if (!isEnabled) return
+            generation
+        }
         
         val sourceUrl = source?.getKey()
         val sourceName = source?.getTag()
         val operation = getOperation(sourceUrl)
         
         DebugLogScope.launch {
-            val requestId = sourceUrl?.let { getOrCreateRequestId(it) }
-                ?: UUID.randomUUID().toString()
+            val requestId = synchronized(logDeque) {
+                if (!isCurrentGeneration(expectedGeneration)) return@launch
+                sourceUrl?.let { getOrCreateRequestId(it) } ?: UUID.randomUUID().toString()
+            }
 
             val item = FlowLogItem(
                 requestId = requestId,
@@ -239,7 +247,7 @@ object FlowLogRecorder {
                 bookSource = bookSource
             )
 
-            addLog(item)
+            addLog(item, expectedGeneration)
         }
     }
 
@@ -260,15 +268,20 @@ object FlowLogRecorder {
         bookChapter: BookChapter? = null,
         bookSource: BookSource? = null
     ) {
-        if (!isEnabled) return
+        val expectedGeneration = synchronized(logDeque) {
+            if (!isEnabled) return
+            generation
+        }
         
         val sourceUrl = source?.getKey()
         val sourceName = source?.getTag()
         val operation = getOperation(sourceUrl)
         
         DebugLogScope.launch {
-            val requestId = sourceUrl?.let { getOrCreateRequestId(it) }
-                ?: UUID.randomUUID().toString()
+            val requestId = synchronized(logDeque) {
+                if (!isCurrentGeneration(expectedGeneration)) return@launch
+                sourceUrl?.let { getOrCreateRequestId(it) } ?: UUID.randomUUID().toString()
+            }
 
             val item = FlowLogItem(
                 requestId = requestId,
@@ -289,7 +302,7 @@ object FlowLogRecorder {
                 bookSource = bookSource
             )
 
-            addLog(item)
+            addLog(item, expectedGeneration)
         }
     }
 
@@ -422,15 +435,21 @@ object FlowLogRecorder {
         operations: List<io.legado.app.model.debug.VariableOperation>,
         message: String = "变量操作"
     ) {
-        if (!isEnabled || operations.isEmpty()) return
+        if (operations.isEmpty()) return
+        val expectedGeneration = synchronized(logDeque) {
+            if (!isEnabled) return
+            generation
+        }
         
         val sourceUrl = source?.getKey()
         val sourceName = source?.getTag()
         val operation = getOperation(sourceUrl)
         
         DebugLogScope.launch {
-            val requestId = sourceUrl?.let { getOrCreateRequestId(it) }
-                ?: UUID.randomUUID().toString()
+            val requestId = synchronized(logDeque) {
+                if (!isCurrentGeneration(expectedGeneration)) return@launch
+                sourceUrl?.let { getOrCreateRequestId(it) } ?: UUID.randomUUID().toString()
+            }
 
             val summary = buildString {
                 val reads = operations.count { it.operationType == io.legado.app.model.debug.VariableOperationType.READ }
@@ -453,7 +472,7 @@ object FlowLogRecorder {
                 variableOperations = operations
             )
 
-            addLog(item)
+            addLog(item, expectedGeneration)
         }
     }
 
@@ -528,15 +547,21 @@ object FlowLogRecorder {
         bookChapter: BookChapter? = null,
         bookSource: BookSource? = null
     ) {
-        if (!isEnabled || fields.isEmpty()) return
+        if (fields.isEmpty()) return
+        val expectedGeneration = synchronized(logDeque) {
+            if (!isEnabled) return
+            generation
+        }
 
         val sourceUrl = source?.getKey()
         val sourceName = source?.getTag()
         val operation = getOperation(sourceUrl)
 
         DebugLogScope.launch {
-            val requestId = sourceUrl?.let { getOrCreateRequestId(it) }
-                ?: UUID.randomUUID().toString()
+            val requestId = synchronized(logDeque) {
+                if (!isCurrentGeneration(expectedGeneration)) return@launch
+                sourceUrl?.let { getOrCreateRequestId(it) } ?: UUID.randomUUID().toString()
+            }
 
             val stageDataFlow = io.legado.app.model.debug.StageDataFlow(
                 stage = stage,
@@ -577,7 +602,7 @@ object FlowLogRecorder {
                 bookSource = bookSource
             )
 
-            addLog(item)
+            addLog(item, expectedGeneration)
         }
     }
 
@@ -631,12 +656,16 @@ object FlowLogRecorder {
         bookChapter: BookChapter? = null,
         bookSource: BookSource? = null
     ) {
-        if (!isEnabled) return
+        val expectedGeneration = synchronized(logDeque) {
+            if (!isEnabled) return
+            generation
+        }
 
         DebugLogScope.launch {
-            // 获取或创建请求ID，用于分组
-            val requestId = sourceUrl?.let { getOrCreateRequestId(it) }
-                ?: UUID.randomUUID().toString()
+            val requestId = synchronized(logDeque) {
+                if (!isCurrentGeneration(expectedGeneration)) return@launch
+                sourceUrl?.let { getOrCreateRequestId(it) } ?: UUID.randomUUID().toString()
+            }
 
             // 创建日志项
             val item = FlowLogItem(
@@ -669,7 +698,7 @@ object FlowLogRecorder {
                 bookSource = bookSource
             )
 
-            addLog(item)
+            addLog(item, expectedGeneration)
         }
     }
 
@@ -678,22 +707,34 @@ object FlowLogRecorder {
      * 
      * @param item 日志项
      */
-    private fun addLog(item: FlowLogItem) {
+    private fun isCurrentGeneration(expectedGeneration: Long): Boolean = synchronized(logDeque) {
+        isEnabled && generation == expectedGeneration
+    }
+
+    private fun addLog(item: FlowLogItem, expectedGeneration: Long) {
         synchronized(logDeque) {
+            if (!isEnabled || expectedGeneration != generation) return
             logDeque.addFirst(item)
             while (logDeque.size > MAX_LOG_COUNT) {
                 logDeque.removeLast()
             }
         }
-        scheduleUpdate()
+        scheduleUpdate(expectedGeneration)
     }
     
-    private fun scheduleUpdate() {
-        if (pendingUpdate.compareAndSet(false, true)) {
-            DebugLogScope.launch {
-                delay(UPDATE_DEBOUNCE_MS)
+    private fun scheduleUpdate(expectedGeneration: Long) {
+        synchronized(logDeque) {
+            // clear 后的旧任务不能占用新一代的发布标记。
+            if (!isEnabled || expectedGeneration != generation ||
+                !pendingUpdate.compareAndSet(false, true)) return
+        }
+        DebugLogScope.launch {
+            delay(UPDATE_DEBOUNCE_MS)
+            synchronized(logDeque) {
+                if (expectedGeneration != generation) return@launch
                 pendingUpdate.set(false)
-                _logs.emit(getCurrentLogs())
+                if (!isEnabled) return@launch
+                _logs.tryEmit(logDeque.toList())
             }
         }
     }
@@ -714,14 +755,12 @@ object FlowLogRecorder {
      */
     fun clear() {
         synchronized(logDeque) {
+            generation++
             logDeque.clear()
-        }
-        requestSessions.clear()
-        operationMap.clear()
-        
-        // 发送空列表到Flow
-        DebugLogScope.launch {
-            _logs.emit(emptyList())
+            requestSessions.clear()
+            operationMap.clear()
+            pendingUpdate.set(false)
+            _logs.tryEmit(emptyList())
         }
     }
 

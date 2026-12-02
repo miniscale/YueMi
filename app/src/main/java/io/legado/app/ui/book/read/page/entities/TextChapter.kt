@@ -36,7 +36,7 @@ data class TextChapter(
     private var lastLazyPrefetchReadPosition = -1f
 
     private var layout: TextChapterLayout? = null
-    
+
     var lazyContent: LazyContentManager? = null
     var useLazyLoading: Boolean = false
 

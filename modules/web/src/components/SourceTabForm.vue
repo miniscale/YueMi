@@ -1,4 +1,6 @@
 <template>
+  <div>
+  <p v-if="store.sourceEditError" role="alert">{{ store.sourceEditError }}</p>
   <el-tabs id="source-edit">
     <el-tab-pane
       v-for="{ name, children } in Object.values(config)"
@@ -61,6 +63,7 @@
       </el-form>
     </el-tab-pane>
   </el-tabs>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -70,6 +73,7 @@ const store = useSourceStore()
 defineProps<{ config: SourceConfig }>()
 
 const currentSource = computed(() => store.currentSource)
+watch(currentSource, () => store.recordCurrentEdit(), { deep: true, flush: 'sync' })
 /* 
 修改currentSource的属性 没有直接修改本身
 const { currentSource } = storeToRefs(store);

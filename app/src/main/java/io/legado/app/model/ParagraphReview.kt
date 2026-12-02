@@ -1,0 +1,186 @@
+package io.legado.app.model
+
+import io.legado.app.domain.model.ParagraphReviewBadge
+import io.legado.app.domain.model.ParagraphReviewContext
+import io.legado.app.domain.model.ParagraphReviewItem
+import io.legado.app.domain.model.ParagraphReviewPage
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import java.net.URI
+
+/**
+ * 段评桥接的受限协议。标记必须主动声明能力；旧 showBrowser 脚本不能凭函数名被劫持。
+ *
+ * 协议与书源分开校验，未知版本、错页和缺失列表均视为不支持，交还旧页面处理。
+ * 媒体只能使用不带用户凭据的 HTTP(S) 地址，避免传递 file/content/javascript URI。
+ */
+object ParagraphReviewProtocol {
+    const val MARKER = "qidian-paragraph-v1"
+    private const val MAX_PAYLOAD = 2_000_000
+    private const val MAX_ITEMS = 200
+    private const val MAX_BADGE_DETAILS = 32
+    private const val MAX_TEXT = 32_000
+    private val identifier = Regex("[0-9]{1,24}")
+    private val markerPrefixes = listOf("dp:", "bubble:", "data:image/svg+xml;base64,", "native://review,")
+
+    fun parseMarker(src: String): String? = runCatching {
+        if (src.length > MAX_PAYLOAD || markerPrefixes.none(src::startsWith)) return null
+        val start = src.lastIndexOf(",{\"")
+        if (start < 0) return null
+        val options = objectFrom(src.substring(start + 1))
+        if (options.text("nativeReview") != MARKER) return null
+        options.text("paragraphId").takeIf(::isParagraphId)
+    }.getOrNull()
+
+    fun parseContext(json: String): ParagraphReviewContext? = runCatching {
+        val root = objectFrom(json)
+        if (root.count("version") != 1L) return null
+        val book = root.text("bookId")
+        val chapter = root.text("chapterId")
+        val paragraph = root.text("paragraphId")
+        if (!identifier.matches(book) || !identifier.matches(chapter) || !isParagraphId(paragraph)) return null
+        ParagraphReviewContext(book, chapter, paragraph)
+    }.getOrNull()
+
+    /** expectedPage 使用 0-based 页码，拒绝服务端/脚本误把第一页再次作为下一页追加。 */
+    fun parsePage(json: String, expectedPage: Int): ParagraphReviewPage {
+        require(expectedPage >= 0)
+        val root = objectFrom(json)
+        require(root.count("version") == 1L) { "Unsupported paragraph review protocol" }
+        require(root.count("page") == expectedPage.toLong()) { "Unexpected paragraph review page" }
+        val entries = root.get("items")
+        require(entries != null && entries.isJsonArray && entries.asJsonArray.size() <= MAX_ITEMS) {
+            "Missing paragraph review items"
+        }
+        val more = root.get("hasMore")
+        require(more != null && more.isJsonPrimitive && more.asJsonPrimitive.isBoolean) {
+            "Missing paragraph review pagination"
+        }
+        val items = entries.asJsonArray.map { parseItem(it, true) }.distinctBy { it.id }.toList()
+        // 本地媒体筛选可能清空整页；原始页指纹仍可证明游标推进，由 VM 检查是否重复。
+        val pageKey = root.text("pageKey").ifBlank { items.joinToString(",") { it.id } }
+        return ParagraphReviewPage(
+            items = items,
+            page = expectedPage,
+            hasMore = more.asBoolean && (items.isNotEmpty() || pageKey.isNotBlank()),
+            pageKey = pageKey,
+            quote = root.text("quote"),
+            total = root.count("total"),
+            audioCount = root.count("audioCount"),
+            imageCount = root.count("imageCount"),
+        )
+    }
+
+    private fun parseItem(element: JsonElement, includeReplies: Boolean): ParagraphReviewItem {
+        require(element.isJsonObject) { "Invalid paragraph review item" }
+        val item = element.asJsonObject
+        val id = item.text("id")
+        require(id.isNotBlank() && id.length <= 128) { "Missing paragraph review id" }
+        val replies = item.get("replies")
+        require(replies == null || replies.isJsonNull || replies.isJsonArray) { "Invalid review replies" }
+        require(replies == null || !replies.isJsonArray || replies.asJsonArray.size() <= MAX_ITEMS)
+        val badges = item.get("badges")
+        require(badges == null || badges.isJsonNull || badges.isJsonArray) { "Invalid review badges" }
+        val details = item.get("badgeDetails")
+        require(details == null || details.isJsonNull || details.isJsonArray) { "Invalid review badge details" }
+        require(details == null || !details.isJsonArray || details.asJsonArray.size() <= MAX_BADGE_DETAILS) {
+            "Too many review badge details"
+        }
+        return ParagraphReviewItem(
+            id = id,
+            userId = item.text("userId"),
+            userName = item.text("userName"),
+            avatar = safeMediaUrl(item.text("avatar")),
+            content = item.text("content"),
+            imageUrl = safeMediaUrl(item.text("imageUrl")),
+            audioUrl = safeMediaUrl(item.text("audioUrl")),
+            audioSeconds = (item.count("audioSeconds") ?: 0).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            likes = item.count("likes") ?: 0,
+            replyCount = (item.count("replyCount") ?: 0).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            createdAt = item.text("createdAt"),
+            location = item.text("location"),
+            badges = if (badges?.isJsonArray == true) badges.asJsonArray.take(20).mapNotNull {
+                it.takeIf { value -> value.isJsonPrimitive && value.asJsonPrimitive.isString }?.asString?.take(100)
+            }.toList() else emptyList(),
+            replies = if (includeReplies && replies?.isJsonArray == true) {
+                replies.asJsonArray.map { parseItem(it, false) }.distinctBy { it.id }.toList()
+            } else emptyList(),
+            avatarFrame = safeMediaUrl(item.text("avatarFrame")),
+            badgeDetails = if (details?.isJsonArray == true) {
+                details.asJsonArray.map(::parseBadge).toList()
+            } else emptyList(),
+            floor = item.positiveFloor(),
+            isGod = item.flag("isGod"),
+            authorLiked = item.flag("authorLiked"),
+            authorName = item.text("authorName"),
+            replyToName = item.text("replyToName"),
+            replyToId = item.text("replyToId"),
+        )
+    }
+
+    private fun parseBadge(element: JsonElement): ParagraphReviewBadge {
+        require(element.isJsonObject) { "Invalid review badge detail" }
+        val badge = element.asJsonObject
+        return ParagraphReviewBadge(
+            name = badge.text("name"),
+            imageUrl = safeMediaUrl(badge.text("imageUrl")),
+            description = badge.text("description"),
+            highlighted = badge.flag("highlighted"),
+        )
+    }
+
+    private fun JsonObject.positiveFloor(): Long? {
+        val value = get("floor") ?: return null
+        if (!value.isJsonPrimitive || value.asJsonPrimitive.isBoolean) return null
+        return value.asString.toLongOrNull()?.takeIf { it > 0 }
+    }
+
+    private fun JsonObject.flag(key: String): Boolean {
+        val value = get(key) ?: return false
+        if (value.isJsonNull) return false
+        require(value.isJsonPrimitive && value.asJsonPrimitive.isBoolean) { "Invalid review flag: $key" }
+        return value.asBoolean
+    }
+
+    private fun objectFrom(json: String): JsonObject {
+        require(json.length <= MAX_PAYLOAD) { "Paragraph review payload too large" }
+        val parsed = try {
+            JsonParser.parseString(json)
+        } catch (error: RuntimeException) {
+            throw IllegalArgumentException("Invalid paragraph review JSON", error)
+        }
+        require(parsed.isJsonObject) { "Expected paragraph review object" }
+        return parsed.asJsonObject
+    }
+
+    private fun isParagraphId(value: String): Boolean = value == "-10" || value == "0" ||
+        (identifier.matches(value) && value.any { it != '0' })
+
+    private fun JsonObject.text(key: String): String {
+        val value = get(key) ?: return ""
+        if (value.isJsonNull) return ""
+        require(value.isJsonPrimitive && !value.asJsonPrimitive.isBoolean) { "Invalid review field: $key" }
+        val text = value.asString
+        require(text.length <= MAX_TEXT) { "Review field too large: $key" }
+        return text
+    }
+
+    private fun JsonObject.count(key: String): Long? {
+        val value = get(key) ?: return null
+        if (value.isJsonNull) return null
+        require(value.isJsonPrimitive && !value.asJsonPrimitive.isBoolean) { "Invalid review count: $key" }
+        val count = value.asString.toLongOrNull()
+        require(count != null && count >= 0) { "Invalid review count: $key" }
+        return count
+    }
+
+    private fun safeMediaUrl(value: String): String? = runCatching {
+        if (value.isBlank() || value.length > 8_192 || value.any { it.isISOControl() }) return null
+        val uri = URI(value)
+        value.takeIf {
+            (uri.scheme.equals("https", true) || uri.scheme.equals("http", true)) &&
+                !uri.host.isNullOrBlank() && uri.rawUserInfo == null
+        }
+    }.getOrNull()
+}

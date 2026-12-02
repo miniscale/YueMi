@@ -4,11 +4,11 @@
 
 > [Rhino运行时](https://github.com/mozilla/rhino/blob/master/rhino/src/main/java/org/mozilla/javascript/ScriptRuntime.java)懒加载导入的Java类和方法（本分支引擎包名为 `org.htmlunit.corejs.javascript`，下表及链接沿用上游 `org/mozilla/javascript` 的类名）
 
-| 构造函数         | 函数                        | 对象                      | 调用类                                                                                                                                       | 简要说明                  |
-| ------------ | ------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
-| JavaImporter | importClass importPackage | <br />                  | [ImporterTopLevel](https://github.com/mozilla/rhino/blob/master/rhino/src/main/java/org/mozilla/javascript/ImporterTopLevel.java)         | 导入Java类到JavaScript    |
+| 构造函数     | 函数                      | 对象                    | 调用类                                                                                                                                    | 简要说明                     |
+| ------------ | ------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| JavaImporter | importClass importPackage | <br />                  | [ImporterTopLevel](https://github.com/mozilla/rhino/blob/master/rhino/src/main/java/org/mozilla/javascript/ImporterTopLevel.java)         | 导入Java类到JavaScript       |
 | <br />       | getClass                  | Packages java javax ... | [NativeJavaTopPackage](https://github.com/mozilla/rhino/blob/master/rhino/src/main/java/org/mozilla/javascript/NativeJavaTopPackage.java) | 默认导入JavaScript中的Java类 |
-| JavaAdapter  | <br />                    | <br />                  | [JavaAdapter](https://github.com/mozilla/rhino/blob/master/rhino/src/main/java//org/mozilla/javascript/JavaAdapter.java)                  | 继承Java类               |
+| JavaAdapter  | <br />                    | <br />                  | [JavaAdapter](https://github.com/mozilla/rhino/blob/master/rhino/src/main/java//org/mozilla/javascript/JavaAdapter.java)                  | 继承Java类                   |
 
 > 注意`java`变量指向已经被阅读修改，如果想要调用`java.*`下的包，请使用`Packages.java.*`
 
@@ -18,23 +18,23 @@
 
 > 不同的书源规则中支持的调用的Java类和方法可能有所不同
 
-> 注意使用 `const` 声明的变量不支持块级作用域，在循环里使用会出现值不变的问题，请改用 `var` 声明
+> 当前使用 HtmlUnit Rhino 分支；旧 Mozilla Rhino 的循环 `const` 行为不能直接套用到本版本。已知兼容性与复测范围见 [Rhino 缺陷记录](Rhino缺陷.md)。
 
-| 变量名            | 调用类                                                                                                                  |
-| -------------- | -------------------------------------------------------------------------------------------------------------------- |
-| java           | 当前类                                                                                                                  |
+| 变量名         | 调用类                                                                                                                 |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| java           | 当前类                                                                                                                 |
 | baseUrl        | 当前url,String                                                                                                         |
-| result         | 上一步的结果                                                                                                               |
-| book           | [书籍类](https://github.com/gedoor/legado/blob/master/app/src/main/java/io/legado/app/data/entities/Book.kt)            |
-| rssArticle     | [Article类](https://github.com/gedoor/legado/blob/master/app/src/main/java/io/legado/app/data/entities/RssArticle.kt) |
-| chapter        | [章节类](https://github.com/gedoor/legado/blob/master/app/src/main/java/io/legado/app/data/entities/BookChapter.kt)     |
-| source         | [基础书源类](https://github.com/gedoor/legado/blob/master/app/src/main/java/io/legado/app/data/entities/BaseSource.kt)    |
-| cookie         | [cookie操作类](https://github.com/gedoor/legado/blob/master/app/src/main/java/io/legado/app/help/http/CookieStore.kt)   |
-| cache          | [缓存操作类](https://github.com/gedoor/legado/blob/master/app/src/main/java/io/legado/app/help/CacheManager.kt)           |
-| title          | 章节当前标题 String                                                                                                        |
-| src            | 请求返回的源码                                                                                                              |
-| nextChapterUrl | 下一章节url                                                                                                              |
-| isFromBookInfo | 是否为详情页刷新                                                                                                             |
+| result         | 上一步的结果                                                                                                           |
+| book           | [书籍类](https://github.com/gedoor/legado/blob/master/app/src/main/java/io/legado/app/data/entities/Book.kt)           |
+| rssArticle     | [Article类](https://github.com/gedoor/legado/blob/master/app/src/main/java/io/legado/app/data/entities/RssArticle.kt)  |
+| chapter        | [章节类](https://github.com/gedoor/legado/blob/master/app/src/main/java/io/legado/app/data/entities/BookChapter.kt)    |
+| source         | [基础书源类](https://github.com/gedoor/legado/blob/master/app/src/main/java/io/legado/app/data/entities/BaseSource.kt) |
+| cookie         | [cookie操作类](https://github.com/gedoor/legado/blob/master/app/src/main/java/io/legado/app/help/http/CookieStore.kt)  |
+| cache          | [缓存操作类](https://github.com/gedoor/legado/blob/master/app/src/main/java/io/legado/app/help/CacheManager.kt)        |
+| title          | 章节当前标题 String                                                                                                    |
+| src            | 请求返回的源码                                                                                                         |
+| nextChapterUrl | 下一章节url                                                                                                            |
+| isFromBookInfo | 是否为详情页刷新                                                                                                       |
 
 ## 权限管理
 
@@ -42,22 +42,22 @@
 
 为兼容已有书源，以下 14 项权限默认全部开启。修改自动保存，对后续调用生效，不能中断已经执行中的调用。开启开关也不会解除安全沙箱强制保留的类、成员等黑名单限制。
 
-| 分组 | 开关 | 控制范围 |
-| --- | --- | --- |
-| Cookie | Cookie读取（`COOKIE_READ`） | 脚本读取 Cookie |
-| Cookie | Cookie写入（`COOKIE_WRITE`） | 脚本写入或替换 Cookie |
-| Cookie | Cookie删除（`COOKIE_DELETE`） | 脚本删除、清空 Cookie |
-| Book | Book读取（`BOOK_READ`） | 脚本读取 Book 对象及其数据 |
-| Book | Book修改（`BOOK_MODIFY`） | 脚本修改 Book 对象及其数据 |
-| Book | Book删除（`BOOK_DELETE`） | 脚本删除 Book 相关数据 |
-| Java API | java.lang 访问（`JAVA_LANG`） | 脚本访问 java.lang 类 |
-| Java API | java.io 访问（`JAVA_IO`） | 脚本访问 java.io 类 |
-| Java API | java.net 访问（`JAVA_NET`） | 脚本访问 java.net 类 |
-| Android API | android.content 访问（`ANDROID_CONTENT`） | 脚本访问 android.content API |
-| Android API | android.net 访问（`ANDROID_NET`） | 脚本访问 android.net API |
-| Android API | 系统信息读取（`ANDROID_OS`） | 脚本访问 android.os API |
-| Toast | Toast是否开启（`TOAST`） | 关闭后脚本 Toast 静默，不弹出提示 |
-| Toast | 允许长时间 Toast（`LONG_TOAST`） | 关闭后将脚本长提示改为短提示；仍需开启 Toast |
+| 分组        | 开关                                      | 控制范围                                     |
+| ----------- | ----------------------------------------- | -------------------------------------------- |
+| Cookie      | Cookie读取（`COOKIE_READ`）               | 脚本读取 Cookie                              |
+| Cookie      | Cookie写入（`COOKIE_WRITE`）              | 脚本写入或替换 Cookie                        |
+| Cookie      | Cookie删除（`COOKIE_DELETE`）             | 脚本删除、清空 Cookie                        |
+| Book        | Book读取（`BOOK_READ`）                   | 脚本读取 Book 对象及其数据                   |
+| Book        | Book修改（`BOOK_MODIFY`）                 | 脚本修改 Book 对象及其数据                   |
+| Book        | Book删除（`BOOK_DELETE`）                 | 脚本删除 Book 相关数据                       |
+| Java API    | java.lang 访问（`JAVA_LANG`）             | 脚本访问 java.lang 类                        |
+| Java API    | java.io 访问（`JAVA_IO`）                 | 脚本访问 java.io 类                          |
+| Java API    | java.net 访问（`JAVA_NET`）               | 脚本访问 java.net 类                         |
+| Android API | android.content 访问（`ANDROID_CONTENT`） | 脚本访问 android.content API                 |
+| Android API | android.net 访问（`ANDROID_NET`）         | 脚本访问 android.net API                     |
+| Android API | 系统信息读取（`ANDROID_OS`）              | 脚本访问 android.os API                      |
+| Toast       | Toast是否开启（`TOAST`）                  | 关闭后脚本 Toast 静默，不弹出提示            |
+| Toast       | 允许长时间 Toast（`LONG_TOAST`）          | 关闭后将脚本长提示改为短提示；仍需开启 Toast |
 
 - `cookie.setWebCookie` 会先删除会话（session）Cookie，因此必须同时开启 Cookie写入和 Cookie删除。
 - 关闭 Cookie删除时，脚本的 Cookie getter 仅做纯读取，不再自动清理 Cookie；将 `cookie.setCookie` 的值设为空来删除 Cookie，也需要 Cookie删除权限。
@@ -181,15 +181,15 @@ java.getElements(ruleStr: String)
 > 只能在刷新目录之前使用,有些书源书籍地址和目录url会变
 
 ```js
-java.reGetBook()
-java.refreshTocUrl()
+java.reGetBook();
+java.refreshTocUrl();
 ```
 
 - 变量存取
 
 ```js
-java.get(key)
-java.put(key, value)
+java.get(key);
+java.put(key, value);
 ```
 
 ### [js扩展类](https://github.com/gedoor/legado/blob/master/app/src/main/java/io/legado/app/help/JsExtensions.kt) 部分函数
@@ -210,7 +210,7 @@ java.getWebViewUA(): String
 
 ```js
 
-java.ajax(urlStr, callTimeout: Int? = null): String
+java.ajax(urlStr, callTimeout: Long? = null): String?
 
 * 并发访问网络
 * @param skipRateLimit 为true时不受源并发率限制
@@ -219,7 +219,7 @@ java.ajaxAll(urlList: Array<String>, skipRateLimit: Boolean = false): Array<StrR
 //ajaxTestAll会忽略网络访问错误，错误类型由callTime()获取，对应的错误码值（-1超过设定时间，-2超时，-3域名错误，-4连接被拒绝，-5连接被重置，-6SSL证书错误，-7其它错误），无错误时callTime()为响应时间
 java.ajaxTestAll(urlList: Array<String>, timeout: Int, skipRateLimit: Boolean = false): Array<StrResponse>
 
-java.connect(urlStr, header = null, callTimeout: Int? = null): StrResponse
+java.connect(urlStr, header = null, callTimeout: Long? = null): StrResponse
 //返回的StrResponse对象具有的方法 body() code() message() headers() raw() toString() callTime()
 
 java.post(url: String, body: String, headerMap: Map<String, String>, timeout: Int? = null): Connection.Response
@@ -233,15 +233,15 @@ java.head(url: String, headerMap: Map<String, String>, timeout: Int? = null): Co
 * @param url html内如果有相对路径的资源不传入url访问不了
 * @param js 用来取返回值的js语句, 没有就返回整个源代码
 * @param cacheFirst 优先使用缓存,为true能提高访问速度
-* @param delayTime 延迟执行js的时间，不填默认为0
+* @param delayTime 仅下面获取资源/跳转链接的方法支持，默认0
 * @return 返回js获取的内容
-java.webView(html: String?, url: String?, js: String?, cacheFirst: Boolean = false, delayTime: Long = 0): String?
+java.webView(html: String?, url: String?, js: String?, cacheFirst: Boolean = false): String?
 
 * 使用webView获取跳转url
 java.webViewGetOverrideUrl(html: String?, url: String?, js: String?, overrideUrlRegex: String, cacheFirst: Boolean = false, delayTime: Long = 0): String?
 
 * 使用webView获取资源url
-java.webViewGetOverrideUrl(html: String?, url: String?, js: String?, overrideUrlRegex: String, cacheFirst: Boolean = false, delayTime: Long = 0): String?
+java.webViewGetSource(html: String?, url: String?, js: String?, sourceRegex: String, cacheFirst: Boolean = false, delayTime: Long = 0): String?
 
 * 使用内置浏览器打开链接，可用于获取验证码 手动验证网站防爬
 * @param url 要打开的链接
@@ -251,7 +251,7 @@ java.startBrowser(url: String, title: String, html: String? = null)
 
 * 使用内置浏览器打开链接，并等待网页结果 .body()获取网页内容
 * @param refetchAfterSuccess 为false时获取最终展示界面的源码
-java.startBrowserAwait(url: String, title: String, refetchAfterSuccess: Boolean = false, html: String? = null): StrResponse
+java.startBrowserAwait(url: String, title: String, refetchAfterSuccess: Boolean = true, html: String? = null): StrResponse
 ```
 
 - 调试
@@ -264,7 +264,7 @@ java.logType(var)
 - 获取用户输入的验证码
 
 ```js
-java.getVerificationCode(imageUrl)
+java.getVerificationCode(imageUrl);
 ```
 
 - 弹窗提示
@@ -298,22 +298,22 @@ fun getThemeMode(): String
 - 从网络(由java.cacheFile实现)、本地读取JavaScript文件，导入上下文请手动`eval(String(...))`
 
 ```js
-java.importScript(url)
+java.importScript(url);
 //相对路径支持android/data/{package}/cache
-java.importScript(relativePath)
-java.importScript(absolutePath)
+java.importScript(relativePath);
+java.importScript(absolutePath);
 ```
 
 - 缓存网络文件
 
 ```js
-获取
-java.cacheFile(url)
-java.cacheFile(url,saveTime)
-执行内容
-eval(String(java.cacheFile(url)))
-使缓存失效
-cache.delete(java.md5Encode16(url))
+获取;
+java.cacheFile(url);
+java.cacheFile(url, saveTime);
+执行内容;
+eval(String(java.cacheFile(url)));
+使缓存失效;
+cache.delete(java.md5Encode16(url));
 ```
 
 - 获取网络压缩文件里面指定路径的数据 \*可替换Zip Rar 7Z
@@ -369,8 +369,8 @@ java.hexEncodeToString(utf8: String)
 - 标识id
 
 ```js
-java.randomUUID()
-java.androidId()
+java.randomUUID();
+java.androidId();
 ```
 
 - 繁简转换
@@ -412,7 +412,7 @@ getTxtInFolder(unzipPath: String): String
 //读取文本文件
 readTxtFile(path: String): String
 //删除文件
-deleteFile(path: String) 
+deleteFile(path: String)
 ```
 
 ### [js加解密类](https://github.com/gedoor/legado/blob/master/app/src/main/java/io/legado/app/help/JsEncodeUtils.kt) 部分函数
@@ -428,19 +428,19 @@ deleteFile(path: String)
 
 ```js
 // 创建Cipher
-java.createSymmetricCrypto(transformation, key, iv)
+java.createSymmetricCrypto(transformation, key, iv);
 ```
 
 > 解密加密参数 data支持ByteArray|Base64String|HexString|InputStream
 
 ```js
 //解密为ByteArray String
-cipher.decrypt(data)
-cipher.decryptStr(data)
+cipher.decrypt(data);
+cipher.decryptStr(data);
 //加密为ByteArray Base64字符 HEX字符
-cipher.encrypt(data)
-cipher.encryptBase64(data)
-cipher.encryptHex(data)
+cipher.encrypt(data);
+cipher.encryptBase64(data);
+cipher.encryptHex(data);
 ```
 
 - 非对称加密
@@ -449,11 +449,11 @@ cipher.encryptHex(data)
 
 ```js
 //创建cipher
-java.createAsymmetricCrypto(transformation)
-//设置密钥
-.setPublicKey(key)
-.setPrivateKey(key)
-
+java
+  .createAsymmetricCrypto(transformation)
+  //设置密钥
+  .setPublicKey(key)
+  .setPrivateKey(key);
 ```
 
 > 解密加密参数 data支持ByteArray|Base64String|HexString|InputStream
@@ -474,18 +474,19 @@ cipher.encryptHex(data,  usePublicKey: Boolean? = true)
 
 ```js
 //创建Sign
-java.createSign(algorithm)
-//设置密钥
-.setPublicKey(key)
-.setPrivateKey(key)
+java
+  .createSign(algorithm)
+  //设置密钥
+  .setPublicKey(key)
+  .setPrivateKey(key);
 ```
 
 > 签名参数 data支持ByteArray|inputStream|String
 
 ```js
 //签名输出 ByteArray HexString
-sign.sign(data)
-sign.signHex(data)
+sign.sign(data);
+sign.signHex(data);
 ```
 
 - 摘要
@@ -518,34 +519,34 @@ java.HMacBase64(data: String, algorithm: String, key: String): String
 > 使用方法: 在js中或{{}}中使用book.属性的方式即可获取.如在正文内容后加上 ##{{book.name+"正文卷"+title}} 可以净化 书名+正文卷+章节名称（如 我是大明星正文卷第二章我爸是豪门总裁） 这一类的字符.
 
 ```js
-bookUrl // 详情页Url(本地书源存储完整文件路径)
-tocUrl // 目录页Url (toc=table of Contents)
-origin // 书源URL(默认BookType.local)
-originName //书源名称 or 本地书籍文件名
-name // 书籍名称(书源获取)
-author // 作者名称(书源获取)
-kind // 分类信息(书源获取)
-customTag // 分类信息(用户修改)
-coverUrl // 封面Url(书源获取)
-customCoverUrl // 封面Url(用户修改)
-intro // 简介内容(书源获取)
-customIntro // 简介内容(用户修改)
-charset // 自定义字符集名称(仅适用于本地书籍)
-type // 0:text 1:audio
-group // 自定义分组索引号
-latestChapterTitle // 最新章节标题
-latestChapterTime // 最新章节标题更新时间
-lastCheckTime // 最近一次更新书籍信息的时间
-lastCheckCount // 最近一次发现新章节的数量
-totalChapterNum // 书籍目录总数
-durChapterTitle // 当前章节名称
-durChapterIndex // 当前章节索引
-durChapterPos // 当前阅读的进度(首行字符的索引位置)
-durChapterTime // 最近一次阅读书籍的时间(打开正文的时间)
-canUpdate // 刷新书架时更新书籍信息
-order // 手动排序
-originOrder //书源排序
-variable // 自定义书籍变量信息(用于书源规则检索书籍信息)
+bookUrl; // 详情页Url(本地书源存储完整文件路径)
+tocUrl; // 目录页Url (toc=table of Contents)
+origin; // 书源URL(默认BookType.local)
+originName; //书源名称 or 本地书籍文件名
+name; // 书籍名称(书源获取)
+author; // 作者名称(书源获取)
+kind; // 分类信息(书源获取)
+customTag; // 分类信息(用户修改)
+coverUrl; // 封面Url(书源获取)
+customCoverUrl; // 封面Url(用户修改)
+intro; // 简介内容(书源获取)
+customIntro; // 简介内容(用户修改)
+charset; // 自定义字符集名称(仅适用于本地书籍)
+type; // 0:text 1:audio
+group; // 自定义分组索引号
+latestChapterTitle; // 最新章节标题
+latestChapterTime; // 最新章节标题更新时间
+lastCheckTime; // 最近一次更新书籍信息的时间
+lastCheckCount; // 最近一次发现新章节的数量
+totalChapterNum; // 书籍目录总数
+durChapterTitle; // 当前章节名称
+durChapterIndex; // 当前章节索引
+durChapterPos; // 当前阅读的进度(首行字符的索引位置)
+durChapterTime; // 最近一次阅读书籍的时间(打开正文的时间)
+canUpdate; // 刷新书架时更新书籍信息
+order; // 手动排序
+originOrder; //书源排序
+variable; // 自定义书籍变量信息(用于书源规则检索书籍信息)
 ```
 
 ## book对象的部分可用函数
@@ -562,16 +563,16 @@ book.getVariable(key: String): String?
 > 使用方法: 在js中或{{}}中使用chapter.属性的方式即可获取.如在正文内容后加上 ##{{chapter.title+chapter.index}} 可以净化 章节标题+序号(如 第二章 天仙下凡2) 这一类的字符.
 
 ```js
-url // 章节地址
-title // 章节标题
-baseUrl //用来拼接相对url
-bookUrl // 书籍地址
-index // 章节序号
-resourceUrl // 音频真实URL
-tag //
-start // 章节起始位置
-end // 章节终止位置
-variable //变量
+url; // 章节地址
+title; // 章节标题
+baseUrl; //用来拼接相对url
+bookUrl; // 书籍地址
+index; // 章节序号
+resourceUrl; // 音频真实URL
+tag; //
+start; // 章节起始位置
+end; // 章节终止位置
+variable; //变量
 ```
 
 ## chapter对象的部分可用函数
@@ -596,7 +597,7 @@ chapter.getVariable(key: String): String?
 - 获取书源url
 
 ```js
-source.getKey()
+source.getKey();
 ```
 
 - 书源变量存取
@@ -637,7 +638,7 @@ login函数获取登录信息键值
 source.getLoginInfoMap().get(key: String)
 清除登录信息
 source.removeLoginInfo()
-login函数存放登录信息，  
+login函数存放登录信息，
 在登录界面时请调用java.upLoginData
 source.putLoginInfo()
 ```
@@ -645,10 +646,10 @@ source.putLoginInfo()
 - 书源缓存刷新
 
 ```js
-刷新发现
-source.refreshExplore()
-刷新jslib
-source.refreshJSLib()
+刷新发现;
+source.refreshExplore();
+刷新jslib;
+source.refreshJSLib();
 ```
 
 ## cookie对象的部分可用函数
@@ -723,35 +724,37 @@ java.openVideoPlayer(url: String, title: String, isFloat: Boolean = false)
 
 脚本必须提供顶层 `config` 对象（兼容旧版 `source`），并按书源类型导出下列函数：
 
-| 函数 | 必填 | 返回 |
-| --- | --- | --- |
-| `search(key, page)` | 文本源必填 | 书籍数组（`name`/`author`/`bookUrl`/`kind`/`intro`…） |
-| `explore(url, page)` | 声明了 `exploreUrl` 时必填 | 同 `search` |
-| `getBookInfo(book)` | 文件源必填（文本源可选） | 书籍字段对象，未定义时沿用搜索阶段字段 |
-| `getChapters(book)` | 文本源必填 | 章节目录数组（`title`/`url`） |
-| `getContent(chapter, book, nextChapterUrl)` | 文本源必填 | 正文字符串 |
+| 函数                                        | 必填                       | 返回                                                  |
+| ------------------------------------------- | -------------------------- | ----------------------------------------------------- |
+| `search(key, page)`                         | 文本源必填                 | 书籍数组（`name`/`author`/`bookUrl`/`kind`/`intro`…） |
+| `explore(url, page)`                        | 声明了 `exploreUrl` 时必填 | 同 `search`                                           |
+| `getBookInfo(book)`                         | 文件源必填（文本源可选）   | 书籍字段对象，未定义时沿用搜索阶段字段                |
+| `getChapters(book)`                         | 文本源必填                 | 章节目录数组（`title`/`url`）                         |
+| `getContent(chapter, book, nextChapterUrl)` | 文本源必填                 | 正文字符串                                            |
 
 ```js
 var config = {
-    bookSourceUrl: "https://example.com/js",
-    bookSourceName: "示例JS源",
-    bookSourceGroup: "JS",
-    bookSourceType: 0,
-    enabled: true
+  bookSourceUrl: "https://example.com/js",
+  bookSourceName: "示例JS源",
+  bookSourceGroup: "JS",
+  bookSourceType: 0,
+  enabled: true,
 };
 
 function search(key, page = 1) {
-    const body = java.ajax("https://example.com/search?q=" + encodeURIComponent(key));
-    // 解析 body 后返回数组
-    return [{ name: key, author: "作者", bookUrl: "https://example.com/book/1" }];
+  const body = java.ajax(
+    "https://example.com/search?q=" + encodeURIComponent(key),
+  );
+  // 解析 body 后返回数组
+  return [{ name: key, author: "作者", bookUrl: "https://example.com/book/1" }];
 }
 
 function getChapters(book) {
-    return [{ title: "第一章", url: "https://example.com/c/1" }];
+  return [{ title: "第一章", url: "https://example.com/c/1" }];
 }
 
 function getContent(chapter, book) {
-    return java.ajax(chapter.url);
+  return java.ajax(chapter.url);
 }
 ```
 
@@ -759,7 +762,7 @@ function getContent(chapter, book) {
 `cookie`（CookieStore）、`cache`（CacheManager），以及**内置 CryptoJS**（无需自行引入）：
 
 ```js
-CryptoJS.MD5("abc").toString();     // 900150983cd24fb0d6963f7d28e17f72
+CryptoJS.MD5("abc").toString(); // 900150983cd24fb0d6963f7d28e17f72
 CryptoJS.SHA256("abc").toString();
 CryptoJS.AES.encrypt("text", key, { mode: CryptoJS.mode.ECB }).toString();
 ```
@@ -773,7 +776,11 @@ CryptoJS.AES.encrypt("text", key, { mode: CryptoJS.mode.ECB }).toString();
 需要大量 64 位 / BigInt 运算（例如协议签名）时，可以把纯 JS 函数丢进沙箱单独执行：
 
 ```js
-var out = java.getQuickJsSandbox().evalString("(function(){ return (BigInt(1) << BigInt(64)).toString(16); })()");
+var out = java
+  .getQuickJsSandbox()
+  .evalString(
+    "(function(){ return (BigInt(1) << BigInt(64)).toString(16); })()",
+  );
 ```
 
 沙箱每次都是一个全新的空作用域：看不到 `java`/`source`/`cache`，也不会污染或读取书源主脚本的全局变量，
@@ -783,9 +790,9 @@ var out = java.getQuickJsSandbox().evalString("(function(){ return (BigInt(1) <<
 
 `getChapters` 返回目录后，引擎会自动回填这些 Book 字段（与声明式书源一致）：
 
-* `totalChapterNum`：章节总数；
-* `durChapterTitle`：当前阅读进度对应章节标题，详情页「目录」一行显示的就是它；
-* `latestChapterTitle`：最后一章标题。
+- `totalChapterNum`：章节总数；
+- `durChapterTitle`：当前阅读进度对应章节标题，详情页「目录」一行显示的就是它；
+- `latestChapterTitle`：最后一章标题。
 
 标题会按书源的替换规则/简繁设置处理。`getBookInfo` 也可以直接给出
 `latestChapterTitle`、`durChapterTitle`、`totalChapterNum`，脚本给了就优先用脚本的值。
@@ -797,32 +804,41 @@ var out = java.getQuickJsSandbox().evalString("(function(){ return (BigInt(1) <<
 ```js
 function loginUi(state) {
   // state 是上一次 loginAction 返回的 state（首次为 {}）
-  return { rows: [
-    { name: "刷新设备", type: "button", action: "refreshDevice" },
-    { name: (state.reviewEnabled ? "✓ " : "") + "开启段评", type: "button", action: "enableReview" },
-    { name: (!state.reviewEnabled ? "✓ " : "") + "关闭段评", type: "button", action: "disableReview" }
-  ]}
+  return {
+    rows: [
+      { name: "刷新设备", type: "button", action: "refreshDevice" },
+      {
+        name: (state.reviewEnabled ? "✓ " : "") + "开启段评",
+        type: "button",
+        action: "enableReview",
+      },
+      {
+        name: (!state.reviewEnabled ? "✓ " : "") + "关闭段评",
+        type: "button",
+        action: "disableReview",
+      },
+    ],
+  };
 }
 function loginAction(action, state, form) {
   if (action === "disableReview") {
-    source.put("fq_paracomment", "off")
-    return { state: { reviewEnabled: false } }
+    source.put("fq_paracomment", "off");
+    return { state: { reviewEnabled: false } };
   }
-  return { state: { reviewEnabled: true } }
+  return { state: { reviewEnabled: true } };
 }
 ```
 
-* `rows` 元素沿用登录界面行结构：`name` 显示名、`type` 取 `text`/`password`/`select`/`toggle`/`button`/`label`；
+- `rows` 元素沿用登录界面行结构：`name` 显示名、`type` 取 `text`/`password`/`select`/`toggle`/`button`/`label`；
   输入行用 `key` 做表单键（v2 必需），候选项用 `options`（或 `chars`），`countdown` 给按钮冷却秒数。
-* `loginAction` 返回值可选字段：`state`（回传后重新渲染）、`error`（`{字段: 提示}`）、`login`（保存为登录信息）、
+- `loginAction` 返回值可选字段：`state`（回传后重新渲染）、`error`（`{字段: 提示}`）、`login`（保存为登录信息）、
   `close`（关闭对话框）。
-* 脚本里同时声明 `loginUi` 函数和 `config.loginUi` 数据时导入会失败（只能二选一），且必须配对声明 `loginAction`。
-* 无 `loginUrl` 的 v2 源也会显示登录入口（详情页/阅读页/听书页/书源列表）。
+- 脚本里同时声明 `loginUi` 函数和 `config.loginUi` 数据时导入会失败（只能二选一），且必须配对声明 `loginAction`。
+- 无 `loginUrl` 的 v2 源也会显示登录入口（详情页/阅读页/听书页/书源列表）。
 
 ### 调试与限制
 
-* 书源调试页可以对 JS 源跑完整链路（搜索 → 详情 → 目录 → 正文），日志里能看到每个函数 return 的 JSON。
-* JS 源运行在按书源隔离的 Rhino 作用域中，未声明 `var/let/const` 的隐式全局变量会被拒绝。
-* 沙箱是同进程隔离：没有独立进程与硬超时，脚本体积/返回值都有上限。
-* 段评（`java.showBrowser` + WebView 回调）尚未支持 JS 源，其它宿主能力以本文档列出的为准。
-
+- 书源调试页可以对 JS 源跑完整链路（搜索 → 详情 → 目录 → 正文），日志里能看到每个函数 return 的 JSON。
+- JS 源运行在按书源隔离的 Rhino 作用域中，未声明 `var/let/const` 的隐式全局变量会被拒绝。
+- 沙箱是同进程隔离：没有独立进程与硬超时，脚本体积/返回值都有上限。
+- 段评（`java.showBrowser` + WebView 回调）尚未支持 JS 源，其它宿主能力以本文档列出的为准。

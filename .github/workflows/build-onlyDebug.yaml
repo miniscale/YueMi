@@ -45,8 +45,8 @@ jobs:
       - name: Build Debug APK
         run: |
           chmod +x gradlew
-          # 在 Linux 环境下执行，精准打包 AppMaxDebug 变体，并跳过 Google Services 检查
-          ./gradlew assembleAppMaxDebug -x processAppSDebugGoogleServices --parallel --daemon
+          # 在 Linux 环境下执行，精准打包 AppMaxDebug 变体
+          ./gradlew assembleAppMaxDebug --parallel --daemon
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4

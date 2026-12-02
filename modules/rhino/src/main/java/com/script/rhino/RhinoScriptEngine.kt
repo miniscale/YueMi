@@ -36,8 +36,29 @@ object RhinoScriptEngine {
 
     private const val UNKNOWN_SOURCE_NAME = "<Unknown source>"
     private val sourceId = AtomicLong()
-    // ponytail: 256 recent scripts; use size-weighted eviction if large sources cause pressure.
-    private val sourceCache = LruCache<String, String>(256)
+    private const val SOURCE_CACHE_MAX_ENTRIES = 256
+    private const val SOURCE_CACHE_MAX_BYTES = 2 * 1024 * 1024
+    // Guarded by the sourceCache monitor; keys share the cached strings rather than copy them.
+    private val sourceNames = HashMap<String, String>()
+    private val sourceCache = object : LruCache<String, String>(SOURCE_CACHE_MAX_BYTES) {
+        override fun sizeOf(key: String, value: String): Int =
+            sourceSizeBytes(key, value).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
+        override fun entryRemoved(evicted: Boolean, key: String, oldValue: String, newValue: String?) {
+            // AndroidX invokes this after releasing its internal lock, avoiding lock inversion.
+            synchronized(this) {
+                // A delayed removal must not erase a newer registration of the same content.
+                if (sourceNames[oldValue] == key) {
+                    sourceNames.remove(oldValue)
+                }
+            }
+        }
+    }
+
+    // Budget for UTF-16 text plus the strings and both cache/index entries; compact
+    // strings may use less. Long arithmetic avoids overflow for unusually large readers.
+    private fun sourceSizeBytes(name: String, source: String): Long =
+        192L + 2L * (name.length.toLong() + source.length)
 
     fun initialize() = Unit
 
@@ -207,10 +228,28 @@ object RhinoScriptEngine {
         return ret
     }
 
-    private fun registerSource(source: String): String {
+    private fun registerSource(source: String): String = synchronized(sourceCache) {
+        // Registration and index updates are atomic; content hits need no cache snapshot.
+        val existingName = sourceNames[source]
+        if (existingName != null) {
+            if (sourceCache[existingName] != null) { // Refresh LRU order on a content hit.
+                return@synchronized existingName
+            }
+            // A concurrent explicit removal may still be waiting to run entryRemoved.
+            sourceNames.remove(source)
+        }
         val sourceName = "<script-${sourceId.incrementAndGet()}>"
-        sourceCache.put(sourceName, source)
-        return sourceName
+        // A single oversized source must not flush the useful recent library contexts.
+        // eval/compile already retain their own source for the exception fallback.
+        if (sourceSizeBytes(sourceName, source) <= SOURCE_CACHE_MAX_BYTES) {
+            if (sourceNames.size >= SOURCE_CACHE_MAX_ENTRIES) {
+                sourceCache.snapshot().keys.firstOrNull()?.let { sourceCache.remove(it) }
+            }
+            // Index first so byte-budget eviction can remove this mapping in entryRemoved.
+            sourceNames[source] = sourceName
+            sourceCache.put(sourceName, source)
+        }
+        sourceName
     }
 
     internal fun createScriptException(
@@ -293,6 +332,9 @@ object RhinoScriptEngine {
     }
 
     init {
+        // Complete Context/ScriptRuntime initialization on this thread before Java wrappers
+        // can race Context.enter(). Querying does not bind a default Context to the caller.
+        Context.getCurrentContext()
         ContextFactory.initGlobal(object : ContextFactory() {
 
             override fun makeContext(): Context {

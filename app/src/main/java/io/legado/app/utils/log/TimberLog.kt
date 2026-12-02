@@ -34,9 +34,6 @@ object TimberLog {
         if (isDebug) {
             // 调试模式下植入 DebugTree，自动标记调用类名作为标签
             Timber.plant(Timber.DebugTree())
-        } else {
-            // 可以在这里植入自定义的发布版日志树（例如崩溃上报）
-            // Timber.plant(CrashReportingTree())
         }
     }
 
@@ -281,27 +278,4 @@ object TimberLog {
         Timber.wtf(t, message, *args)
     }
 
-    /**
-     * 示例实现：一个可用于生产环境的日志树，将错误日志上报到崩溃分析服务
-     * 可根据实际需求替换为您使用的崩溃上报服务（如Bugly, Firebase Crashlytics等）
-     */
-    class CrashReportingTree : Timber.Tree() {
-        override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
-            if (priority == Log.VERBOSE || priority == Log.DEBUG || priority == Log.INFO) {
-                // 低级别日志在生产环境不记录
-                return
-            }
-
-            // 只上报错误和警告日志
-            if (priority == Log.ERROR || priority == Log.WARN) {
-                // 这里可以替换为实际的崩溃上报实现
-                // 例如：Crashlytics.log(priority, tag, message)
-
-                if (t != null) {
-                    // 上报异常
-                    // 例如：Crashlytics.logException(t)
-                }
-            }
-        }
-    }
 }

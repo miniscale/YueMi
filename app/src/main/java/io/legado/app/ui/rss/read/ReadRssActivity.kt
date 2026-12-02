@@ -1094,13 +1094,14 @@ class ReadRssActivity :
             }
         }
 
-        @SuppressLint("WebViewClientOnReceivedSslError")
         override fun onReceivedSslError(
             view: WebView?,
             handler: SslErrorHandler?,
             error: SslError?,
         ) {
-            handler?.proceed()
+            handler?.cancel()
+            binding.progressBar.gone()
+            toastOnUi(getString(R.string.error_load_msg, "SSL"))
         }
     }
 

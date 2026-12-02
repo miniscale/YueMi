@@ -1,0 +1,20 @@
+{
+  "portrait": {
+    "source": "https://me.qidian.com/Images/UserImages/100x100/240.jpg",
+    "sha256": "e4d22d33de73f74562d2b3b362b1a42f821073f5495df3f26a5b8c08f1504ba2",
+    "format": "JPEG"
+  },
+  "frame": {
+    "source": "https://qidian.qpic.cn/qidian_common/349573/a36f7d7d8a5e15e1cf3c32d05109467a/0",
+    "sha256": "87b42cd1a8c0551d08317fe4acd9265355594657ec5cadf9bdde802cce65b135",
+    "format": "animated WebP",
+    "width": 393,
+    "height": 393,
+    "frames": 29
+  },
+  "frameStill": {
+    "source": "first frame extracted from frame",
+    "sha256": "a058e5fcbe461a7c6f3341cf147dff7a0bf4afe68cb2415ce364bbf68f021abc",
+    "format": "PNG"
+  }
+}

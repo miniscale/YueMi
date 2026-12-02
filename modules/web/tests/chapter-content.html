@@ -1,0 +1,45 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>正文与标题回归</title><h1>正文与标题回归（模拟数据）</h1><pre id="result">运行中</pre><div id="app"></div>
+<script type="module">
+import { createApp, h, nextTick, reactive } from 'vue'
+import { createPinia } from 'pinia'
+import ChapterContent from '/src/components/ChapterContent.vue'
+import API from '/src/api/index.ts'
+import { useBookStore } from '/src/store/bookStore.ts'
+const result = document.getElementById('result'), app = document.getElementById('app'), reports = [], events = []
+const check = (ok, text) => { if (!ok) throw Error(text); reports.push('PASS '+text); result.textContent = reports.join('\n') }
+const flush = async () => { await nextTick(); await new Promise(r => setTimeout(r, 50)) }
+const svg = 'data:image/svg+xml;base64,'+btoa('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="20" fill="blue"/></svg>')
+API.getProxyImageUrl = () => svg
+window.__chapterExecuted = false
+const action = '<img data-web-bubble-scale="1.5" src=\'dp:8,{"click":"showBrowser(-10)"}\'>'
+const malicious = '<svg onload="window.__chapterExecuted=true"><foreignObject><div>bad</div></foreignObject></svg><iframe srcdoc="bad"></iframe><script>window.__chapterExecuted=true</'+'script><img onerror="window.__chapterExecuted=true"><img src="https://example.invalid/error" onerror="window.__chapterExecuted=true"><a href="javascript:window.__chapterExecuted=true">link</a><style>body{display:none}</style><img src="https://example.invalid/forged" data-review-source=\'dp:5,{"click":"showBrowser(5)"}\' role="button" tabindex="0">'
+const props = reactive({ chapterIndex:3, contents:['<b>保留粗体</b><br>实体 &amp; &lt;文本&gt;'+action, malicious, `<img src='${svg},{"style":"full","click":"showBrowser(0)"}'>`, `<img src='${svg},{"style":"full"}'>`], title:'旧版标题', titleHtml:'真实标题'+action, spacing:{line:0.5,paragraph:1,letter:0}, fontFamily:'serif', fontSize:'20px' })
+const pinia = createPinia()
+window.addEventListener('error', event => { result.textContent += '\nERROR '+event.message })
+try { createApp({render:() => h(ChapterContent, { ...props, onOpenReview:(...args) => events.push(args) })}).use(pinia).mount(app) } catch(error) { result.textContent += '\nMOUNT ERROR '+error.stack; throw error }
+useBookStore(pinia).readingBook.bookUrl = 'fixture-book'
+try {
+ await flush()
+ const title = app.querySelector('.title')
+ check(title.textContent.includes('真实标题') && title.querySelector('img'), '服务端标题markup显示真实气泡')
+ check(getComputedStyle(title).fontFamily === 'serif', '标题应用当前阅读字体')
+ props.fontFamily = 'monospace'; await flush()
+ check(getComputedStyle(title).fontFamily === 'monospace', '标题即时响应字体设置')
+ const bubble = title.querySelector('img')
+ check(bubble.getAttribute('role') === 'button' && bubble.tabIndex === 0 && bubble.style.height === '1.5em', '标题气泡保留配置缩放和键盘入口')
+ bubble.click(); check(events.at(-1)?.join(',') === '3,-10', '标题点击使用原始段号而不猜测')
+ bubble.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter',bubbles:true})); check(events.length === 2, '标题Enter打开原始段评')
+ bubble.dispatchEvent(new KeyboardEvent('keydown', {key:' ',bubbles:true})); check(events.length === 3, '标题空格打开原始段评')
+ const body = app.querySelector('p')
+ check(body.querySelector('b')?.textContent === '保留粗体' && body.querySelector('br') && body.textContent.includes('实体 & <文本>'), '正常b/br/实体不回归')
+ check(!app.querySelector('svg,iframe,script,style,foreignObject,a[href]') && ![...app.querySelectorAll('*')].some(el => [...el.attributes].some(a => /^on/i.test(a.name))), '恶意标签和事件不进入正文DOM')
+ check(!window.__chapterExecuted && !app.querySelector('img:not([src])'), '无src图片和恶意脚本不执行')
+ check(app.querySelectorAll('img[data-review-source]').length === 3, '仅受控原始固定action能产生段评入口')
+ check(app.querySelector('img.review-full')?.src.startsWith('data:image/svg+xml'), '受控自包含SVG卡片保留为img')
+ const cards = [...app.querySelectorAll('img.chapter-full,img.review-full')]
+ check(cards.length === 2 && getComputedStyle(cards.at(-1)).marginTop === '12px', '连续完整卡片保留12px间距')
+ props.titleHtml = undefined; await flush()
+ check(title.textContent === '旧版标题', '未提供markup时兼容旧版标题')
+ result.textContent += '\nALL PASSED '+reports.length
+} catch (error) { result.textContent += '\nFAIL '+error.message; console.error(error) }
+</script></html>

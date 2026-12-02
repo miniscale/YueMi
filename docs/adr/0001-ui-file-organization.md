@@ -17,7 +17,7 @@ UI 文件组织遵循"功能聚合优先、纯分层稍让步"的原则：页面
 
 ## 接受取舍
 
-`service/VideoPlayService`、`model/VideoPlay` 依赖 `help/gsyVideo.*`；整包迁入 `ui/video/player/` 后这些非 UI 层将 import `ui.video.player.*`，形成"非 UI 层依赖 UI 包"的倒挂。因项目本就按功能而非分层组织，且包名不变不破坏编译，接受此取舍。
+`service/VideoPlayService`、`model/VideoPlay` 依赖 `help/gsyVideo.*`；整包迁入 `ui/video/player/` 后这些非 UI 层将 import `ui.video.player.*`，形成"非 UI 层依赖 UI 包"的倒挂。因项目本就按功能而非分层组织，接受此取舍。迁移会改变包名，必须同步更新 package 声明、import、Manifest 与其他全限定类名引用，并以编译验证。
 
 ## 验收标准
 

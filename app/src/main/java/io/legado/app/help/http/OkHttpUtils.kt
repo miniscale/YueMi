@@ -23,11 +23,17 @@ import java.io.File
 import java.io.IOException
 import java.nio.charset.Charset
 import java.util.zip.ZipInputStream
-import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 suspend fun OkHttpClient.newCallResponse(
     retry: Int = 0,
+    builder: Request.Builder.() -> Unit
+): Response = newCallResponse(retry, onCallCreated = {}, builder = builder)
+
+/** Reports each actual call before execution, including explicit retries and redirects. */
+suspend fun OkHttpClient.newCallResponse(
+    retry: Int = 0,
+    onCallCreated: (Call) -> Unit,
     builder: Request.Builder.() -> Unit
 ): Response {
     val requestBuilder = Request.Builder()
@@ -36,7 +42,7 @@ suspend fun OkHttpClient.newCallResponse(
     var currentRequest = requestBuilder.build()
     
     for (i in 0..retry) {
-        response = newCall(currentRequest).await()
+        response = newCall(currentRequest).also(onCallCreated).await()
         
         if (response.isSuccessful) {
             return response
@@ -50,7 +56,7 @@ suspend fun OkHttpClient.newCallResponse(
                     .headers(currentRequest.headers)
                     .build()
                 response.close()
-                response = newCall(redirectRequest).await()
+                response = newCall(redirectRequest).also(onCallCreated).await()
                 
                 if (response.isSuccessful) {
                     return response
@@ -92,7 +98,10 @@ suspend fun Call.await(): Response = suspendCancellableCoroutine { block ->
         }
 
         override fun onResponse(call: Call, response: Response) {
-            block.resume(response)
+            // A response rejected during dispatch has no reader to close it.
+            block.resume(response) { _, unclaimedResponse, _ ->
+                unclaimedResponse.close()
+            }
         }
     })
 

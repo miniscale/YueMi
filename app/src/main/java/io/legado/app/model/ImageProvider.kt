@@ -18,6 +18,7 @@ import io.legado.app.help.book.isEpub
 import io.legado.app.help.book.isMobi
 import io.legado.app.help.book.isPdf
 import io.legado.app.help.config.AppConfig
+import io.legado.app.help.config.NativeReviewCardSettings
 import io.legado.app.model.localBook.EpubFile
 import io.legado.app.model.localBook.MobiFile
 import io.legado.app.model.localBook.PdfFile
@@ -87,7 +88,10 @@ object ImageProvider {
             }
             //错误图片不能释放,占位用,防止一直重复获取图片
             if (oldValue != errorBitmap) {
-                oldValue.recycle()
+                // Preview snapshots hold this same monitor until compression has finished.
+                synchronized(oldValue) {
+                    if (!oldValue.isRecycled) oldValue.recycle()
+                }
                 //putDebug("ImageProvider: trigger bitmap recycle. URI: $filePath")
                 //putDebug("ImageProvider : cacheUsage ${size()}bytes / ${maxSize()}bytes")
             }
@@ -122,6 +126,27 @@ object ImageProvider {
      */
     fun get(key: String): Bitmap? {
         return bitmapLruCache[key]
+    }
+
+    /**
+     * Writes an independent preview PNG for a cache-only image, such as a verification code.
+     *
+     * Call on IO and prefer the original file when one exists, to retain animation frames. The
+     * bitmap stays owned by this cache; sharing its recycle monitor prevents eviction while it is
+     * compressed. The caller owns [destination], including partial output on failure or cancellation.
+     * Returns false for a miss, an evicted bitmap or the shared error placeholder.
+     */
+    fun writeSnapshot(key: String, destination: File): Boolean {
+        val bitmap = bitmapLruCache[key] ?: return false
+        return synchronized(bitmap) {
+            if (bitmap.isRecycled || bitmap === errorBitmap) {
+                false
+            } else {
+                FileOutputStream(destination).use { output ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+                }
+            }
+        }
     }
 
     /**
@@ -169,20 +194,21 @@ object ImageProvider {
 
     /** Native-only preview/export uses bounded PNG output and never evaluates a book-source rule. */
     private fun prepareNativeSource(src: String, width: Int, height: Int): NativeReviewCardRenderer.Prepared? {
+        val settings = NativeReviewCardSettings.current()
+        val metrics = appCtx.resources.displayMetrics
         val paint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             textSize = android.util.TypedValue.applyDimension(
-                android.util.TypedValue.COMPLEX_UNIT_SP, AppConfig.nativeReviewCardTextSize.toFloat(),
-                appCtx.resources.displayMetrics,
+                android.util.TypedValue.COMPLEX_UNIT_SP, settings.legacyTextSize.toFloat(), metrics,
             )
         }
-        val template = NativeReviewCardTemplate.parse(
-            io.legado.app.help.config.BubblePackageManager.currentEntry().config.nativeReviewTemplate,
-        ) ?: NativeReviewCardTemplate.Config()
+        val template = settings.template
         return NativeReviewCardRenderer.prepare(
             src, width.coerceIn(1, 8192), height.coerceIn(1, 32768), paint,
             io.legado.app.help.config.ReadBookConfig.textColor,
             io.legado.app.help.config.ReadBookConfig.bgMeanColor,
             template, isNightTheme = AppConfig.isNightTheme,
+            typography = settings.typography, scaledDensity = metrics.scaledDensity,
+            density = metrics.density,
         )
     }
 

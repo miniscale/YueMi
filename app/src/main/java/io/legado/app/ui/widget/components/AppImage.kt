@@ -10,12 +10,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
@@ -32,16 +34,17 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.bumptech.glide.Glide
+import com.bumptech.glide.load.resource.bitmap.DownsampleStrategy
 import com.bumptech.glide.request.RequestOptions
 import com.bumptech.glide.request.target.CustomTarget
 import com.bumptech.glide.request.transition.Transition
 import io.legado.app.R
 import io.legado.app.help.glide.ImageLoader
 import io.legado.app.help.glide.OkHttpModelLoader
+import io.legado.app.ui.widget.components.image.AppImageDrawableSlot
+import io.legado.app.ui.widget.components.image.AppImageTargetCallbacks
+import io.legado.app.ui.widget.components.image.AppImageRequestState
 import io.legado.app.ui.theme.LegadoTheme
-import kotlinx.coroutines.suspendCancellableCoroutine
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.coroutines.resume
 
 /**
  * Compose 侧的非封面图片加载入口（theme-styles.md §7.3）。
@@ -56,7 +59,10 @@ import kotlin.coroutines.resume
  * @param errorRes 加载失败专用兜底图，传 `null` 时失败沿用 [placeholderRes]
  * @param sourceOrigin 书源 / 订阅源的来源标识，影响网络请求头与相对路径解析
  * @param cornerRadius 圆角，传 0 表示不裁剪
- * @param contentScale 内容缩放方式，默认 `Crop`（与旧 View 版的 `centerCrop` 一致）
+ * @param contentScale 内容缩放方式，同时决定 Glide 变换，默认 `Crop`（与旧 View 版的 `centerCrop` 一致）
+ * @param alignment 图片在显示区域中的对齐；非居中 Crop 由 Compose 裁切，保留原资源供其定位。
+ * @param onImageDimensions 真实资源加载成功且固有宽高均有效时回调；尺寸可能已降采样，可用于计算宽高比。
+ * 回调更新不会重新加载图片，占位图与错误图不触发回调。
  */
 @Composable
 fun AppImage(
@@ -68,25 +74,59 @@ fun AppImage(
     sourceOrigin: String? = null,
     cornerRadius: Dp = 0.dp,
     contentScale: ContentScale = ContentScale.Crop,
+    alignment: Alignment = Alignment.Center,
+    onImageDimensions: ((Int, Int) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val currentOnImageDimensions by rememberUpdatedState(onImageDimensions)
     val placeholder = remember(placeholderRes) { placeholderRes?.let { context.drawableOf(it) } }
     val error = remember(errorRes) { errorRes?.let { context.drawableOf(it) } }
     var bounds by remember { mutableStateOf(IntSize.Zero) }
-    // 初值就是占位图：与 View 版的 placeholder 一致，加载期间不会露出背后的壁纸
-    var drawable by remember(model, sourceOrigin) { mutableStateOf(placeholder) }
+    val loadState = remember(model, sourceOrigin, bounds, contentScale, alignment) {
+        mutableStateOf(AppImageRequestState.LOADING)
+    }
+    val loadedPainter = remember { AppDrawablePainter() }
+    val fallbackPainter = remember { AppDrawablePainter() }
+    val fallbackDrawable = if (loadState.value == AppImageRequestState.FAILED) {
+        error ?: placeholder
+    } else {
+        placeholder
+    }
+    DisposableEffect(fallbackPainter, fallbackDrawable) {
+        fallbackPainter.setFallback(fallbackDrawable)
+        onDispose { fallbackPainter.setFallback(null) }
+    }
 
-    LaunchedEffect(model, sourceOrigin, bounds) {
-        // 等控件测量出尺寸后再发请求，保证 override 的是真实显示尺寸
-        if (bounds.width <= 0 || bounds.height <= 0) return@LaunchedEffect
-        if (model.isNullOrBlank()) {
-            drawable = placeholder
-            return@LaunchedEffect
+    DisposableEffect(context, model, sourceOrigin, bounds, contentScale, alignment, loadState, loadedPainter) {
+        // Wait for measurement so Glide downsamples to the actual display bounds.
+        if (bounds.width <= 0 || bounds.height <= 0 || model.isNullOrBlank()) {
+            onDispose { }
+        } else {
+            val requestManager = Glide.with(context)
+            val target = AppImageDrawableTarget(
+                painter = loadedPainter,
+                requestSize = bounds,
+                onStateChanged = { loadState.value = it },
+                onImageDimensions = { width, height -> currentOnImageDimensions?.invoke(width, height) },
+            )
+            var options = appImageRequestOptions(contentScale, bounds, alignment)
+            if (sourceOrigin != null) {
+                options = options.set(OkHttpModelLoader.sourceOriginOption, sourceOrigin)
+            }
+            ImageLoader.load(context, model)
+                .apply(options)
+                .into(target)
+
+            onDispose {
+                // Detach the Painter synchronously, then clear; clear may reenter onLoadCleared.
+                target.close()
+                requestManager.clear(target)
+            }
         }
-        val loaded = loadImageDrawable(context, model, sourceOrigin, bounds)
-        drawable = loaded ?: error ?: placeholder
-        // 动图要显式开播：View 版由 ImageView 代劳，Compose 侧没有这一层
-        startIfAnimatable(loaded)
+    }
+
+    DisposableEffect(fallbackPainter) {
+        onDispose { fallbackPainter.clearDrawable() }
     }
 
     Box(
@@ -96,62 +136,86 @@ fun AppImage(
             )
             .onSizeChanged { bounds = it }
     ) {
-        val shown = drawable
-        if (shown != null) {
-            Image(
-                painter = remember(shown) { AppDrawablePainter(shown) },
-                contentDescription = contentDescription,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = contentScale,
-            )
-        }
+        Image(
+            painter = if (loadState.value == AppImageRequestState.DISPLAYED) loadedPainter else fallbackPainter,
+            contentDescription = contentDescription,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = contentScale,
+            alignment = alignment,
+        )
     }
 }
 
 /**
- * 按真实显示尺寸加载图片为 [Drawable]。
- *
- * 必须走 Drawable 而不是 Bitmap：Glide 的 `asBitmap()` 对 GIF / 动画 WebP 只解出第一帧。
- * 取消时清掉 target，列表滑走后不再继续解码；`onResourceReady` 与 `onLoadFailed` 可能被先后
- * 调用（后台恢复时 Glide 会重新调度资源），用 [AtomicBoolean] 保证只 resume 一次。
+ * The concrete Glide callback owner. Keeping this adapter beside AppImage makes the regression
+ * boundary explicit: onLoadCleared detaches the same painter before returning to Glide.
  */
-private suspend fun loadImageDrawable(
-    context: Context,
-    path: String,
-    sourceOrigin: String?,
+internal class AppImageDrawableTarget(
+    painter: AppDrawablePainter,
     requestSize: IntSize,
-): Drawable? = suspendCancellableCoroutine { cont ->
-    // 先在协程存活时取到 RequestManager：取消回调里 Activity 可能已 destroy，
-    // 那时再 Glide.with(context) 会抛 "You cannot start a load for a destroyed activity"
-    val requestManager = Glide.with(context)
-    val resumed = AtomicBoolean(false)
-    val target = object : CustomTarget<Drawable>() {
-        override fun onResourceReady(resource: Drawable, transition: Transition<in Drawable>?) {
-            if (resumed.compareAndSet(false, true) && cont.isActive) {
-                cont.resume(resource)
-            }
-        }
+    onStateChanged: (AppImageRequestState) -> Unit,
+    onImageDimensions: (Int, Int) -> Unit,
+) : CustomTarget<Drawable>(requestSize.width, requestSize.height) {
+    private var started = true
+    private val callbacks = AppImageTargetCallbacks(painter.resourceSlot, onStateChanged) { resource ->
+        if (started) startIfAnimatable(resource) else stopAnimation(resource)
+        val width = resource.intrinsicWidth
+        val height = resource.intrinsicHeight
+        if (width > 0 && height > 0) onImageDimensions(width, height)
+    }
 
-        override fun onLoadCleared(placeholder: Drawable?) = Unit
+    override fun onStart() {
+        if (started) return
+        started = true
+        callbacks.currentResource()?.let(::startIfAnimatable)
+    }
 
-        override fun onLoadFailed(errorDrawable: Drawable?) {
-            if (resumed.compareAndSet(false, true) && cont.isActive) {
-                cont.resume(null)
-            }
+    override fun onStop() {
+        if (!started) return
+        started = false
+        callbacks.currentResource()?.let(::stopAnimation)
+    }
+
+    private fun stopAnimation(resource: Drawable) {
+        (resource as? Animatable)?.let { runCatching { it.stop() } }
+        resource.setVisible(false, false)
+    }
+
+    override fun onResourceReady(resource: Drawable, transition: Transition<in Drawable>?) {
+        callbacks.onResourceReady(resource)
+    }
+
+    override fun onLoadCleared(placeholder: Drawable?) {
+        callbacks.onLoadCleared()
+    }
+
+    override fun onLoadFailed(errorDrawable: Drawable?) {
+        callbacks.onLoadFailed()
+    }
+
+    /** Detach before RequestManager.clear(), which may synchronously re-enter onLoadCleared. */
+    fun close() = callbacks.close()
+}
+
+/** 保留测量尺寸降采样，并让 Glide 与 Compose 使用一致的缩放语义，避免 Fit 图片被提前裁切。 */
+internal fun appImageRequestOptions(
+    contentScale: ContentScale,
+    requestSize: IntSize,
+    alignment: Alignment = Alignment.Center,
+): RequestOptions {
+    val options = RequestOptions().override(requestSize.width, requestSize.height)
+    return when (contentScale) {
+        ContentScale.Crop -> if (alignment == Alignment.Center) {
+            options.centerCrop()
+        } else {
+            // Glide 居中预裁切后无法恢复顶部；只降采样，交由 Compose 按 alignment 裁切。
+            options.dontTransform().downsample(DownsampleStrategy.CENTER_OUTSIDE)
         }
+        ContentScale.Fit -> options.fitCenter()
+        ContentScale.Inside -> options.centerInside()
+        // 其余缩放由 Compose 绘制完整资源，显式清除可能继承的请求变换。
+        else -> options.dontTransform()
     }
-    cont.invokeOnCancellation {
-        runCatching { requestManager.clear(target) }
-    }
-    var options = RequestOptions()
-    if (sourceOrigin != null) {
-        options = options.set(OkHttpModelLoader.sourceOriginOption, sourceOrigin)
-    }
-    ImageLoader.load(context, path)
-        .apply(options)
-        .centerCrop()
-        .override(requestSize.width, requestSize.height)
-        .into(target)
 }
 
 private fun Context.drawableOf(@DrawableRes resId: Int): Drawable? =
@@ -164,23 +228,49 @@ private fun Context.drawableOf(@DrawableRes resId: Int): Drawable? =
  * 这里注册 [Drawable.Callback] 接收动图每帧的 `invalidateDrawable` 回调驱动重绘，
  * 静态图则只在换图时重绘。
  */
-internal class AppDrawablePainter(private val drawable: Drawable) : Painter() {
+internal class AppDrawablePainter(drawable: Drawable? = null) : Painter() {
 
-    /** 动画帧计数：动图每帧回调递增，读取它即可建立绘制依赖 */
+    /** Animation invalidation is observed by draw only; it must not participate in intrinsic sizing. */
     private var frameTick by mutableIntStateOf(0)
+    private var resourceVersion by mutableIntStateOf(0)
 
-    private val callback = object : Drawable.Callback {
-        override fun invalidateDrawable(who: Drawable) {
-            frameTick++
-        }
-
-        override fun scheduleDrawable(who: Drawable, what: Runnable, when_: Long) = Unit
-
-        override fun unscheduleDrawable(who: Drawable, what: Runnable) = Unit
-    }
+    val resourceSlot = AppImageDrawableSlot<Drawable>(
+        attach = { value, invalidate ->
+            val callback = object : Drawable.Callback {
+                override fun invalidateDrawable(who: Drawable) {
+                    if (who === value) invalidate()
+                }
+                override fun scheduleDrawable(who: Drawable, what: Runnable, when_: Long) = Unit
+                override fun unscheduleDrawable(who: Drawable, what: Runnable) = Unit
+            }
+            value.callback = callback
+            val detach: () -> Unit = {
+                value.setVisible(false, false)
+                (value as? Animatable)?.let { runCatching { it.stop() } }
+                if (value.callback === callback) value.callback = null
+            }
+            detach
+        },
+        detachUnattached = ::releaseUnattachedDrawable,
+        onFrameInvalidated = { frameTick++ },
+        onResourceChanged = { resourceVersion++ },
+    )
 
     init {
-        drawable.callback = callback
+        resourceSlot.show(drawable)
+    }
+
+    fun setFallback(drawable: Drawable?) = resourceSlot.setFallback(drawable)
+
+    fun clearDrawable() {
+        resourceSlot.clearResource()
+        resourceSlot.setFallback(null)
+    }
+
+    private fun releaseUnattachedDrawable(value: Drawable) {
+        value.setVisible(false, false)
+        (value as? Animatable)?.let { runCatching { it.stop() } }
+        value.callback = null
     }
 
     /**
@@ -194,9 +284,10 @@ internal class AppDrawablePainter(private val drawable: Drawable) : Painter() {
     override val intrinsicSize: Size
         @Suppress("UNUSED_EXPRESSION")
         get() {
-            frameTick
-            val width = drawable.intrinsicWidth
-            val height = drawable.intrinsicHeight
+            resourceVersion
+            val current = resourceSlot.drawable ?: return Size.Unspecified
+            val width = current.intrinsicWidth
+            val height = current.intrinsicHeight
             return if (width > 0 && height > 0) {
                 Size(width.toFloat(), height.toFloat())
             } else {
@@ -207,9 +298,12 @@ internal class AppDrawablePainter(private val drawable: Drawable) : Painter() {
     override fun DrawScope.onDraw() {
         @Suppress("UNUSED_EXPRESSION")
         frameTick
+        @Suppress("UNUSED_EXPRESSION")
+        resourceVersion
         if (size.width <= 0f || size.height <= 0f) return
-        drawable.setBounds(0, 0, size.width.toInt(), size.height.toInt())
-        drawIntoCanvas { canvas -> drawable.draw(canvas.nativeCanvas) }
+        val current = resourceSlot.drawable ?: return
+        current.setBounds(0, 0, size.width.toInt(), size.height.toInt())
+        drawIntoCanvas { canvas -> current.draw(canvas.nativeCanvas) }
     }
 }
 

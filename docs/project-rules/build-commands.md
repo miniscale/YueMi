@@ -6,26 +6,26 @@
 
 ## 1. Gradle 构建命令
 
-Gradle wrapper（Windows 下为 `gradlew.bat`），JDK 17 要求。
+Gradle wrapper（Windows 下为 `gradlew.bat`）。应用编译使用 JDK 17 toolchain；Gradle Daemon 使用 `gradle/gradle-daemon-jvm.properties` 指定的 JVM（当前为 25）。该文件的 Daemon JVM criteria 优先于 `JAVA_HOME` 与 `org.gradle.java.home`；设置 `JAVA_HOME=JDK17` 不代表 Daemon 也运行于 17，勿混同编译目标与构建进程版本。
 
-| 命令                                            | 说明                                                                                                                                                            |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `./gradlew assembleDebug`                       | Debug 构建（默认 flavor：appMax）                                                                                                                               |
-| `./gradlew assembleRelease`                     | Release 构建（ProGuard + resource shrinking）                                                                                                                   |
-| `./gradlew assembleAppMaxDebug`                 | appMax（`io.legado.app.yuedu`，共存包）                                                                                                                         |
-| `./gradlew assembleAppLegacyRelease`            | appLegacy（`io.legado.app`，与原版一致）                                                                                                                        |
-| `./gradlew assembleAppSDebug`                   | appS（`io.legado.app.yuedu.a`）                                                                                                                                 |
-| `./gradlew installDebug` / `installAppMaxDebug` | 安装到设备                                                                                                                                                      |
-| `./gradlew test`                                | 单元测试                                                                                                                                                        |
-| `./gradlew connectedAndroidTest`                | 仪器测试（Instrumented tests）                                                                                                                                  |
-| `./gradlew clean`                               | 清理各模块 `build/` 产物（含 `build/intermediates/lint-cache`，会打断 lint/编译增量缓存；仅在构建产物污染、切 flavor 后异常、或 CI 收尾时用，日常迭代别轻易跑） |
-| `./gradlew stop`                                | 停止 Gradle daemon                                                                                                                                              |
-| `./gradlew.bat :app:compileAppMaxDebugKotlin`   | 语法检查式编译（"Grammar Test"）                                                                                                                                |
-| `./gradlew lint`                                | Android Lint（CI 实际入口为 `:app:lintAppMaxDebug` 单变体）。**迭代期用 IDE 内联 lint，CLI 全量作收尾/CI 门禁**；范围自适应见下节                               |
-| `./gradlew spotlessCheck`                       | Kotlin 格式检查：只检查自 origin/main 以来的改动（CI 为可选警示，continue-on-error 不阻塞）                                                                     |
-| `./gradlew spotlessApply`                       | 自动修正全部 Kotlin 格式问题；提交前可手动执行                                                                                                                  |
-| `./gradlew app:downloadCronet`                  | **首次构建前必须执行**，下载 Cronet 原生库                                                                                                                      |
-| `./gradlew assembleDebug --warning-mode all`    | 查看 DSL 语法警告（Windows/Mac/Linux 同命令）                                                                                                                   |
+| 命令                                          | 说明                                                                                                                                                            |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `./gradlew assembleDebug`                     | 聚合 Debug 构建（包含各 flavor）；日常只构建 appMax 用 `assembleAppMaxDebug`                                                                                    |
+| `./gradlew assembleRelease`                   | Release 构建（ProGuard + resource shrinking）                                                                                                                   |
+| `./gradlew assembleAppMaxDebug`               | appMax（`io.legado.app.yuedu`，共存包）                                                                                                                         |
+| `./gradlew assembleAppLegacyRelease`          | appLegacy（`io.legado.app`，与原版一致）                                                                                                                        |
+| `./gradlew assembleAppSDebug`                 | appS（`io.legado.app.yuedu.a`）                                                                                                                                 |
+| `./gradlew installAppMaxDebug`                | 安装到设备                                                                                                                                                      |
+| `./gradlew test`                              | 单元测试                                                                                                                                                        |
+| `./gradlew connectedAndroidTest`              | 仪器测试（Instrumented tests）                                                                                                                                  |
+| `./gradlew clean`                             | 清理各模块 `build/` 产物（含 `build/intermediates/lint-cache`，会打断 lint/编译增量缓存；仅在构建产物污染、切 flavor 后异常、或 CI 收尾时用，日常迭代别轻易跑） |
+| `./gradlew --stop`                            | 停止 Gradle daemon                                                                                                                                              |
+| `./gradlew.bat :app:compileAppMaxDebugKotlin` | 语法检查式编译（"Grammar Test"）                                                                                                                                |
+| `./gradlew lint`                              | Android Lint（CI 实际入口为 `:app:lintAppMaxDebug` 单变体）。**迭代期用 IDE 内联 lint，CLI 全量作收尾/CI 门禁**；范围自适应见下节                               |
+| `./gradlew spotlessCheck`                     | Kotlin 格式检查：只检查自 origin/main 以来的改动（CI 为可选警示，continue-on-error 不阻塞）                                                                     |
+| `./gradlew spotlessApply`                     | 自动修正 ratchet 范围内的 Kotlin 格式问题；提交前可手动执行                                                                                                     |
+| `./gradlew app:downloadCronet`                | **首次构建前必须执行**，下载 Cronet 原生库                                                                                                                      |
+| `./gradlew assembleDebug --warning-mode all`  | 查看 DSL 语法警告（Windows/Mac/Linux 同命令）                                                                                                                   |
 
 ### Android Lint 门禁与提速
 
@@ -52,10 +52,14 @@ Gradle wrapper（Windows 下为 `gradlew.bat`），JDK 17 要求。
 cd modules/web
 pnpm install        # requires Node >= 20, pnpm >= 9
 pnpm dev            # local dev server with HMR
-pnpm build          # production build + syncs to assets/web/vue/
+pnpm build          # production build; assets sync only runs in GitHub Actions
 pnpm lint:fix       # eslint auto-fix
 pnpm format         # prettier
 ```
+
+本地 `pnpm build` 只更新 `modules/web/dist/`；`scripts/sync.js` 在没有 `GITHUB_ENV` 时跳过复制。需要将本地产物打入 APK 时，先备份 `app/src/main/assets/web/vue/`，再同步本次 dist 并校验入口与散列资源；工作区已有未提交资源时采用加法覆盖，不为触发同步而伪造 CI 环境。
+
+正文的受控 HTML 清理由 Web 依赖 DOMPurify 负责，版本由 `modules/web/package.json` 与 `pnpm-lock.yaml` 共同管理，白名单及验证入口见 `docs/architecture/native-paragraph-review.md`；不要绕过清理直接向 `v-html` 写入书源内容。
 
 ## Build Variants（3 个 flavor）
 
@@ -68,12 +72,13 @@ product flavors 维度为 "app"：
 | `appS`      | `io.legado.app.yuedu.a` | 另一个共存包             |
 
 - SDK 级别：minSdk 23 / targetSdk 37 / compileSdk 37 / JVM 17 toolchain。
-- `coreLibraryDesugaring` 开启 —— JVM 17 语法（records、text blocks、List.of）可兼容到 API 23。
+- `coreLibraryDesugaring` 已开启。JDK/toolchain 版本、语言特性转换与 Java API 回填是不同维度；不能据此认为全部 Java 17 API 都能运行于 API 23。新增 API 调用先对照 [API 兼容规范](./api-compat-rules.md) 与实际 desugaring 支持范围。
 - debug/release 两种构建类型均追加 `applicationIdSuffix`（`.debug` / `.release`），所以安装包如 `io.legado.app.yuedu.debug`，不是裸 flavor id。
 - Release：`minifyEnabled` + `shrinkResources` + ProGuard（`app/proguard-rules.pro`、`app/cronet-proguard-rules.pro`）；Debug：不混淆。
 
 ## 版本与 SDK
 
-- 所有依赖版本统一在 `gradle/libs.versions.toml`，在 `build.gradle.kts` / `build.gradle` 中按 `libs.xxx` 引用，禁止硬编码版本号。
+- 所有依赖版本统一在 `gradle/libs.versions.toml`，在 Groovy `build.gradle` 中按 `libs.xxx` 引用，禁止硬编码版本号。
 - 主版本速览：Kotlin 2.3.10、Hilt 2.59、OkHttp 5.3.2、Room 2.8.4、Coroutines 1.10.2、Compose BOM 2026.08.00、JS 引擎 HtmlUnit core-js 5.3.0-legado.4-android21.1（`third_party/maven` 离线产物，换版本时须同步 `modules/rhino/consumer-rules.pro` 的 keep 包名）。
+- 全局原图查看使用 `com.davemorrissey.labs:subsampling-scale-image-view-androidx:3.10.0`（版本目录 `subsamplingScaleImageView`），提供原生分块解码与缩放手势；该 AAR 的 minSdk 为 14，无 native `.so`，兼容本项目 minSdk 23。原图下载继续由 Glide 管理。
 - 新增依赖时同步更新本目录与相关规则文档（见 project-rules README 索引）。

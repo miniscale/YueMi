@@ -43,8 +43,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +55,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.legado.app.R
 import io.legado.app.constant.PreferKey
 import io.legado.app.model.debug.DebugCategory
@@ -83,6 +87,39 @@ import io.legado.app.ui.widget.components.AppPageTopBar
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.legado.app.utils.putPrefBoolean
 import io.legado.app.utils.share
+import io.legado.app.utils.toastOnUi
+import io.legado.app.constant.AppLog
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+
+/** 大日志通过缓存文件分享，避免 Intent 文本超出 Binder 载荷限制。 */
+internal suspend fun createDebugLogExport(cacheDir: File, exportText: () -> String): File =
+    withContext(Dispatchers.IO) {
+        val directory = File(cacheDir, "debug-logs")
+        if (!directory.isDirectory && !directory.mkdirs()) {
+            throw IOException("无法创建调试日志导出目录")
+        }
+        // 不立即删除本次文件，分享目标可能延后读取；下次导出时回收一天前的缓存。
+        val expiration = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+        directory.listFiles()?.forEach { oldFile ->
+            if (oldFile.name.startsWith("debug-log-") && oldFile.lastModified() < expiration) {
+                oldFile.delete()
+            }
+        }
+        val file = File.createTempFile("debug-log-", ".txt", directory)
+        try {
+            file.writeText(exportText(), Charsets.UTF_8)
+            file
+        } catch (e: Exception) {
+            file.delete()
+            throw e
+        }
+    }
 
 /**
  * 调试日志主界面
@@ -110,24 +147,27 @@ fun DebugLogScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val exportScope = rememberCoroutineScope()
+    val exportFailureMessage = stringResource(R.string.debug_log_export_failed)
+    var isExporting by remember { mutableStateOf(false) }
     // 收集 ViewModel 中的状态
-    val uiState by viewModel.uiState.collectAsState()
-    val selectedCategory by viewModel.selectedCategory.collectAsState()
-    val selectedSubCategory by viewModel.selectedSubCategory.collectAsState()
-    val selectedFlowStage by viewModel.selectedFlowStage.collectAsState()
-    val isPaused by viewModel.isPaused.collectAsState()
-    val filteredLogs by viewModel.filteredLogs.collectAsState()
-    val filteredFlowLogs by viewModel.filteredFlowLogs.collectAsState()
-    val searchQuery by viewModel.searchQuery.collectAsState()
-    val categoryCounts by viewModel.categoryCounts.collectAsState()
-    val bookSources by viewModel.bookSources.collectAsState()
-    val selectedBookSource by viewModel.selectedBookSource.collectAsState()
-    val selectedBookSourceUrl by viewModel.selectedBookSourceUrl.collectAsState()
-    val rssSources by viewModel.rssSources.collectAsState()
-    val selectedRssSource by viewModel.selectedRssSource.collectAsState()
-    val selectedRssSourceUrl by viewModel.selectedRssSourceUrl.collectAsState()
-    val rssExecutionRecords by viewModel.rssExecutionRecords.collectAsState()
-    val rssRuleRecords by viewModel.rssRuleRecords.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
+    val selectedSubCategory by viewModel.selectedSubCategory.collectAsStateWithLifecycle()
+    val selectedFlowStage by viewModel.selectedFlowStage.collectAsStateWithLifecycle()
+    val isPaused by viewModel.isPaused.collectAsStateWithLifecycle()
+    val filteredLogs by viewModel.filteredLogs.collectAsStateWithLifecycle()
+    val filteredFlowLogs by viewModel.filteredFlowLogs.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val categoryCounts by viewModel.categoryCounts.collectAsStateWithLifecycle()
+    val bookSources by viewModel.bookSources.collectAsStateWithLifecycle()
+    val selectedBookSource by viewModel.selectedBookSource.collectAsStateWithLifecycle()
+    val selectedBookSourceUrl by viewModel.selectedBookSourceUrl.collectAsStateWithLifecycle()
+    val rssSources by viewModel.rssSources.collectAsStateWithLifecycle()
+    val selectedRssSource by viewModel.selectedRssSource.collectAsStateWithLifecycle()
+    val selectedRssSourceUrl by viewModel.selectedRssSourceUrl.collectAsStateWithLifecycle()
+    val rssExecutionRecords by viewModel.rssExecutionRecords.collectAsStateWithLifecycle()
+    val rssRuleRecords by viewModel.rssRuleRecords.collectAsStateWithLifecycle()
     val cardColor = pageCardElevatedContainerColor()
     val secondaryTextColor = pageSecondaryTextColor()
     val mutedIconTint = pageMutedIconTint()
@@ -142,12 +182,22 @@ fun DebugLogScreen(
     var showExecutionStatus by remember { mutableStateOf(false) }
     var showCategoryVisibilityDialog by remember { mutableStateOf(false) }
 
-    // 进入界面时刷新日志，确保显示最新数据
-    LaunchedEffect(Unit) {
-        viewModel.refreshLogs()
-        viewModel.refreshFlowLogs()
-        viewModel.refreshRssExecutionRecords()
-        viewModel.refreshRssRuleRecords()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val lifecycle = lifecycleOwner.lifecycle
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> viewModel.setUiActive(true)
+                Lifecycle.Event.ON_STOP -> viewModel.setUiActive(false)
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        viewModel.setUiActive(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+        onDispose {
+            lifecycle.removeObserver(observer)
+            viewModel.setUiActive(false)
+        }
     }
 
     Scaffold(
@@ -165,6 +215,7 @@ fun DebugLogScreen(
                             viewModel.refreshLogs()
                             viewModel.refreshFlowLogs()
                             viewModel.refreshRssExecutionRecords()
+                            viewModel.refreshRssRuleRecords()
                         }) {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
@@ -212,10 +263,27 @@ fun DebugLogScreen(
                             ) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.export_log)) },
+                                    enabled = !isExporting,
                                     onClick = {
                                         showOverflowMenu = false
-                                        val exportedText = viewModel.exportFilteredLogs()
-                                        context.share(exportedText, "导出调试日志")
+                                        isExporting = true
+                                        exportScope.launch {
+                                            try {
+                                                val file = createDebugLogExport(context.cacheDir) {
+                                                    viewModel.exportFilteredLogs()
+                                                }
+                                                context.share(file, "text/plain")
+                                            } catch (e: CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                AppLog.put("AppTag.DebugLogScreen: 导出调试日志失败", e)
+                                                context.toastOnUi(
+                                                    exportFailureMessage.format(e.localizedMessage.orEmpty())
+                                                )
+                                            } finally {
+                                                isExporting = false
+                                            }
+                                        }
                                     },
                                     leadingIcon = {
                                         Icon(Icons.Default.Save, contentDescription = null)
@@ -386,7 +454,10 @@ fun DebugLogScreen(
                 if (selectedSubCategory == SourceSubCategory.FLOW) {
                     FlowStageFilter(
                         selectedStage = selectedFlowStage,
-                        onStageSelected = viewModel::selectFlowStage,
+                        onStageSelected = { stage ->
+                            showExecutionStatus = false
+                            viewModel.selectFlowStage(stage)
+                        },
                         showExecutionStatus = if (selectedCategory == DebugCategory.RSS) showExecutionStatus else false,
                         onToggleExecutionStatus = if (selectedCategory == DebugCategory.RSS) {
                             { showExecutionStatus = !showExecutionStatus }

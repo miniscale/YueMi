@@ -306,7 +306,9 @@ class ReadWebSearchPanel @JvmOverloads constructor(
                     handler: SslErrorHandler?,
                     error: SslError?
                 ) {
-                    handler?.proceed()
+                    handler?.cancel()
+                    progressBar.gone()
+                    context.toastOnUi(context.getString(R.string.error_load_msg, "SSL"))
                 }
 
                 private fun shouldOverrideUrlLoading(uri: Uri?): Boolean {

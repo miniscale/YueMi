@@ -8,15 +8,15 @@
 - Room，`AppDatabase` 位于 `data/AppDatabase.kt`，全局单例 `appDb`（`data/appDb` 扩展属性）。
 - KSP 编译（不是 kapt）。schema 导出到 `app/schemas/`，**每次改表结构必须导出新 schema 并在 `DatabaseMigrations.kt` 登记迁移**。
 - DAO 在 `data/dao/`，Entity 在 `data/entities/`。表清单见 `data/README.md`。
-- 数据库版本号当前 **v100**，升级必须写 migration，禁止 fallbackToDestructiveMigration。
+- 数据库版本号当前 **v103**（以 `data/AppDatabase.kt` 的 `@Database(version = …)` 为准），升级必须提供迁移；禁止新增无范围限制的破坏性迁移兜底。当前构建器仅为历史版本 1～9 显式保留 `fallbackToDestructiveMigrationFrom`，不应扩展为当前版本的通用升级策略。
 
 ## 2. 现状（如实记录，别当范本照抄）
 
-| 风格 | 占比 | 典型代码 | 评价 |
-|---|---|---|---|
-| ViewModel 直连 DAO | 绝大多数 | `BookshelfManageViewModel`、`ReadBookViewModel`、`AudioPlayViewModel` 里全是 `appDb.bookDao.xxx` | 历史遗留。逻辑能用，但 DB 操作和 UI 状态逻辑混在 ViewModel 里，无法单测 |
-| Entity 自带 `save()`/`delete()`（Active Record） | 少量 | `data/entities/Book.kt` 的 `fun save()`、`fun delete()` 内部直接碰 `appDb` | **禁止新增**。Entity 必须是纯数据类 |
-| 标准 Repository（构造注入 DAO + Gateway 接口 + Entity/Model 映射） | 仅首页模块 | `data/repository/HomepageModulesRepository`（实现 `domain/gateway/HomepageModulesGateway`） | **新代码的唯一范本** |
+| 风格                                                               | 占比       | 典型代码                                                                                         | 评价                                                                    |
+| ------------------------------------------------------------------ | ---------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| ViewModel 直连 DAO                                                 | 绝大多数   | `BookshelfManageViewModel`、`ReadBookViewModel`、`AudioPlayViewModel` 里全是 `appDb.bookDao.xxx` | 历史遗留。逻辑能用，但 DB 操作和 UI 状态逻辑混在 ViewModel 里，无法单测 |
+| Entity 自带 `save()`/`delete()`（Active Record）                   | 少量       | `data/entities/Book.kt` 的 `fun save()`、`fun delete()` 内部直接碰 `appDb`                       | **禁止新增**。Entity 必须是纯数据类                                     |
+| 标准 Repository（构造注入 DAO + Gateway 接口 + Entity/Model 映射） | 仅首页模块 | `data/repository/HomepageModulesRepository`（实现 `domain/gateway/HomepageModulesGateway`）      | **新代码的唯一范本**                                                    |
 
 其他存量 Repository（`BookRepository`、`CoverGalleryRepository`、`DirectLinkUploadRepository`）是"半吊子"：直接 `appDb.xxxDao` 字段初始化、无接口、无构造注入，只是把散落的 DAO 调用收拢了一下。可以存在，但不作为新代码模板。
 

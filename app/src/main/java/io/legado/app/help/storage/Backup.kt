@@ -13,6 +13,7 @@ import io.legado.app.help.AppWebDav
 import io.legado.app.help.DirectLinkUpload
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.LocalConfig
+import io.legado.app.help.config.NativeReviewCardSettings
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.config.ThemeConfig
 import io.legado.app.help.coroutine.Coroutine
@@ -716,7 +717,13 @@ object Backup {
                         }
                     }
                 }
-                edit.commit()
+                // 独立 SSOT 随完整个人配置备份；主题分享和私有草稿不走此载荷。
+                val cardSettings = NativeReviewCardSettings.retryLoad()
+                check(NativeReviewCardSettings.loadError() == null) {
+                    "卡片设置读取失败，未生成不完整的个人配置备份"
+                }
+                edit.putString(NativeReviewCardSettings.BACKUP_KEY, cardSettings.toJson())
+                check(edit.commit()) { "应用配置备份写入失败" }
             }
         }
 

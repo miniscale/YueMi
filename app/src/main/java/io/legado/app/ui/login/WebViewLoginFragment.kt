@@ -175,13 +175,15 @@ class WebViewLoginFragment : BaseFragment(R.layout.fragment_web_view_login) {
                 }
             }
 
-            @SuppressLint("WebViewClientOnReceivedSslError")
             override fun onReceivedSslError(
                 view: WebView?,
                 handler: SslErrorHandler?,
                 error: SslError?
             ) {
-                handler?.proceed()
+                handler?.cancel()
+                checking = false
+                binding.progressBar.gone()
+                binding.titleBar.snackbar(getString(R.string.error_load_msg, "SSL"))
             }
         }
         webView.webChromeClient = object : WebChromeClient() {

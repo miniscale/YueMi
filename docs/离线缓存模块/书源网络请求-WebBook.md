@@ -1,5 +1,8 @@
 # 书源网络请求（WebBook）详解
 
+> 适用范围：声明式书源请求链路的学习笔记；代码片段为摘录，不是可直接替换源码的完整实现。当前源码入口为 [`WebBook.kt`](../../app/src/main/java/io/legado/app/model/webBook/WebBook.kt)。
+> 当前还有单文件 JS 书源分支：`WebBook` 判断 `isJsSource()` 后委托 [`JsSourceBook`](../../app/src/main/java/io/legado/app/model/jsSource/JsSourceBook.kt)，不走下文的 `AnalyzeUrl → BookList/BookInfo/BookChapterList/BookContent` 规则解析链。登录检测与重定向说明主要针对声明式分支，不能据此推断所有书源行为。文件缓存一致性另见[缓存一致性与淘汰](../architecture/cache-management.md)。
+
 主要内容 ：
 
 - 六大核心方法： searchBook 、 exploreBook 、 getBookInfo 、 getChapterList 、 getContent 、 preciseSearch
@@ -13,6 +16,7 @@
 ## 概述
 
 `WebBook` 是一个 **object（单例）**，是**书源网络请求的核心入口**。它封装了所有与书源相关的网络操作，提供：
+
 - 搜索书籍
 - 发现书籍
 - 获取书籍详情
@@ -277,6 +281,7 @@ suspend fun exploreBookAwait(
 ```
 
 **发现 vs 搜索**：
+
 - **搜索**：用户输入关键词，从书源的搜索页获取结果
 - **发现**：书源预设的分类 URL，直接获取书籍列表
 
@@ -339,6 +344,7 @@ suspend fun getBookInfoAwait(
 ```
 
 **解析内容**：
+
 - 书名、作者
 - 封面图片
 - 简介
@@ -609,6 +615,7 @@ fun searchBook(...): Coroutine<ArrayList<SearchBook>> {
 ```
 
 **使用场景**：
+
 - 需要在回调中处理结果
 - 兼容旧的代码风格
 
@@ -621,6 +628,7 @@ suspend fun searchBookAwait(...): ArrayList<SearchBook> {
 ```
 
 **使用场景**：
+
 - 现代协程代码
 - 简洁的同步风格调用
 
@@ -680,7 +688,7 @@ val res = kotlin.runCatching {
          ▼
 ┌─────────────────┐
 │ evalJS(js, err) │──登录成功──▶ 抛出原异常
-│                 │                     
+│                 │
 │ 登录失败        │
 └─────────────────┘
 ```
@@ -821,6 +829,7 @@ AnalyzeUrl(
 ```
 
 **好处**：
+
 - 请求可以在正确的协程中执行
 - 支持协程取消传播
 - 异常处理一致

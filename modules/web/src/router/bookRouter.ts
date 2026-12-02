@@ -2,6 +2,11 @@ import { createWebHashHistory, createRouter } from 'vue-router'
 
 export const bookRoutes = [
   {
+    path: '/reviewCards',
+    name: 'reviewCards',
+    component: () => import('../views/ReviewCardSettings.vue'),
+  },
+  {
     path: '/',
     name: 'shelf',
     component: () => import('../views/BookShelf.vue'),

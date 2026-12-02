@@ -8,60 +8,64 @@ import org.chromium.net.UploadDataSink
 import java.io.IOException
 import java.nio.ByteBuffer
 
+/** Buffers small request bodies, rebuilding the buffer only for an allowed replay. */
 @Keep
 class BodyUploadProvider(private val body: RequestBody) : UploadDataProvider(), AutoCloseable {
-
     private val buffer = Buffer()
-
-    @Volatile
-    private var filled: Boolean = false
-
-    init {
-        fillBuffer()
-    }
+    private var filled = false
+    private var closed = false
+    private var failure: Exception? = null
 
     private fun fillBuffer() {
+        failure?.let { throw it }
+        if (filled) return
+        filled = true
         try {
-            buffer.clear()
-            filled = true
             body.writeTo(buffer)
-            buffer.flush()
-        } catch (e: IOException) {
-            e.printStackTrace()
+        } catch (e: Exception) {
+            buffer.clear()
+            failure = e
+            throw e
         }
     }
 
-    @Throws(IOException::class)
-    override fun getLength(): Long {
-        return body.contentLength()
-    }
+    override fun getLength(): Long = body.contentLength()
 
-    @Throws(IOException::class)
     override fun read(uploadDataSink: UploadDataSink, byteBuffer: ByteBuffer) {
-        if (!filled) {
+        val finalChunk = try {
+            check(!closed) { "Upload provider is closed" }
+            require(byteBuffer.hasRemaining()) { "Cronet passed a buffer with no bytes remaining" }
             fillBuffer()
+            val read = buffer.read(byteBuffer)
+            val unknownLength = getLength() == -1L
+            if (read == -1 && !unknownLength) throw IOException("Unexpected end of upload body")
+            unknownLength && read == -1
+        } catch (e: Exception) {
+            uploadDataSink.onReadError(e)
+            return
         }
-        check(byteBuffer.hasRemaining()) { "Cronet passed a buffer with no bytes remaining" }
-        var read: Int
-        var bytesRead = 0
-        while (bytesRead == 0) {
-            read = buffer.read(byteBuffer)
-            bytesRead += read
-        }
-        uploadDataSink.onReadSucceeded(false)
+        // Keep callbacks outside the try: a throwing callback must not receive a second completion.
+        uploadDataSink.onReadSucceeded(finalChunk)
     }
 
-    @Throws(IOException::class)
     override fun rewind(uploadDataSink: UploadDataSink) {
-        check(body.isOneShot()) { "Okhttp RequestBody is oneShot" }
-        filled = false
-        fillBuffer()
+        try {
+            check(!closed) { "Upload provider is closed" }
+            check(!body.isOneShot()) { "OkHttp RequestBody is oneShot" }
+            buffer.clear()
+            filled = false
+            failure = null
+            fillBuffer()
+        } catch (e: Exception) {
+            uploadDataSink.onRewindError(e)
+            return
+        }
         uploadDataSink.onRewindSucceeded()
     }
 
-    @Throws(IOException::class)
     override fun close() {
-        buffer.close()
+        closed = true
+        buffer.clear()
         super.close()
     }
 }

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="debug_log_export_failed">Failed to export debug log: %1$s</string>
+    <string name="debug_log_response">Response</string>
+    <string name="debug_log_copy_response">Copy response</string>
+    <string name="debug_log_copying_response">Copying response…</string>
+    <string name="debug_log_response_hint">Copy the captured text on demand. Response bodies are not shown here.</string>
+    <string name="debug_log_response_unavailable">Response unavailable: not captured, evicted, or binary. Send the request again with debug logging enabled.</string>
+    <string name="debug_log_response_unread">The response has not been read yet. Try again after the request finishes.</string>
+    <string name="debug_log_response_empty">The response body is empty.</string>
+    <string name="debug_log_response_copied">Response copied.</string>
+    <string name="debug_log_response_partial_copied">Copied only the captured fragment; the response has not been fully read.</string>
+    <string name="debug_log_response_truncated_copied">Copied only the captured first 64 KiB; the response was truncated.</string>
+    <string name="debug_log_response_partial_truncated_copied">Copied only the captured first 64 KiB; the response was truncated and has not been fully read.</string>
+    <string name="debug_log_response_copy_failed">Failed to copy the response. Please try again.</string>
+</resources>

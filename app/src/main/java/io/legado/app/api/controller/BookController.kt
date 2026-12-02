@@ -39,9 +39,6 @@ import java.util.concurrent.TimeUnit
 
 object BookController {
 
-    private lateinit var book: Book
-    private var bookSource: BookSource? = null
-    private var bookUrl: String = ""
     private val defaultCoverCache by lazy { WeakHashMap<Drawable, Bitmap>() }
 
     /**
@@ -106,13 +103,31 @@ object BookController {
             ?: return returnData.setErrorMsg("bookUrl为空")
         val src = parameters["path"]?.firstOrNull()
             ?: return returnData.setErrorMsg("图片链接为空")
-        val width = parameters["width"]?.firstOrNull()?.toInt() ?: 640
-        if (this.bookUrl != bookUrl) {
-            this.book = appDb.bookDao.getBook(bookUrl)
-                ?: return returnData.setErrorMsg("bookUrl不对")
-            this.bookSource = appDb.bookSourceDao.getBookSource(book.origin)
+        val width = parameters["width"]?.firstOrNull()?.toIntOrNull() ?: 640
+        if (width !in 1..8192 || src.length > io.legado.app.model.WebSvgImage.MAX_BYTES) {
+            return returnData.setErrorMsg("图片参数超限")
         }
-        this.bookUrl = bookUrl
+        // Resolve identity on every request; concurrent readers must not share mutable book state.
+        val book = appDb.bookDao.getBook(bookUrl)
+            ?: return returnData.setErrorMsg("bookUrl不对")
+        val bookSource = appDb.bookSourceDao.getBookSource(book.origin)
+        val bubble = when {
+            src.startsWith("dp:", true) && AppConfig.dpProtocolEnabled ->
+                io.legado.app.model.ParagraphBubbleSource.parse(src).renderSrc
+            io.legado.app.model.ParagraphBubbleRenderer.isBubbleSrc(src) ->
+                src.substringBefore(",{")
+            else -> null
+        }
+        if (bubble != null) {
+            return try {
+                val svg = io.legado.app.model.ParagraphBubbleRenderer.renderSvg(bubble)
+                returnData.setData(io.legado.app.model.WebSvgImage.Response(
+                    io.legado.app.model.WebSvgImage.selfContained(svg) { null }
+                ))
+            } catch (_: Exception) {
+                returnData.setErrorMsg("气泡SVG无效或超限")
+            }
+        }
         val bitmap = runBlocking {
             ImageProvider.cacheImage(book, src, bookSource)
             ImageProvider.getImage(book, src, width)
@@ -134,9 +149,7 @@ object BookController {
                 ?: return returnData.setErrorMsg("未在数据库找到对应书籍，请先添加")
             if (book.isLocal) {
                 val toc = LocalBook.getChapterList(book)
-                appDb.bookChapterDao.delByBook(book.bookUrl)
-                appDb.bookChapterDao.insert(*toc.toTypedArray())
-                appDb.bookDao.update(book)
+                appDb.bookChapterDao.replaceForBook(book, toc)
                 return returnData.setData(toc)
             } else {
                 val bookSource = appDb.bookSourceDao.getBookSource(book.origin)
@@ -147,9 +160,7 @@ object BookController {
                     }
                     WebBook.getChapterListAwait(bookSource, book).getOrThrow()
                 }
-                appDb.bookChapterDao.delByBook(book.bookUrl)
-                appDb.bookChapterDao.insert(*toc.toTypedArray())
-                appDb.bookDao.update(book)
+                appDb.bookChapterDao.replaceForBook(book, toc)
                 return returnData.setData(toc)
             }
         } catch (e: Exception) {
@@ -178,7 +189,8 @@ object BookController {
      */
     fun getBookContent(parameters: Map<String, List<String>>): ReturnData {
         val bookUrl = parameters["url"]?.firstOrNull()
-        val index = parameters["index"]?.firstOrNull()?.toInt()
+        val index = parameters["index"]?.firstOrNull()?.toIntOrNull()
+        val includeTitle = parameters["includeTitle"]?.firstOrNull() == "true"
         val returnData = ReturnData()
         if (bookUrl.isNullOrEmpty()) {
             return returnData.setErrorMsg("参数url不能为空，请指定书籍地址")
@@ -204,10 +216,10 @@ object BookController {
         if (content != null) {
             val contentProcessor = ContentProcessor.get(book.name, book.origin)
             content = runBlocking {
-                contentProcessor.getContent(book, chapter, content, includeTitle = false)
+                contentProcessor.getContent(book, chapter, content, includeTitle = includeTitle)
                     .toString()
             }
-            return returnData.setData(content)
+            return returnData.setData(webImageContent(content))
         }
         val bookSource = appDb.bookSourceDao.getBookSource(book.origin)
             ?: return returnData.setErrorMsg("未找到书源")
@@ -215,15 +227,27 @@ object BookController {
             content = runBlocking {
                 WebBook.getContentAwait(bookSource, book, chapter).let {
                     val contentProcessor = ContentProcessor.get(book.name, book.origin)
-                    contentProcessor.getContent(book, chapter, it, includeTitle = false)
+                    contentProcessor.getContent(book, chapter, it, includeTitle = includeTitle)
                         .toString()
                 }
             }
-            returnData.setData(content)
+            returnData.setData(webImageContent(content))
         } catch (e: Exception) {
             returnData.setErrorMsg(e.stackTraceStr)
         }
         return returnData
+    }
+
+    private fun webImageContent(content: String): String {
+        val loader = io.legado.app.model.WebSvgImageLoader()
+        val scale = io.legado.app.help.config.BubblePackageManager.currentEntry().config.sizeScale
+            .takeIf { it.isFinite() }?.coerceIn(0.5f, 1.5f) ?: 1f
+        return try {
+            io.legado.app.model.WebSvgImage.transformContent(content, scale, loader::fetch)
+        } catch (_: Exception) {
+            // SVG/parser/network errors must not expose source variables or private URLs.
+            throw IllegalArgumentException("章节SVG无效或超限")
+        }
     }
 
     /**

@@ -12,7 +12,7 @@
 
 ## 调用链定位
 
-入口在 [BookInfoActivity](file:///g:/Project/legado-Max-Suml/Legado_Max/app/src/main/java/io/legado/app/ui/book/info/BookInfoActivity.kt)：
+入口在 [BookInfoActivity](../../app/src/main/java/io/legado/app/ui/book/info/BookInfoActivity.kt)：
 
 ```
 ViewModel.bookData.observe(this) { showBook(it) }   ← LiveData 主线程回调

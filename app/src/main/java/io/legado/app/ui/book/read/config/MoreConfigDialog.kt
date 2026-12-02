@@ -107,6 +107,30 @@ class MoreConfigDialog : BasePrefDialogFragment() {
         @SuppressLint("RestrictedApi")
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             addPreferencesFromResource(R.xml.pref_config_read)
+            preferenceScreen.addPreference(Preference(requireContext()).apply {
+                key = "reviewAndBubbleSettings"
+                title = "评论与气泡"
+                summary = "四类卡片显示、各内容项字号与行距、段评气泡"
+                isPersistent = false
+                order = -1
+                setOnPreferenceClickListener {
+                    val target = android.content.Intent(requireContext(), io.legado.app.ui.config.review.ReviewSettingsActivity::class.java)
+                    val reader = io.legado.app.model.ReadBook
+                    val book = reader.book
+                    val chapter = reader.curTextChapter?.chapter
+                    if (book != null && !reader.isLocalBook) {
+                        target.putExtra("sourceUrl", book.origin)
+                        target.putExtra("bookUrl", book.bookUrl)
+                        target.putExtra("bookName", book.name)
+                        target.putExtra("chapterUrl", chapter?.url.orEmpty())
+                        target.putExtra("chapterName", chapter?.title.orEmpty())
+                        target.putExtra("chapterIndex", reader.durChapterIndex)
+                        target.putExtra("chapterCount", reader.chapterSize)
+                    }
+                    startActivity(target)
+                    true
+                }
+            })
             upPreferenceSummary(PreferKey.pageTouchSlop, slopSquare.toString())
             if (!CanvasRecorderFactory.isSupport) {
                 removePref(PreferKey.optimizeRender)

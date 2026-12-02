@@ -49,16 +49,16 @@ class BubbleManageViewModel @JvmOverloads constructor(
     private val _urlHistory = MutableStateFlow<List<String>>(emptyList())
     val urlHistory: StateFlow<List<String>> = _urlHistory.asStateFlow()
 
-    private val _nativeReviewCardEnabled = MutableStateFlow(nativeReviewCardSettings.enabled)
-    val nativeReviewCardEnabled: StateFlow<Boolean> = _nativeReviewCardEnabled.asStateFlow()
+    private val _nativeReviewCardEnabled by lazy { MutableStateFlow(nativeReviewCardSettings.enabled) }
+    val nativeReviewCardEnabled: StateFlow<Boolean> get() = _nativeReviewCardEnabled.asStateFlow()
 
-    private val _nativeReviewCardTextSize = MutableStateFlow(
+    private val _nativeReviewCardTextSize by lazy { MutableStateFlow(
         nativeReviewCardSettings.textSize.coerceIn(
             AppConfig.NATIVE_REVIEW_CARD_TEXT_SIZE_MIN,
             AppConfig.NATIVE_REVIEW_CARD_TEXT_SIZE_MAX,
         ),
-    )
-    val nativeReviewCardTextSize: StateFlow<Int> = _nativeReviewCardTextSize.asStateFlow()
+    ) }
+    val nativeReviewCardTextSize: StateFlow<Int> get() = _nativeReviewCardTextSize.asStateFlow()
 
     private val _showNativeReviewCardTextSizeDialog = MutableStateFlow(false)
     val showNativeReviewCardTextSizeDialog: StateFlow<Boolean> =

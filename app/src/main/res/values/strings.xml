@@ -2810,4 +2810,12 @@ Night: %5$s / %6$s / %7$s / %8$s</string>
     <string name="auto_task_book_update_title">%1$s updated</string>
     <string name="auto_task_book_update_content">New chapters: %1$d  Latest: %2$s</string>
     <string name="auto_task_book_update_content_count">New chapters: %1$d</string>
+    <!-- Paragraph image preview floating controls -->
+    <string name="paragraph_preview_zoom_in">Zoom in</string>
+    <string name="paragraph_preview_zoom_out">Zoom out</string>
+    <string name="paragraph_preview_actual_size">Actual size, 1:1</string>
+    <string name="paragraph_preview_previous">Previous image</string>
+    <string name="paragraph_preview_next">Next image</string>
+    <string name="paragraph_preview_play">Start slideshow</string>
+    <string name="paragraph_preview_pause">Pause slideshow</string>
 </resources>

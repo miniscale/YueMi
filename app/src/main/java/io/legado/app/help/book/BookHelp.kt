@@ -75,19 +75,27 @@ object BookHelp {
     }
 
     fun clearCache() {
-        //先停缓存任务，再释放 media3 缓存实例（实例持有目录锁），最后删目录
-        CacheBook.close()
-        ExoPlayerHelper.releaseAllBookCaches()
-        FileUtils.delete(
-            FileUtils.getPath(downloadDir, cacheFolderName)
-        )
+        try {
+            //先停缓存任务，再释放 media3 缓存实例（实例持有目录锁），最后删目录
+            CacheBook.close()
+            ExoPlayerHelper.releaseAllBookCaches()
+            FileUtils.delete(
+                FileUtils.getPath(downloadDir, cacheFolderName)
+            )
+        } finally {
+            CacheManifestHelper.clearMemoryCache()
+        }
     }
 
     fun clearCache(book: Book) {
-        CacheBook.cacheBookMap[book.bookUrl]?.stop()
-        ExoPlayerHelper.releaseBookCaches(book)
-        val filePath = FileUtils.getPath(downloadDir, cacheFolderName, book.getFolderName())
-        FileUtils.delete(filePath)
+        val cacheDir = getCacheDir(book)
+        try {
+            CacheBook.cacheBookMap[book.bookUrl]?.stop()
+            ExoPlayerHelper.releaseBookCaches(book)
+            FileUtils.delete(cacheDir.absolutePath)
+        } finally {
+            CacheManifestHelper.invalidateCacheDir(cacheDir)
+        }
     }
 
     fun updateCacheFolder(oldBook: Book, newBook: Book) {
@@ -104,9 +112,14 @@ object BookHelp {
             cacheFolderName,
             newFolderName
         )
-        //整个目录要挪走：先释放旧路径的缓存实例，否则新路径会再建一个实例指向同一物理目录
-        ExoPlayerHelper.releaseBookMediaCacheOf(File(oldFolderPath))
-        FileUtils.move(oldFolderPath, newFolderPath)
+        try {
+            //整个目录要挪走：先释放旧路径的缓存实例，否则新路径会再建一个实例指向同一物理目录
+            ExoPlayerHelper.releaseBookMediaCacheOf(File(oldFolderPath))
+            FileUtils.move(oldFolderPath, newFolderPath)
+        } finally {
+            CacheManifestHelper.invalidateCacheDir(File(oldFolderPath))
+            CacheManifestHelper.invalidateCacheDir(File(newFolderPath))
+        }
     }
 
     /**
@@ -141,9 +154,13 @@ object BookHelp {
                     if (!bookFolderNames.contains(bookFile.name) &&
                         !CacheManifestHelper.hasManifest(bookFile)
                     ) {
-                        //删目录前先放掉 media3 缓存实例，否则实例会一直指向已删除的目录
-                        ExoPlayerHelper.releaseBookMediaCacheOf(bookFile)
-                        FileUtils.delete(bookFile.absolutePath)
+                        try {
+                            //删目录前先放掉 media3 缓存实例，否则实例会一直指向已删除的目录
+                            ExoPlayerHelper.releaseBookMediaCacheOf(bookFile)
+                            FileUtils.delete(bookFile.absolutePath)
+                        } finally {
+                            CacheManifestHelper.invalidateCacheDir(bookFile)
+                        }
                     }
                 }
             downloadDir.getFile(cacheEpubFolderName)

@@ -10,21 +10,12 @@ import type {
 import type { webReadConfig } from '@/web'
 import { ElMessage } from 'element-plus/es'
 
-const default_config: webReadConfig = {
-  theme: 0,
-  font: 0,
-  fontSize: 18,
-  readWidth: 800,
-  infiniteLoading: false,
-  customFontName: '',
-  jumpDuration: 1000,
-  spacing: {
-    paragraph: 1,
-    line: 0.8,
-    letter: 0,
-  },
-}
+import { normalizeReadingConfig } from '@/utils/readingConfig'
+
 let webReadConfigLoadedDate: Date | undefined
+
+// A request may finish after the reader switches books or leaves the route.
+const catalogRequestGeneration = new WeakMap<object, number>()
 
 export const useBookStore = defineStore('book', {
   state: () => {
@@ -40,7 +31,7 @@ export const useBookStore = defineStore('book', {
       popCataVisible: false,
       contentLoading: true,
       showContent: false,
-      config: default_config,
+      config: normalizeReadingConfig(),
       miniInterface: false,
       readSettingsVisible: false,
     }
@@ -109,16 +100,22 @@ export const useBookStore = defineStore('book', {
       book: typeof this.readingBook,
     ): Promise<BookChapter[]> {
       const { bookUrl, name, chapterIndex } = book
-      const fetchChapterList_promise = API.getChapterList(
+      const generation = (catalogRequestGeneration.get(this) ?? 0) + 1
+      catalogRequestGeneration.set(this, generation)
+      const fetchChapterListPromise = API.getChapterList(
         bookUrl as string,
       ).then(res => {
+        // Stale failures must not report errors in the next book either.
+        const isCurrentRequest =
+          catalogRequestGeneration.get(this) === generation &&
+          bookUrl === this.readingBook.bookUrl
+        if (!isCurrentRequest) return []
         const { isSuccess, data, errorMsg } = res.data
         if (isSuccess === false) {
           ElMessage.error(errorMsg)
-          throw new Error()
+          throw new Error(errorMsg || '目录加载失败')
         }
         if (
-          bookUrl === this.readingBook.bookUrl &&
           data.length !== this.catalog.length &&
           data.length > 0 &&
           this.catalog.length > 0
@@ -127,7 +124,7 @@ export const useBookStore = defineStore('book', {
         }
         this.catalog = data
         console.log(`书籍${name}: 章节目录已更新`)
-        return this.catalog
+        return data
       })
       if (
         bookUrl === this.readingBook.bookUrl &&
@@ -135,12 +132,19 @@ export const useBookStore = defineStore('book', {
         this.catalog.length - 1 >= chapterIndex
       ) {
         console.log(`返回书籍《${name}》 缓存的章节目录`)
+        // The cached list is returned immediately; observe refresh failures to avoid
+        // an unhandled rejection while preserving the cache for the caller.
+        void fetchChapterListPromise.catch(() => undefined)
         return this.catalog
       } else {
         console.log(`从阅读后端获取书籍《${name}》 章节目录数据...`)
-        return await fetchChapterList_promise
+        return await fetchChapterListPromise
       }
     },
+    invalidateCatalogRequests() {
+      catalogRequestGeneration.set(this, (catalogRequestGeneration.get(this) ?? 0) + 1)
+    },
+
     setPopCataVisible(visible: boolean) {
       this.popCataVisible = visible
     },
@@ -148,6 +152,10 @@ export const useBookStore = defineStore('book', {
       this.contentLoading = loading
     },
     setReadingBook(readingBook: typeof this.readingBook) {
+      if (readingBook.bookUrl !== this.readingBook.bookUrl) {
+        this.invalidateCatalogRequests()
+        this.catalog = []
+      }
       this.readingBook = readingBook
     },
     /** 只从从后端加载一次web阅读配置 */
@@ -165,7 +173,7 @@ export const useBookStore = defineStore('book', {
       )
     },
     setConfig(config?: webReadConfig) {
-      this.config = Object.assign({}, this.config, config)
+      this.config = normalizeReadingConfig({ ...this.config, ...config })
     },
     setReadSettingsVisible(visible: boolean) {
       this.readSettingsVisible = visible

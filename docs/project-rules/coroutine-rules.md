@@ -29,7 +29,7 @@ fun <T> execute(
 > Activity / Fragment 侧的一次性任务：优先下沉到 `ViewModel` 用 `execute`；确需在界面就地做的（如即时读取），
 > 用 `lifecycleScope.launch { withContext(IO) { … } }`（参考 `BookSourceEditActivity.alertGroups`）。
 
-返回的 `Coroutine<T>` 是**链式包装类**，不是 `kotlinx.coroutines.Coroutine<T>`（接口），别混淆。支持链式方法：
+返回的 `Coroutine<T>` 是本项目的**链式包装类**（见 [`Coroutine.kt`](../../app/src/main/java/io/legado/app/help/coroutine/Coroutine.kt)），不要与原生 `launch` 返回的 `Job`、`async` 返回的 `Deferred<T>` 混淆。支持链式方法：
 
 ```kotlin
 execute {
@@ -44,8 +44,8 @@ execute {
 .onError { t ->              // 默认 Dispatchers.Main 回调
     toastIt(t)
 }
-.onFinally { /* 必执行 */ }
-.onErrorReturn(fallback)     // 出错时返回兜底值，不再抛给 onError 链
+.onFinally { /* 收尾回调；取消后不要依赖其中的挂起工作 */ }
+.onErrorReturn(fallback)     // 非 null 兜底值走 onSuccess；null 不消费异常
 ```
 
 每个回调可单独指定 `context` 参数切换线程，例如 `.onSuccess(context = Dispatchers.Default) { ... }`。
@@ -62,14 +62,14 @@ execute {
 4. **禁止 `runBlocking` 出现在任何非测试代码中。**
 5. **`Coroutine<T>` 的坑（源码注释原话）：如果协程太快完成，回调可能不执行。**
    即 `onSuccess` 依赖"任务还没完成时挂上回调"这个时序。不要在 `execute { }` 返回后**另起一个延迟任务**再去挂 `.onSuccess`。回调必须在返回值的同步链上挂完。
-   需要"启动后立刻返回、稍后再处理结果"的场景，改用 `executeLazy`（`CoroutineStart.LAZY`）或 `submit`。
+   需要稍后启动的场景，用 `executeLazy`（`CoroutineStart.LAZY`），先挂完回调再显式调用 `.start()`。`submit` 只是包装 `Deferred.await()`，仍使用默认启动方式，不能用于规避晚注册回调的时序问题（见 [`BaseViewModel.kt`](../../app/src/main/java/io/legado/app/base/BaseViewModel.kt)）。
 6. **取消跟随 Scope 走**：`viewModelScope` 在 ViewModel clear 时取消，`lifecycleScope` 在宿主销毁时取消。不要在 `onDestroy` 里手动 cancel 这些 scope。
    需要手动取消单个任务时，持有 `execute` 返回的 `Coroutine<T>` 实例调用其取消方法。
 
 ## 3. Flow 使用位置
 
 - **Repository 层**对外暴露 `Flow`（数据库监听、网络流），ViewModel 层消费。
-- ViewModel 中消费 Flow 订阅 UI 状态：`execute { collect }` 或 `lifecycleScope` + `repeatOnLifecycle(STARTED)`（Compose 场景）。
+- ViewModel 中按其类型用 `execute { collect { … } }` 或 `viewModelScope` 消费 Flow；View 界面用宿主的 `lifecycleScope` + `repeatOnLifecycle(STARTED)` 控制收集。Compose 状态用 `collectAsStateWithLifecycle()`，不要把界面的 `lifecycleScope` 当作 ViewModel 自身的 Scope。
 - **禁止**在 Composable 函数体内直接 `collect` 或读数据库；用 `collectAsStateWithLifecycle()` 之类的桥接。
 - 一次性事件（导航、toast）不要塞进 `StateFlow`：View 侧走 `LiveEventBus`，Compose 侧走 `Channel<Event>`（缓冲区分档见 compose/state-events.md §4.1，双轨选型裁决见 live-event-bus-rules.md §3 与 README 速查表）。
 
