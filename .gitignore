@@ -38,7 +38,13 @@ node_modules/
 /.agent2-test.log
 /.dsh/
 /Temp/
-/.husky/
-/.claude/
+# Generated hook wrappers; shared hook scripts remain versioned.
+/.husky/_/
+# Local agent settings, worktrees, and execution reports.
+/.agents/
+/.claude/*
+!/.claude/skills/
 /.logistics/
-/.logistics/
+# Local scratch scripts and editor backups.
+/.tmp_*
+*.bak

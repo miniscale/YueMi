@@ -1,2 +1,0 @@
-{"ts":"2026-12-01T20:37:06Z","event":"scope.created","command":"/logi","runId":"20261202-043703-46e113-master","root":"C:/Legado_Max","experts":["correctness","security","reliability","maintainability","perf"],"optionalExperts":[],"source":"project","mode":"project","analyzedFiles":0,"units":0,"additions":0,"deletions":0,"testCommand":"gradle test","testCommands":[{"command":"gradle test","source":"gradle"},{"command":"./gradlew test","source":"gradle"}]}
-{"ts":"2026-12-01T20:37:06Z","event":"scope.empty","message":"没有检测到可分析的项目文件"}
