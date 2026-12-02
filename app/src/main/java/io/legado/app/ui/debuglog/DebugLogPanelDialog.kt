@@ -1,6 +1,7 @@
 package io.legado.app.ui.debuglog
 
 import android.app.Activity
+import android.app.Application
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -10,198 +11,152 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.core.view.postDelayed
+import androidx.lifecycle.HasDefaultViewModelProviderFactory
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import io.legado.app.constant.AppLog
 import io.legado.app.ui.theme.LegadoTheme
 
+/**
+ * 在实际宿主 decorView 上展示调试面板，与悬浮球共享一个覆盖层入口。
+ *
+ * 面板拥有独立的 ViewModelStore；关闭、转移或挂载失败时同步销毁 composition 并清空
+ * store，避免 Activity 仍存活时日志 ViewModel 的收集协程继续运行。
+ */
 object DebugLogPanelDialog {
-    
-    private var dialogView: View? = null
+    private var dialogView: ComposeView? = null
+    private var panelOwner: ViewModelStoreOwner? = null
     private var isShowing = false
     private var currentActivity: Activity? = null
     private var hasLoggedShow = false
     private var hasLoggedDismiss = false
-    
-    /** 重置日志标记，由 DebugFloatingBallManager 在开启功能时调用 */
+
+    /** 重置日志标记，由 DebugFloatingBallManager 在开启功能时调用。 */
     fun resetLogFlags() {
         hasLoggedShow = false
         hasLoggedDismiss = false
     }
-    
+
+    /** 只匹配同一 Activity 实例，避免 resume 将悬浮球覆盖到面板之上。 */
+    fun isShowingFor(activity: Activity): Boolean = isShowing && currentActivity === activity
+
+    /** 新宿主接管时先释放旧面板，不在旧页面恢复悬浮球。 */
     fun show(activity: Activity) {
-        if (isShowing) {
-            if (!hasLoggedShow) {
-                AppLog.putReaderDebug("DebugLogPanelDialog: show() called but already showing")
-                hasLoggedShow = true
-            }
-            return
-        }
-        
-        if (activity.isFinishing || activity.isDestroyed) {
-            if (!hasLoggedShow) {
-                AppLog.putReaderDebug("DebugLogPanelDialog: show() called but activity is finishing or destroyed")
-                hasLoggedShow = true
-            }
-            return
-        }
-        
-        currentActivity = activity
-        val rootView = activity.window.decorView as? ViewGroup
-        if (rootView == null) {
-            if (!hasLoggedShow) {
-                AppLog.putReaderDebug("DebugLogPanelDialog: show() failed - rootView is null")
-                hasLoggedShow = true
-            }
-            return
-        }
-        
+        if (activity.isFinishing || activity.isDestroyed || isShowingFor(activity)) return
+        clearPanel()
+        val rootView = activity.window.decorView as? ViewGroup ?: return
+        DebugFloatingBallManager.hide()
         try {
-            val composeView = createComposeView(activity)
+            val owner = PanelViewModelStoreOwner(activity.application)
+            panelOwner = owner
+            val composeView = createComposeView(activity, owner)
+            dialogView = composeView
+            currentActivity = activity
             composeView.id = View.generateViewId()
-            
-            val layoutParams = FrameLayout.LayoutParams(
+            rootView.addView(composeView, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
-            )
-            
-            rootView.addView(composeView, layoutParams)
-            dialogView = composeView
+            ))
             isShowing = true
             if (!hasLoggedShow) {
                 AppLog.putReaderDebug("DebugLogPanelDialog: show() success")
                 hasLoggedShow = true
             }
-            
         } catch (e: Exception) {
+            clearPanel()
             if (!hasLoggedShow) {
                 AppLog.putReaderDebug("DebugLogPanelDialog: show() exception - ${e.message}")
                 hasLoggedShow = true
             }
-            dialogView = null
-            isShowing = false
-            currentActivity = null
         }
     }
-    
+
+    /** 先同步释放资源，再通知同一前台宿主恢复悬浮球。 */
     fun dismiss() {
-        if (!isShowing) {
-            return
-        }
-
         val activity = currentActivity
-        // Activity 已在销毁流程中时，立即同步移除视图，避免 postDelayed
-        // 在 Activity destroyed 后无法执行导致 ComposeView 泄漏
-        val isActivityDestroyed = activity?.isDestroyed == true || activity?.isFinishing == true
-        dialogView?.let { view ->
-            if (isActivityDestroyed) {
-                // Activity 正在销毁，同步移除
-                try {
-                    val parent = view.parent as? ViewGroup
-                    parent?.removeView(view)
-                } catch (_: Exception) {
-                }
-            } else {
-                // Activity 仍然存活，使用 postDelayed 延迟移除以避免动画闪烁
-                view.postDelayed(50) {
-                    try {
-                        val parent = view.parent as? ViewGroup
-                        parent?.removeView(view)
-                        if (!hasLoggedDismiss) {
-                            AppLog.putReaderDebug("DebugLogPanelDialog: dismiss() success")
-                            hasLoggedDismiss = true
-                        }
-                    } catch (e: Exception) {
-                        if (!hasLoggedDismiss) {
-                            AppLog.putReaderDebug("DebugLogPanelDialog: dismiss() exception - ${e.message}")
-                            hasLoggedDismiss = true
-                        }
-                    }
-                }
-            }
-        }
-
-        dialogView = null
-        isShowing = false
-        currentActivity = null
-
-        activity?.let {
-            if (!it.isFinishing && !it.isDestroyed) {
-                DebugFloatingBallManager.onPanelDismissed(it)
-            }
+        clearPanel()
+        if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
+            DebugFloatingBallManager.onPanelDismissed(activity)
         }
     }
-    
+
     fun onActivityDestroyed(activity: Activity) {
-        if (currentActivity == activity) {
-            // 强制清理，不依赖 isShowing 状态
-            dialogView?.let { view ->
-                try {
-                    val parent = view.parent as? ViewGroup
-                    parent?.removeView(view)
-                } catch (_: Exception) {
-                }
+        if (currentActivity === activity || dialogView?.context === activity) clearPanel()
+    }
+
+    private fun clearPanel() {
+        val view = dialogView
+        val owner = panelOwner
+        dialogView = null
+        panelOwner = null
+        currentActivity = null
+        isShowing = false
+        try {
+            try {
+                (view?.parent as? ViewGroup)?.removeView(view)
+            } finally {
+                view?.disposeComposition()
             }
-            dialogView = null
-            isShowing = false
-            currentActivity = null
-        } else {
-            // 即使 currentActivity 不匹配，也要检查 dialogView 是否引用了该 Activity
-            dialogView?.let { view ->
-                if (view.context === activity) {
-                    try {
-                        val parent = view.parent as? ViewGroup
-                        parent?.removeView(view)
-                    } catch (_: Exception) {
-                    }
-                    dialogView = null
-                    isShowing = false
-                }
+        } catch (e: Exception) {
+            if (!hasLoggedDismiss) {
+                AppLog.putReaderDebug("DebugLogPanelDialog: cleanup exception - ${e.message}")
+                hasLoggedDismiss = true
             }
+        } finally {
+            owner?.viewModelStore?.clear()
         }
     }
-    
-    private fun createComposeView(activity: Activity): ComposeView {
-        return ComposeView(activity).apply {
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
-            setContent {
+
+    private fun createComposeView(activity: Activity, owner: ViewModelStoreOwner): ComposeView {
+        val view = ComposeView(activity)
+        try {
+            view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            view.setContent {
                 LegadoTheme {
-                    CompositionLocalProvider(
-                        LocalViewModelStoreOwner provides activity as androidx.lifecycle.ViewModelStoreOwner
-                    ) {
-                        DebugLogPanelContent(
-                            onDismiss = { dismiss() }
-                        )
+                    CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                        DebugLogPanelContent(onDismiss = {
+                            if (panelOwner === owner && isShowingFor(activity)) dismiss()
+                        })
                     }
                 }
             }
+            return view
+        } catch (e: Exception) {
+            view.disposeComposition()
+            throw e
         }
     }
-    
+
+    private class PanelViewModelStoreOwner(application: Application) :
+        ViewModelStoreOwner, HasDefaultViewModelProviderFactory {
+        override val viewModelStore = ViewModelStore()
+        override val defaultViewModelProviderFactory = ViewModelProvider.AndroidViewModelFactory(application)
+    }
+
     @Composable
     private fun DebugLogPanelContent(onDismiss: () -> Unit) {
         val focusManager = LocalFocusManager.current
-        
-        // 拦截系统返回键，关闭调试日志面板
-        // 因为 ComposeView 直接添加到 decorView，不会自动处理返回事件
+
+        // decorView 覆盖层不会自动处理返回事件。
         BackHandler(enabled = true) {
             onDismiss()
         }
-        
-        // 进入面板时清除焦点，避免 EditText 等组件持有焦点
+
         DisposableEffect(Unit) {
             focusManager.clearFocus()
             onDispose {
                 focusManager.clearFocus()
             }
         }
-        
+
         Box(
             modifier = Modifier
                 .fillMaxSize()

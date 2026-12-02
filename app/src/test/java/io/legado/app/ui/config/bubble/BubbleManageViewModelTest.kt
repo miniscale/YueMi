@@ -14,6 +14,15 @@ import org.junit.Test
 class BubbleManageViewModelTest {
 
     @Test
+    fun `气泡页构造不读取已经迁出的卡片配置`() {
+        val settings = mockk<NativeReviewCardSettings>()
+        val viewModel = BubbleManageViewModel(mockk<Application>(), settings)
+
+        assertEquals(emptyList<BubblePackageManager.Entry>(), viewModel.items.value)
+        verify { settings wasNot Called }
+    }
+
+    @Test
     fun `编辑音频角标草稿保留气泡及原生模板且取消不修改原包`() = runTest {
         val config = BubblePackageManager.Config(
             name = "custom",

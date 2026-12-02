@@ -6,6 +6,7 @@ import io.legado.app.R
 import io.legado.app.base.BaseViewModel
 import io.legado.app.constant.PreferKey
 import io.legado.app.help.config.NavigationBarConfig
+import io.legado.app.help.config.newNavigationBarId
 import io.legado.app.utils.getClipText
 import io.legado.app.utils.getCompatColor
 import io.legado.app.utils.getPrefInt
@@ -15,6 +16,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import splitties.init.appCtx
+import java.io.File
+import java.util.concurrent.Executors
 
 /**
  * 底栏管理的数据层。
@@ -40,6 +43,10 @@ class NavigationBarManageViewModel(application: Application) : BaseViewModel(app
 
     private val allConfigs = mutableListOf<NavigationBarConfig>()
     private var isNight = false
+    // onCleared 时 viewModelScope 已取消；短生命周期队列负责清理，避免主线程文件 IO。
+    private val iconCleanup = Executors.newSingleThreadExecutor()
+    private val iconDraft = NavigationBarIconDraft { file -> iconCleanup.execute { file.delete() } }
+    internal val iconSession: String? get() = iconDraft.session
 
     /** 编辑弹窗里「跟随主题」底色，用于预览图与透明度换算 */
     val defaultBottomColor: Int
@@ -73,9 +80,10 @@ class NavigationBarManageViewModel(application: Application) : BaseViewModel(app
     }
 
     fun startCreate() {
+        iconDraft.begin()
         val usedNames = allConfigs.map { it.name }.toSet()
         _draft.value = NavigationBarConfig(
-            id = "custom_${System.currentTimeMillis()}",
+            id = newNavigationBarId(),
             name = nextConfigName(usedNames),
             isNight = isNight,
             isBuiltin = false,
@@ -87,11 +95,27 @@ class NavigationBarManageViewModel(application: Application) : BaseViewModel(app
     }
 
     fun startEdit(config: NavigationBarConfig) {
+        iconDraft.begin()
         _draft.value = config.copySelf()
     }
 
     fun clearDraft() {
+        iconDraft.finish()
         _draft.value = null
+    }
+
+    override fun onCleared() {
+        clearDraft()
+        iconDraft.close()
+        iconCleanup.shutdown()
+        super.onCleared()
+    }
+
+    internal fun acceptDraftIcon(session: String, itemKey: String, state: String, file: File): Boolean {
+        if (session != iconSession || _draft.value == null) return false
+        if (!iconDraft.accept(session, file)) return false
+        updateDraftIcon(itemKey, state, file.absolutePath)
+        return true
     }
 
     fun updateDraft(transform: (NavigationBarConfig) -> NavigationBarConfig) {
@@ -126,17 +150,22 @@ class NavigationBarManageViewModel(application: Application) : BaseViewModel(app
             _events.trySend(NavigationBarEvent.Toast(R.string.input_is_empty))
             return
         }
+        // 先结束编辑会话，保存过程中返回的选图结果不得再改动已提交快照。
+        val save = iconDraft.prepareSave(draft.icons.values.toSet())
+        _draft.value = null
         execute {
             val wasActive = draft.id == _activeId.value
             val next = draft.copy(name = name, updatedAt = System.currentTimeMillis())
-            val index = allConfigs.indexOfFirst { it.id == next.id }
-            if (index >= 0) allConfigs[index] = next else allConfigs.add(next)
-            persist()
+            val nextConfigs = allConfigs.toMutableList()
+            val index = nextConfigs.indexOfFirst { it.id == next.id }
+            if (index >= 0) nextConfigs[index] = next else nextConfigs.add(next)
+            if (!save.persist { NavigationBarConfig.saveConfigs(appCtx, nextConfigs) }) return@execute
+            allConfigs.clear()
+            allConfigs.addAll(nextConfigs)
             if (wasActive) {
                 NavigationBarConfig.applyConfig(appCtx, next)
             }
             reloadItems()
-            _draft.value = null
         }
     }
 
@@ -233,9 +262,7 @@ class NavigationBarManageViewModel(application: Application) : BaseViewModel(app
                 val config = NavigationBarConfig.fromJson(clipText).apply {
                     isBuiltin = false
                     isNight = this@NavigationBarManageViewModel.isNight
-                    if (id.startsWith("builtin_")) {
-                        id = "custom_${System.currentTimeMillis()}"
-                    }
+                    id = newNavigationBarId()
                     updatedAt = System.currentTimeMillis()
                 }
                 allConfigs.add(config)

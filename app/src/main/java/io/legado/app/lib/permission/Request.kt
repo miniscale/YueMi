@@ -94,6 +94,9 @@ internal class Request : OnRequestPermissionsResultCallback {
     fun clear() {
         grantedCallback = null
         deniedCallback = null
+        errorCallback = null
+        rationale = null
+        RequestPlugins.clearOnRequestPermissionsCallback(this)
     }
 
     fun getDeniedPermissions(permissions: Array<String>): Array<String>? {
@@ -234,8 +237,11 @@ internal class Request : OnRequestPermissionsResultCallback {
     }
 
     override fun onError(e: Exception) {
-        errorCallback?.onError(e)
-        RequestPlugins.sResultCallback?.onError(e)
+        try {
+            errorCallback?.onError(e)
+        } finally {
+            RequestPlugins.sResultCallback?.onError(e)
+        }
     }
 
     companion object {

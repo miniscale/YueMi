@@ -1,11 +1,9 @@
 package io.legado.app.ui.video.config
 
-import android.content.Context
 import androidx.compose.runtime.Composable
 import io.legado.app.ui.widget.components.dialog.BaseComposeDialogFragment
 
-class SettingsDialog(private val context: Context, private val callBack: CallBack? = null) :
-    BaseComposeDialogFragment() {
+class SettingsDialog : BaseComposeDialogFragment() {
 
     @Composable
     override fun DialogContent() {
@@ -14,6 +12,4 @@ class SettingsDialog(private val context: Context, private val callBack: CallBac
         )
     }
 
-    interface CallBack {// 可扩展的回调接口
-    }
 }

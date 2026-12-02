@@ -144,16 +144,16 @@ object BitmapUtils {
         width: Int,
         height: Int
     ): Bitmap? {
-        var inputStream = context.assets.open(fileNameInAssets)
-        return inputStream.use {
-            val op = BitmapFactory.Options()
-            // inJustDecodeBounds如果设置为true,仅仅返回图片实际的宽和高,宽和高是赋值给opts.outWidth,opts.outHeight;
-            op.inJustDecodeBounds = true
-            BitmapFactory.decodeStream(inputStream, null, op) //获取尺寸信息
-            op.inSampleSize = calculateInSampleSize(op, width, height)
-            inputStream = context.assets.open(fileNameInAssets)
-            op.inJustDecodeBounds = false
-            BitmapFactory.decodeStream(inputStream, null, op)
+        val op = BitmapFactory.Options()
+        op.inJustDecodeBounds = true
+        context.assets.open(fileNameInAssets).use { input ->
+            BitmapFactory.decodeStream(input, null, op)
+        }
+        op.inSampleSize = calculateInSampleSize(op, width, height)
+        op.inJustDecodeBounds = false
+        // 两次解码各自持有流，异常退出时也必须释放资产文件描述符。
+        return context.assets.open(fileNameInAssets).use { input ->
+            BitmapFactory.decodeStream(input, null, op)
         }
     }
 
@@ -270,8 +270,8 @@ fun Bitmap.getMeanColor(): Int {
     for (i in 0..99) {
         for (j in 70..99) {
             pixel = this.getPixel(
-                (i * width / 100.toFloat()).roundToInt(),
-                (j * height / 100.toFloat()).roundToInt()
+                (i * width / 100.toFloat()).roundToInt().coerceIn(0, width - 1),
+                (j * height / 100.toFloat()).roundToInt().coerceIn(0, height - 1)
             )
             pixelSumRed += Color.red(pixel)
             pixelSumGreen += Color.green(pixel)

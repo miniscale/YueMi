@@ -3,7 +3,6 @@ plugins {
 //    id 'org.jetbrains.kotlin.android'
 //    id 'kotlin-parcelize'
 //    id 'com.google.devtools.ksp'
-//    id "com.google.gms.google-services"
 
     alias libs.plugins.android.application
     alias libs.plugins.kotlin.android
@@ -11,7 +10,6 @@ plugins {
     alias libs.plugins.kotlin.compose
     alias libs.plugins.room
     alias libs.plugins.ksp
-    alias libs.plugins.google.services
     id 'com.google.dagger.hilt.android'
 
 }
@@ -80,11 +78,34 @@ static def releaseCode() {
 def name = "legado"
 def version = "3." + releaseTime()
 def gitCommits = 0
-def bundledReleaseStoreFile = rootProject.file(".github/workflows/legado.jks")
-def resolvedReleaseStoreFile = project.findProperty("RELEASE_STORE_FILE") ? file(project.property("RELEASE_STORE_FILE")) : (bundledReleaseStoreFile.exists() ? bundledReleaseStoreFile : null)
-def resolvedReleaseKeyAlias = project.findProperty("RELEASE_KEY_ALIAS") ?: "legado"
-def resolvedReleaseStorePassword = project.findProperty("RELEASE_STORE_PASSWORD") ?: "gedoor_legado"
-def resolvedReleaseKeyPassword = project.findProperty("RELEASE_KEY_PASSWORD") ?: "gedoor_legado"
+def releaseSigningProperties = [
+        RELEASE_STORE_FILE    : project.findProperty("RELEASE_STORE_FILE") ?: System.getenv("RELEASE_STORE_FILE"),
+        RELEASE_KEY_ALIAS     : project.findProperty("RELEASE_KEY_ALIAS") ?: System.getenv("RELEASE_KEY_ALIAS"),
+        RELEASE_STORE_PASSWORD: project.findProperty("RELEASE_STORE_PASSWORD") ?: System.getenv("RELEASE_STORE_PASSWORD"),
+        RELEASE_KEY_PASSWORD  : project.findProperty("RELEASE_KEY_PASSWORD") ?: System.getenv("RELEASE_KEY_PASSWORD")
+]
+def missingReleaseSigning = releaseSigningProperties.findAll { key, value -> !value?.toString()?.trim() }.keySet()
+def releaseSigningReady = missingReleaseSigning.isEmpty()
+def resolvedReleaseStoreFile = releaseSigningReady ? file(releaseSigningProperties.RELEASE_STORE_FILE.toString()) : null
+def resolvedReleaseKeyAlias = releaseSigningProperties.RELEASE_KEY_ALIAS
+def resolvedReleaseStorePassword = releaseSigningProperties.RELEASE_STORE_PASSWORD
+def resolvedReleaseKeyPassword = releaseSigningProperties.RELEASE_KEY_PASSWORD
+// Check resolved packaging tasks so aggregate/abbreviated invocations cannot produce unsigned releases.
+// IDE sync, debug builds and release unit tests do not require publishing credentials.
+def appProject = project
+gradle.taskGraph.whenReady { graph ->
+    def releaseRequested = graph.allTasks.any {
+        it.project == appProject && it.name ==~ /(?i)(assemble|bundle|package|install|publish).*release(bundle)?/
+    }
+    if (releaseRequested) {
+        if (!releaseSigningReady) {
+            throw new GradleException("Release signing requires explicit protected parameters: ${missingReleaseSigning.join(', ')}")
+        }
+        if (!resolvedReleaseStoreFile.isFile()) {
+            throw new GradleException("RELEASE_STORE_FILE must point to an existing keystore file")
+        }
+    }
+}
 try {
     def result = 'git rev-list HEAD --count'.execute().text.trim()
     if (result && result.isNumber()) {
@@ -176,9 +197,7 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro', 'cronet-proguard-rules.pro'
         }
         debug {
-            if (resolvedReleaseStoreFile != null) {
-                signingConfig = signingConfigs.myConfig
-            }
+            // Use Android's local debug keystore; release secrets are never needed for development.
             manifestPlaceholders.put("app_name", "@string/app_name_debug")
 
             applicationIdSuffix = '.debug'
@@ -365,7 +384,10 @@ dependencies {
     
     //videoPlayer
     implementation(libs.gsyVideoPlayer.java)
-    implementation(libs.gsyVideoPlayer.exo2)
+    implementation(libs.gsyVideoPlayer.exo2) {
+        // 未使用 Cast 投屏，避免引入其 Google 数据传输组件及 Firebase 编码库
+        exclude group: 'androidx.media3', module: 'media3-cast'
+    }
     //弹幕
     implementation (libs.danmakuFlameMaster)
     
@@ -404,6 +426,7 @@ dependencies {
     implementation(libs.glide.glide)
     implementation(libs.glide.okhttp)
     implementation(libs.glide.compose)
+    implementation(libs.subsampling.scale.image.view)
     implementation(libs.reorderable)
     ksp(libs.glide.ksp)
     
@@ -446,11 +469,6 @@ dependencies {
     //加解密类库,有些书源使用
     //noinspection GradleDependency,GradlePackageUpdate
     implementation(libs.hutool.crypto)
-    
-    //firebase, 崩溃统计和性能统计
-    implementation platform(libs.firebase.bom)
-    implementation libs.firebase.analytics
-    implementation libs.firebase.perf
     
     implementation libs.glide.recyclerview
     

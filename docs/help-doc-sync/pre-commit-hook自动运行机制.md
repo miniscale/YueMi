@@ -6,7 +6,7 @@
 
 对，每次 `git commit` 都会自动触发。
 
-原理很简单：`core.hooksPath = .husky` 把 Git 的钩子目录指向了 `.husky/` 文件夹，所以 `.husky/pre-commit` 就是 Git 的 pre-commit 钩子。你执行 `git commit` 时，Git 会在提交前自动运行它。
+前提是先在项目根目录运行 `npm install`，让 `prepare` 执行 Husky 初始化。本项目使用 Husky 9：正常初始化后 `core.hooksPath = .husky/_`，Git 先调用该目录下生成的包装脚本，再经 `.husky/_/h` 执行受版本管理的 `.husky/pre-commit`。不是把脚本复制到 `.git/hooks/`，也不要手改生成的 `_` 目录。可用只读命令 `git config --get core.hooksPath` 检查入口；若依赖或初始化被跳过，不能仅凭脚本文件存在认定门禁生效。
 
 流程是：
 
@@ -21,6 +21,8 @@ git commit -m "feat: xxx"
 ```
 
 任意一步失败，commit 就会被中断，不会产生提交。
+
+同一映射规则列出多个文档时，脚本要求其中至少一个有同步改动，并非每个都必须修改；应选择与行为变化直接相关的文档。映射的 `*` 匹配单层路径，`**` 可跨目录，维护后可运行 `node scripts/help-doc-sync.mjs --verify` 检查映射目标与源码命中。
 
 所以以后你只要正常 `git commit`，不用额外做什么，这个门禁自己就会跑。只有两种情况需要你主动干预：
 

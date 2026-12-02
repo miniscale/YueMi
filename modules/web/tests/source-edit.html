@@ -1,0 +1,70 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>书源编辑回归</title>
+<h1>书源编辑回归（示例数据，全 Mock）</h1><pre id="result">运行中</pre><div id="app"></div>
+<script>window.addEventListener('error', event => document.getElementById('result').textContent = 'FAIL '+(event.error?.stack || event.message)); window.addEventListener('unhandledrejection', event => document.getElementById('result').textContent = 'FAIL '+event.reason?.stack)</script>
+<script type="module">
+import { createApp, h, nextTick } from 'vue'
+import API from '/src/api/index.ts'
+import pinia from '/src/store/index.ts'
+import { useSourceStore } from '/src/store/sourceStore.ts'
+import Form from '/src/components/SourceTabForm.vue'
+import Json from '/src/components/SourceJson.vue'
+import Toolbar from '/src/components/ToolBar.vue'
+import config from '/src/config/bookSourceEditConfig.ts'
+import '/node_modules/element-plus/dist/index.css'
+// Source type is resolved at module initialization from this fixture's ?bookSource marker.
+const report = [], requests = [], pending = []
+API.saveSource = value => { requests.push(structuredClone(value)); return new Promise(resolve => pending.push(resolve)) }
+API.getSources = () => { throw Error('Fixture must not contact a backend') }
+API.saveSources = API.getSources
+API.debug = API.getSources
+const previousKeys = localStorage.getItem('legado_web_hotkeys')
+localStorage.setItem('legado_web_hotkeys', JSON.stringify(Array.from({length:9}, () => [])))
+const app = createApp({ render: () => h('main', [h(Form, {config}), h(Toolbar), h(Json)]) })
+app.use(pinia)
+const store = useSourceStore()
+const sample = name => ({ bookSourceName:name, bookSourceUrl:'https://example.invalid/'+name, bookSourceType:0, unknown:{kept:7} })
+const check = (value, name) => { if (!value) throw Error(name); report.push('PASS '+name); document.getElementById('result').textContent=report.join('\n') }
+const flush = async () => { await nextTick(); await new Promise(resolve => setTimeout(resolve, 20)); await nextTick() }
+const click = text => { const button=[...document.querySelectorAll('.menu button')].find(node => node.textContent.includes(text)); if (!button) throw Error('No button '+text); button.click() }
+try {
+  store.changeCurrentSource(sample('A'))
+  app.mount('#app'); await flush()
+  check(Object.keys(store.currentSource.ruleSearch).length === 0 && document.querySelectorAll('#source-edit textarea').length > 10, '旧源缺少规则对象仍完整渲染')
+  check(store.currentSource.unknown.kept === 7, '未知字段保留')
+  const textarea = [...document.querySelectorAll('#source-edit .el-form-item')].find(node => node.textContent.includes('源名称')).querySelector('textarea')
+  textarea.value='Edited'; textarea.dispatchEvent(new Event('input', {bubbles:true})); await flush()
+  check(store.currentSource.bookSourceName === 'Edited', '真实Vue输入更新编辑模型')
+  click('撤销'); await flush(); check(store.currentSource.bookSourceName === 'A', '撤销最新输入')
+  click('重做'); await flush(); check(store.currentSource.bookSourceName === 'Edited', '重做恢复而不清空')
+  click('清空表单'); await flush(); check(!store.currentSource.bookSourceName, '清空是独立动作')
+  click('撤销'); await flush(); check(store.currentSource.bookSourceName === 'Edited', '清空可以撤销')
+  click('重做'); await flush(); click('撤销'); await flush()
+  store.currentSource.bookSourceName='Branch'; await flush(); click('重做'); await flush()
+  check(store.currentSource.bookSourceName === 'Branch', '新编辑分支丢弃旧重做')
+  store.changeCurrentSource(sample('B')); await flush(); click('撤销'); await flush()
+  check(store.currentSource.bookSourceName === 'B', '切源隔离历史')
+  const json=document.getElementById('source-json')
+  for (const invalid of ['null','[]','{}','{"bookSourceName":"x","bookSourceUrl":"https://example.invalid","ruleSearch":[]}']) {
+    json.value=invalid; json.dispatchEvent(new Event('input',{bubbles:true})); json.dispatchEvent(new Event('change',{bubbles:true})); await flush()
+    check(!!document.querySelector('[role=alert]') && store.currentSource.bookSourceName === 'B', '无效JSON保留原编辑 '+invalid.slice(0,12))
+  }
+  json.value=JSON.stringify(sample('C')); json.dispatchEvent(new Event('input',{bubbles:true})); json.dispatchEvent(new Event('change',{bubbles:true})); await flush()
+  click('编辑源'); await flush(); check(store.currentSource.bookSourceName === 'C', 'JSON转表单补齐规则对象')
+  click('撤销'); await flush(); check(store.currentSource.bookSourceName === 'B', 'JSON替换可撤销')
+  click('重做'); await flush(); click('保存源'); await flush()
+  check(requests.length === 1 && requests[0].bookSourceName === 'C', '保存提交当前值到Mock')
+  store.changeCurrentSource(sample('D')); await flush()
+  pending.shift()({data:{isSuccess:true,data:''}}); await flush()
+  check(store.sources.some(item=>item.bookSourceName === 'C') && !store.sources.some(item=>item.bookSourceName === 'D') && store.currentSource.bookSourceName === 'D', '保存回包只记录提交快照，不改另一个源')
+  check(store.currentSource.unknown.kept === 7, '流程结束未知字段仍保留')
+  for (const invalid of ['{', JSON.stringify({...sample('Invalid'), ruleSearch:[]})]) {
+    json.value=JSON.stringify(sample('Stale')); json.dispatchEvent(new Event('input',{bubbles:true})); json.dispatchEvent(new Event('change',{bubbles:true})); await flush()
+    store.changeCurrentSource(sample('D')); await flush()
+    json.value=invalid; json.dispatchEvent(new Event('input',{bubbles:true})); json.dispatchEvent(new Event('change',{bubbles:true})); await flush()
+    click('编辑源'); await flush()
+    check(store.currentSource.bookSourceName === 'D', '无效JSON后编辑源不应用旧候选 '+invalid.slice(0,12))
+  }
+  report.push('ALL PASS'); document.getElementById('result').textContent=report.join('\n')
+} catch (error) { document.getElementById('result').textContent=report.join('\n')+'\nFAIL '+error.stack; throw error }
+finally { if (previousKeys === null) localStorage.removeItem('legado_web_hotkeys'); else localStorage.setItem('legado_web_hotkeys',previousKeys) }
+</script></html>

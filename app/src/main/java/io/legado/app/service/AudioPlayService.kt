@@ -51,7 +51,6 @@ import io.legado.app.utils.postEvent
 import io.legado.app.utils.printOnDebug
 import io.legado.app.utils.servicePendingIntent
 import io.legado.app.utils.toastOnUi
-import kotlinx.coroutines.Dispatchers.Main
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -122,6 +121,24 @@ class AudioPlayService : BaseService(),
     }
     private var broadcastReceiver: BroadcastReceiver? = null
     private var needResumeOnAudioFocusGain = false
+    private var playerBinding: AudioPlay.PlaybackBinding? = null
+    private var prepareJob: Coroutine<*>? = null
+    private var mediaBound = false
+    /** A seek submitted while the previous media is still preparing must survive the rebuild. */
+    private var pendingSeekPosition: Pair<AudioPlay.PlaybackBinding, Int>? = null
+
+    /** Capture before stop/release, never after ExoPlayer has reset its timeline. */
+    private fun savePlayerProgress() {
+        if (!mediaBound) return
+        val binding = playerBinding ?: return
+        val sample = exoPlayer.currentPosition.coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+        if (AudioPlay.playerProgress(binding, sample, force = true)) position = sample
+    }
+
+    private fun targetsPlayer(intent: Intent): Boolean =
+        AudioPlay.targetsPlayer(playerBinding,
+            if (intent.hasExtra("audioGeneration")) intent.getLongExtra("audioGeneration", -1L) else null)
+
     private var position = AudioPlay.book?.durChapterPos ?: 0
     private var dsJob: Job? = null
     private var upNotificationJob: Coroutine<*>? = null
@@ -159,12 +176,19 @@ class AudioPlayService : BaseService(),
         intent?.action?.let { action ->
             when (action) {
                 IntentAction.play, IntentAction.playNew -> {
+                    savePlayerProgress()
+                    prepareJob?.cancel()
+                    playerBinding?.let(AudioPlay::releasePlayer)
+                    playerBinding = null
+                    mediaBound = false
                     exoPlayer.stop()
                     upPlayProgressJob?.cancel()
                     position = when (action) {
                         IntentAction.playNew -> 0
                         else -> AudioPlay.book?.durChapterPos ?: 0
                     }
+                    playerBinding = AudioPlay.playbackBinding()
+                    playerBinding?.let(AudioPlay::bindPlayer)
                     url = AudioPlay.durPlayUrl
                     if (playSpeed != 1f) {
                         upSpeed(playSpeed)
@@ -173,7 +197,7 @@ class AudioPlayService : BaseService(),
                     play()
                 }
 
-                IntentAction.stopPlay -> stopPlayback()
+                IntentAction.stopPlay -> if (targetsPlayer(intent)) stopPlayback()
 
                 IntentAction.pause -> pause()
                 IntentAction.resume -> resume()
@@ -183,20 +207,37 @@ class AudioPlayService : BaseService(),
                 IntentAction.addTimer -> addTimer()
                 IntentAction.setTimer -> setTimer(intent.getIntExtra("minute", 0))
                 IntentAction.adjustProgress -> {
-                    adjustProgress(intent.getIntExtra("position", position))
+                    val selected = AudioPlay.playbackBinding()
+                    if (!intent.hasExtra("audioGeneration") ||
+                        selected?.key?.generation == intent.getLongExtra("audioGeneration", -1L)) {
+                        adjustProgress(intent.getIntExtra("position", position))
+                    }
                 }
 
                 IntentAction.stop -> {
-                    AudioPlay.flushReadTime()
-                    pause = true
-                    stopSelf()
+                    if (targetsPlayer(intent)) {
+                        stopPlayback()
+                        stopSelf()
+                    }
                 }
             }
         }
         return super.onStartCommand(intent, flags, startId)
     }
 
+    /** Keep the final sample ahead of release, independently of lifecycle scope cancellation. */
+    private fun destroyPlayer() {
+        savePlayerProgress()
+        prepareJob?.cancel()
+        upPlayProgressJob?.cancel()
+        playerBinding?.let(AudioPlay::releasePlayer)
+        playerBinding = null
+        mediaBound = false
+        exoPlayer.release()
+    }
+
     override fun onDestroy() {
+        destroyPlayer()
         if (!pause) {
             AudioPlay.flushReadTime()
         }
@@ -204,7 +245,6 @@ class AudioPlayService : BaseService(),
         releaseWakeLocks()
         isRun = false
         abandonFocus()
-        exoPlayer.release()
         mediaSessionCompat.release()
         unregisterReceiver(broadcastReceiver)
         upMediaSessionPlaybackState(PlaybackStateCompat.STATE_STOPPED)
@@ -235,6 +275,11 @@ class AudioPlayService : BaseService(),
 
     /** 停止播放后立即交还焦点和唤醒锁，服务仍保留供通知栏继续操作。 */
     private fun stopPlayback() {
+        savePlayerProgress()
+        prepareJob?.cancel()
+        playerBinding?.let(AudioPlay::releasePlayer)
+        playerBinding = null
+        mediaBound = false
         AudioPlay.flushReadTime()
         pause = true
         needResumeOnAudioFocusGain = false
@@ -253,6 +298,8 @@ class AudioPlayService : BaseService(),
      */
     @OptIn(UnstableApi::class)
     private fun play() {
+        val binding = playerBinding ?: return
+        if (!AudioPlay.isCurrent(binding)) return
         if (!requestFocus()) {
             AudioPlay.upLoading(false)
             pause()
@@ -262,51 +309,48 @@ class AudioPlayService : BaseService(),
         pause = false
         AudioPlay.markReadStart()
         upAudioPlayNotification()
-        val book = AudioPlay.book
-        //音频离线缓存按书隔离：优先读该书已缓存的音频；是否顺带边播边缓存跟随音频自己的开关（与视频分开）
-        val playCacheEnabled = AppConfig.audioPlayCacheEnabled
-        //缓存按缓存当时的地址做 key：章节表里的地址过期/被覆盖后，用清单里那个仍能读到缓存的地址播
-        val cachedUrl = book?.let { b ->
-            AudioPlay.durChapter?.let { chapter -> CacheManifestHelper.cachedMediaUrl(b, chapter) }
-        }
-        val playUrl = cachedUrl ?: url
-        execute(context = Main) {
-            AudioPlay.status = Status.STOP
-            postEvent(EventBus.AUDIO_STATE, Status.STOP)
-            upPlayProgressJob?.cancel()
-            if (playUrl.isJsonArray()) {
-                exoPlayer.setMediaSource(
-                    ExoPlayerHelper.getMediaSource(
-                        this@AudioPlayService,
-                        playUrl,
-                        book,
-                        writable = playCacheEnabled
-                    )
-                )
-                position = 0
+        val book = binding.book
+        val chapter = AudioPlay.durChapter
+        val startPosition = position
+        val pendingSeek = pendingSeekPosition?.takeIf { it.first.key == binding.key }
+        val explicitSeekPosition = pendingSeek?.second
+        val requestedUrl = url
+        prepareJob?.cancel()
+        AudioPlay.status = Status.STOP
+        postEvent(EventBus.AUDIO_STATE, Status.STOP)
+        upPlayProgressJob?.cancel()
+        // Rule scripts and media-source preparation run on IO; ExoPlayer stays on Main.
+        prepareJob = execute(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            val playCacheEnabled = AppConfig.audioPlayCacheEnabled
+            val cachedUrl = chapter?.let { CacheManifestHelper.cachedMediaUrl(book, it) }
+            val playUrl = cachedUrl ?: requestedUrl
+            val isPlaylist = playUrl.isJsonArray()
+            val mediaSource = if (isPlaylist) {
+                ExoPlayerHelper.getMediaSource(this@AudioPlayService, playUrl, book,
+                    writable = playCacheEnabled)
             } else {
-                val analyzeUrl = AnalyzeUrl(
-                    playUrl,
-                    source = AudioPlay.bookSource,
-                    ruleData = book,
-                    chapter = AudioPlay.durChapter,
-                    coroutineContext = coroutineContext
-                )
-                exoPlayer.setMediaSource(
-                    analyzeUrl.getMediaSource(this@AudioPlayService, book, playCacheEnabled)
-                )
+                AnalyzeUrl(playUrl, source = binding.source, ruleData = book,
+                    chapter = chapter, coroutineContext = coroutineContext)
+                    .getMediaSource(this@AudioPlayService, book, playCacheEnabled)
             }
+            val skipStartMs = book.getOpenCredits() * 1000L
+            val playtime = explicitSeekPosition?.toLong()
+                ?: if (startPosition == 0 || isPlaylist) skipStartMs else startPosition.toLong()
+            mediaSource to playtime
+        }.onSuccess { (mediaSource, playtime) ->
+            if (playerBinding !== binding || !AudioPlay.isCurrent(binding) || pause) return@onSuccess
+            exoPlayer.setMediaSource(mediaSource)
             exoPlayer.playWhenReady = true
-            //获取片头设定
-            val skipStartMs = (book?.getOpenCredits() ?: 0) * 1000L
-            val playtime = if (position == 0) skipStartMs else position.toLong()
             exoPlayer.seekTo(playtime)
+            if (pendingSeekPosition == pendingSeek) pendingSeekPosition = null
+            mediaBound = true
             exoPlayer.prepare()
         }.onError {
+            if (playerBinding !== binding || !AudioPlay.isCurrent(binding)) return@onError
             AppLog.put("播放出错\n${it.localizedMessage}", it)
             toastOnUi("$url ${it.localizedMessage}")
             stopSelf()
-        }
+        }.apply { start() }
     }
 
     /**
@@ -315,6 +359,7 @@ class AudioPlayService : BaseService(),
     private fun pause(abandonFocus: Boolean = true) {
         releaseWakeLocks()
         try {
+            prepareJob?.cancel()
             AudioPlay.flushReadTime()
             pause = true
             if (abandonFocus) {
@@ -322,7 +367,7 @@ class AudioPlayService : BaseService(),
                 abandonFocus()
             }
             upPlayProgressJob?.cancel()
-            position = exoPlayer.currentPosition.toInt()
+            savePlayerProgress()
             if (exoPlayer.playWhenReady) exoPlayer.pause()
             upMediaSessionPlaybackState(PlaybackStateCompat.STATE_PAUSED)
             AudioPlay.status = Status.PAUSE
@@ -343,9 +388,11 @@ class AudioPlayService : BaseService(),
                 AudioPlay.loadOrUpPlayUrl()
                 return
             }
-            if (exoPlayer.playbackState == Player.STATE_IDLE) {
+            if (!mediaBound || exoPlayer.playbackState == Player.STATE_IDLE) {
                 // 如果播放器处于空闲状态，重新开始播放
-                position = 0
+                playerBinding = AudioPlay.playbackBinding()
+                playerBinding?.let(AudioPlay::bindPlayer)
+                position = AudioPlay.durChapterPos
                 play()
                 return
             }
@@ -384,10 +431,29 @@ class AudioPlayService : BaseService(),
      * 调节进度
      */
     private fun adjustProgress(position: Int) {
-        //时长未知/不可 seek 的媒体直接忽略：此时 seekTo 只会落到 0，表现为"一拖就回到开头"
-        if (!exoPlayer.isCurrentMediaItemSeekable) return
+        val selected = AudioPlay.playbackBinding() ?: return
+        val bound = playerBinding ?: return
+        if (selected.key.bookUrl != bound.key.bookUrl || selected.key.chapterIndex != bound.key.chapterIndex) return
+        playerBinding = selected
+        AudioPlay.bindPlayer(selected)
+        if (!mediaBound) {
+            // A seek invalidates the in-flight prepare; rebuild it with the requested offset.
+            this.position = position
+            pendingSeekPosition = selected to position
+            prepareJob?.cancel()
+            if (!pause) play()
+            return
+        }
+        if (!exoPlayer.isCurrentMediaItemSeekable) {
+            // Reject the offset, but retain a valid token and restore the real player position.
+            savePlayerProgress()
+            if (!pause) upPlayProgress()
+            return
+        }
         this.position = position
         exoPlayer.seekTo(position.toLong())
+        savePlayerProgress()
+        if (!pause) upPlayProgress()
     }
 
     /**
@@ -409,6 +475,8 @@ class AudioPlayService : BaseService(),
      */
     override fun onPlaybackStateChanged(playbackState: Int) {
         super.onPlaybackStateChanged(playbackState)
+        val binding = playerBinding ?: return
+        if (!mediaBound || !AudioPlay.isCurrent(binding)) return
         when (playbackState) {
             Player.STATE_IDLE -> {
                 // 空闲
@@ -445,7 +513,8 @@ class AudioPlayService : BaseService(),
             Player.STATE_ENDED -> {
                 // 结束
                 upPlayProgressJob?.cancel()
-                AudioPlay.playPositionChanged(validDurationMs())
+                val end = validDurationMs().takeIf { it > 0 } ?: exoPlayer.currentPosition.toInt()
+                AudioPlay.playerProgress(binding, end, force = true)
                 AudioPlay.next()
             }
         }
@@ -520,11 +589,12 @@ class AudioPlayService : BaseService(),
     private fun upPlayProgress() {
         upPlayProgressJob?.cancel()
         upPlayProgressJob = lifecycleScope.launch {
-            val skipEnds = AudioPlay.book?.getCloseCredits() ?: 0
+            val skipEnds = playerBinding?.book?.getCloseCredits() ?: 0
             while (isActive) {
                 val durP = exoPlayer.currentPosition
                 //更新buffer位置
-                AudioPlay.playPositionChanged(durP.toInt())
+                val binding = playerBinding ?: break
+                if (!AudioPlay.playerProgress(binding, durP.toInt(), force = false)) break
                 val bufferedPosition = exoPlayer.bufferedPosition.toInt()
                 if (bufferedPosition != lastBufferedPosition) {
                     lastBufferedPosition = bufferedPosition
@@ -549,7 +619,7 @@ class AudioPlayService : BaseService(),
                     if (durP >= skipThreshold) {
                         //同Player.STATE_ENDED
                         upPlayProgressJob?.cancel()
-                        AudioPlay.playPositionChanged(duration)
+                        AudioPlay.playerProgress(binding, duration, force = true)
                         pause = true
                         AudioPlay.next()
                     }
@@ -595,8 +665,7 @@ class AudioPlayService : BaseService(),
             override fun onSeekTo(pos: Long) {
                 //同 adjustProgress：不可 seek 的媒体上 seekTo 只会落到 0
                 if (!exoPlayer.isCurrentMediaItemSeekable) return
-                position = pos.toInt()
-                exoPlayer.seekTo(pos)
+                AudioPlay.adjustProgress(pos.coerceIn(0, Int.MAX_VALUE.toLong()).toInt())
             }
 
             override fun onMediaButtonEvent(mediaButtonEvent: Intent): Boolean {
@@ -611,7 +680,7 @@ class AudioPlayService : BaseService(),
                 action ?: return
 
                 when (action) {
-                    APP_ACTION_STOP -> stopSelf()
+                    APP_ACTION_STOP -> { stopPlayback(); stopSelf() }
                     APP_ACTION_TIMER -> addTimer()
                 }
             }

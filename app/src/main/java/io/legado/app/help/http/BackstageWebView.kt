@@ -219,13 +219,15 @@ class BackstageWebView(
             mHandler.postDelayed(runnable, 100L + delayTime)
         }
 
-        @SuppressLint("WebViewClientOnReceivedSslError")
         override fun onReceivedSslError(
             view: WebView?,
             handler: SslErrorHandler?,
             error: SslError?
         ) {
-            handler?.proceed()
+            handler?.cancel()
+            mHandler.removeCallbacksAndMessages(null)
+            destroy()
+            callback?.onError(NoStackTraceException("SSL certificate verification failed (${error?.primaryError})"))
         }
 
         private inner class EvalJsRunnable(
@@ -360,13 +362,15 @@ class BackstageWebView(
             }
         }
 
-        @SuppressLint("WebViewClientOnReceivedSslError")
         override fun onReceivedSslError(
             view: WebView?,
             handler: SslErrorHandler?,
             error: SslError?
         ) {
-            handler?.proceed()
+            handler?.cancel()
+            mHandler.removeCallbacksAndMessages(null)
+            destroy()
+            callback?.onError(NoStackTraceException("SSL certificate verification failed (${error?.primaryError})"))
         }
 
         private inner class LoadJsRunnable(

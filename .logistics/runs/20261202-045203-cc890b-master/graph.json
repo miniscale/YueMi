@@ -1,0 +1,333 @@
+{
+  "schemaVersion": 1,
+  "runId": "20261202-045203-cc890b-master",
+  "title": "项目关系图 · 20261202-045203-cc890b-master",
+  "summary": {
+    "findings": 13,
+    "modules": 2,
+    "relations": 2,
+    "bySeverity": {
+      "critical": 0,
+      "high": 2,
+      "medium": 8,
+      "low": 3,
+      "info": 0
+    }
+  },
+  "nodes": [
+    {
+      "id": "module:src",
+      "type": "module",
+      "label": "src",
+      "findingCount": 12,
+      "worst": "high"
+    },
+    {
+      "id": "module:dependencies",
+      "type": "module",
+      "label": "dependencies",
+      "findingCount": 1,
+      "worst": "medium"
+    },
+    {
+      "id": "SEC-20F12",
+      "type": "finding",
+      "label": "书源登录页遇到伪造证书仍继续打开，网络攻击者可冒充网站窃取登录信息。",
+      "brief": "书源登录页遇到伪造证书仍继续打开，网络攻击者可冒充网站窃取登录信息。",
+      "detail": "WebView登录和多处内置浏览器无条件proceed，证书失效时仍接受远端页面",
+      "severity": "high",
+      "severityLabel": "高",
+      "kind": "plan",
+      "unit": "u01",
+      "module": "src",
+      "file": "app/src/main/java/io/legado/app/ui/login/WebViewLoginFragment.kt",
+      "line": 184,
+      "evidence": "WebViewLoginFragment.kt:199-202通过source.loginUrl构造absoluteUrl并currentWebView.loadUrl(absoluteUrl, viewModel.headerMap)，125-149的客户端在页面开始/结束时将CookieManager.getCookie(url)写入CookieStore；179-184的onReceivedSslError无条件handler?.proceed()，不检查error或AppConfig.unsafeSsl。相同放行见ui/widget/dialog/BottomWebViewDialog.kt:854-860、ui/rss/read/ReadRssActivity.kt:1097-1103、ui/browser/WebViewActivity.kt:650-656、help/http/BackstageWebView.kt:223-228。触发：用户在不可信Wi-Fi经书源登录入口访问HTTPS站点，链路攻击者提供不受信任证书并替换登录页面；SSL错误回调直接继续加载。证据为可达代码分支，未做真实设备MITM实验。",
+      "impact": "HTTPS登录页无法保证服务端真实性，密码、提交表单和会话Cookie可能被链路攻击者获取或替换；敏感登录流没有额外用户同意步骤。",
+      "fixSummary": "所有敏感WebView默认取消证书错误，统一管理必要的例外。"
+    },
+    {
+      "id": "SEC-6E4B4",
+      "type": "finding",
+      "label": "手机上其他应用无需授权就能读取阅读数据并修改或删除书源。",
+      "brief": "手机上其他应用无需授权就能读取阅读数据并修改或删除书源。",
+      "detail": "导出的ReaderProvider没有权限保护和调用者校验，可直接读写书架、书源及阅读内容",
+      "severity": "high",
+      "severityLabel": "高",
+      "kind": "plan",
+      "unit": "u01",
+      "module": "src",
+      "file": "app/src/main/java/io/legado/app/api/ReaderProvider.kt",
+      "line": 78,
+      "evidence": "审查时 ReaderProvider exported=true，未设系统权限，query/insert/delete 直接分派书架、书源和正文控制器。普通独立 UID 可构造 content://<applicationId>.readerProvider/bookSources/query 或 bookSource/insert 请求，入口没有调用者检查。保存进度枚举没有 URI 注册，不计入可达能力；本轮未在设备执行跨 UID 攻击。",
+      "impact": "同设备其他应用可能读取书架、书源和缓存正文，写入或删除书源；恶意规则可在后续正常使用时被执行。未声称已复现设备代码执行。",
+      "fixSummary": "给跨应用接口建立明确的授权边界，并兼容已授权集成。"
+    },
+    {
+      "id": "COR-06337",
+      "type": "finding",
+      "label": "把自己导出的底栏配置再次导入，可能让配置列表因重复条目身份而无法正常显示。",
+      "brief": "把自己导出的底栏配置再次导入，可能让配置列表因重复条目身份而无法正常显示。",
+      "detail": "导入既有自定义底栏配置保留id并追加，破坏列表唯一键",
+      "severity": "medium",
+      "severityLabel": "中",
+      "kind": "plan",
+      "unit": "u12",
+      "module": "src",
+      "file": "app/src/main/java/io/legado/app/ui/config/navigationbar/NavigationBarManageViewModel.kt",
+      "line": 241,
+      "evidence": "NavigationBarManageViewModel.kt:187-188直接导出config.toJson，225-243导入时只在id以builtin_开头才生成新id，自定义id被保留后allConfigs.add(config)、persist、reloadItems。NavigationBarConfig.kt:300-305按原列表保存，254-277按原数组加载，均不按id去重。NavigationBarManageScreen.kt:223-226使用itemKey={it.id}，DayNightPager.kt:178-191直接传给LazyColumn.items的key。复现输入：导出当前标签内id为custom_123的现有自定义配置，把该JSON复制回剪贴板并导入；状态立即有两个相同id，Compose列表唯一键契约被破坏，并已持久化。未实跑UI。",
+      "impact": "常见的配置备份回导操作会引入重复键，列表可能抛重复key异常，且按id编辑、应用、删除无法准确定位单个条目。",
+      "fixSummary": "明确同id导入应覆盖还是复制，并在入库前保证配置id唯一。"
+    },
+    {
+      "id": "COR-0B445",
+      "type": "finding",
+      "label": "同时刷新同一本书的目录时，读者可能得到两次结果混在一起的章节列表。",
+      "brief": "同时刷新同一本书的目录时，读者可能得到两次结果混在一起的章节列表。",
+      "detail": "refreshToc删除、插入目录与更新书籍未置于同一事务",
+      "severity": "medium",
+      "severityLabel": "中",
+      "kind": "plan",
+      "unit": "u01",
+      "module": "src",
+      "file": "app/src/main/java/io/legado/app/api/controller/BookController.kt",
+      "line": 165,
+      "evidence": "BookController.kt:151-154及159-167先在事务外获取toc，再依次执行delByBook、insert、bookDao.update；BookChapterDao.kt:51-58是两个独立DAO写方法，没有组合事务。ReaderProvider.kt:114-135直接分派refreshToc，无串行保护。静态交错示例：同书请求A取得100章、B取得90章，A删除→B删除→A插100章→B插90章；BookChapter.kt:33-36的url/bookUrl主键和bookUrl/index唯一索引只替换0..89，保留A的90..99，数据库成为100章混合快照，与B更新的书籍元数据不一致。删除后插入失败也不能回滚到旧目录。未实跑该交错。",
+      "impact": "并发客户端或前后台刷新可持久化混合目录；读者还可能在删除与插入之间看到空目录。更新失败时旧目录已被提交删除。",
+      "fixSummary": "保留事务外网络解析，将同一本书的目录整体替换与相关书籍字段更新放入一个数据库事务。"
+    },
+    {
+      "id": "COR-AFDE9",
+      "type": "finding",
+      "label": "使用Cronet重发上传数据时，可重复发送的内容反而被拒绝，一次性内容却会被错误地再次读取。",
+      "brief": "使用Cronet重发上传数据时，可重复发送的内容反而被拒绝，一次性内容却会被错误地再次读取。",
+      "detail": "两个上传提供器将isOneShot校验反写，大文件rewind还缺少完成通知",
+      "severity": "medium",
+      "severityLabel": "中",
+      "kind": "plan",
+      "unit": "u07",
+      "module": "src",
+      "file": "app/src/main/java/io/legado/app/lib/cronet/BodyUploadProvider.kt",
+      "line": 56,
+      "evidence": "BodyUploadProvider.kt:55-59的rewind执行check(body.isOneShot())，LargeBodyUploadProvider.kt:64-68相同；这使默认isOneShot=false的可重放RequestBody必然抛异常，而isOneShot=true允许再次body.writeTo。CronetHelper.kt:98-105把两种provider注册给Cronet，分别覆盖32KiB阈值两侧。LargeBodyUploadProvider.rewind没有调用onRewindSucceeded/onRewindError，且未重建旧Pipe。契约验证：OkHttp RequestBody.isOneShot=true代表最多writeTo一次，默认false（已核对官方API文档）；Cronet UploadDataProvider.rewind必须通过sink完成一次回调。可用可重放body+记录sink直接调用rewind构造确定性回归；本轮没有运行。官方参考：https://developer.android.com/develop/connectivity/cronet/reference/org/chromium/net/UploadDataProvider 。",
+      "impact": "在Cronet要求重放上传体的路径上，普通body被错误拒绝；大文件可能一直等不到重放完成，一次性流还会被二次消费。并非断言所有重定向都会触发该方法。",
+      "fixSummary": "按一次性请求体语义拒绝不可重放内容，并完整实现Cronet重放状态机。"
+    },
+    {
+      "id": "COR-FD52A",
+      "type": "finding",
+      "label": "更换底栏图标后即使取消编辑，原来保存的图片也可能已经被替换。",
+      "brief": "更换底栏图标后即使取消编辑，原来保存的图片也可能已经被替换。",
+      "detail": "图标选择直接覆盖正式配置资产，取消草稿无法撤销",
+      "severity": "medium",
+      "severityLabel": "中",
+      "kind": "plan",
+      "unit": "u12",
+      "module": "src",
+      "file": "app/src/main/java/io/legado/app/ui/config/navigationbar/NavigationBarManageActivity.kt",
+      "line": 61,
+      "evidence": "NavigationBarManageViewModel.kt:89-95的startEdit保留原id，clearDraft仅将内存草稿设null。NavigationBarManageActivity.kt:55-64以draft.id和固定的itemKey_state.extension计算正式目录文件，FileOutputStream(file)在确认保存前截断写入。NavigationBarManageScreen.kt:176-186将取消直接绑定clearDraft。复现条件：先保存带PNG自定义图标的配置，再编辑同一项选择另一张PNG后取消；两次路径相同，已保存配置仍指向该路径，但原图片字节被覆盖，重新加载或重启后显示新图片。未在设备实跑。",
+      "impact": "用户以为取消了修改，但旧图标已不可恢复；复制中途失败时还可能损坏原资产。",
+      "fixSummary": "为编辑会话隔离图标资产，只有保存成功后才提交到正式配置。"
+    },
+    {
+      "id": "MNT-579D4",
+      "type": "finding",
+      "label": "分页数据源接口直接从全局 ReadBook 取页码，使排版和阅读视图依赖隐式单例状态。",
+      "brief": "分页数据源接口直接从全局 ReadBook 取页码，使排版和阅读视图依赖隐式单例状态。",
+      "detail": "DataSource 的 pageIndex 默认实现读取 ReadBook 全局状态",
+      "severity": "medium",
+      "severityLabel": "中",
+      "kind": "plan",
+      "unit": "u10",
+      "module": "src",
+      "file": "app/src/main/java/io/legado/app/ui/book/read/page/api/DataSource.kt",
+      "line": 8,
+      "evidence": "DataSource.kt:3 导入 ReadBook，:8 的 pageIndex 默认 getter 直接返回 ReadBook.durPageIndex；ReadView.kt:62 实现 DataSource，而 PageFactory.kt:3-17、TextChapterLayout.kt 等排版组件通过 DataSource 协作。该接口没有页码参数或显式状态提供者。",
+      "impact": "排版、翻页和单元测试无法仅凭 DataSource 实例重放页码，必须先设置共享 ReadBook；并行预览、旋转重建或未来多阅读会话会扩大隐式状态耦合，改变全局字段时还要联动所有实现。",
+      "fixSummary": "把当前页码改为阅读会话/数据源的显式状态，保留现有翻页顺序和 ReadBook 持久化副作用。"
+    },
+    {
+      "id": "SEC-294FA",
+      "type": "finding",
+      "label": "默认发布构建使用仓库中自带的签名文件和公开口令，取得仓库的人也可生成同签名安装包。",
+      "brief": "默认发布构建使用仓库中自带的签名文件和公开口令，取得仓库的人也可生成同签名安装包。",
+      "detail": "Release签名配置自动回退到随仓库提供的keystore及明文口令",
+      "severity": "medium",
+      "severityLabel": "中",
+      "kind": "plan",
+      "unit": "u01",
+      "module": "dependencies",
+      "file": "app/build.gradle",
+      "line": 81,
+      "evidence": "app/build.gradle:81-85将bundledReleaseStoreFile设为.github/workflows/legado.jks，未传RELEASE_STORE_FILE时回退到该文件，并为alias/password设置仓库内明文默认值；166-168在文件存在时release直接signingConfig = signingConfigs.myConfig。文件枚举确认.github/workflows/legado.jks存在。.github/workflows/release.yml:85-88直接执行assemble${product}Release，所读发布步骤没有传独立签名参数。触发：克隆含该keystore的仓库，在未指定私有RELEASE_*参数时构建发布包，发布签名使用共享材料。尚未解锁keystore或对线上APK比对证书，因此不宣称线上用户已能被覆盖安装。",
+      "impact": "默认本地/工作流发布产物的签名身份可能由所有仓库持有者共享；如果实际分发包也使用该身份，攻击者可签署伪造更新。实际线上证书和keystore私钥有效性需进一步核验。",
+      "fixSummary": "Release必须显式使用受保护签名材料，梳理既有分发证书迁移。"
+    },
+    {
+      "id": "SEC-8909A",
+      "type": "finding",
+      "label": "首次启用Web服务而未另开认证时，同网络的人可以下载备份和改动书源。",
+      "brief": "首次启用Web服务而未另开认证时，同网络的人可以下载备份和改动书源。",
+      "detail": "局域网HTTP和WebSocket管理服务默认关闭鉴权，敏感接口直接开放",
+      "severity": "medium",
+      "severityLabel": "中",
+      "kind": "plan",
+      "unit": "u04",
+      "module": "src",
+      "file": "app/src/main/java/io/legado/app/help/config/AppConfig.kt",
+      "line": 765,
+      "evidence": "AppConfig.kt:764-767的webServiceAuthEnabled读取默认false；HttpServer.kt:27为NanoHTTPD(port)，45-46在认证关闭时直接return null；117-131暴露保存/删除书源、书籍和规则等操作，148-150直接返回BackupController.backup()。WebSocketServer.kt:9、13-20同样仅在开关为true时检查token；BookSourceDebugWebSocket.kt:46-66接受tag/key并Debug.startDebug。触发条件：用户启动WebService，未主动打开认证开关，攻击者可访问手机服务端口；GET /backup或POST /saveBookSource不需token。依赖局域网连通和服务启用，未声称所有安装默认都在监听。",
+      "impact": "启用远程控制功能的用户可能在未理解认证默认值时把备份、书源和写操作暴露给同网设备；恶意网页也可利用反射Origin的CORS扩大攻击面，但未实测浏览器私网访问策略。",
+      "fixSummary": "启用网络服务前默认要求配对认证，并显式处理旧用户迁移。"
+    },
+    {
+      "id": "SEC-E529B",
+      "type": "finding",
+      "label": "导入恶意压缩包时，特定相邻目录名可能绕过目录边界检查并写出目标目录。",
+      "brief": "导入恶意压缩包时，特定相邻目录名可能绕过目录边界检查并写出目标目录。",
+      "detail": "ZIP解压使用字符串startsWith判断规范路径，目录名前缀相同即可绕过边界",
+      "severity": "medium",
+      "severityLabel": "中",
+      "kind": "direct",
+      "unit": "u03",
+      "module": "src",
+      "file": "app/src/main/java/io/legado/app/utils/compress/ZipUtils.kt",
+      "line": 252,
+      "evidence": "ZipUtils.kt:249-253把entry.name拼接到dir后取canonicalPath，再用entryFile.canonicalPath.startsWith(dir.canonicalPath)判断；没有追加文件分隔符或使用Path.startsWith。若dir为/files/backup、entry为../backup2/payload，则规范路径为/files/backup2/payload，字符串仍以/files/backup开头而被接受。Restore.kt:163-183把用户选择或共享的备份复制到Backup.zipFilePath后调用ZipUtils.unZipToPath(zipFile, Backup.backupPath)；AppearanceKitImporter.kt:182、223、271、332和多个主题/模板导入器也把可导入ZIP解压到应用目录。触发：攻击者提供含有相邻目录前缀路径的ZIP并诱导用户导入；未执行设备写入复现。",
+      "impact": "恶意导入包可能覆盖备份目录旁边的应用配置或资源，造成配置篡改、数据破坏或后续加载非预期文件；具体可写目标取决于设备目录布局和导入入口。",
+      "fixSummary": "按真正的路径组件边界校验ZIP条目，并限制导入文件类型与总量。"
+    },
+    {
+      "id": "MNT-D335F",
+      "type": "finding",
+      "label": "Provider 枚举和分派保留了 SaveBookProgress，但没有任何 URI 注册，代码路径不可达。",
+      "brief": "Provider 枚举和分派保留了 SaveBookProgress，但没有任何 URI 注册，代码路径不可达。",
+      "detail": "ReaderProvider 的 SaveBookProgress 分支与路由表脱节",
+      "severity": "low",
+      "severityLabel": "低",
+      "kind": "plan",
+      "unit": "u01",
+      "module": "src",
+      "file": "app/src/main/java/io/legado/app/api/ReaderProvider.kt",
+      "line": 22,
+      "evidence": "ReaderProvider.kt:22-26 的 RequestCode 包含 SaveBookProgress；:32-49 的 sMatcher.addURI 列表没有任何对应 progress 路径；:78-109 的 insert when 仍保留 RequestCode.SaveBookProgress 分支。未知 URI 在 :79 直接返回 null，因此外部无法得到该分支。",
+      "impact": "路由能力的唯一事实来源分散在枚举、注册表和分派三处，维护者可能误判“保存阅读进度”已对外开放；新增或删除路由时还要排查不可达分支，增加 API 漂移成本。",
+      "fixSummary": "明确该能力是否属于 Provider 契约，并让枚举、URI 注册和分派保持一致。"
+    },
+    {
+      "id": "MNT-E1B1D",
+      "type": "finding",
+      "label": "视频设置弹窗携带 Context 和空回调接口，但实现完全不使用它们，造成误导性的构造 API。",
+      "brief": "视频设置弹窗携带 Context 和空回调接口，但实现完全不使用它们，造成误导性的构造 API。",
+      "detail": "视频 SettingsDialog 保留未使用的 context 与空 CallBack",
+      "severity": "low",
+      "severityLabel": "低",
+      "kind": "plan",
+      "unit": "u02",
+      "module": "src",
+      "file": "app/src/main/java/io/legado/app/ui/video/config/SettingsDialog.kt",
+      "line": 7,
+      "evidence": "SettingsDialog.kt:7 声明 private val context 与 callBack，:11-15 的 DialogContent 只调用 VideoSettingsContent(onDismiss)，不读取二者；:17-18 的 CallBack 接口为空。源码调用点 VideoPlayerActivity.kt:109、:786 与 VideoPlayer.kt:647 仅传入 Activity/默认 null，且未提供回调行为。",
+      "impact": "调用者需要理解并实现无效的 callback 类型，构造函数暗示存在上下文/回调依赖却无法传递任何设置结果；未来修改设置时容易沿用错误扩展点。",
+      "fixSummary": "删除未使用参数和空接口，或把真正需要的设置结果回调设计成明确的单向事件。"
+    },
+    {
+      "id": "PRF-9990E",
+      "type": "finding",
+      "label": "缓存较多章节的音视频书籍在统计缓存或打开章节列表时，会重复翻查同一份清单并读取本可跳过的文件。",
+      "brief": "缓存较多章节的音视频书籍在统计缓存或打开章节列表时，会重复翻查同一份清单并读取本可跳过的文件。",
+      "detail": "媒体缓存批量核对逐章线性搜索清单，且sequenceOf参数提前执行文件兜底读取",
+      "severity": "low",
+      "severityLabel": "低",
+      "kind": "plan",
+      "unit": "u04",
+      "module": "src",
+      "file": "app/src/main/java/io/legado/app/help/book/CacheManifestHelper.kt",
+      "line": 240,
+      "evidence": "静态证据C：CacheManifestHelper.kt:240 val recorded = manifest?.let { manifestMediaUrl(it, chapter) }；:241 return sequenceOf(chapter.resourceUrl, recorded, contentMediaUrl(book, chapter))；:258-261 contentMediaUrl执行file.isFile及file.readText()；:266-267 manifest.chapters.firstOrNull { it.index == chapter.index } ?: manifest.chapters.firstOrNull { it.url == chapter.url }。调用链：CacheManageViewModel.kt:145-153 load -> fillCacheInfo，:220-221 calcCacheInfo -> countCachedMediaChapters，:311-317遍历manifest.chapters，:347-355 -> cachedMediaUrl；章节弹窗:447 mergeResourceUrls后:459-466又逐章判定；CacheManifestHelper.kt:453-454 mergeResourceUrls本身逐章调用cachedMediaUrl。StorageCalculator.kt:205-207和CacheViewModel.kt:109-112也批量调用。规模/公式：对有n个唯一索引、顺序相同且全部已缓存的清单，一轮需要sum(1..n)=n(n+1)/2次索引比较；章节弹窗的两轮为n(n+1)。即使resourceUrl已经可用，每次仍先求值contentMediaUrl；有旧版正文缓存时增加n次文件读取（新媒体缓存不落正文时仍有n次文件存在性检查）。n=1000是建议验证夹具、不是scope中的用户数据：单轮500500次比较，弹窗两轮1001000次比较。scope仅含代码文件规模，未提供实际章节数量，未测设备耗时，故严重度保守标为low。",
+      "impact": "媒体缓存管理、存储统计、章节弹窗和清单刷新随单书章节数平方增长；打开章节弹窗时两轮重复核对，增加后台CPU与磁盘访问，使缓存状态填充和章节呈现等待变长。没有证据声称必然ANR、秒级卡顿或内存溢出。",
+      "fixSummary": "为每次批量核对建立共享索引，并把文件兜底改为前面地址均不可用时才执行。"
+    }
+  ],
+  "edges": [
+    {
+      "from": "SEC-20F12",
+      "to": "module:src",
+      "type": "located-in"
+    },
+    {
+      "from": "SEC-6E4B4",
+      "to": "module:src",
+      "type": "located-in"
+    },
+    {
+      "from": "COR-06337",
+      "to": "module:src",
+      "type": "located-in"
+    },
+    {
+      "from": "COR-0B445",
+      "to": "module:src",
+      "type": "located-in"
+    },
+    {
+      "from": "COR-AFDE9",
+      "to": "module:src",
+      "type": "located-in"
+    },
+    {
+      "from": "COR-FD52A",
+      "to": "module:src",
+      "type": "located-in"
+    },
+    {
+      "from": "MNT-579D4",
+      "to": "module:src",
+      "type": "located-in"
+    },
+    {
+      "from": "SEC-294FA",
+      "to": "module:dependencies",
+      "type": "located-in"
+    },
+    {
+      "from": "SEC-8909A",
+      "to": "module:src",
+      "type": "located-in"
+    },
+    {
+      "from": "SEC-E529B",
+      "to": "module:src",
+      "type": "located-in"
+    },
+    {
+      "from": "MNT-D335F",
+      "to": "module:src",
+      "type": "located-in"
+    },
+    {
+      "from": "MNT-E1B1D",
+      "to": "module:src",
+      "type": "located-in"
+    },
+    {
+      "from": "PRF-9990E",
+      "to": "module:src",
+      "type": "located-in"
+    },
+    {
+      "from": "SEC-6E4B4",
+      "to": "MNT-D335F",
+      "type": "same-file",
+      "label": "两条结论都定位到 ReaderProvider.kt，安全边界与不可达分支应合并检查。"
+    },
+    {
+      "from": "COR-FD52A",
+      "to": "COR-06337",
+      "type": "same-file",
+      "label": "两条底栏配置问题共享同一编辑草稿与配置身份生命周期。"
+    }
+  ]
+}

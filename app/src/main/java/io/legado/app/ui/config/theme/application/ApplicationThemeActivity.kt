@@ -103,6 +103,9 @@ class ApplicationThemeActivity : BaseComposeActivity() {
                     }
                 },
                 onRestart = { recreate() },
+                onOpenCardEditor = {
+                    startActivity(Intent(this, io.legado.app.ui.config.review.NativeReviewCardSettingsActivity::class.java))
+                },
             ),
         )
     }

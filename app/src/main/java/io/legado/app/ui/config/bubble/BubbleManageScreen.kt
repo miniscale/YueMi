@@ -32,7 +32,6 @@ import io.legado.app.ui.config.bubble.components.BubblePreview
 import io.legado.app.ui.config.widget.ConfigActionButton
 import io.legado.app.ui.config.widget.ConfigActionIconMenu
 import io.legado.app.ui.config.widget.ConfigAddBottomBar
-import io.legado.app.ui.config.widget.ConfigDialogRow
 import io.legado.app.ui.config.widget.ConfigSliderDialog
 import io.legado.app.ui.config.widget.ConfigItemMoreButton
 import io.legado.app.ui.config.widget.ConfigManageCard
@@ -53,7 +52,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -95,10 +93,6 @@ fun BubbleManageScreen(
     val activeDirName by viewModel.activeDirName.collectAsStateWithLifecycle()
     val draft by viewModel.draft.collectAsStateWithLifecycle()
     val urlHistory by viewModel.urlHistory.collectAsStateWithLifecycle()
-    val nativeCardsEnabled by viewModel.nativeReviewCardEnabled.collectAsStateWithLifecycle()
-    val nativeCardTextSize by viewModel.nativeReviewCardTextSize.collectAsStateWithLifecycle()
-    val showNativeCardTextSizeDialog by viewModel.showNativeReviewCardTextSizeDialog.collectAsStateWithLifecycle()
-    val nativeCardTextSizeFormat = stringResource(R.string.native_review_card_text_size_value)
     val lifecycleOwner = LocalLifecycleOwner.current
     var pendingDelete by remember { mutableStateOf<List<BubblePackageManager.Entry>>(emptyList()) }
     var showUrlDialog by remember { mutableStateOf(false) }
@@ -223,38 +217,9 @@ fun BubbleManageScreen(
                             AppConfig.dpProtocolEnabled = it
                         },
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    BubbleToggleCard(
-                        title = stringResource(R.string.native_review_card),
-                        summary = stringResource(R.string.native_review_card_summary),
-                        checked = nativeCardsEnabled,
-                        onCheckedChange = viewModel::setNativeReviewCardEnabled,
-                    )
-                    Spacer(modifier = Modifier.height(AppDimens.panelTopPadding))
-                    ConfigDialogRow(
-                        title = stringResource(R.string.native_review_card_text_size),
-                        value = stringResource(R.string.native_review_card_text_size_value, nativeCardTextSize),
-                        modifier = Modifier
-                            .heightIn(min = AppDimens.panelRowMinHeight),
-                        onClick = { viewModel.setNativeReviewCardTextSizeDialogVisible(true) },
-                    )
                     Spacer(modifier = Modifier.height(AppDimens.panelTopPadding))
                 }
             },
-        )
-    }
-
-    if (showNativeCardTextSizeDialog) {
-        ConfigSliderDialog(
-            title = stringResource(R.string.native_review_card_text_size),
-            value = nativeCardTextSize,
-            range = AppConfig.NATIVE_REVIEW_CARD_TEXT_SIZE_MIN..AppConfig.NATIVE_REVIEW_CARD_TEXT_SIZE_MAX,
-            valueText = { nativeCardTextSizeFormat.format(it) },
-            onConfirm = {
-                viewModel.setNativeReviewCardTextSize(it)
-                viewModel.setNativeReviewCardTextSizeDialogVisible(false)
-            },
-            onDismissRequest = { viewModel.setNativeReviewCardTextSizeDialogVisible(false) },
         )
     }
 

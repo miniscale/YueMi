@@ -87,6 +87,11 @@ import io.legado.app.ui.book.read.config.ReadAloudDialog
 import io.legado.app.ui.book.read.config.ReadStyleDialog
 import io.legado.app.ui.book.read.config.TipConfigDialog.Companion.TIP_COLOR
 import io.legado.app.ui.book.read.config.TipConfigDialog.Companion.TIP_DIVIDER_COLOR
+import io.legado.app.model.NativeReviewPage
+import io.legado.app.model.ParagraphReviewLegacyHost
+import io.legado.app.domain.model.ParagraphReviewLocator
+import io.legado.app.model.ParagraphReviewNavigator
+import io.legado.app.model.ParagraphReviewProtocol
 import io.legado.app.ui.book.read.page.ContentTextView
 import io.legado.app.ui.book.read.page.ReadView
 import io.legado.app.ui.book.read.page.delegate.ScrollPageDelegate
@@ -174,7 +179,8 @@ class ReadBookActivity :
     AutoReadDialog.CallBack,
     TxtTocRuleDialog.CallBack,
     ColorPickerDialogListener,
-    LayoutProgressListener {
+    LayoutProgressListener,
+    ParagraphReviewLegacyHost {
 
     private val tocActivity =
         registerForActivityResult(TocActivityResult()) {
@@ -1790,28 +1796,17 @@ class ReadBookActivity :
      * 点击图片
      */
     override fun oldClickImg(src: String): Boolean {
+        if (tryNativeParagraphReview(src)) return true
+        // 完整的原生评论协议直接进入详情页；普通图片和带书源动作的内容继续旧链路。
+        if (NativeReviewPage.open(this, src)) return true
+
         val urlMatcher = paramPattern.matcher(src)
         if (urlMatcher.find()) {
             val urlOptionStr = src.substring(urlMatcher.end())
             val urlOptionMap = GSON.fromJsonObject<Map<String, String>>(urlOptionStr).getOrNull()
             val click = urlOptionMap?.get("click")
             if (click != null) {
-                Coroutine.async(lifecycleScope, IO) {
-                    val source = ReadBook.bookSource ?: return@async
-                    val java = SourceLoginJsExtensions(this@ReadBookActivity, source, BookType.text)
-                    val book = ReadBook.book ?: return@async
-                    val chapter = appDb.bookChapterDao.getChapter(book.bookUrl, ReadBook.durChapterIndex) ?: throw Exception("no find chapter")
-                    runScriptWithContext {
-                        source.evalJS(click) {
-                            put("java", java)
-                            put("book", book)
-                            put("chapter", chapter)
-                            put("result", src)
-                        }
-                    }
-                }.onError {
-                    AppLog.put("执行图片链接click键值出错\n${it.localizedMessage}", it, true)
-                }
+                executeImageClick(click, src)
                 return true
             }
             val jsStr = urlOptionMap?.get("js") ?: return false
@@ -1834,12 +1829,68 @@ class ReadBookActivity :
         return false
     }
 
+    private fun tryNativeParagraphReview(src: String, click: String? = null): Boolean {
+        val paragraphId = ParagraphReviewProtocol.parseMarker(src) ?: return false
+        val legacyClick = ParagraphReviewNavigator.matchingClick(src, click) ?: return false
+        val book = ReadBook.book ?: return false
+        val source = ReadBook.bookSource ?: return false
+        val chapter = ReadBook.curTextChapter?.chapter ?: return false
+        if (book.origin != source.bookSourceUrl || chapter.bookUrl != book.bookUrl) return false
+        return ParagraphReviewNavigator.openFromReader(this, ParagraphReviewLocator(
+            bookUrl = book.bookUrl,
+            sourceUrl = book.origin,
+            chapterUrl = chapter.url,
+            chapterIndex = chapter.index,
+            paragraphId = paragraphId,
+            legacySrc = src,
+            legacyClick = legacyClick,
+        ), this)
+    }
+
+    override fun isParagraphReviewContextActive(locator: ParagraphReviewLocator): Boolean =
+        !isFinishing && !isDestroyed && ReadBook.book?.bookUrl == locator.bookUrl &&
+            ReadBook.bookSource?.bookSourceUrl == locator.sourceUrl &&
+            listOfNotNull(ReadBook.curTextChapter).any {
+                it.chapter.bookUrl == locator.bookUrl &&
+                    it.chapter.url == locator.chapterUrl && it.chapter.index == locator.chapterIndex
+            }
+
+    /** Runs the captured source action only on the original reader, without re-entering interception. */
+    override fun openLegacyParagraphReview(locator: ParagraphReviewLocator): Boolean {
+        if (!isParagraphReviewContextActive(locator) || ParagraphReviewNavigator.matchingClick(
+                locator.legacySrc, locator.legacyClick
+            ) == null
+        ) return false
+        return executeImageClick(locator.legacyClick, locator.legacySrc, locator)
+    }
+
     override fun clickImg(click: String, src: String) {
+        if (tryNativeParagraphReview(src, click)) return
+        executeImageClick(click, src)
+    }
+
+    /** Capture reader state before IO so a chapter switch cannot retarget a legacy action. */
+    private fun executeImageClick(
+        click: String,
+        src: String,
+        expectedLocator: ParagraphReviewLocator? = null,
+    ): Boolean {
+        val source = ReadBook.bookSource ?: return false
+        val book = ReadBook.book ?: return false
+        val chapterIndex = expectedLocator?.chapterIndex ?: ReadBook.durChapterIndex
         Coroutine.async(lifecycleScope, IO) {
-            val source = ReadBook.bookSource ?: return@async
+            if (expectedLocator != null) {
+                check(book.bookUrl == expectedLocator.bookUrl && book.origin == expectedLocator.sourceUrl &&
+                    source.bookSourceUrl == expectedLocator.sourceUrl) { "Paragraph review reader changed" }
+            }
+            val chapter = appDb.bookChapterDao.getChapter(book.bookUrl, chapterIndex)
+                ?: throw Exception("no find chapter")
+            if (expectedLocator != null) {
+                check(chapter.bookUrl == expectedLocator.bookUrl && chapter.url == expectedLocator.chapterUrl &&
+                    chapter.index == expectedLocator.chapterIndex) { "Paragraph review chapter changed" }
+                if (!isParagraphReviewContextActive(expectedLocator)) return@async
+            }
             val java = SourceLoginJsExtensions(this@ReadBookActivity, source, BookType.text)
-            val book = ReadBook.book ?: return@async
-            val chapter = appDb.bookChapterDao.getChapter(book.bookUrl, ReadBook.durChapterIndex) ?: throw Exception("no find chapter")
             runScriptWithContext {
                 source.evalJS(click) {
                     put("java", java)
@@ -1849,8 +1900,13 @@ class ReadBookActivity :
                 }
             }
         }.onError {
-            AppLog.put("执行图片链接click键值出错\n${it.localizedMessage}", it, true)
+            if (expectedLocator == null) {
+                AppLog.put("执行图片链接click键值出错\n${it.localizedMessage}", it, true)
+            } else {
+                AppLog.put("AppTag.ParagraphReview: ${expectedLocator.diagnosticContext("legacyClick")}", it, true)
+            }
         }
+        return true
     }
 
     /**

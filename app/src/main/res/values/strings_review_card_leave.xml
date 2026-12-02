@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="review_card_leave_title">保留未应用的修改？</string>
+    <string name="review_card_leave_message">保留草稿后可下次继续编辑，点击“应用草稿到正文”才会生效。放弃草稿会恢复已应用的设置。</string>
+    <string name="review_card_leave_keep">保留并退出</string>
+    <string name="review_card_leave_discard">放弃并退出</string>
+    <string name="review_card_leave_continue">继续编辑</string>
+</resources>

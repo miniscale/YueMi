@@ -28,6 +28,10 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <permission
+        android:name="${applicationId}.permission.READ_WRITE"
+        android:protectionLevel="signature" />
+
     <application
         android:name=".App"
         android:allowBackup="true"
@@ -269,6 +273,14 @@
             android:name=".ui.config.bubble.BubbleManageActivity"
             android:launchMode="standard" />
         <activity
+            android:name=".ui.config.review.ReviewSettingsActivity"
+            android:exported="false"
+            android:launchMode="standard" />
+        <activity
+            android:name=".ui.config.review.NativeReviewCardSettingsActivity"
+            android:exported="false"
+            android:launchMode="standard" />
+        <activity
             android:name=".ui.config.ShareNoteTemplateManageActivity"
             android:launchMode="standard" />
         <activity
@@ -373,6 +385,17 @@
             android:configChanges="orientation|screenSize"
             android:hardwareAccelerated="true"
             android:theme="@style/AppTheme.Transparent" />
+        <!-- 原生评论详情 -->
+        <activity
+            android:name=".ui.book.read.nativeReview.NativeReviewActivity"
+            android:configChanges="orientation|screenSize"
+            android:hardwareAccelerated="true"
+            android:exported="false" />
+        <!-- 书源正文段评：仅通过进程内 token 打开 -->
+        <activity
+            android:name=".ui.book.read.paragraphReview.ParagraphReviewActivity"
+            android:hardwareAccelerated="true"
+            android:exported="false" />
         <!-- 阅读记录 -->
         <activity
             android:name=".ui.book.readRecord.ReadRecordActivity"
@@ -723,6 +746,8 @@
             android:authorities="${applicationId}.readerProvider"
             android:enabled="true"
             android:exported="true"
+            android:readPermission="${applicationId}.permission.READ_WRITE"
+            android:writePermission="${applicationId}.permission.READ_WRITE"
             tools:ignore="ExportedContentProvider" />
         <provider
             android:name="androidx.core.content.FileProvider"

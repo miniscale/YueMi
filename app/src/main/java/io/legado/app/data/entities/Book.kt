@@ -8,6 +8,9 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
+import com.google.gson.TypeAdapter
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonWriter
 import io.legado.app.constant.AppPattern
 import io.legado.app.constant.BookType
 import io.legado.app.constant.PageAnim
@@ -466,9 +469,47 @@ data class Book(
     class Converters {
 
         @TypeConverter
-        fun readConfigToString(config: ReadConfig?): String = GSON.toJson(config)
+        fun readConfigToString(config: ReadConfig?): String = readConfigGson.toJson(config)
 
         @TypeConverter
-        fun stringToReadConfig(json: String?) = GSON.fromJsonObject<ReadConfig>(json).getOrNull()
+        fun stringToReadConfig(json: String?) = readConfigGson.fromJsonObject<ReadConfig>(json).getOrNull()
+
+        private companion object {
+            // Keep the persisted date object format without reflecting into JDK/desugared fields.
+            val readConfigGson by lazy {
+                GSON.newBuilder()
+                    .registerTypeAdapter(LocalDate::class.java, object : TypeAdapter<LocalDate>() {
+                        override fun write(writer: JsonWriter, value: LocalDate) {
+                            writer.beginObject()
+                            writer.name("year").value(value.year)
+                            writer.name("month").value(value.monthValue)
+                            writer.name("day").value(value.dayOfMonth)
+                            writer.endObject()
+                        }
+
+                        override fun read(reader: JsonReader): LocalDate {
+                            var year: Int? = null
+                            var month: Int? = null
+                            var day: Int? = null
+                            reader.beginObject()
+                            while (reader.hasNext()) {
+                                when (reader.nextName()) {
+                                    "year" -> year = reader.nextInt()
+                                    "month" -> month = reader.nextInt()
+                                    "day" -> day = reader.nextInt()
+                                    else -> reader.skipValue()
+                                }
+                            }
+                            reader.endObject()
+                            return LocalDate.of(
+                                requireNotNull(year),
+                                requireNotNull(month),
+                                requireNotNull(day),
+                            )
+                        }
+                    }.nullSafe())
+                    .create()
+            }
+        }
     }
 }

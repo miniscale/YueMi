@@ -1,5 +1,8 @@
 # Legado 书源规则 - 网络访问 API 参考
 
+> 示例域名仅用于说明接口，需替换为实际服务。脚本中的网络方法同步返回；内部并发不等于返回 Promise。
+> 相关：[JS 函数](jsHelp.md) · [网络请求机制](网络请求机制.md)
+
 本文档详细介绍 Legado 阅读软件中可供书源规则使用的网络访问 API，包括各 API 的区别、返回格式和使用示例。
 
 ---
@@ -21,16 +24,16 @@
 
 ## 1. API 总览
 
-| API 名称 | 返回类型 | 主要用途 | 是否异步 |
-|----------|----------|----------|----------|
-| `ajax(url)` | String | 快速获取网页内容 | 否 |
-| `connect(url)` | StrResponse | 获取完整响应（含状态码、头信息） | 否 |
-| `get(url, header)` | StrResponse | GET 请求，可自定义请求头 | 否 |
-| `post(url, body, header)` | StrResponse | POST 请求 | 否 |
-| `head(url, header)` | StrResponse | HEAD 请求，仅获取头信息 | 否 |
-| `webView(...)` | String | 使用 WebView 渲染页面 | 是 |
-| `ajaxAll(urls)` | StrResponse[] | 并发请求多个 URL | 是 |
-| `downloadFile(url)` | String | 下载文件到本地 | 是 |
+| API 名称                  | 返回类型                  | 主要用途                         | 是否异步       |
+| ------------------------- | ------------------------- | -------------------------------- | -------------- |
+| `ajax(url)`               | String                    | 快速获取网页内容                 | 否             |
+| `connect(url)`            | StrResponse               | 获取完整响应（含状态码、头信息） | 否             |
+| `get(url, header)`        | Jsoup Connection.Response | GET 请求，可自定义请求头         | 否             |
+| `post(url, body, header)` | Jsoup Connection.Response | POST 请求                        | 否             |
+| `head(url, header)`       | Jsoup Connection.Response | HEAD 请求，仅获取头信息          | 否             |
+| `webView(...)`            | String?                   | 使用 WebView 渲染页面            | 否             |
+| `ajaxAll(urls)`           | StrResponse[]             | 并发请求多个 URL                 | 否（内部并发） |
+| `downloadFile(url)`       | String                    | 下载文件到本地                   | 否             |
 
 ---
 
@@ -51,14 +54,15 @@ var content = java.ajax("https://example.com/api/data", 10000);
 var content = java.ajax("https://example.com/api/data?k=keyword");
 ```
 
-| 参数 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| url | String/Array | 是 | 请求地址，支持带 JSON 参数 |
-| callTimeout | Long | 否 | 超时时间（毫秒），默认使用书源配置 |
+| 参数        | 类型         | 必填 | 说明                               |
+| ----------- | ------------ | ---- | ---------------------------------- |
+| url         | String/Array | 是   | 请求地址，支持带 JSON 参数         |
+| callTimeout | Long         | 否   | 超时时间（毫秒），默认使用书源配置 |
 
 **返回值**: `String` - 网页内容（纯文本/HTML/JSON）
 
 **特点**:
+
 - 自动继承书源的请求头、Cookie
 - 自动处理重定向
 - 失败时返回错误堆栈字符串
@@ -72,14 +76,14 @@ var content = java.ajax("https://example.com/api/data?k=keyword");
 ```javascript
 // 基础用法
 var response = java.connect("https://example.com/api/data");
-var body = response.body();           // 响应内容
-var code = response.code();           // 状态码
-var headers = response.headers();     // 响应头
+var body = response.body(); // 响应内容
+var code = response.code(); // 状态码
+var headers = response.headers(); // 响应头
 
 // 带自定义请求头
 var header = JSON.stringify({
-    "User-Agent": "Mozilla/5.0...",
-    "Referer": "https://example.com"
+  "User-Agent": "Mozilla/5.0...",
+  Referer: "https://example.com",
 });
 var response = java.connect("https://example.com/api/data", header);
 
@@ -87,11 +91,11 @@ var response = java.connect("https://example.com/api/data", header);
 var response = java.connect("https://example.com/api/data", header, 10000);
 ```
 
-| 参数 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| urlStr | String | 是 | 请求地址 |
-| header | String | 否 | JSON 格式的请求头 |
-| callTimeout | Long | 否 | 超时时间（毫秒） |
+| 参数        | 类型   | 必填 | 说明              |
+| ----------- | ------ | ---- | ----------------- |
+| urlStr      | String | 是   | 请求地址          |
+| header      | String | 否   | JSON 格式的请求头 |
+| callTimeout | Long   | 否   | 超时时间（毫秒）  |
 
 **返回值**: `StrResponse` 对象（详见第8节）
 
@@ -102,20 +106,21 @@ var response = java.connect("https://example.com/api/data", header, 10000);
 显式的 GET 请求方法。
 
 ```javascript
-var header = JSON.stringify({"Referer": "https://example.com"});
+var header = new Packages.java.util.HashMap();
+header.put("Referer", "https://example.com");
 var response = java.get("https://example.com/api/data", header, 10000);
 
 var body = response.body();
-var code = response.code();
+var code = response.statusCode();
 ```
 
-| 参数 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| urlStr | String | 是 | 请求地址 |
-| header | String | 是 | JSON 格式的请求头 |
-| timeout | Int | 否 | 超时时间（毫秒） |
+| 参数    | 类型                | 必填 | 说明                                      |
+| ------- | ------------------- | ---- | ----------------------------------------- |
+| urlStr  | String              | 是   | 请求地址                                  |
+| header  | Map<String, String> | 是   | 请求头 Map；无请求头时传空 Map，不传 null |
+| timeout | Int                 | 否   | 超时时间（毫秒）                          |
 
-**返回值**: `StrResponse.body()` - 即响应内容字符串
+**返回值**: Jsoup `Connection.Response`；用 `body()` 取文本、`statusCode()` 取状态码、`header(name)` 取单个响应头。默认超时 30000 毫秒，不跟随重定向。
 
 ---
 
@@ -125,23 +130,29 @@ var code = response.code();
 
 ```javascript
 // POST JSON 数据
-var body = JSON.stringify({"username": "test", "password": "123456"});
-var header = JSON.stringify({"Content-Type": "application/json"});
+var body = JSON.stringify({ username: "test", password: "123456" });
+var header = new Packages.java.util.HashMap();
+header.put("Content-Type", "application/json");
 var response = java.post("https://example.com/api/login", body, header, 10000);
 
 // POST 表单数据
 var formData = "username=test&password=123456";
-var response = java.post("https://example.com/api/login", formData, null, 10000);
+var response = java.post(
+  "https://example.com/api/login",
+  formData,
+  new Packages.java.util.HashMap(),
+  10000,
+);
 ```
 
-| 参数 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| urlStr | String | 是 | 请求地址 |
-| body | String | 是 | 请求体内容 |
-| header | String | 是 | JSON 格式的请求头 |
-| timeout | Int | 否 | 超时时间（毫秒） |
+| 参数    | 类型                | 必填 | 说明                                      |
+| ------- | ------------------- | ---- | ----------------------------------------- |
+| urlStr  | String              | 是   | 请求地址                                  |
+| body    | String              | 是   | 请求体内容                                |
+| header  | Map<String, String> | 是   | 请求头 Map；无请求头时传空 Map，不传 null |
+| timeout | Int                 | 否   | 超时时间（毫秒）                          |
 
-**返回值**: `StrResponse.body()` - 响应内容字符串
+**返回值**: Jsoup `Connection.Response`；用 `body()` 取文本、`statusCode()` 取状态码。默认超时 30000 毫秒，不跟随重定向；请求头需显式传入。
 
 ---
 
@@ -150,22 +161,23 @@ var response = java.post("https://example.com/api/login", formData, null, 10000)
 仅获取响应头，不下载响应体。常用于检测资源是否存在、获取文件大小等。
 
 ```javascript
-var header = JSON.stringify({"Referer": "https://example.com"});
+var header = new Packages.java.util.HashMap();
+header.put("Referer", "https://example.com");
 var response = java.head("https://example.com/file.zip", header, 10000);
 
 // 获取响应头信息
 var headers = response.headers();
-var contentLength = headers.get("Content-Length");
-var lastModified = headers.get("Last-Modified");
+var contentLength = response.header("Content-Length");
+var lastModified = response.header("Last-Modified");
 ```
 
-| 参数 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| urlStr | String | 是 | 请求地址 |
-| header | String | 是 | JSON 格式的请求头 |
-| timeout | Int | 否 | 超时时间（毫秒） |
+| 参数    | 类型                | 必填 | 说明                                      |
+| ------- | ------------------- | ---- | ----------------------------------------- |
+| urlStr  | String              | 是   | 请求地址                                  |
+| header  | Map<String, String> | 是   | 请求头 Map；无请求头时传空 Map，不传 null |
+| timeout | Int                 | 否   | 超时时间（毫秒）                          |
 
-**返回值**: `StrResponse` 对象（body 为空，但 headers 有值）
+**返回值**: Jsoup `Connection.Response`（无响应体）；用 `statusCode()` 和 `header(name)`，不跟随重定向。
 
 ---
 
@@ -177,22 +189,35 @@ var lastModified = headers.get("Last-Modified");
 
 ```javascript
 // 基础用法 - 访问 URL 并执行 JS
-var content = java.webView(null, "https://example.com", "document.body.innerHTML");
+var content = java.webView(
+  null,
+  "https://example.com",
+  "document.body.innerHTML",
+);
 
 // 加载 HTML 并执行 JS
 var html = "<html><body><div id='content'>动态内容</div></body></html>";
-var content = java.webView(html, null, "document.getElementById('content').innerText");
+var content = java.webView(
+  html,
+  null,
+  "document.getElementById('content').innerText",
+);
 
 // 使用缓存加速
-var content = java.webView(null, "https://example.com", "document.body.innerHTML", true);
+var content = java.webView(
+  null,
+  "https://example.com",
+  "document.body.innerHTML",
+  true,
+);
 ```
 
-| 参数 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| html | String | 否 | 直接加载的 HTML 内容 |
-| url | String | 否 | 要访问的 URL（html 为空时必填） |
-| js | String | 否 | 页面加载后执行的 JS，返回结果 |
-| cacheFirst | Boolean | 否 | 优先使用缓存，默认 false |
+| 参数       | 类型    | 必填 | 说明                            |
+| ---------- | ------- | ---- | ------------------------------- |
+| html       | String  | 否   | 直接加载的 HTML 内容            |
+| url        | String  | 否   | 要访问的 URL（html 为空时必填） |
+| js         | String  | 否   | 页面加载后执行的 JS，返回结果   |
+| cacheFirst | Boolean | 否   | 优先使用缓存，默认 false        |
 
 **返回值**: `String` - JS 执行结果或整个页面 HTML
 
@@ -205,23 +230,23 @@ var content = java.webView(null, "https://example.com", "document.body.innerHTML
 ```javascript
 // 获取视频/音频资源链接
 var sourceUrl = java.webViewGetSource(
-    null,                                    // html
-    "https://example.com/video/123",         // url
-    null,                                    // js
-    "https?://.*\\.mp4",                     // sourceRegex - 匹配视频链接
-    false,                                   // cacheFirst
-    1000                                     // delayTime - 延迟时间（毫秒）
+  null, // html
+  "https://example.com/video/123", // url
+  null, // js
+  "https?://.*\\.mp4", // sourceRegex - 匹配视频链接
+  false, // cacheFirst
+  1000, // delayTime - 延迟时间（毫秒）
 );
 ```
 
-| 参数 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| html | String | 否 | 直接加载的 HTML |
-| url | String | 否 | 访问的 URL |
-| js | String | 否 | 执行的 JS |
-| sourceRegex | String | 是 | 资源 URL 匹配正则 |
-| cacheFirst | Boolean | 否 | 优先使用缓存 |
-| delayTime | Long | 否 | 额外等待时间（毫秒） |
+| 参数        | 类型    | 必填 | 说明                 |
+| ----------- | ------- | ---- | -------------------- |
+| html        | String  | 否   | 直接加载的 HTML      |
+| url         | String  | 否   | 访问的 URL           |
+| js          | String  | 否   | 执行的 JS            |
+| sourceRegex | String  | 是   | 资源 URL 匹配正则    |
+| cacheFirst  | Boolean | 否   | 优先使用缓存         |
+| delayTime   | Long    | 否   | 额外等待时间（毫秒） |
 
 **返回值**: `String` - 匹配到的资源 URL
 
@@ -234,12 +259,12 @@ var sourceUrl = java.webViewGetSource(
 ```javascript
 // 获取跳转后的真实地址
 var realUrl = java.webViewGetOverrideUrl(
-    null,
-    "https://example.com/redirect",
-    null,
-    "https?://example\\.com/play.*",         // overrideUrlRegex
-    false,
-    1000
+  null,
+  "https://example.com/redirect",
+  null,
+  "https?://example\\.com/play.*", // overrideUrlRegex
+  false,
+  1000,
 );
 ```
 
@@ -255,9 +280,9 @@ var realUrl = java.webViewGetOverrideUrl(
 
 ```javascript
 var urls = [
-    "https://api.example.com/chapter/1",
-    "https://api.example.com/chapter/2",
-    "https://api.example.com/chapter/3"
+  "https://api.example.com/chapter/1",
+  "https://api.example.com/chapter/2",
+  "https://api.example.com/chapter/3",
 ];
 
 // 基础用法
@@ -268,15 +293,15 @@ var responses = java.ajaxAll(urls, true);
 
 // 处理结果
 for (var i = 0; i < responses.length; i++) {
-    var body = responses[i].body();
-    var code = responses[i].code();
+  var body = responses[i].body();
+  var code = responses[i].code();
 }
 ```
 
-| 参数 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| urlList | String[] | 是 | URL 数组 |
-| skipRateLimit | Boolean | 否 | 是否跳过速率限制，默认 false |
+| 参数          | 类型     | 必填 | 说明                         |
+| ------------- | -------- | ---- | ---------------------------- |
+| urlList       | String[] | 是   | URL 数组                     |
+| skipRateLimit | Boolean  | 否   | 是否跳过速率限制，默认 false |
 
 **返回值**: `StrResponse[]` - 响应对象数组
 
@@ -288,26 +313,26 @@ for (var i = 0; i < responses.length; i++) {
 
 ```javascript
 var urls = [
-    "https://mirror1.example.com/book",
-    "https://mirror2.example.com/book"
+  "https://mirror1.example.com/book",
+  "https://mirror2.example.com/book",
 ];
 
-var responses = java.ajaxTestAll(urls, 5000);  // 5秒超时
+var responses = java.ajaxTestAll(urls, 5000); // 5秒超时
 
 // 找出最快的响应
 for (var i = 0; i < responses.length; i++) {
-    if (responses[i].code() == 200) {
-        var callTime = responses[i].callTime();  // 响应时间
-        // 处理...
-    }
+  if (responses[i].code() == 200) {
+    var callTime = responses[i].callTime(); // 响应时间
+    // 处理...
+  }
 }
 ```
 
-| 参数 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| urlList | String[] | 是 | URL 数组 |
-| timeout | Int | 是 | 超时时间（毫秒） |
-| skipRateLimit | Boolean | 否 | 是否跳过速率限制 |
+| 参数          | 类型     | 必填 | 说明             |
+| ------------- | -------- | ---- | ---------------- |
+| urlList       | String[] | 是   | URL 数组         |
+| timeout       | Int      | 是   | 超时时间（毫秒） |
+| skipRateLimit | Boolean  | 否   | 是否跳过速率限制 |
 
 **返回值**: `StrResponse[]` - 响应对象数组（包含响应时间）
 
@@ -327,11 +352,11 @@ java.startBrowser("https://example.com/login", "登录验证");
 java.startBrowser("https://example.com", "验证页面", "<html>...</html>");
 ```
 
-| 参数 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| url | String | 是 | 要打开的链接 |
-| title | String | 是 | 浏览器页面标题 |
-| html | String | 否 | 初始 HTML 内容 |
+| 参数  | 类型   | 必填 | 说明           |
+| ----- | ------ | ---- | -------------- |
+| url   | String | 是   | 要打开的链接   |
+| title | String | 是   | 浏览器页面标题 |
+| html  | String | 否   | 初始 HTML 内容 |
 
 **返回值**: 无（打开浏览器界面）
 
@@ -343,21 +368,21 @@ java.startBrowser("https://example.com", "验证页面", "<html>...</html>");
 
 ```javascript
 var response = java.startBrowserAwait(
-    "https://example.com/verify",     // url
-    "请完成验证",                     // title
-    true,                             // refetchAfterSuccess - 成功后重新获取
-    null                              // html
+  "https://example.com/verify", // url
+  "请完成验证", // title
+  true, // refetchAfterSuccess - 成功后重新获取
+  null, // html
 );
 
-var body = response.body();  // 用户操作完成后的页面内容
+var body = response.body(); // 用户操作完成后的页面内容
 ```
 
-| 参数 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| url | String | 是 | 要打开的链接 |
-| title | String | 是 | 浏览器页面标题 |
-| refetchAfterSuccess | Boolean | 否 | 成功后是否重新获取 |
-| html | String | 否 | 初始 HTML 内容 |
+| 参数                | 类型    | 必填 | 说明               |
+| ------------------- | ------- | ---- | ------------------ |
+| url                 | String  | 是   | 要打开的链接       |
+| title               | String  | 是   | 浏览器页面标题     |
+| refetchAfterSuccess | Boolean | 否   | 成功后是否重新获取 |
+| html                | String  | 否   | 初始 HTML 内容     |
 
 **返回值**: `StrResponse` - 用户操作完成后的响应
 
@@ -387,15 +412,15 @@ var code = java.getVerificationCode("https://example.com/captcha.jpg");
 var localPath = java.downloadFile("https://example.com/file.zip");
 
 // 带类型参数
-var localPath = java.downloadFile("https://example.com/data, {\"type\":\"json\"}");
+var localPath = java.downloadFile('https://example.com/data, {"type":"json"}');
 
 // 读取下载的文件
 var content = java.readTxtFile(localPath);
 ```
 
-| 参数 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| url | String | 是 | 下载地址，可带 type 参数 |
+| 参数 | 类型   | 必填 | 说明                     |
+| ---- | ------ | ---- | ------------------------ |
+| url  | String | 是   | 下载地址，可带 type 参数 |
 
 **返回值**: `String` - 文件的相对路径（相对于缓存目录）
 
@@ -410,13 +435,13 @@ var content = java.readTxtFile(localPath);
 var content = java.cacheFile("https://example.com/script.js");
 
 // 带缓存时间（秒）
-var content = java.cacheFile("https://example.com/script.js", 3600);  // 缓存1小时
+var content = java.cacheFile("https://example.com/script.js", 3600); // 缓存1小时
 ```
 
-| 参数 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| urlStr | String | 是 | 文件链接 |
-| saveTime | Int | 否 | 缓存时间（秒），0 表示永久 |
+| 参数     | 类型   | 必填 | 说明                       |
+| -------- | ------ | ---- | -------------------------- |
+| urlStr   | String | 是   | 文件链接                   |
+| saveTime | Int    | 否   | 缓存时间（秒），0 表示永久 |
 
 **返回值**: `String` - 文件内容
 
@@ -434,10 +459,10 @@ var allCookies = java.getCookie("example.com");
 var sessionId = java.getCookie("example.com", "session_id");
 ```
 
-| 参数 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| tag | String | 是 | 域名/标识 |
-| key | String | 否 | Cookie 键名 |
+| 参数 | 类型   | 必填 | 说明        |
+| ---- | ------ | ---- | ----------- |
+| tag  | String | 是   | 域名/标识   |
+| key  | String | 否   | Cookie 键名 |
 
 **返回值**: `String` - Cookie 值
 
@@ -447,25 +472,27 @@ var sessionId = java.getCookie("example.com", "session_id");
 
 `connect`、`ajaxAll` 等方法返回 `StrResponse` 对象，包含以下属性和方法：
 
+> `code()` / `isSuccessful()` 不能单独作为网络成功判据：`connect` 捕获请求异常后会用堆栈文本构造响应，合成状态码仍是 200；浏览器结果及 data URL 也可能为合成响应。`callTime()` 默认是 0，并非每个方法都会记录耗时。需要失败时抛异常的批量请求可用 `ajaxAll`，测速用 `ajaxTestAll` 并检查负耗时错误码。
+
 ### 属性
 
-| 属性 | 类型 | 说明 |
-|------|------|------|
-| body | String | 响应内容 |
-| raw | Response | 原始 OkHttp Response 对象 |
-| callTime | Int | 请求耗时（毫秒） |
+| 属性     | 类型     | 说明                      |
+| -------- | -------- | ------------------------- |
+| body     | String   | 响应内容                  |
+| raw      | Response | 原始 OkHttp Response 对象 |
+| callTime | Int      | 请求耗时（毫秒）          |
 
 ### 方法
 
-| 方法 | 返回类型 | 说明 |
-|------|----------|------|
-| `url()` | String | 最终请求 URL（含重定向） |
-| `body()` | String | 响应内容 |
-| `code()` | Int | HTTP 状态码 |
-| `message()` | String | HTTP 状态消息 |
-| `headers()` | Headers | 响应头对象 |
-| `isSuccessful()` | Boolean | 是否成功（code 200-299） |
-| `callTime()` | Int | 请求耗时 |
+| 方法             | 返回类型 | 说明                     |
+| ---------------- | -------- | ------------------------ |
+| `url()`          | String   | 最终请求 URL（含重定向） |
+| `body()`         | String   | 响应内容                 |
+| `code()`         | Int      | HTTP 状态码              |
+| `message()`      | String   | HTTP 状态消息            |
+| `headers()`      | Headers  | 响应头对象               |
+| `isSuccessful()` | Boolean  | 是否成功（code 200-299） |
+| `callTime()`     | Int      | 请求耗时                 |
 
 ### 使用示例
 
@@ -473,10 +500,10 @@ var sessionId = java.getCookie("example.com", "session_id");
 var response = java.connect("https://example.com/api/data");
 
 // 获取基本信息
-var code = response.code();           // 200
-var body = response.body();           // 响应内容
-var url = response.url();             // 最终 URL
-var time = response.callTime();       // 耗时（毫秒）
+var code = response.code(); // 200
+var body = response.body(); // 响应内容
+var url = response.url(); // 最终 URL
+var time = response.callTime(); // 耗时（毫秒）
 
 // 获取响应头
 var headers = response.headers();
@@ -485,9 +512,9 @@ var contentLength = headers.get("Content-Length");
 
 // 判断是否成功
 if (response.isSuccessful()) {
-    // 处理成功响应
+  // 处理成功响应
 } else {
-    // 处理错误
+  // 处理错误
 }
 ```
 
@@ -504,8 +531,8 @@ var data = JSON.parse(json);
 
 // 遍历数据
 for (var i = 0; i < data.books.length; i++) {
-    var book = data.books[i];
-    // 处理每本书...
+  var book = data.books[i];
+  // 处理每本书...
 }
 ```
 
@@ -513,16 +540,16 @@ for (var i = 0; i < data.books.length; i++) {
 
 ```javascript
 var header = JSON.stringify({
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-    "Referer": "https://example.com",
-    "Accept": "application/json"
+  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+  Referer: "https://example.com",
+  Accept: "application/json",
 });
 
 var response = java.connect("https://api.example.com/data", header);
 
 if (response.code() == 200) {
-    var body = response.body();
-    // 处理数据...
+  var body = response.body();
+  // 处理数据...
 }
 ```
 
@@ -531,21 +558,28 @@ if (response.code() == 200) {
 ```javascript
 // 构造登录请求
 var loginBody = JSON.stringify({
-    "username": "user123",
-    "password": "pass123"
+  username: "user123",
+  password: "pass123",
 });
 
-var header = JSON.stringify({
-    "Content-Type": "application/json",
-    "Accept": "application/json"
-});
+var header = new Packages.java.util.HashMap();
+var values = {
+  "Content-Type": "application/json",
+  Accept: "application/json",
+};
+for (var k in values) header.put(k, values[k]);
 
-var response = java.post("https://api.example.com/login", loginBody, header, 10000);
+var response = java.post(
+  "https://api.example.com/login",
+  loginBody,
+  header,
+  10000,
+);
 
-if (response.code() == 200) {
-    var result = JSON.parse(response.body());
-    var token = result.token;
-    // 保存 token 供后续使用...
+if (response.statusCode() == 200) {
+  var result = JSON.parse(response.body());
+  var token = result.token;
+  // 保存 token 供后续使用...
 }
 ```
 
@@ -554,19 +588,19 @@ if (response.code() == 200) {
 ```javascript
 // 获取需要 JS 渲染的内容
 var content = java.webView(
-    null, 
-    "https://example.com/dynamic-page",
-    "document.querySelector('.content').innerText"
+  null,
+  "https://example.com/dynamic-page",
+  "document.querySelector('.content').innerText",
 );
 
 // 获取视频播放链接
 var videoUrl = java.webViewGetSource(
-    null,
-    "https://example.com/video/123",
-    null,
-    "https?://.*\\.mp4",
-    true,    // 使用缓存
-    2000     // 等待2秒
+  null,
+  "https://example.com/video/123",
+  null,
+  "https?://.*\\.mp4",
+  true, // 使用缓存
+  2000, // 等待2秒
 );
 ```
 
@@ -576,7 +610,7 @@ var videoUrl = java.webViewGetSource(
 // 构造章节 URL 数组
 var urls = [];
 for (var i = 1; i <= 10; i++) {
-    urls.push("https://api.example.com/chapter/" + i);
+  urls.push("https://api.example.com/chapter/" + i);
 }
 
 // 并发请求
@@ -585,9 +619,9 @@ var responses = java.ajaxAll(urls);
 // 合并内容
 var allContent = "";
 for (var i = 0; i < responses.length; i++) {
-    if (responses[i].code() == 200) {
-        allContent += responses[i].body() + "\n";
-    }
+  if (responses[i].code() == 200) {
+    allContent += responses[i].body() + "\n";
+  }
 }
 ```
 
@@ -598,17 +632,17 @@ for (var i = 0; i < responses.length; i++) {
 var response = java.connect("https://example.com/protected/data");
 
 if (response.code() == 403) {
-    // 需要验证，打开浏览器让用户操作
-    var verifyResponse = java.startBrowserAwait(
-        "https://example.com/verify",
-        "请完成验证",
-        true    // 验证成功后重新获取
-    );
-    
-    if (verifyResponse.code() == 200) {
-        var data = verifyResponse.body();
-        // 处理数据...
-    }
+  // 需要验证，打开浏览器让用户操作
+  var verifyResponse = java.startBrowserAwait(
+    "https://example.com/verify",
+    "请完成验证",
+    true, // 验证成功后重新获取
+  );
+
+  if (verifyResponse.code() == 200) {
+    var data = verifyResponse.body();
+    // 处理数据...
+  }
 }
 ```
 
@@ -618,15 +652,15 @@ if (response.code() == 403) {
 
 ### 10.1 API 选择建议
 
-| 场景 | 推荐 API | 原因 |
-|------|----------|------|
-| 简单获取内容 | `ajax` | 简洁高效 |
-| 需要状态码/响应头 | `connect` | 信息完整 |
-| 提交表单/JSON | `post` | 语义明确 |
-| 仅需响应头 | `head` | 节省带宽 |
-| JS 渲染页面 | `webView` | 支持动态内容 |
-| 批量请求 | `ajaxAll` | 并发高效 |
-| 需要人工验证 | `startBrowserAwait` | 用户交互 |
+| 场景              | 推荐 API            | 原因         |
+| ----------------- | ------------------- | ------------ |
+| 简单获取内容      | `ajax`              | 简洁高效     |
+| 需要状态码/响应头 | `connect`           | 信息完整     |
+| 提交表单/JSON     | `post`              | 语义明确     |
+| 仅需响应头        | `head`              | 节省带宽     |
+| JS 渲染页面       | `webView`           | 支持动态内容 |
+| 批量请求          | `ajaxAll`           | 并发高效     |
+| 需要人工验证      | `startBrowserAwait` | 用户交互     |
 
 ### 10.2 错误处理
 
@@ -634,21 +668,21 @@ if (response.code() == 403) {
 var response = java.connect("https://example.com/api/data");
 
 switch (response.code()) {
-    case 200:
-        // 成功
-        var data = response.body();
-        break;
-    case 404:
-        // 未找到
-        throw "资源不存在";
-    case 403:
-        // 无权限
-        throw "需要登录或验证";
-    case 500:
-        // 服务器错误
-        throw "服务器内部错误";
-    default:
-        throw "请求失败: " + response.code();
+  case 200:
+    // 成功
+    var data = response.body();
+    break;
+  case 404:
+    // 未找到
+    throw "资源不存在";
+  case 403:
+    // 无权限
+    throw "需要登录或验证";
+  case 500:
+    // 服务器错误
+    throw "服务器内部错误";
+  default:
+    throw "请求失败: " + response.code();
 }
 ```
 
@@ -656,16 +690,16 @@ switch (response.code()) {
 
 ```javascript
 // 1. 使用缓存
-var content = java.webView(null, url, js, true);  // cacheFirst = true
+var content = java.webView(null, url, js, true); // cacheFirst = true
 
 // 2. 并发请求
-var responses = java.ajaxAll(urls, true);  // skipRateLimit = true
+var responses = java.ajaxAll(urls); // 保留源并发率限制
 
 // 3. 设置合理超时
-var response = java.connect(url, header, 5000);  // 5秒超时
+var response = java.connect(url, header, 5000); // 5秒超时
 
 // 4. 缓存文件
-var script = java.cacheFile("https://example.com/lib.js", 86400);  // 缓存1天
+var script = java.cacheFile("https://example.com/lib.js", 86400); // 缓存1天
 ```
 
 ### 10.4 URL 参数格式
@@ -674,30 +708,32 @@ Legado 支持 URL 后附加 JSON 参数：
 
 ```javascript
 // 带参数的 URL
-var url = "https://example.com/api/data, " + JSON.stringify({
-    "method": "POST",
-    "body": "{\"key\":\"value\"}",
-    "headers": {"Content-Type": "application/json"},
-    "webView": true,
-    "webJs": "document.body.innerText",
-    "charset": "utf-8",
-    "retry": 3
-});
+var url =
+  "https://example.com/api/data, " +
+  JSON.stringify({
+    method: "POST",
+    body: '{"key":"value"}',
+    headers: { "Content-Type": "application/json" },
+    webView: true,
+    webJs: "document.body.innerText",
+    charset: "utf-8",
+    retry: 3,
+  });
 
 var content = java.ajax(url);
 ```
 
-| 参数 | 类型 | 说明 |
-|------|------|------|
-| method | String | 请求方法 (GET/POST/HEAD) |
-| body | String | 请求体 |
-| headers | Object | 请求头 |
-| webView | Boolean | 是否使用 WebView |
-| webJs | String | WebView 执行的 JS |
-| charset | String | 字符编码 |
-| retry | Int | 重试次数 |
-| type | String | 返回数据类型 |
-| dnsIp | String | 自定义 DNS IP |
+| 参数    | 类型    | 说明                     |
+| ------- | ------- | ------------------------ |
+| method  | String  | 请求方法 (GET/POST/HEAD) |
+| body    | String  | 请求体                   |
+| headers | Object  | 请求头                   |
+| webView | Boolean | 是否使用 WebView         |
+| webJs   | String  | WebView 执行的 JS        |
+| charset | String  | 字符编码                 |
+| retry   | Int     | 重试次数                 |
+| type    | String  | 返回数据类型             |
+| dnsIp   | String  | 自定义 DNS IP            |
 
 ---
 
@@ -705,11 +741,11 @@ var content = java.ajax(url);
 
 ### Q: ajax 和 connect 的区别？
 
-| 特性 | ajax | connect |
-|------|------|---------|
-| 返回值 | String | StrResponse |
-| 状态码 | 无法获取 | 可获取 |
-| 响应头 | 无法获取 | 可获取 |
+| 特性     | ajax         | connect          |
+| -------- | ------------ | ---------------- |
+| 返回值   | String       | StrResponse      |
+| 状态码   | 无法获取     | 可获取           |
+| 响应头   | 无法获取     | 可获取           |
 | 使用场景 | 简单获取内容 | 需要完整响应信息 |
 
 ### Q: 什么时候用 webView？
@@ -721,7 +757,7 @@ var content = java.ajax(url);
 
 ### Q: 如何处理跨域问题？
 
-Legado 的网络请求不存在浏览器跨域限制，可以直接请求任何 URL。
+`java.ajax` / `connect` 等原生 HTTP 请求不受浏览器同源策略限制；WebView 页面内的 fetch/XHR 仍受浏览器策略约束，且目标服务的认证与访问限制仍然有效。
 
 ### Q: 如何保持登录状态？
 

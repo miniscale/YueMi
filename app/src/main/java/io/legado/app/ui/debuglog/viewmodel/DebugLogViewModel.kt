@@ -22,6 +22,7 @@ import io.legado.app.model.debug.RssRuleExecutionRecord
 import io.legado.app.model.debug.SourceSubCategory
 import io.legado.app.model.debug.ToastContext
 import io.legado.app.utils.toastOnUi
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -35,6 +36,8 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -131,6 +134,14 @@ class DebugLogViewModel internal constructor(
     private val _isPaused = MutableStateFlow(false)
     val isPaused: StateFlow<Boolean> = _isPaused.asStateFlow()
 
+    /** 面板可见性独立于用户暂停状态；后台时不订阅日志中心。 */
+    private val isUiActive = MutableStateFlow(true)
+
+    /** 由面板生命周期控制实时快照订阅，恢复时通过 onSubscription 补齐历史。 */
+    fun setUiActive(active: Boolean) {
+        isUiActive.value = active
+    }
+
     /** 搜索关键词 */
     private val _searchQuery = MutableStateFlow<String?>(null)
     val searchQuery: StateFlow<String?> = _searchQuery.asStateFlow()
@@ -155,7 +166,7 @@ class DebugLogViewModel internal constructor(
         DebugLogFilter.events(logs, category, subCategory, query)
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.Lazily,
+        started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 0, replayExpirationMillis = 0),
         initialValue = emptyList()
     )
 
@@ -165,22 +176,9 @@ class DebugLogViewModel internal constructor(
      * 用于在分类标签页显示每个分类的日志数量统计。
      * 数量会随日志列表的更新而自动更新。
      */
-    val categoryCounts = logSnapshots.map { logs ->
-        mapOf(
-            DebugCategory.ALL to logs.size,
-            DebugCategory.APP to logs.count { it.category == DebugCategory.APP },
-            DebugCategory.NETWORK to logs.count { it.category == DebugCategory.NETWORK },
-            DebugCategory.SOURCE to logs.count { it.category == DebugCategory.SOURCE || it.category == DebugCategory.RULE },
-            DebugCategory.RSS to logs.count { it.category == DebugCategory.RSS },
-            DebugCategory.TOAST to logs.count { it.category == DebugCategory.TOAST },
-            DebugCategory.CHECK to logs.count { it.category == DebugCategory.CHECK },
-            DebugCategory.CRASH to logs.count { it.category == DebugCategory.CRASH },
-            DebugCategory.RULE to logs.count { it.category == DebugCategory.RULE },
-            DebugCategory.READER to logs.count { it.category == DebugCategory.READER }
-        )
-    }.stateIn(
+    val categoryCounts = logSnapshots.map(DebugLogFilter::categoryCounts).stateIn(
         scope = viewModelScope,
-        started = SharingStarted.Lazily,
+        started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 0, replayExpirationMillis = 0),
         initialValue = emptyMap()
     )
 
@@ -195,7 +193,7 @@ class DebugLogViewModel internal constructor(
         DebugLogFilter.flows(logs, category, stage, query)
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.Lazily,
+        started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 0, replayExpirationMillis = 0),
         initialValue = emptyList()
     )
 
@@ -657,14 +655,22 @@ class DebugLogViewModel internal constructor(
      * 只保留 Unit，避免采样窗口额外持有旧快照；清空后排队的通知也只会读取新数据。
      * 暂停冻结实时展示，继续或手动刷新时仍可从中心补齐有界历史。
      */
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun Flow<*>.observeSnapshots(refresh: () -> Unit) {
-        map { Unit }
-            .conflate()
-            .onEach {
-                // 有通知才启动短窗口，空闲或暂停时不持续轮询中心。
-                delay(LOG_REFRESH_INTERVAL_MS)
-                if (!_isPaused.value) refresh()
+        val notifications = this
+        isUiActive.flatMapLatest { active ->
+            if (active) {
+                notifications.map { Unit }
+                    .conflate()
+                    .onEach {
+                        // 可见性切换会取消此窗口，后台不保留中心订阅或排队刷新。
+                        delay(LOG_REFRESH_INTERVAL_MS)
+                        if (!_isPaused.value) refresh()
+                    }
+            } else {
+                emptyFlow()
             }
+        }
             .catch { e ->
                 e.printStackTrace()
                 showToast("接收事件异常：${e.message}")

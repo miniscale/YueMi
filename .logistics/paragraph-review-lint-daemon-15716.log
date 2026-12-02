@@ -1,0 +1,1245 @@
+2026-12-02T12:55:43.139+0800 [DEBUG] [org.gradle.launcher.daemon.bootstrap.DaemonMain] Assuming the daemon was started with following jvm opts: [-XX:+UseParallelGC, -XX:MaxMetaspaceSize=512m, -XX:+HeapDumpOnOutOfMemoryError, -Xms256m, -Xmx6g, -Dfile.encoding=UTF-8, -Duser.country=CN, -Duser.language=zh, -Duser.variant]
+2026-12-02T12:55:43.411+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Realtek USB FE Family Controller-WFP Native MAC Layer LightWeight Filter-0000
+2026-12-02T12:55:43.413+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.414+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Realtek USB FE Family Controller-QoS Packet Scheduler-0000
+2026-12-02T12:55:43.415+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.415+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Realtek USB FE Family Controller-WFP 802.3 MAC Layer LightWeight Filter-0000
+2026-12-02T12:55:43.416+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.417+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface WAN Miniport (IP)-WFP Native MAC Layer LightWeight Filter-0000
+2026-12-02T12:55:43.417+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.419+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface WAN Miniport (IP)-QoS Packet Scheduler-0000
+2026-12-02T12:55:43.419+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.420+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface WAN Miniport (IPv6)-WFP Native MAC Layer LightWeight Filter-0000
+2026-12-02T12:55:43.421+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.422+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface WAN Miniport (IPv6)-QoS Packet Scheduler-0000
+2026-12-02T12:55:43.423+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.423+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface WAN Miniport (Network Monitor)-WFP Native MAC Layer LightWeight Filter-0000
+2026-12-02T12:55:43.424+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.425+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface WAN Miniport (Network Monitor)-QoS Packet Scheduler-0000
+2026-12-02T12:55:43.425+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.425+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Microsoft Kernel Debug Network Adapter
+2026-12-02T12:55:43.426+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.426+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Bluetooth Device (Personal Area Network)
+2026-12-02T12:55:43.427+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.428+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding remote address /fe80:0:0:0:813b:32b8:9d8:4144%ethernet_32769
+2026-12-02T12:55:43.428+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface WAN Miniport (IP)
+2026-12-02T12:55:43.429+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.430+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface WAN Miniport (IPv6)
+2026-12-02T12:55:43.430+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.430+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface WAN Miniport (Network Monitor)
+2026-12-02T12:55:43.431+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.431+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Realtek USB FE Family Controller
+2026-12-02T12:55:43.432+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.433+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding remote address /fe80:0:0:0:8e2c:1a0:20f9:b78e%ethernet_32773
+2026-12-02T12:55:43.433+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Remote NDIS Compatible Device
+2026-12-02T12:55:43.434+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.434+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface WAN Miniport (PPPOE)
+2026-12-02T12:55:43.434+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.435+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Software Loopback Interface 1
+2026-12-02T12:55:43.435+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? true
+2026-12-02T12:55:43.436+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding loopback address /0:0:0:0:0:0:0:1
+2026-12-02T12:55:43.436+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding loopback address /127.0.0.1
+2026-12-02T12:55:43.437+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Intel(R) Wi-Fi 6E AX211 160MHz-WFP Native MAC Layer LightWeight Filter-0000
+2026-12-02T12:55:43.438+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.439+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Intel(R) Wi-Fi 6E AX211 160MHz-Virtual WiFi Filter Driver-0000
+2026-12-02T12:55:43.439+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.440+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Intel(R) Wi-Fi 6E AX211 160MHz-Native WiFi Filter Driver-0000
+2026-12-02T12:55:43.441+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.443+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Intel(R) Wi-Fi 6E AX211 160MHz-QoS Packet Scheduler-0000
+2026-12-02T12:55:43.445+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.446+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Intel(R) Wi-Fi 6E AX211 160MHz-WFP 802.3 MAC Layer LightWeight Filter-0000
+2026-12-02T12:55:43.447+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.447+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Microsoft Wi-Fi Direct Virtual Adapter #2-WFP Native MAC Layer LightWeight Filter-0000
+2026-12-02T12:55:43.448+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.449+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Microsoft Wi-Fi Direct Virtual Adapter-WFP Native MAC Layer LightWeight Filter-0000
+2026-12-02T12:55:43.450+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.450+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Microsoft Wi-Fi Direct Virtual Adapter-Native WiFi Filter Driver-0000
+2026-12-02T12:55:43.451+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.451+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Microsoft Wi-Fi Direct Virtual Adapter-QoS Packet Scheduler-0000
+2026-12-02T12:55:43.452+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.452+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Microsoft Wi-Fi Direct Virtual Adapter-WFP 802.3 MAC Layer LightWeight Filter-0000
+2026-12-02T12:55:43.452+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.452+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Microsoft Wi-Fi Direct Virtual Adapter #2-Native WiFi Filter Driver-0000
+2026-12-02T12:55:43.453+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.454+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Microsoft Wi-Fi Direct Virtual Adapter #2-QoS Packet Scheduler-0000
+2026-12-02T12:55:43.455+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.455+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Microsoft Wi-Fi Direct Virtual Adapter #2-WFP 802.3 MAC Layer LightWeight Filter-0000
+2026-12-02T12:55:43.455+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.456+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Intel(R) Wi-Fi 6E AX211 160MHz
+2026-12-02T12:55:43.456+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.457+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding remote address /fe80:0:0:0:dc3c:7146:bf47:8505%wireless_32768
+2026-12-02T12:55:43.457+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding remote address /2409:8a38:6a12:e611:ec3c:bb58:4978:2
+2026-12-02T12:55:43.457+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding remote address /2409:8a38:6a12:e611:c25f:17f1:cc3f:b1d7
+2026-12-02T12:55:43.457+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding remote address /2409:8a38:6a12:e611:adac:82c4:9ed4:3c87
+2026-12-02T12:55:43.457+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding remote address /192.168.3.101
+2026-12-02T12:55:43.458+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Microsoft Wi-Fi Direct Virtual Adapter
+2026-12-02T12:55:43.458+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.458+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding remote address /fe80:0:0:0:63b:dcfc:41aa:b923%wireless_32769
+2026-12-02T12:55:43.459+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Microsoft Wi-Fi Direct Virtual Adapter #2
+2026-12-02T12:55:43.459+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.459+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding remote address /fe80:0:0:0:da15:861:b523:e30d%wireless_32770
+2026-12-02T12:55:43.460+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding remote address /192.168.137.1
+2026-12-02T12:55:43.460+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Microsoft Teredo Tunneling Adapter
+2026-12-02T12:55:43.460+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.460+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Microsoft IP-HTTPS Platform Adapter
+2026-12-02T12:55:43.460+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.461+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface Microsoft 6to4 Adapter
+2026-12-02T12:55:43.461+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.461+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface WAN Miniport (SSTP)
+2026-12-02T12:55:43.461+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.462+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface WAN Miniport (IKEv2)
+2026-12-02T12:55:43.462+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.462+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface WAN Miniport (L2TP)
+2026-12-02T12:55:43.462+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.462+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Adding IP addresses for network interface WAN Miniport (PPTP)
+2026-12-02T12:55:43.463+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.InetAddresses] Is this a loopback interface? false
+2026-12-02T12:55:43.531+0800 [INFO] [org.gradle.launcher.daemon.server.Daemon] start() called on daemon - DefaultDaemonContext[uid=e27bcc23-de6a-40d9-9cd8-4681adbc704f,javaHome=C:\Users\minis\.gradle\jdks\eclipse_adoptium-25-amd64-windows.2,javaVersion=25,javaVendor=Eclipse Adoptium,daemonRegistryDir=C:\Users\minis\.gradle\daemon,pid=15716,idleTimeout=120000,priority=NORMAL,applyInstrumentationAgent=true,nativeServicesMode=ENABLED,daemonOpts=-XX:+UseParallelGC,-XX:MaxMetaspaceSize=512m,-XX:+HeapDumpOnOutOfMemoryError,-Xms256m,-Xmx6g,-Dfile.encoding=UTF-8,-Duser.country=CN,-Duser.language=zh,-Duser.variant]
+2026-12-02T12:55:43.611+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.TcpIncomingConnector] Listening on [070ab0ef-51a3-415e-a57c-bd59599c7b58 port:56940, addresses:[localhost/127.0.0.1]].
+2026-12-02T12:55:43.619+0800 [DEBUG] [org.gradle.launcher.daemon.server.Daemon] Daemon starting at: Wed Dec 02 12:55:43 CST 2026, with address: [070ab0ef-51a3-415e-a57c-bd59599c7b58 port:56940, addresses:[localhost/127.0.0.1]]
+2026-12-02T12:55:43.620+0800 [INFO] [org.gradle.launcher.daemon.server.DaemonRegistryUpdater] Advertising the daemon address to the clients: [070ab0ef-51a3-415e-a57c-bd59599c7b58 port:56940, addresses:[localhost/127.0.0.1]]
+2026-12-02T12:55:43.620+0800 [DEBUG] [org.gradle.launcher.daemon.server.DaemonRegistryUpdater] Advertised daemon context: DefaultDaemonContext[uid=e27bcc23-de6a-40d9-9cd8-4681adbc704f,javaHome=C:\Users\minis\.gradle\jdks\eclipse_adoptium-25-amd64-windows.2,javaVersion=25,javaVendor=Eclipse Adoptium,daemonRegistryDir=C:\Users\minis\.gradle\daemon,pid=15716,idleTimeout=120000,priority=NORMAL,applyInstrumentationAgent=true,nativeServicesMode=ENABLED,daemonOpts=-XX:+UseParallelGC,-XX:MaxMetaspaceSize=512m,-XX:+HeapDumpOnOutOfMemoryError,-Xms256m,-Xmx6g,-Dfile.encoding=UTF-8,-Duser.country=CN,-Duser.language=zh,-Duser.variant]
+2026-12-02T12:55:43.621+0800 [DEBUG] [org.gradle.launcher.daemon.registry.PersistentDaemonRegistry] Storing daemon address: [070ab0ef-51a3-415e-a57c-bd59599c7b58 port:56940, addresses:[localhost/127.0.0.1]], context: DefaultDaemonContext[uid=e27bcc23-de6a-40d9-9cd8-4681adbc704f,javaHome=C:\Users\minis\.gradle\jdks\eclipse_adoptium-25-amd64-windows.2,javaVersion=25,javaVendor=Eclipse Adoptium,daemonRegistryDir=C:\Users\minis\.gradle\daemon,pid=15716,idleTimeout=120000,priority=NORMAL,applyInstrumentationAgent=true,nativeServicesMode=ENABLED,daemonOpts=-XX:+UseParallelGC,-XX:MaxMetaspaceSize=512m,-XX:+HeapDumpOnOutOfMemoryError,-Xms256m,-Xmx6g,-Dfile.encoding=UTF-8,-Duser.country=CN,-Duser.language=zh,-Duser.variant]
+2026-12-02T12:55:43.635+0800 [DEBUG] [org.gradle.cache.internal.DefaultFileLockManager] Waiting to acquire exclusive lock on daemon addresses registry.
+2026-12-02T12:55:43.640+0800 [DEBUG] [org.gradle.cache.internal.DefaultFileLockManager] Lock acquired on daemon addresses registry.
+2026-12-02T12:55:43.649+0800 [DEBUG] [org.gradle.cache.internal.DefaultFileLockManager] Releasing lock on daemon addresses registry.
+2026-12-02T12:55:43.651+0800 [LIFECYCLE] [org.gradle.launcher.daemon.server.Daemon] Daemon server started.
+2026-12-02T12:55:43.652+0800 [DEBUG] [org.gradle.launcher.daemon.bootstrap.DaemonStartupCommunication] Completed writing the daemon greeting. Closing streams...
+2026-12-02T12:55:43.668+0800 [DEBUG] [org.gradle.launcher.daemon.server.Daemon] stopOnExpiration() called on daemon
+2026-12-02T12:55:43.670+0800 [DEBUG] [org.gradle.launcher.daemon.server.Daemon] awaitExpiration() called on daemon
+2026-12-02T12:55:43.671+0800 [DEBUG] [org.gradle.launcher.daemon.server.DaemonStateCoordinator] daemon is running. Sleeping until state changes.
+2026-12-02T12:55:43.686+0800 [DEBUG] [org.gradle.internal.remote.internal.inet.TcpIncomingConnector] Accepted connection from /127.0.0.1:56941 to /127.0.0.1:56940.
+2026-12-02T12:55:43.825+0800 [DEBUG] [org.gradle.launcher.daemon.server.SynchronizedDispatchConnection] thread 42: received class org.gradle.launcher.daemon.protocol.Build
+2026-12-02T12:55:43.826+0800 [DEBUG] [org.gradle.launcher.daemon.server.DefaultDaemonConnection] thread 42: Received non-IO message from client: Build{id=88a5d311-b4fc-475d-b940-8c52e15fa678, currentDir=C:\Legado_Max}
+2026-12-02T12:55:43.826+0800 [INFO] [org.gradle.launcher.daemon.server.DefaultIncomingConnectionHandler] Received command: Build{id=88a5d311-b4fc-475d-b940-8c52e15fa678, currentDir=C:\Legado_Max}.
+2026-12-02T12:55:43.827+0800 [DEBUG] [org.gradle.launcher.daemon.server.DefaultIncomingConnectionHandler] Starting executing command: Build{id=88a5d311-b4fc-475d-b940-8c52e15fa678, currentDir=C:\Legado_Max} with connection: socket connection from /127.0.0.1:56940 to /127.0.0.1:56941.
+2026-12-02T12:55:43.834+0800 [DEBUG] [org.gradle.launcher.daemon.server.DaemonStateCoordinator] Command execution: started DaemonCommandExecution[command = Build{id=88a5d311-b4fc-475d-b940-8c52e15fa678, currentDir=C:\Legado_Max}, connection = DefaultDaemonConnection: socket connection from /127.0.0.1:56940 to /127.0.0.1:56941] after 0.0037833333333333334 minutes of idle
+2026-12-02T12:55:43.834+0800 [INFO] [org.gradle.launcher.daemon.server.DaemonRegistryUpdater] Marking the daemon as busy, address: [070ab0ef-51a3-415e-a57c-bd59599c7b58 port:56940, addresses:[localhost/127.0.0.1]]
+2026-12-02T12:55:43.835+0800 [DEBUG] [org.gradle.launcher.daemon.registry.PersistentDaemonRegistry] Marking busy by address: [070ab0ef-51a3-415e-a57c-bd59599c7b58 port:56940, addresses:[localhost/127.0.0.1]]
+2026-12-02T12:55:43.841+0800 [DEBUG] [org.gradle.cache.internal.DefaultFileLockManager] Waiting to acquire exclusive lock on daemon addresses registry.
+2026-12-02T12:55:43.842+0800 [DEBUG] [org.gradle.cache.internal.DefaultFileLockManager] Lock acquired on daemon addresses registry.
+2026-12-02T12:55:43.846+0800 [DEBUG] [org.gradle.cache.internal.DefaultFileLockManager] Releasing lock on daemon addresses registry.
+2026-12-02T12:55:43.847+0800 [DEBUG] [org.gradle.launcher.daemon.server.DaemonStateCoordinator] resetting idle timer
+2026-12-02T12:55:43.847+0800 [DEBUG] [org.gradle.launcher.daemon.server.DaemonStateCoordinator] daemon is running. Sleeping until state changes.
+2026-12-02T12:55:43.851+0800 [INFO] [org.gradle.launcher.daemon.server.exec.StartBuildOrRespondWithBusy] Daemon is about to start building Build{id=88a5d311-b4fc-475d-b940-8c52e15fa678, currentDir=C:\Legado_Max}. Dispatching build started information...
+2026-12-02T12:55:43.852+0800 [DEBUG] [org.gradle.launcher.daemon.server.SynchronizedDispatchConnection] thread 44: dispatching org.gradle.launcher.daemon.protocol.BuildStarted@49559963
+2026-12-02T12:55:43.857+0800 [DEBUG] [org.gradle.launcher.daemon.server.exec.EstablishBuildEnvironment] Configuring env variables: [PATH, USERDOMAIN_ROAMINGPROFILE, PROCESSOR_LEVEL, GIT_PAGER, LC_MESSAGES, SESSIONNAME, ALLUSERSPROFILE, PROCESSOR_ARCHITECTURE, PSModulePath, SystemDrive, =ExitCode, EFC_3136_4126798990, EFC_3136_1262719628, WINUXCMD_HOME, DIRNAME, USERNAME, LEVEL_ZERO_V1_SDK_PATH, PWD, CMD_LINE_ARGS, ProgramFiles(x86), EFC_3136_2775293581, FPS_BROWSER_USER_PROFILE_STRING, APP_HOME, DSH_INSTALL_DIR, EFC_3136_2283032206, PATHEXT, SHELL, DriverData, __RUBASH_SCRIPT_NAME, PAGER, NIU_ROOT, __RUBASH_SHELL_NAME, WINDIR, ProgramData, ProgramW6432, EFC_3136_1592913036, HOMEPATH, PROCESSOR_IDENTIFIER, DSH_WEB_URL, POWERSHELL_DISTRIBUTION_CHANNEL, ProgramFiles, PUBLIC, SHLVL, ZES_ENABLE_SYSMAN, _SKIP, NIU_SKIP_WINUXCMD_ACTIVATION, LOCALAPPDATA, USERDOMAIN, FPS_BROWSER_APP_PROFILE_STRING, LOGONSERVER, PROMPT, TERM, ELECTRON_RUN_AS_NODE, OneDrive, =C:, APPDATA, DSH_SHELL, VIPSHOME, WINUXCMD_PATH, JAVA_EXE, NIU_SHELL, DSH_PROFILE, DSH_SESSION_ID, __RUBASH_CURRENT_LINE, DSH_NODE_EXECUTABLE, NO_COLOR, _, CommonProgramFiles, DSH_PROFILE_DIR, OS, COMPUTERNAME, DSH_HOME, EFC_3136_3789132940, PROCESSOR_REVISION, CLASSPATH, CommonProgramW6432, ComSpec, APP_BASE_NAME, SystemRoot, TEMP, HOMEDRIVE, USERPROFILE, TMP, CommonProgramFiles(x86), NUMBER_OF_PROCESSORS, BILLION_CONTEXT_NATIVE, HOME]
+2026-12-02T12:55:43.867+0800 [DEBUG] [org.gradle.launcher.daemon.server.exec.LogToClient] About to start relaying all logs to the client via the connection.
+2026-12-02T12:55:43.868+0800 [INFO] [org.gradle.launcher.daemon.server.exec.LogToClient] The client will now receive all logging from the daemon (pid: 15716). The daemon log file: C:\Users\minis\.gradle\daemon\9.4.1\daemon-15716.out.log
+2026-12-02T12:55:43.871+0800 [DEBUG] [org.gradle.launcher.daemon.server.exec.RequestStopIfSingleUsedDaemon] Requesting daemon stop after processing Build{id=88a5d311-b4fc-475d-b940-8c52e15fa678, currentDir=C:\Legado_Max}
+2026-12-02T12:55:43.872+0800 [LIFECYCLE] [org.gradle.launcher.daemon.server.DaemonStateCoordinator] Daemon will be stopped at the end of the build 
+2026-12-02T12:55:43.873+0800 [DEBUG] [org.gradle.launcher.daemon.server.DaemonStateCoordinator] Stop as soon as idle requested. The daemon is busy
+2026-12-02T12:55:43.873+0800 [DEBUG] [org.gradle.launcher.daemon.server.DaemonStateCoordinator] daemon stop has been requested. Sleeping until state changes.
+2026-12-02T12:55:43.879+0800 [DEBUG] [org.gradle.launcher.daemon.server.exec.ExecuteBuild] The daemon has started executing the build.
+2026-12-02T12:55:43.880+0800 [DEBUG] [org.gradle.launcher.daemon.server.exec.ExecuteBuild] Executing build with daemon context: DefaultDaemonContext[uid=e27bcc23-de6a-40d9-9cd8-4681adbc704f,javaHome=C:\Users\minis\.gradle\jdks\eclipse_adoptium-25-amd64-windows.2,javaVersion=25,javaVendor=Eclipse Adoptium,daemonRegistryDir=C:\Users\minis\.gradle\daemon,pid=15716,idleTimeout=120000,priority=NORMAL,applyInstrumentationAgent=true,nativeServicesMode=ENABLED,daemonOpts=-XX:+UseParallelGC,-XX:MaxMetaspaceSize=512m,-XX:+HeapDumpOnOutOfMemoryError,-Xms256m,-Xmx6g,-Dfile.encoding=UTF-8,-Duser.country=CN,-Duser.language=zh,-Duser.variant]
+WARNING: The option setting 'android.usesSdkInManifest.disallowed=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: The option setting 'android.sdk.defaultTargetSdkToCompileSdkIfUnset=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: The option setting 'android.enableAppCompileTimeRClass=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: The option setting 'android.builtInKotlin=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: The option setting 'android.newDsl=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: The option setting 'android.r8.optimizedResourceShrinking=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: API 'applicationVariants' is obsolete and has been replaced with 'AndroidComponentsExtension'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+The legacy variant API is disabled by default in AGP 9.0, but can be re-enabled by adding 
+    android.newDsl=false
+to this project's gradle.properties file.
+For more information, see http://developer.android.com/build/r/new-dsl.
+
+To determine what is calling applicationVariants, use -Pandroid.debug.obsoleteApi=true on the command line to display more information.
+WARNING: API 'testVariants' is obsolete and has been replaced with 'AndroidComponentsExtension'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+The legacy variant API is disabled by default in AGP 9.0, but can be re-enabled by adding 
+    android.newDsl=false
+to this project's gradle.properties file.
+For more information, see http://developer.android.com/build/r/new-dsl.
+
+To determine what is calling testVariants, use -Pandroid.debug.obsoleteApi=true on the command line to display more information.
+WARNING: API 'unitTestVariants' is obsolete and has been replaced with 'AndroidComponentsExtension'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+The legacy variant API is disabled by default in AGP 9.0, but can be re-enabled by adding 
+    android.newDsl=false
+to this project's gradle.properties file.
+For more information, see http://developer.android.com/build/r/new-dsl.
+
+To determine what is calling unitTestVariants, use -Pandroid.debug.obsoleteApi=true on the command line to display more information.
+ABI splits enabled: false (tasks: [:app:lintAppMaxDebug])
+[lint] 范围=全量（原因：触及依赖模块/测试源码/构建配置）
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+w: Deprecated 'org.jetbrains.kotlin.android' plugin usage
+The 'org.jetbrains.kotlin.android' plugin in project ':app' is no longer required for Kotlin support since AGP 9.0.
+Solution: Remove both `android.builtInKotlin=true` and `android.newDsl=false` from `gradle.properties`, then migrate to built-in Kotlin.
+See https://kotl.in/gradle/agp-built-in-kotlin for more details.
+
+WARNING: API 'libraryVariants' is obsolete and has been replaced with 'AndroidComponentsExtension'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+The legacy variant API is disabled by default in AGP 9.0, but can be re-enabled by adding 
+    android.newDsl=false
+to this project's gradle.properties file.
+For more information, see http://developer.android.com/build/r/new-dsl.
+
+To determine what is calling libraryVariants, use -Pandroid.debug.obsoleteApi=true on the command line to display more information.
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+w: Deprecated 'org.jetbrains.kotlin.android' plugin usage
+The 'org.jetbrains.kotlin.android' plugin in project ':modules:book' is no longer required for Kotlin support since AGP 9.0.
+Solution: Remove both `android.builtInKotlin=true` and `android.newDsl=false` from `gradle.properties`, then migrate to built-in Kotlin.
+See https://kotl.in/gradle/agp-built-in-kotlin for more details.
+
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+w: Deprecated 'org.jetbrains.kotlin.android' plugin usage
+The 'org.jetbrains.kotlin.android' plugin in project ':modules:rhino' is no longer required for Kotlin support since AGP 9.0.
+Solution: Remove both `android.builtInKotlin=true` and `android.newDsl=false` from `gradle.properties`, then migrate to built-in Kotlin.
+See https://kotl.in/gradle/agp-built-in-kotlin for more details.
+
+[KOTLIN] [IC] Incremental compilation was attempted but failed:
+    Failed to compute files to recompile: java.lang.IllegalStateException: Storage for [C:\Legado_Max\app\build\kotlin\compileAppMaxDebugKotlin\cacheable\caches-jvm\lookups\lookups.tab] is already registered
+	at org.jetbrains.kotlin.com.intellij.util.io.FilePageCache.registerPagedFileStorage(FilePageCache.java:410)
+	at org.jetbrains.kotlin.com.intellij.util.io.PagedFileStorage.<init>(PagedFileStorage.java:72)
+	at org.jetbrains.kotlin.com.intellij.util.io.ResizeableMappedFile.<init>(ResizeableMappedFile.java:68)
+	at org.jetbrains.kotlin.com.intellij.util.io.PersistentBTreeEnumerator.<init>(PersistentBTreeEnumerator.java:128)
+	at org.jetbrains.kotlin.com.intellij.util.io.PersistentEnumerator.createDefaultEnumerator(PersistentEnumerator.java:52)
+	at org.jetbrains.kotlin.com.intellij.util.io.PersistentMapImpl.<init>(PersistentMapImpl.java:165)
+	at org.jetbrains.kotlin.com.intellij.util.io.PersistentMapImpl.<init>(PersistentMapImpl.java:140)
+	at org.jetbrains.kotlin.com.intellij.util.io.PersistentMapBuilder.buildImplementation(PersistentMapBuilder.java:88)
+	at org.jetbrains.kotlin.com.intellij.util.io.PersistentMapBuilder.build(PersistentMapBuilder.java:71)
+	at org.jetbrains.kotlin.com.intellij.util.io.PersistentHashMap.<init>(PersistentHashMap.java:46)
+	at org.jetbrains.kotlin.com.intellij.util.io.PersistentHashMap.<init>(PersistentHashMap.java:72)
+	at org.jetbrains.kotlin.incremental.storage.LazyStorage.createMap(LazyStorage.kt:62)
+	at org.jetbrains.kotlin.incremental.storage.LazyStorage.getStorageIfExists(LazyStorage.kt:53)
+	at org.jetbrains.kotlin.incremental.storage.LazyStorage.get(LazyStorage.kt:76)
+	at org.jetbrains.kotlin.incremental.storage.InMemoryStorage.get(InMemoryStorage.kt:68)
+	at org.jetbrains.kotlin.incremental.storage.AppendableInMemoryStorage.get(InMemoryStorage.kt:155)
+	at org.jetbrains.kotlin.incremental.storage.AppendableInMemoryStorage.get(InMemoryStorage.kt:147)
+	at org.jetbrains.kotlin.incremental.storage.AppendableSetBasicMap.get(BasicMap.kt:137)
+	at org.jetbrains.kotlin.incremental.TrackedLookupMap.get(LookupStorage.kt:308)
+	at org.jetbrains.kotlin.incremental.LookupStorage.get(LookupStorage.kt:94)
+	at org.jetbrains.kotlin.incremental.BuildUtilKt.mapLookupSymbolsToFiles(buildUtil.kt:221)
+	at org.jetbrains.kotlin.incremental.BuildUtilKt.mapLookupSymbolsToFiles$default(buildUtil.kt:212)
+	at org.jetbrains.kotlin.incremental.dirtyFiles.DirtyFilesContainer.addByDirtySymbols(DirtyFilesContainer.kt:38)
+	at org.jetbrains.kotlin.incremental.javaInterop.CoarseJavaInteropCoordinator.analyzeChangesInJavaSources(JavaInteropCoordinator.kt:54)
+	at org.jetbrains.kotlin.incremental.dirtyFiles.JvmSourcesToCompileCalculator.calculateSourcesToCompileWithKnownChanges(JvmSourcesToCompileCalculator.kt:67)
+	at org.jetbrains.kotlin.incremental.dirtyFiles.JvmSourcesToCompileCalculator.calculateSourcesToCompileImpl(JvmSourcesToCompileCalculator.kt:49)
+	at org.jetbrains.kotlin.incremental.dirtyFiles.JvmSourcesToCompileCalculator.calculateWithClasspathSnapshot(JvmSourcesToCompileCalculator.kt:97)
+	at org.jetbrains.kotlin.incremental.IncrementalJvmCompilerRunner.calculateSourcesToCompile(IncrementalJvmCompilerRunner.kt:60)
+	at org.jetbrains.kotlin.incremental.IncrementalJvmCompilerRunner.calculateSourcesToCompile(IncrementalJvmCompilerRunner.kt:23)
+	at org.jetbrains.kotlin.incremental.IncrementalCompilerRunner.tryCompileIncrementally$lambda$0$compile(IncrementalCompilerRunner.kt:225)
+	at org.jetbrains.kotlin.incremental.IncrementalCompilerRunner.tryCompileIncrementally(IncrementalCompilerRunner.kt:267)
+	at org.jetbrains.kotlin.incremental.IncrementalCompilerRunner.compile(IncrementalCompilerRunner.kt:119)
+	at org.jetbrains.kotlin.daemon.CompileServiceImplBase.execIncrementalCompiler(CompileServiceImpl.kt:684)
+	at org.jetbrains.kotlin.daemon.CompileServiceImplBase.access$execIncrementalCompiler(CompileServiceImpl.kt:94)
+	at org.jetbrains.kotlin.daemon.CompileServiceImpl.compile(CompileServiceImpl.kt:1810)
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
+	at java.rmi/sun.rmi.server.UnicastServerRef.dispatch(UnicastServerRef.java:351)
+	at java.rmi/sun.rmi.transport.Transport.serviceCall(Transport.java:166)
+	at java.rmi/sun.rmi.transport.tcp.TCPTransport.handleMessages(TCPTransport.java:543)
+	at java.rmi/sun.rmi.transport.tcp.TCPTransport$ConnectionHandler.run0(TCPTransport.java:744)
+	at java.rmi/sun.rmi.transport.tcp.TCPTransport$ConnectionHandler.run(TCPTransport.java:623)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1090)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:614)
+	at java.base/java.lang.Thread.run(Thread.java:1474)
+	Suppressed: java.lang.Exception: Storage[C:\Legado_Max\app\build\kotlin\compileAppMaxDebugKotlin\cacheable\caches-jvm\lookups\lookups.tab] registration stack trace
+		at org.jetbrains.kotlin.com.intellij.util.io.FilePageCache.registerPagedFileStorage(FilePageCache.java:437)
+		... 44 more
+    Falling back to non-incremental compilation (reason = IC_FAILED_TO_COMPUTE_FILES_TO_RECOMPILE)
+    To help us fix this issue, please file a bug at https://youtrack.jetbrains.com/issues/KT with the above stack trace.
+    (Be sure to search for the above exception in existing issues first to avoid filing duplicated bugs.)             
+e: Incremental compilation failed: Storage for [C:\Legado_Max\app\build\kotlin\compileAppMaxDebugKotlin\cacheable\caches-jvm\lookups\lookups.tab] is already registered
+java.lang.IllegalStateException: Storage for [C:\Legado_Max\app\build\kotlin\compileAppMaxDebugKotlin\cacheable\caches-jvm\lookups\lookups.tab] is already registered
+	at org.jetbrains.kotlin.com.intellij.util.io.FilePageCache.registerPagedFileStorage(FilePageCache.java:410)
+	at org.jetbrains.kotlin.com.intellij.util.io.PagedFileStorage.<init>(PagedFileStorage.java:72)
+	at org.jetbrains.kotlin.com.intellij.util.io.ResizeableMappedFile.<init>(ResizeableMappedFile.java:68)
+	at org.jetbrains.kotlin.com.intellij.util.io.PersistentBTreeEnumerator.<init>(PersistentBTreeEnumerator.java:128)
+	at org.jetbrains.kotlin.com.intellij.util.io.PersistentEnumerator.createDefaultEnumerator(PersistentEnumerator.java:52)
+	at org.jetbrains.kotlin.com.intellij.util.io.PersistentMapImpl.<init>(PersistentMapImpl.java:165)
+	at org.jetbrains.kotlin.com.intellij.util.io.PersistentMapImpl.<init>(PersistentMapImpl.java:140)
+	at org.jetbrains.kotlin.com.intellij.util.io.PersistentMapBuilder.buildImplementation(PersistentMapBuilder.java:88)
+	at org.jetbrains.kotlin.com.intellij.util.io.PersistentMapBuilder.build(PersistentMapBuilder.java:71)
+	at org.jetbrains.kotlin.com.intellij.util.io.PersistentHashMap.<init>(PersistentHashMap.java:46)
+	at org.jetbrains.kotlin.com.intellij.util.io.PersistentHashMap.<init>(PersistentHashMap.java:72)
+	at org.jetbrains.kotlin.incremental.storage.LazyStorage.createMap(LazyStorage.kt:62)
+	at org.jetbrains.kotlin.incremental.storage.LazyStorage.getStorageIfExists(LazyStorage.kt:53)
+	at org.jetbrains.kotlin.incremental.storage.LazyStorage.get(LazyStorage.kt:76)
+	at org.jetbrains.kotlin.incremental.storage.InMemoryStorage.get(InMemoryStorage.kt:68)
+	at org.jetbrains.kotlin.incremental.storage.AppendableInMemoryStorage.get(InMemoryStorage.kt:155)
+	at org.jetbrains.kotlin.incremental.storage.AppendableInMemoryStorage.get(InMemoryStorage.kt:147)
+	at org.jetbrains.kotlin.incremental.storage.AppendableSetBasicMap.get(BasicMap.kt:137)
+	at org.jetbrains.kotlin.incremental.TrackedLookupMap.get(LookupStorage.kt:308)
+	at org.jetbrains.kotlin.incremental.LookupStorage.get(LookupStorage.kt:94)
+	at org.jetbrains.kotlin.incremental.BuildUtilKt.mapLookupSymbolsToFiles(buildUtil.kt:221)
+	at org.jetbrains.kotlin.incremental.BuildUtilKt.mapLookupSymbolsToFiles$default(buildUtil.kt:212)
+	at org.jetbrains.kotlin.incremental.dirtyFiles.DirtyFilesContainer.addByDirtySymbols(DirtyFilesContainer.kt:38)
+	at org.jetbrains.kotlin.incremental.javaInterop.CoarseJavaInteropCoordinator.analyzeChangesInJavaSources(JavaInteropCoordinator.kt:54)
+	at org.jetbrains.kotlin.incremental.dirtyFiles.JvmSourcesToCompileCalculator.calculateSourcesToCompileWithKnownChanges(JvmSourcesToCompileCalculator.kt:67)
+	at org.jetbrains.kotlin.incremental.dirtyFiles.JvmSourcesToCompileCalculator.calculateSourcesToCompileImpl(JvmSourcesToCompileCalculator.kt:49)
+	at org.jetbrains.kotlin.incremental.dirtyFiles.JvmSourcesToCompileCalculator.calculateWithClasspathSnapshot(JvmSourcesToCompileCalculator.kt:97)
+	at org.jetbrains.kotlin.incremental.IncrementalJvmCompilerRunner.calculateSourcesToCompile(IncrementalJvmCompilerRunner.kt:60)
+	at org.jetbrains.kotlin.incremental.IncrementalJvmCompilerRunner.calculateSourcesToCompile(IncrementalJvmCompilerRunner.kt:23)
+	at org.jetbrains.kotlin.incremental.IncrementalCompilerRunner.tryCompileIncrementally$lambda$0$compile(IncrementalCompilerRunner.kt:225)
+	at org.jetbrains.kotlin.incremental.IncrementalCompilerRunner.tryCompileIncrementally(IncrementalCompilerRunner.kt:267)
+	at org.jetbrains.kotlin.incremental.IncrementalCompilerRunner.compile(IncrementalCompilerRunner.kt:119)
+	at org.jetbrains.kotlin.daemon.CompileServiceImplBase.execIncrementalCompiler(CompileServiceImpl.kt:684)
+	at org.jetbrains.kotlin.daemon.CompileServiceImplBase.access$execIncrementalCompiler(CompileServiceImpl.kt:94)
+	at org.jetbrains.kotlin.daemon.CompileServiceImpl.compile(CompileServiceImpl.kt:1810)
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
+	at java.rmi/sun.rmi.server.UnicastServerRef.dispatch(UnicastServerRef.java:351)
+	at java.rmi/sun.rmi.transport.Transport.serviceCall(Transport.java:166)
+	at java.rmi/sun.rmi.transport.tcp.TCPTransport.handleMessages(TCPTransport.java:543)
+	at java.rmi/sun.rmi.transport.tcp.TCPTransport$ConnectionHandler.run0(TCPTransport.java:744)
+	at java.rmi/sun.rmi.transport.tcp.TCPTransport$ConnectionHandler.run(TCPTransport.java:623)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1090)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:614)
+	at java.base/java.lang.Thread.run(Thread.java:1474)
+	Suppressed: java.lang.Exception: Storage[C:\Legado_Max\app\build\kotlin\compileAppMaxDebugKotlin\cacheable\caches-jvm\lookups\lookups.tab] registration stack trace
+		at org.jetbrains.kotlin.com.intellij.util.io.FilePageCache.registerPagedFileStorage(FilePageCache.java:437)
+		... 44 more
+
+e: Daemon compilation failed: null
+java.lang.Exception
+	at org.jetbrains.kotlin.daemon.common.CompileService$CallResult$Error.get(CompileService.kt:69)
+	at org.jetbrains.kotlin.daemon.common.CompileService$CallResult$Error.get(CompileService.kt:65)
+	at org.jetbrains.kotlin.compilerRunner.GradleKotlinCompilerWork.compileWithDaemon(GradleKotlinCompilerWork.kt:224)
+	at org.jetbrains.kotlin.compilerRunner.GradleKotlinCompilerWork.compileWithDaemonOrFallbackImpl(GradleKotlinCompilerWork.kt:143)
+	at org.jetbrains.kotlin.compilerRunner.GradleKotlinCompilerWork.run(GradleKotlinCompilerWork.kt:107)
+	at org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction.execute(GradleCompilerRunnerWithWorkers.kt:75)
+	at org.gradle.workers.internal.DefaultWorkerServer.execute(DefaultWorkerServer.java:68)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1$1.create(NoIsolationWorkerFactory.java:64)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1$1.create(NoIsolationWorkerFactory.java:61)
+	at org.gradle.internal.classloader.ClassLoaderUtils.executeInClassloader(ClassLoaderUtils.java:102)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1.lambda$execute$0(NoIsolationWorkerFactory.java:61)
+	at org.gradle.workers.internal.AbstractWorker$1.call(AbstractWorker.java:44)
+	at org.gradle.workers.internal.AbstractWorker$1.call(AbstractWorker.java:41)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:210)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:205)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:67)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:167)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:54)
+	at org.gradle.workers.internal.AbstractWorker.executeWrappedInBuildOperation(AbstractWorker.java:41)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1.execute(NoIsolationWorkerFactory.java:58)
+	at org.gradle.workers.internal.DefaultWorkerExecutor.lambda$submitWork$0(DefaultWorkerExecutor.java:176)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:328)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.runExecution(DefaultConditionalExecutionQueue.java:194)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.access$700(DefaultConditionalExecutionQueue.java:127)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner$1.run(DefaultConditionalExecutionQueue.java:169)
+	at org.gradle.internal.Factories$1.create(Factories.java:30)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.lambda$withLocksAcquired$0(DefaultWorkerLeaseService.java:275)
+	at org.gradle.internal.work.ResourceLockStatistics$1.measure(ResourceLockStatistics.java:43)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.withLocksAcquired(DefaultWorkerLeaseService.java:273)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.withLocks(DefaultWorkerLeaseService.java:265)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:128)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:133)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.runBatch(DefaultConditionalExecutionQueue.java:164)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.run(DefaultConditionalExecutionQueue.java:133)
+	at java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:545)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:328)
+	at org.gradle.internal.concurrent.ExecutorPolicy$CatchAndRecordFailures.onExecute(ExecutorPolicy.java:64)
+	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:47)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1090)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:614)
+	at java.base/java.lang.Thread.run(Thread.java:1474)
+Caused by: java.io.IOException: Could not delete 'C:\Legado_Max\app\build\tmp\kotlin-classes\appMaxDebug\io'
+	at org.jetbrains.kotlin.incremental.FileUtilsKt.deleteRecursivelyOrThrow(fileUtils.kt:47)
+	at org.jetbrains.kotlin.incremental.FileUtilsKt.deleteDirectoryContents(fileUtils.kt:38)
+	at org.jetbrains.kotlin.incremental.IncrementalCompilerRunner.cleanOrCreateDirectories(IncrementalCompilerRunner.kt:321)
+	at org.jetbrains.kotlin.incremental.IncrementalCompilerRunner.compileNonIncrementally(IncrementalCompilerRunner.kt:290)
+	at org.jetbrains.kotlin.incremental.IncrementalCompilerRunner.compile(IncrementalCompilerRunner.kt:147)
+	at org.jetbrains.kotlin.daemon.CompileServiceImplBase.execIncrementalCompiler(CompileServiceImpl.kt:684)
+	at org.jetbrains.kotlin.daemon.CompileServiceImplBase.access$execIncrementalCompiler(CompileServiceImpl.kt:94)
+	at org.jetbrains.kotlin.daemon.CompileServiceImpl.compile(CompileServiceImpl.kt:1810)
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
+	at java.rmi/sun.rmi.server.UnicastServerRef.dispatch(UnicastServerRef.java:351)
+	at java.rmi/sun.rmi.transport.Transport.serviceCall(Transport.java:166)
+	at java.rmi/sun.rmi.transport.tcp.TCPTransport.handleMessages(TCPTransport.java:543)
+	at java.rmi/sun.rmi.transport.tcp.TCPTransport$ConnectionHandler.run0(TCPTransport.java:744)
+	at java.rmi/sun.rmi.transport.tcp.TCPTransport$ConnectionHandler.run(TCPTransport.java:623)
+	... 3 more
+
+Failed to compile with Kotlin daemon: java.lang.Exception
+	at org.jetbrains.kotlin.daemon.common.CompileService$CallResult$Error.get(CompileService.kt:69)
+	at org.jetbrains.kotlin.daemon.common.CompileService$CallResult$Error.get(CompileService.kt:65)
+	at org.jetbrains.kotlin.compilerRunner.GradleKotlinCompilerWork.compileWithDaemon(GradleKotlinCompilerWork.kt:224)
+	at org.jetbrains.kotlin.compilerRunner.GradleKotlinCompilerWork.compileWithDaemonOrFallbackImpl(GradleKotlinCompilerWork.kt:143)
+	at org.jetbrains.kotlin.compilerRunner.GradleKotlinCompilerWork.run(GradleKotlinCompilerWork.kt:107)
+	at org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction.execute(GradleCompilerRunnerWithWorkers.kt:75)
+	at org.gradle.workers.internal.DefaultWorkerServer.execute(DefaultWorkerServer.java:68)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1$1.create(NoIsolationWorkerFactory.java:64)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1$1.create(NoIsolationWorkerFactory.java:61)
+	at org.gradle.internal.classloader.ClassLoaderUtils.executeInClassloader(ClassLoaderUtils.java:102)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1.lambda$execute$0(NoIsolationWorkerFactory.java:61)
+	at org.gradle.workers.internal.AbstractWorker$1.call(AbstractWorker.java:44)
+	at org.gradle.workers.internal.AbstractWorker$1.call(AbstractWorker.java:41)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:210)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:205)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:67)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:167)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:54)
+	at org.gradle.workers.internal.AbstractWorker.executeWrappedInBuildOperation(AbstractWorker.java:41)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1.execute(NoIsolationWorkerFactory.java:58)
+	at org.gradle.workers.internal.DefaultWorkerExecutor.lambda$submitWork$0(DefaultWorkerExecutor.java:176)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:328)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.runExecution(DefaultConditionalExecutionQueue.java:194)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.access$700(DefaultConditionalExecutionQueue.java:127)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner$1.run(DefaultConditionalExecutionQueue.java:169)
+	at org.gradle.internal.Factories$1.create(Factories.java:30)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.lambda$withLocksAcquired$0(DefaultWorkerLeaseService.java:275)
+	at org.gradle.internal.work.ResourceLockStatistics$1.measure(ResourceLockStatistics.java:43)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.withLocksAcquired(DefaultWorkerLeaseService.java:273)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.withLocks(DefaultWorkerLeaseService.java:265)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:128)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:133)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.runBatch(DefaultConditionalExecutionQueue.java:164)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.run(DefaultConditionalExecutionQueue.java:133)
+	at java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:545)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:328)
+	at org.gradle.internal.concurrent.ExecutorPolicy$CatchAndRecordFailures.onExecute(ExecutorPolicy.java:64)
+	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:47)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1090)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:614)
+	at java.base/java.lang.Thread.run(Thread.java:1474)
+Caused by: java.io.IOException: Could not delete 'C:\Legado_Max\app\build\tmp\kotlin-classes\appMaxDebug\io'
+	at org.jetbrains.kotlin.incremental.FileUtilsKt.deleteRecursivelyOrThrow(fileUtils.kt:47)
+	at org.jetbrains.kotlin.incremental.FileUtilsKt.deleteDirectoryContents(fileUtils.kt:38)
+	at org.jetbrains.kotlin.incremental.IncrementalCompilerRunner.cleanOrCreateDirectories(IncrementalCompilerRunner.kt:321)
+	at org.jetbrains.kotlin.incremental.IncrementalCompilerRunner.compileNonIncrementally(IncrementalCompilerRunner.kt:290)
+	at org.jetbrains.kotlin.incremental.IncrementalCompilerRunner.compile(IncrementalCompilerRunner.kt:147)
+	at org.jetbrains.kotlin.daemon.CompileServiceImplBase.execIncrementalCompiler(CompileServiceImpl.kt:684)
+	at org.jetbrains.kotlin.daemon.CompileServiceImplBase.access$execIncrementalCompiler(CompileServiceImpl.kt:94)
+	at org.jetbrains.kotlin.daemon.CompileServiceImpl.compile(CompileServiceImpl.kt:1810)
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
+	at java.rmi/sun.rmi.server.UnicastServerRef.dispatch(UnicastServerRef.java:351)
+	at java.rmi/sun.rmi.transport.Transport.serviceCall(Transport.java:166)
+	at java.rmi/sun.rmi.transport.tcp.TCPTransport.handleMessages(TCPTransport.java:543)
+	at java.rmi/sun.rmi.transport.tcp.TCPTransport$ConnectionHandler.run0(TCPTransport.java:744)
+	at java.rmi/sun.rmi.transport.tcp.TCPTransport$ConnectionHandler.run(TCPTransport.java:623)
+	... 3 more
+Using fallback strategy: Compile without Kotlin daemon
+Try ./gradlew --stop if this issue persists
+If it does not look related to your configuration, please file an issue with logs to https://kotl.in/issue
+exception: WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+exception: WARNING: sun.misc.Unsafe::objectFieldOffset has been called by org.jetbrains.kotlin.com.intellij.util.containers.Unsafe (file:/C:/Users/minis/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-compiler-embeddable/2.3.10/6e349e33b398eb4f0227ceb5b99db2535a982670/kotlin-compiler-embeddable-2.3.10.jar)
+exception: WARNING: Please consider reporting this to the maintainers of class org.jetbrains.kotlin.com.intellij.util.containers.Unsafe
+exception: WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+exception: app\src\main\java\io\legado\app\base\BaseComposeActivity.kt:54:16: warning: 'var navigationBarColor: Int' is deprecated. Deprecated in Java.
+exception:         window.navigationBarColor = Color.TRANSPARENT
+exception:                ^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\data\dao\BookDao.kt:136:35: warning: unnecessary safe call on a non-null receiver of type 'Book.ReadConfig'.
+exception:                 max(0, (readConfig?.startChapter ?: 0) + (daysPassed * (readConfig?.dailyChapters ?: 0)))
+exception:                                   ^^
+exception: app\src\main\java\io\legado\app\data\dao\BookDao.kt:136:83: warning: unnecessary safe call on a non-null receiver of type 'Book.ReadConfig'.
+exception:                 max(0, (readConfig?.startChapter ?: 0) + (daysPassed * (readConfig?.dailyChapters ?: 0)))
+exception:                                                                                   ^^
+exception: app\src\main\java\io\legado\app\data\entities\BaseSource.kt:283:27: warning: no cast needed.
+exception:             source = this as? io.legado.app.data.entities.BaseSource,
+exception:                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\data\entities\BaseSource.kt:300:31: warning: no cast needed.
+exception:                 source = this as? io.legado.app.data.entities.BaseSource,
+exception:                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\data\repository\ReviewCardResponseCache.kt:91:67: warning: 'val id: Long' is deprecated. Deprecated in Java.
+exception:         val temp = File(directory, "$key.${Thread.currentThread().id}.tmp")
+exception:                                                                   ^^
+exception: app\src\main\java\io\legado\app\domain\model\HomepageModels.kt:62:48: warning: this annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+exception: - To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+exception: - To keep applying to the value parameter only, use the '@param:' annotation target.
+exception: 
+exception: see https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+exception: enum class HomepageModuleType(val key: String, @StringRes val titleRes: Int) {
+exception:                                                ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\help\book\SmartTag.kt:48:9: warning: this annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+exception: - To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+exception: - To keep applying to the value parameter only, use the '@param:' annotation target.
+exception: 
+exception: see https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+exception:         @StringRes val nameRes: Int,
+exception:         ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\help\book\SmartTag.kt:49:9: warning: this annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+exception: - To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+exception: - To keep applying to the value parameter only, use the '@param:' annotation target.
+exception: 
+exception: see https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+exception:         @StringRes val descriptionRes: Int,
+exception:         ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\help\config\NavigationBarConfig.kt:79:9: warning: this annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+exception: - To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+exception: - To keep applying to the value parameter only, use the '@param:' annotation target.
+exception: 
+exception: see https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+exception:         @StringRes val titleRes: Int,
+exception:         ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\help\config\NavigationBarConfig.kt:80:9: warning: this annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+exception: - To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+exception: - To keep applying to the value parameter only, use the '@param:' annotation target.
+exception: 
+exception: see https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+exception:         @IdRes val menuId: Int,
+exception:         ^^^^^^
+exception: app\src\main\java\io\legado\app\help\config\NavigationBarConfig.kt:81:9: warning: this annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+exception: - To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+exception: - To keep applying to the value parameter only, use the '@param:' annotation target.
+exception: 
+exception: see https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+exception:         @DrawableRes val defaultIconRes: Int,
+exception:         ^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\help\config\ThemeConfig.kt:240:13: warning: 'when' is exhaustive so 'else' is redundant here.
+exception:             else -> 0
+exception:             ^^^^
+exception: app\src\main\java\io\legado\app\help\storage\Backup.kt:1039:38: warning: elvis operator (?:) always returns the left operand of non-nullable type 'String'.
+exception:                 author = book.author ?: "",
+exception:                                      ^^^^^
+exception: app\src\main\java\io\legado\app\help\storage\Restore.kt:1478:83: warning: unnecessary safe call on a non-null receiver of type 'Book'.
+exception:                 LogUtils.d(TAG, "�鼮��${book.name}��${if (exists) "�Ѵ��� (ƥ��: ${matched?.name})" else "�����ڣ����ָ�"}")
+exception:                                                                                   ^^
+exception: app\src\main\java\io\legado\app\help\storage\Restore.kt:1627:27: warning: unnecessary safe call on a non-null receiver of type 'String'.
+exception:                 (it.author?.trim() ?: "") == normalizedAuthor
+exception:                           ^^
+exception: app\src\main\java\io\legado\app\lib\dialogs\AndroidAlertBuilder.kt:238:24: warning: 'fun setDecorFitsSystemWindows(p0: Boolean): Unit' is deprecated. Deprecated in Java.
+exception:                 window.setDecorFitsSystemWindows(true)
+exception:                        ^^^^^^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\model\Debug.kt:109:13: warning: this is a delicate API and its use requires care. Make sure you fully read and understand documentation of the declaration that is marked as a delicate API.
+exception:             GlobalScope.launch(Dispatchers.Default) {
+exception:             ^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\model\ImageProvider.kt:210:71: warning: 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+exception:             typography = settings.typography, scaledDensity = metrics.scaledDensity,
+exception:                                                                       ^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\model\NativeReviewCardRenderer.kt:577:42: warning: 'var isElegantTextHeight: Boolean' is deprecated. Deprecated in Java.
+exception:             append('|').append(bodyPaint.isElegantTextHeight).append('|').append(bodyPaint.hinting)
+exception:                                          ^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\model\ReaderReviewCards.kt:76:80: warning: Java type mismatch: inferred type is 'String?', but 'String' was expected.
+exception:         while (matcher.find()) result += Image(matcher.start(), matcher.end(), matcher.group(1))
+exception:                                                                                ^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\model\SharedJsScope.kt:132:59: warning: 'val id: Long' is deprecated. Deprecated in Java.
+exception:                 "$scopeNamespace:${Thread.currentThread().id}"
+exception:                                                           ^^
+exception: app\src\main\java\io\legado\app\model\WebSvgImageLoader.kt:32:46: warning: elvis operator (?:) always returns the left operand of non-nullable type 'ResponseBody'.
+exception:                     val body = response.body ?: return@use null
+exception:                                              ^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\model\blockrule\BlockRuleStore.kt:311:60: warning: 'val SCOPE_RSS_INTRO: Int' is deprecated. ����Դ�����ʵ�����ݣ��ѷ���.
+exception:                 rssScopeFlags = rssScopeFlags or BlockRule.SCOPE_RSS_INTRO
+exception:                                                            ^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\model\blockrule\BlockRuleStore.kt:321:53: warning: 'val SCOPE_RSS_INTRO: Int' is deprecated. ����Դ�����ʵ�����ݣ��ѷ���.
+exception:         rssScopeFlags = rssScopeFlags and BlockRule.SCOPE_RSS_INTRO.inv()
+exception:                                                     ^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\model\webBook\BookContent.kt:234:33: warning: unnecessary safe call on a non-null receiver of type 'String'.
+exception:             originalValue = body?.take(100),
+exception:                                 ^^
+exception: app\src\main\java\io\legado\app\service\AudioPlayService.kt:661:32: warning: 'static field FLAG_HANDLES_MEDIA_BUTTONS: Int' is deprecated. Deprecated in Java.
+exception:             MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS or
+exception:                                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\service\AudioPlayService.kt:662:40: warning: 'static field FLAG_HANDLES_TRANSPORT_CONTROLS: Int' is deprecated. Deprecated in Java.
+exception:                     MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS
+exception:                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\service\VideoPlayService.kt:245:32: warning: 'static field FLAG_HANDLES_MEDIA_BUTTONS: Int' is deprecated. Deprecated in Java.
+exception:             MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS or
+exception:                                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\service\VideoPlayService.kt:246:36: warning: 'static field FLAG_HANDLES_TRANSPORT_CONTROLS: Int' is deprecated. Deprecated in Java.
+exception:                 MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS,
+exception:                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\association\OpenUrlConfirmMemory.kt:35:54: warning: Java type mismatch: inferred type is 'Nothing?', but 'String' was expected.
+exception:             JSONObject(jsonStr).optString(sourceUrl, null)
+exception:                                                      ^^^^
+exception: app\src\main\java\io\legado\app\ui\autoTask\AutoTaskAdapter.kt:189:49: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:                     notifyItemChanged(position, bundleOf(Pair("selected", null)))
+exception:                                                 ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\autoTask\ImportAutoTaskDialog.kt:75:69: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:                 parentFragmentManager.setFragmentResult(RESULT_KEY, bundleOf("refresh" to true))
+exception:                                                                     ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\blockrule\BlockRuleConfigDialog.kt:877:60: warning: 'fun Modifier.menuAnchor(): Modifier' is deprecated. Use overload that takes ExposedDropdownMenuAnchorType and enabled parameters.
+exception:                         modifier = Modifier.fillMaxWidth().menuAnchor(),
+exception:                                                            ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\cacheSelector\BookCacheSelectorScreen.kt:97:44: warning: 'val Icons.Filled.Help: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.Help.
+exception:                         Icon(Icons.Default.Help, contentDescription = stringResource(R.string.help))
+exception:                                            ^^^^
+exception: app\src\main\java\io\legado\app\ui\book\cacheSelector\BookCacheSelectorViewModel.kt:229:54: warning: elvis operator (?:) always returns the left operand of non-nullable type 'String'.
+exception:                                 author = book.author ?: "",
+exception:                                                      ^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\changesource\ChangeBookSourceDialog.kt:471:17: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:                 bundleOf(Pair("upCurSource", oldBookUrl)),
+exception:                 ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\changesource\ChangeChapterSourceDialog.kt:401:17: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:                 bundleOf(Pair("upCurSource", oldBookUrl)),
+exception:                 ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\explore\compose\ExploreShowItems.kt:451:30: warning: unnecessary safe call on a non-null receiver of type 'String'.
+exception:     val cleanName = book.name?.replace(AppPattern.bdRegex, "")?.trim()
+exception:                              ^^
+exception: app\src\main\java\io\legado\app\ui\book\explore\compose\ExploreShowItems.kt:452:34: warning: unnecessary safe call on a non-null receiver of type 'String'.
+exception:     val cleanAuthor = book.author?.replace(AppPattern.bdRegex, "")?.trim()
+exception:                                  ^^
+exception: app\src\main\java\io\legado\app\ui\book\info\BookInfoActivity.kt:960:30: warning: unnecessary safe call on a non-null receiver of type 'LinearLayout'.
+exception:             binding.llBookTag?.gone()
+exception:                              ^^
+exception: app\src\main\java\io\legado\app\ui\book\info\BookInfoActivity.kt:963:26: warning: unnecessary safe call on a non-null receiver of type 'LinearLayout'.
+exception:         binding.llBookTag?.visible()
+exception:                          ^^
+exception: app\src\main\java\io\legado\app\ui\book\info\BookInfoActivity.kt:970:22: warning: unnecessary safe call on a non-null receiver of type 'TextView'.
+exception:         binding.tvTag?.text = getString(R.string.book_tag_s, text)
+exception:                      ^^
+exception: app\src\main\java\io\legado\app\ui\book\info\BookInfoActivity.kt:1060:17: warning: unnecessary safe call on a non-null receiver of type 'AccentBgTextView'.
+exception:         tvSetTag?.setOnClickListener {
+exception:                 ^^
+exception: app\src\main\java\io\legado\app\ui\book\info\BookInfoActivity.kt:1126:26: warning: unnecessary safe call on a non-null receiver of type 'SwipeRefreshLayout'.
+exception:             refreshLayout?.isRefreshing = false
+exception:                          ^^
+exception: app\src\main\java\io\legado\app\ui\book\info\BookInfoViewModel.kt:293:125: warning: condition is always 'true'.
+exception:                             AppLog.putReaderDebug("[TOC] loadBookInfo: ��������loadChapter, isLocal=${it.isLocal}, bookSource=${bookSource != null}")
+exception:                                                                                                                             ^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\manage\BookAdapter.kt:158:56: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:         notifyItemRangeChanged(minPosition, itemCount, bundleOf(Pair("selected", null)))
+exception:                                                        ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\manage\BookAdapter.kt:225:49: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:                     notifyItemChanged(position, bundleOf(Pair("selected", null)))
+exception:                                                 ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\manga\config\MangaQuickSettingDialog.kt:47:27: warning: 'val defaultDisplay: Display!' is deprecated. Deprecated in Java.
+exception:             windowManager.defaultDisplay.getSize(size)
+exception:                           ^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\manga\config\MangaQuickSettingDialog.kt:47:42: warning: 'fun getSize(p0: Point!): Unit' is deprecated. Deprecated in Java.
+exception:             windowManager.defaultDisplay.getSize(size)
+exception:                                          ^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\read\ReadWebSearchPanel.kt:493:52: warning: unnecessary safe call on a non-null receiver of type 'View'.
+exception:             bottomSheet?.layoutParams = bottomSheet?.layoutParams?.apply {
+exception:                                                    ^^
+exception: app\src\main\java\io\legado\app\ui\book\read\config\MoreConfigDialog.kt:63:27: warning: 'val defaultDisplay: Display!' is deprecated. Deprecated in Java.
+exception:             windowManager.defaultDisplay.getSize(size)
+exception:                           ^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\read\config\MoreConfigDialog.kt:63:42: warning: 'fun getSize(p0: Point!): Unit' is deprecated. Deprecated in Java.
+exception:             windowManager.defaultDisplay.getSize(size)
+exception:                                          ^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\read\config\SpeakEngineContentSearchViewModel.kt:20:25: warning: elvis operator (?:) always returns the left operand of non-nullable type 'List<HttpTTS>'.
+exception:             callback(it ?: emptyList())
+exception:                         ^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\read\config\SpeakEngineContentSearchViewModel.kt:37:17: warning: condition is always 'true'.
+exception:             if (it != null) success(it)
+exception:                 ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\read\config\TtsDebugModel.kt:75:36: warning: redundant call of conversion method.
+exception:                     audioUrl = url.toString()
+exception:                                    ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\read\config\UnderlineWidthDialog.kt:144:55: warning: redundant call of conversion method.
+exception:                 strokeWidth = underlineWidth.dpToPx().toFloat()
+exception:                                                       ^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\read\config\highlight\BgColorSpan.kt:127:48: warning: redundant call of conversion method.
+exception:                 canvas.drawLine(startX, line2Y.toFloat(), endX, line2Y.toFloat(), ulPaint)
+exception:                                                ^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\read\config\highlight\BgColorSpan.kt:127:72: warning: redundant call of conversion method.
+exception:                 canvas.drawLine(startX, line2Y.toFloat(), endX, line2Y.toFloat(), ulPaint)
+exception:                                                                        ^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\read\config\highlight\BgImageSpan.kt:219:48: warning: redundant call of conversion method.
+exception:                 canvas.drawLine(startX, line2Y.toFloat(), endX, line2Y.toFloat(), ulPaint)
+exception:                                                ^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\read\config\highlight\BgImageSpan.kt:219:72: warning: redundant call of conversion method.
+exception:                 canvas.drawLine(startX, line2Y.toFloat(), endX, line2Y.toFloat(), ulPaint)
+exception:                                                                        ^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\read\config\highlight\HighlightRuleEditDialog.kt:154:57: warning: 'static field SOFT_INPUT_ADJUST_RESIZE: Int' is deprecated. Deprecated in Java.
+exception:             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+exception:                                                         ^^^^^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\read\page\ReaderInfoTemplateRenderer.kt:147:55: warning: 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+exception:     private val scale = ((textSizePx / (11f * metrics.scaledDensity)) * 0.95f).coerceIn(0.66f, 1.9f)
+exception:                                                       ^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\read\page\entities\TextLine.kt:314:53: warning: redundant call of conversion method.
+exception:         paint.strokeWidth = underlineWidth.dpToPx().toFloat()
+exception:                                                     ^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\read\page\entities\TextLine.kt:432:44: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'TextBaseColumn'.
+exception:                     rangeStart = textColumn!!.start
+exception:                                            ^^
+exception: app\src\main\java\io\legado\app\ui\book\read\page\entities\TextLine.kt:438:42: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'TextBaseColumn'.
+exception:                     rangeEnd = textColumn!!.end
+exception:                                          ^^
+exception: app\src\main\java\io\legado\app\ui\book\read\page\entities\TextLine.kt:442:44: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'TextBaseColumn'.
+exception:                     rangeStart = textColumn!!.start
+exception:                                            ^^
+exception: app\src\main\java\io\legado\app\ui\book\read\page\provider\TextChapterLayout.kt:573:36: warning: redundant call of conversion method.
+exception:         val height = visibleHeight.toInt().coerceAtLeast(1)
+exception:                                    ^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\read\page\provider\TextChapterLayout.kt:581:61: warning: 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+exception:             scaledDensity = appCtx.resources.displayMetrics.scaledDensity,
+exception:                                                             ^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\read\page\provider\TextChapterLayout.kt:595:61: warning: 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+exception:             scaledDensity = appCtx.resources.displayMetrics.scaledDensity,
+exception:                                                             ^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\read\paragraphReview\components\ParagraphReviewMedia.kt:214:25: warning: 'fun CircularProgressIndicator(progress: Float, modifier: Modifier = ..., color: Color = ..., strokeWidth: Dp = ..., trackColor: Color = ..., strokeCap: StrokeCap = ...): Unit' is deprecated. Use the overload that takes `progress` as a lambda.
+exception:                         CircularProgressIndicator(
+exception:                         ^^^^^^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\readRecord\BookReadRecordActivity.kt:137:56: warning: 'val Icons.Filled.MenuBook: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.MenuBook.
+exception:                             imageVector = Icons.Filled.MenuBook,
+exception:                                                        ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\readRecord\ReadRecordScreen.kt:275:75: warning: 'val Icons.Filled.List: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.List.
+exception:                                     DisplayMode.TIMELINE -> Icons.Default.List
+exception:                                                                           ^^^^
+exception: app\src\main\java\io\legado\app\ui\book\readRecord\ReadRecordScreen.kt:320:73: warning: 'val Icons.Filled.MergeType: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.MergeType.
+exception:                                             imageVector = Icons.Default.MergeType,
+exception:                                                                         ^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\readRecord\ReadRecordScreen.kt:390:57: warning: 'val Icons.Filled.MenuBook: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.MenuBook.
+exception:                             imageVector = Icons.Default.MenuBook,
+exception:                                                         ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\search\SearchActivity.kt:610:66: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:             adapter.notifyItemRangeChanged(0, adapter.itemCount, bundleOf(it to null))
+exception:                                                                  ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\source\check\CheckSourceScreen.kt:606:65: warning: 'val Icons.Filled.List: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.List.
+exception:                                     imageVector = Icons.Default.List,
+exception:                                                                 ^^^^
+exception: app\src\main\java\io\legado\app\ui\book\source\check\CheckSourceScreen.kt:829:38: warning: 'val Icons.Filled.Assignment: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.Assignment.
+exception:                 icon = Icons.Default.Assignment,
+exception:                                      ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\source\check\CheckSourceScreen.kt:850:38: warning: 'val Icons.Filled.TrendingUp: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.TrendingUp.
+exception:                 icon = Icons.Default.TrendingUp,
+exception:                                      ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\source\check\CheckSourceScreen.kt:947:67: warning: 'val Icons.Filled.List: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.List.
+exception:                                 ResultFilter.ALL -> Icons.Default.List
+exception:                                                                   ^^^^
+exception: app\src\main\java\io\legado\app\ui\book\source\edit\BookSourceEditAdapter.kt:238:17: warning: return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.4. See https://youtrack.jetbrains.com/issue/KTLC-288.
+exception:                 return
+exception:                 ^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\source\edit\BookSourceEditAdapter.kt:274:17: warning: return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.4. See https://youtrack.jetbrains.com/issue/KTLC-288.
+exception:                 return
+exception:                 ^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\source\edit\ReviewCardResultPreview.kt:48:78: warning: 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+exception:             paint.textSize = style.legacyTextSize * resources.displayMetrics.scaledDensity
+exception:                                                                              ^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\source\edit\ReviewCardResultPreview.kt:52:58: warning: 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+exception:                 scaledDensity = resources.displayMetrics.scaledDensity,
+exception:                                                          ^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\source\manage\BookSourceActivity.kt:732:17: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:                 bundleOf(Pair("checkSourceMessage", null)),
+exception:                 ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\source\manage\BookSourceActivity.kt:752:29: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:                             bundleOf(Pair("checkSourceMessage", null)),
+exception:                             ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\source\manage\BookSourceActivity.kt:758:29: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:                             bundleOf(Pair("checkSourceMessage", null)),
+exception:                             ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\source\manage\BookSourceAdapter.kt:55:41: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:             notifyItemChanged(position, bundleOf("selected" to null))
+exception:                                         ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\source\manage\BookSourceAdapter.kt:167:54: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:                 notifyItemRangeChanged(0, itemCount, bundleOf("upSourceHost" to null))
+exception:                                                      ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\source\manage\BookSourceAdapter.kt:269:46: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:         notifyItemRangeChanged(0, itemCount, bundleOf(Pair("selected", null)))
+exception:                                              ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\source\manage\BookSourceAdapter.kt:281:46: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:         notifyItemRangeChanged(0, itemCount, bundleOf(Pair("selected", null)))
+exception:                                              ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\source\manage\BookSourceAdapter.kt:300:56: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:         notifyItemRangeChanged(minPosition, itemCount, bundleOf(Pair("selected", null)))
+exception:                                                        ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\source\manage\BookSourceAdapter.kt:367:49: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:                     notifyItemChanged(position, bundleOf(Pair("selected", null)))
+exception:                                                 ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\source\manage\SourceContentSearchViewModel.kt:31:25: warning: elvis operator (?:) always returns the left operand of non-nullable type 'List<Triple<String, String, JsonObject!>>'.
+exception:             callback(it ?: emptyList())
+exception:                         ^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\source\manage\SourceContentSearchViewModel.kt:50:17: warning: condition is always 'true'.
+exception:             if (it != null) success(it)
+exception:                 ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\source\usedapi\SourceUsedApiScreen.kt:373:60: warning: 'val Icons.Filled.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowRight.
+exception:                                 imageVector = Icons.Filled.KeyboardArrowRight,
+exception:                                                            ^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\storage\CacheManageModels.kt:15:5: warning: this annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+exception: - To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+exception: - To keep applying to the value parameter only, use the '@param:' annotation target.
+exception: 
+exception: see https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+exception:     @StringRes val titleRes: Int,
+exception:     ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\storage\CacheManageModels.kt:96:22: warning: this annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+exception: - To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+exception: - To keep applying to the value parameter only, use the '@param:' annotation target.
+exception: 
+exception: see https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+exception:     data class Toast(@StringRes val resId: Int, val args: List<Any> = emptyList()) : CacheManageEvent
+exception:                      ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\storage\StorageManageViewModel.kt:261:47: warning: 'val Icons.Filled.List: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.List.
+exception:             CacheType.DB_CACHE -> Icons.Filled.List
+exception:                                               ^^^^
+exception: app\src\main\java\io\legado\app\ui\book\toc\rule\TxtTocRuleAdapter.kt:155:46: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:         notifyItemRangeChanged(0, itemCount, bundleOf(Pair("selected", null)))
+exception:                                              ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\toc\rule\TxtTocRuleAdapter.kt:167:46: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:         notifyItemRangeChanged(0, itemCount, bundleOf(Pair("selected", null)))
+exception:                                              ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\toc\rule\TxtTocRuleAdapter.kt:215:49: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:                     notifyItemChanged(position, bundleOf(Pair("selected", null)))
+exception:                                                 ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\toc\rule\TxtTocRuleContentSearchViewModel.kt:24:25: warning: elvis operator (?:) always returns the left operand of non-nullable type 'List<TxtTocRule>'.
+exception:             callback(it ?: emptyList())
+exception:                         ^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\toc\rule\TxtTocRuleContentSearchViewModel.kt:41:17: warning: condition is always 'true'.
+exception:             if (it != null) success(it)
+exception:                 ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\book\toc\rule\TxtTocRuleDialog.kt:295:55: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:                         updateItems(0, itemCount - 1, bundleOf("upSelect" to null))
+exception:                                                       ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\config\coverhtml\CoverHtmlCodeScreen.kt:224:44: warning: 'val Icons.Filled.Sort: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.Sort.
+exception:                         Icon(Icons.Default.Sort, contentDescription = stringResource(R.string.cover_html_template))
+exception:                                            ^^^^
+exception: app\src\main\java\io\legado\app\ui\config\review\NativeReviewCardPreviewView.kt:56:84: warning: 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+exception:             paint.textSize = value.value.legacyTextSize * resources.displayMetrics.scaledDensity
+exception:                                                                                    ^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\config\review\NativeReviewCardPreviewView.kt:68:58: warning: 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+exception:                 scaledDensity = resources.displayMetrics.scaledDensity,
+exception:                                                          ^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\config\review\NativeReviewCardPreviewView.kt:84:60: warning: 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+exception:             paint.textSize = 14 * resources.displayMetrics.scaledDensity
+exception:                                                            ^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\debug\CurlTestScreen.kt:51:28: warning: 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+exception:     val clipboardManager = LocalClipboardManager.current
+exception:                            ^^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\debug\CurlTestScreen.kt:420:76: warning: 'val Icons.Filled.FormatAlignLeft: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.FormatAlignLeft.
+exception:                                         leadingIcon = { Icon(Icons.Default.FormatAlignLeft, contentDescription = null) },
+exception:                                                                            ^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\debug\EncodeToolsScreen.kt:103:45: warning: 'typealias MenuAnchorType = ExposedDropdownMenuAnchorType' is deprecated. Renamed to ExposedDropdownMenuAnchorType.
+exception:                                 .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+exception:                                             ^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\debug\HttpDebugScreen.kt:317:64: warning: 'typealias MenuAnchorType = ExposedDropdownMenuAnchorType' is deprecated. Renamed to ExposedDropdownMenuAnchorType.
+exception:                                 modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable),
+exception:                                                                ^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\debug\HttpDebugScreen.kt:381:45: warning: 'typealias MenuAnchorType = ExposedDropdownMenuAnchorType' is deprecated. Renamed to ExposedDropdownMenuAnchorType.
+exception:                                 .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+exception:                                             ^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\debug\PingTestScreen.kt:56:28: warning: 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+exception:     val clipboardManager = LocalClipboardManager.current
+exception:                            ^^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\debug\TimestampConvertScreen.kt:219:45: warning: 'typealias MenuAnchorType = ExposedDropdownMenuAnchorType' is deprecated. Renamed to ExposedDropdownMenuAnchorType.
+exception:                                 .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+exception:                                             ^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\debuglog\components\DebugCategoryTabs.kt:43:5: warning: 'fun ScrollableTabRow(selectedTabIndex: Int, modifier: Modifier = ..., containerColor: Color = ..., contentColor: Color = ..., edgePadding: Dp = ..., indicator: ComposableFunction1<List<TabPosition>, Unit> = ..., divider: ComposableFunction0<Unit> = ..., tabs: ComposableFunction0<Unit>): Unit' is deprecated. Replaced with PrimaryScrollableTabRow and SecondaryScrollableTabRow tab variants.
+exception:     ScrollableTabRow(
+exception:     ^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\debuglog\components\DebugCategoryTabs.kt:94:40: warning: 'val Icons.Filled.List: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.List.
+exception:     DebugCategory.ALL -> Icons.Default.List
+exception:                                        ^^^^
+exception: app\src\main\java\io\legado\app\ui\debuglog\components\DebugLogDetailDialog.kt:53:8: warning: 'interface ClipboardManager : Any' is deprecated. Use Clipboard instead, which supports suspend functions.
+exception: import androidx.compose.ui.platform.ClipboardManager
+exception:        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\debuglog\components\DebugLogDetailDialog.kt:346:54: warning: unnecessary safe call on a non-null receiver of type 'Throwable'.
+exception:                                         log.throwable?.stackTraceToString() ?: "",
+exception:                                                      ^^
+exception: app\src\main\java\io\legado\app\ui\debuglog\components\DebugLogDetailDialog.kt:361:65: warning: elvis operator (?:) always returns the left operand of non-nullable type 'String'.
+exception:                                 text = highlightText(log.detail ?: "", searchQuery),
+exception:                                                                 ^^^^^
+exception: app\src\main\java\io\legado\app\ui\debuglog\components\DebugLogDetailDialog.kt:406:28: warning: 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+exception:     val clipboardManager = LocalClipboardManager.current
+exception:                            ^^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\debuglog\components\DebugLogDetailDialog.kt:503:28: warning: 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+exception:     val clipboardManager = LocalClipboardManager.current
+exception:                            ^^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\debuglog\components\DebugLogItem.kt:112:58: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'Long'.
+exception:                     color = getDurationColor(log.duration!!),
+exception:                                                          ^^
+exception: app\src\main\java\io\legado\app\ui\debuglog\components\EntityDisplay.kt:27:8: warning: 'typealias MenuAnchorType = ExposedDropdownMenuAnchorType' is deprecated. Renamed to ExposedDropdownMenuAnchorType.
+exception: import androidx.compose.material3.MenuAnchorType
+exception:        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\debuglog\components\EntityDisplay.kt:90:33: warning: 'typealias MenuAnchorType = ExposedDropdownMenuAnchorType' is deprecated. Renamed to ExposedDropdownMenuAnchorType.
+exception:                     .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+exception:                                 ^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\debuglog\components\EntityDisplay.kt:468:33: warning: 'typealias MenuAnchorType = ExposedDropdownMenuAnchorType' is deprecated. Renamed to ExposedDropdownMenuAnchorType.
+exception:                     .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+exception:                                 ^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\debuglog\components\FlowLogDetailDialog.kt:51:8: warning: 'interface ClipboardManager : Any' is deprecated. Use Clipboard instead, which supports suspend functions.
+exception: import androidx.compose.ui.platform.ClipboardManager
+exception:        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\debuglog\components\FlowLogDetailDialog.kt:336:65: warning: elvis operator (?:) always returns the left operand of non-nullable type 'String'.
+exception:                                 text = highlightText(log.detail ?: "", searchQuery),
+exception:                                                                 ^^^^^
+exception: app\src\main\java\io\legado\app\ui\debuglog\components\FlowLogDetailDialog.kt:355:50: warning: unnecessary safe call on a non-null receiver of type 'Throwable'.
+exception:                                         log.error?.stackTraceToString() ?: "",
+exception:                                                  ^^
+exception: app\src\main\java\io\legado\app\ui\debuglog\components\FlowLogDetailDialog.kt:760:28: warning: 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+exception:     val clipboardManager = LocalClipboardManager.current
+exception:                            ^^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\debuglog\components\RssExecutionStatus.kt:416:71: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'RuleExecutionTree'.
+exception:     val hasTree = record.executionTree != null && record.executionTree!!.root.children.isNotEmpty()
+exception:                                                                       ^^
+exception: app\src\main\java\io\legado\app\ui\dict\rule\DictRuleAdapter.kt:67:46: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:         notifyItemRangeChanged(0, itemCount, bundleOf(Pair("selected", null)))
+exception:                                              ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\dict\rule\DictRuleAdapter.kt:79:46: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:         notifyItemRangeChanged(0, itemCount, bundleOf(Pair("selected", null)))
+exception:                                              ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\dict\rule\DictRuleAdapter.kt:193:49: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:                     notifyItemChanged(position, bundleOf(Pair("selected", null)))
+exception:                                                 ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\dict\rule\DictRuleContentSearchViewModel.kt:24:25: warning: elvis operator (?:) always returns the left operand of non-nullable type 'List<DictRule>'.
+exception:             callback(it ?: emptyList())
+exception:                         ^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\dict\rule\DictRuleContentSearchViewModel.kt:41:17: warning: condition is always 'true'.
+exception:             if (it != null) success(it)
+exception:                 ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\dict\rule\DictRuleDebugModel.kt:52:71: warning: elvis operator (?:) always returns the left operand of non-nullable type 'String'.
+exception:                 analyzeRule.getString(rule.showRule, mContent = body) ?: body
+exception:                                                                       ^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\download\DownloadManageScreen.kt:89:17: warning: 'fun TabRow(selectedTabIndex: Int, modifier: Modifier = ..., containerColor: Color = ..., contentColor: Color = ..., indicator: ComposableFunction1<List<TabPosition>, Unit> = ..., divider: ComposableFunction0<Unit> = ..., tabs: ComposableFunction0<Unit>): Unit' is deprecated. Replaced with PrimaryTabRow and SecondaryTabRow.
+exception:                 TabRow(
+exception:                 ^^^^^^
+exception: app\src\main\java\io\legado\app\ui\download\DownloadManageViewModel.kt:25:24: warning: this annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+exception: - To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+exception: - To keep applying to the value parameter only, use the '@param:' annotation target.
+exception: 
+exception: see https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+exception: enum class DownloadTab(@StringRes val labelRes: Int) {
+exception:                        ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\download\DownloadManageViewModel.kt:41:22: warning: this annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+exception: - To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+exception: - To keep applying to the value parameter only, use the '@param:' annotation target.
+exception: 
+exception: see https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+exception:     data class Toast(@StringRes val msgRes: Int) : DownloadEvent
+exception:                      ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\download\components\DownloadTaskCard.kt:131:83: warning: redundant call of conversion method.
+exception:                                 text = ConvertUtils.formatFileSize(task.totalSize.toLong()),
+exception:                                                                                   ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\download\components\DownloadTaskCard.kt:196:83: warning: redundant call of conversion method.
+exception:                         text = "${ConvertUtils.formatFileSize(task.downloadedSize.toLong())} / ${ConvertUtils.formatFileSize(task.totalSize.toLong())}",
+exception:                                                                                   ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\download\components\DownloadTaskCard.kt:196:141: warning: redundant call of conversion method.
+exception:                         text = "${ConvertUtils.formatFileSize(task.downloadedSize.toLong())} / ${ConvertUtils.formatFileSize(task.totalSize.toLong())}",
+exception:                                                                                                                                             ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\download\components\DownloadTaskCard.kt:248:56: warning: 'val Icons.Filled.OpenInNew: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.OpenInNew.
+exception:                     leadingIcon = { Icon(Icons.Default.OpenInNew, contentDescription = null) },
+exception:                                                        ^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\file\components\FileList.kt:78:35: warning: 'val Icons.Filled.InsertDriveFile: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.InsertDriveFile.
+exception:             else -> Icons.Default.InsertDriveFile to MaterialTheme.colorScheme.onSurfaceVariant               // ��ͨ�ļ�ͼ��
+exception:                                   ^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\main\explore\ExploreFragment.kt:347:18: warning: this declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
+exception:     override fun onPrepareOptionsMenu(menu: Menu) {
+exception:                  ^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\main\explore\ExploreFragment.kt:350:15: warning: 'fun onPrepareOptionsMenu(p0: Menu): Unit' is deprecated. Deprecated in Java.
+exception:         super.onPrepareOptionsMenu(menu)
+exception:               ^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\main\homepage\HomepageScreen.kt:687:52: warning: unnecessary safe call on a non-null receiver of type 'ModuleLoadState.RankingTabs'.
+exception:                 (!isRankingTabs || (rankingTabState?.tabs?.size ?: 0) <= 1)
+exception:                                                    ^^
+exception: app\src\main\java\io\legado\app\ui\main\homepage\HomepageScreen.kt:1048:53: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'List<HomepageBookItemUi>'.
+exception:                         val books = currentTab.books!!
+exception:                                                     ^^
+exception: app\src\main\java\io\legado\app\ui\main\homepage\manage\AddCustomModuleDialog.kt:145:30: warning: 'fun Modifier.menuAnchor(): Modifier' is deprecated. Use overload that takes ExposedDropdownMenuAnchorType and enabled parameters.
+exception:                             .menuAnchor()
+exception:                              ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\main\homepage\manage\RssSourceBrowseDetailPage.kt:114:9: warning: 'fun TabRow(selectedTabIndex: Int, modifier: Modifier = ..., containerColor: Color = ..., contentColor: Color = ..., indicator: ComposableFunction1<List<TabPosition>, Unit> = ..., divider: ComposableFunction0<Unit> = ..., tabs: ComposableFunction0<Unit>): Unit' is deprecated. Replaced with PrimaryTabRow and SecondaryTabRow.
+exception:         TabRow(selectedTabIndex = selectedTab) {
+exception:         ^^^^^^
+exception: app\src\main\java\io\legado\app\ui\main\homepage\manage\RssSourceBrowseDetailPage.kt:293:22: warning: 'fun Modifier.menuAnchor(): Modifier' is deprecated. Use overload that takes ExposedDropdownMenuAnchorType and enabled parameters.
+exception:                     .menuAnchor()
+exception:                      ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\main\homepage\manage\RssSourceBrowseDetailPage.kt:361:26: warning: 'fun Modifier.menuAnchor(): Modifier' is deprecated. Use overload that takes ExposedDropdownMenuAnchorType and enabled parameters.
+exception:                         .menuAnchor()
+exception:                          ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\main\homepage\manage\SourceBrowseDetailPage.kt:108:9: warning: 'fun TabRow(selectedTabIndex: Int, modifier: Modifier = ..., containerColor: Color = ..., contentColor: Color = ..., indicator: ComposableFunction1<List<TabPosition>, Unit> = ..., divider: ComposableFunction0<Unit> = ..., tabs: ComposableFunction0<Unit>): Unit' is deprecated. Replaced with PrimaryTabRow and SecondaryTabRow.
+exception:         TabRow(selectedTabIndex = selectedTab) {
+exception:         ^^^^^^
+exception: app\src\main\java\io\legado\app\ui\main\homepage\manage\SourceBrowseDetailPage.kt:305:22: warning: 'fun Modifier.menuAnchor(): Modifier' is deprecated. Use overload that takes ExposedDropdownMenuAnchorType and enabled parameters.
+exception:                     .menuAnchor()
+exception:                      ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\main\homepage\manage\SourceBrowseDetailPage.kt:375:26: warning: 'fun Modifier.menuAnchor(): Modifier' is deprecated. Use overload that takes ExposedDropdownMenuAnchorType and enabled parameters.
+exception:                         .menuAnchor()
+exception:                          ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\main\my\MyFragment.kt:104:48: warning: unnecessary safe call on a non-null receiver of type 'String'.
+exception:                 webServiceAddress = hostAddress?.takeIf { it.isNotBlank() }
+exception:                                                ^^
+exception: app\src\main\java\io\legado\app\ui\main\my\MySettingsUiState.kt:32:5: warning: this annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+exception: - To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+exception: - To keep applying to the value parameter only, use the '@param:' annotation target.
+exception: 
+exception: see https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+exception:     @DrawableRes val iconRes: Int,
+exception:     ^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\main\my\MySettingsUiState.kt:33:5: warning: this annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+exception: - To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+exception: - To keep applying to the value parameter only, use the '@param:' annotation target.
+exception: 
+exception: see https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+exception:     @StringRes val titleRes: Int,
+exception:     ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\main\my\MySettingsUiState.kt:34:5: warning: this annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+exception: - To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+exception: - To keep applying to the value parameter only, use the '@param:' annotation target.
+exception: 
+exception: see https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+exception:     @StringRes val summaryRes: Int? = null,
+exception:     ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\main\my\MySettingsUiState.kt:48:5: warning: this annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+exception: - To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+exception: - To keep applying to the value parameter only, use the '@param:' annotation target.
+exception: 
+exception: see https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+exception:     @StringRes val titleRes: Int?,
+exception:     ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\replace\ReplaceRuleAdapter.kt:75:46: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:         notifyItemRangeChanged(0, itemCount, bundleOf(Pair("selected", null)))
+exception:                                              ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\replace\ReplaceRuleAdapter.kt:87:46: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:         notifyItemRangeChanged(0, itemCount, bundleOf(Pair("selected", null)))
+exception:                                              ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\replace\ReplaceRuleAdapter.kt:217:49: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:                     notifyItemChanged(position, bundleOf(Pair("selected", null)))
+exception:                                                 ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\replace\ReplaceRuleContentSearchViewModel.kt:24:25: warning: elvis operator (?:) always returns the left operand of non-nullable type 'List<ReplaceRule>'.
+exception:             callback(it ?: emptyList())
+exception:                         ^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\replace\ReplaceRuleContentSearchViewModel.kt:41:17: warning: condition is always 'true'.
+exception:             if (it != null) success(it)
+exception:                 ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\rss\article\ReadRecordDialog.kt:97:26: warning: unnecessary safe call on a non-null receiver of type 'String'.
+exception:             record.record?.contains(query, ignoreCase = true) == true
+exception:                          ^^
+exception: app\src\main\java\io\legado\app\ui\rss\read\ReadRssActivity.kt:180:92: warning: 'static field SHOW_IMPLICIT: Int' is deprecated. Deprecated in Java.
+exception:         imm.showSoftInput(binding.etFindInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+exception:                                                                                            ^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\rss\source\edit\RssSourceEditAdapter.kt:187:17: warning: return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.4. See https://youtrack.jetbrains.com/issue/KTLC-288.
+exception:                 return
+exception:                 ^^^^^^
+exception: app\src\main\java\io\legado\app\ui\rss\source\edit\RssSourceEditAdapter.kt:223:17: warning: return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.4. See https://youtrack.jetbrains.com/issue/KTLC-288.
+exception:                 return
+exception:                 ^^^^^^
+exception: app\src\main\java\io\legado\app\ui\rss\source\manage\RssSourceAdapter.kt:49:41: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:             notifyItemChanged(position, bundleOf("selected" to null))
+exception:                                         ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\rss\source\manage\RssSourceAdapter.kt:149:50: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:             notifyItemRangeChanged(0, itemCount, bundleOf("upSourceHost" to null))
+exception:                                                  ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\rss\source\manage\RssSourceAdapter.kt:157:46: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:         notifyItemRangeChanged(0, itemCount, bundleOf(Pair("selected", null)))
+exception:                                              ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\rss\source\manage\RssSourceAdapter.kt:169:46: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:         notifyItemRangeChanged(0, itemCount, bundleOf(Pair("selected", null)))
+exception:                                              ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\rss\source\manage\RssSourceAdapter.kt:188:56: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:         notifyItemRangeChanged(minPosition, itemCount, bundleOf(Pair("selected", null)))
+exception:                                                        ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\rss\source\manage\RssSourceAdapter.kt:286:49: warning: 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+exception:                     notifyItemChanged(position, bundleOf(Pair("selected", null)))
+exception:                                                 ^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\rss\source\manage\RssSourceContentSearchViewModel.kt:24:25: warning: elvis operator (?:) always returns the left operand of non-nullable type 'List<RssSource>'.
+exception:             callback(it ?: emptyList())
+exception:                         ^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\rss\source\manage\RssSourceContentSearchViewModel.kt:43:17: warning: condition is always 'true'.
+exception:             if (it != null) success(it)
+exception:                 ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\source\recycle\SourceRecycleBinViewModel.kt:45:22: warning: this annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+exception: - To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+exception: - To keep applying to the value parameter only, use the '@param:' annotation target.
+exception: 
+exception: see https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+exception:     data class Toast(@StringRes val msgRes: Int) : RecycleBinEvent
+exception:                      ^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\upload\DirectLinkUploadScreen.kt:164:13: warning: 'fun TabRow(selectedTabIndex: Int, modifier: Modifier = ..., containerColor: Color = ..., contentColor: Color = ..., indicator: ComposableFunction1<List<TabPosition>, Unit> = ..., divider: ComposableFunction0<Unit> = ..., tabs: ComposableFunction0<Unit>): Unit' is deprecated. Replaced with PrimaryTabRow and SecondaryTabRow.
+exception:             TabRow(
+exception:             ^^^^^^
+exception: app\src\main\java\io\legado\app\ui\video\QuickJumpButtons.kt:69:45: warning: 'val Icons.Filled.KeyboardArrowLeft: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowLeft.
+exception:                 icon = { Icon(Icons.Default.KeyboardArrowLeft, contentDescription = null) },
+exception:                                             ^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\video\QuickJumpButtons.kt:77:45: warning: 'val Icons.Filled.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowRight.
+exception:                 icon = { Icon(Icons.Default.KeyboardArrowRight, contentDescription = null) },
+exception:                                             ^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\video\QuickJumpButtons.kt:131:41: warning: 'val Icons.Filled.KeyboardArrowLeft: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowLeft.
+exception:             imageVector = Icons.Default.KeyboardArrowLeft,
+exception:                                         ^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\video\QuickJumpButtons.kt:136:41: warning: 'val Icons.Filled.KeyboardArrowLeft: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowLeft.
+exception:             imageVector = Icons.Default.KeyboardArrowLeft,
+exception:                                         ^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\video\QuickJumpButtons.kt:151:41: warning: 'val Icons.Filled.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowRight.
+exception:             imageVector = Icons.Default.KeyboardArrowRight,
+exception:                                         ^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\video\QuickJumpButtons.kt:156:41: warning: 'val Icons.Filled.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowRight.
+exception:             imageVector = Icons.Default.KeyboardArrowRight,
+exception:                                         ^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\video\player\BiliDanmukuParser.kt:236:33: warning: condition is always 'true'.
+exception:                             if (pointStrArray != null && pointStrArray.size > 0) {
+exception:                                 ^^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\widget\BatteryView.kt:33:66: warning: 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+exception:     private var textSizePxValue = 11f * resources.displayMetrics.scaledDensity
+exception:                                                                  ^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\widget\BatteryView.kt:242:51: warning: 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+exception:         val base = 11f * resources.displayMetrics.scaledDensity
+exception:                                                   ^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\widget\LogFindBar.kt:72:67: warning: 'static field SHOW_IMPLICIT: Int' is deprecated. Deprecated in Java.
+exception:         imm.showSoftInput(binding.etFindInput, InputMethodManager.SHOW_IMPLICIT)
+exception:                                                                   ^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\widget\components\dialog\MultiSelectDialog.kt:325:9: warning: 'fun Divider(modifier: Modifier = ..., thickness: Dp = ..., color: Color = ...): Unit' is deprecated. Renamed to HorizontalDivider.
+exception:         Divider(
+exception:         ^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\widget\components\image\AppImagePreviewDialog.kt:119:12: warning: 'var statusBarColor: Int' is deprecated. Deprecated in Java.
+exception:     window.statusBarColor = Color.TRANSPARENT
+exception:            ^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\widget\components\image\AppImagePreviewDialog.kt:120:12: warning: 'var navigationBarColor: Int' is deprecated. Deprecated in Java.
+exception:     window.navigationBarColor = Color.TRANSPARENT
+exception:            ^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\widget\components\image\AppImagePreviewDialog.kt:122:16: warning: 'var isStatusBarContrastEnforced: Boolean' is deprecated. Deprecated in Java.
+exception:         window.isStatusBarContrastEnforced = false
+exception:                ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\widget\components\image\AppImageSource.kt:60:26: warning: unnecessary safe call on a non-null receiver of type 'ImagePreviewFileLease'.
+exception:                     lease?.close()
+exception:                          ^^
+exception: app\src\main\java\io\legado\app\ui\widget\components\image\AppImageSource.kt:139:7: warning: elvis operator (?:) always returns the left operand of non-nullable type 'BitmapRegionDecoder'.
+exception:     } ?: return null
+exception:       ^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\widget\components\image\AppTiledImageView.kt:7:8: warning: 'class AsyncTask<Params : Any!, Progress : Any!, Result : Any!> : Any' is deprecated. Deprecated in Java.
+exception: import android.os.AsyncTask
+exception:        ^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\widget\dialog\SourceInfoDialog.kt:163:25: warning: 'constructor(p0: String!, p1: String!): Locale' is deprecated. Deprecated in Java.
+exception:                         Locale(composeLocale.language, composeLocale.region)
+exception:                         ^^^^^^
+exception: app\src\main\java\io\legado\app\ui\widget\number\InputNumberDialog.kt:164:61: warning: 'static field SOFT_INPUT_ADJUST_RESIZE: Int' is deprecated. Deprecated in Java.
+exception:         window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+exception:                                                             ^^^^^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\widget\recycler\scroller\FastScroller.kt:437:32: warning: 'static fun getLayoutDirection(p0: View): Int' is deprecated. Deprecated in Java.
+exception:             else -> ViewCompat.getLayoutDirection(recyclerView) == ViewCompat.LAYOUT_DIRECTION_RTL
+exception:                                ^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\widget\recycler\scroller\FastScroller.kt:437:79: warning: 'static field LAYOUT_DIRECTION_RTL: Int' is deprecated. Deprecated in Java.
+exception:             else -> ViewCompat.getLayoutDirection(recyclerView) == ViewCompat.LAYOUT_DIRECTION_RTL
+exception:                                                                               ^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\widget\text\EditTextFastScroller.kt:251:31: warning: 'static fun getLayoutDirection(p0: View): Int' is deprecated. Deprecated in Java.
+exception:         return if (ViewCompat.getLayoutDirection(this) == ViewCompat.LAYOUT_DIRECTION_RTL) {
+exception:                               ^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\ui\widget\text\EditTextFastScroller.kt:251:70: warning: 'static field LAYOUT_DIRECTION_RTL: Int' is deprecated. Deprecated in Java.
+exception:         return if (ViewCompat.getLayoutDirection(this) == ViewCompat.LAYOUT_DIRECTION_RTL) {
+exception:                                                                      ^^^^^^^^^^^^^^^^^^^^
+exception: app\src\main\java\io\legado\app\utils\ToastUtils.kt:45:11: warning: 'var view: View?' is deprecated. Deprecated in Java.
+exception:     this?.view?.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+exception:           ^^^^
+exception: app\src\main\java\io\legado\app\utils\ToastUtils.kt:48:42: warning: unnecessary safe call on a non-null receiver of type 'Toast'.
+exception:             if (this@releaseWhenDismissed?.view === v) {
+exception:                                          ^^
+exception: app\src\main\java\io\legado\app\utils\ToastUtils.kt:48:44: warning: 'var view: View?' is deprecated. Deprecated in Java.
+exception:             if (this@releaseWhenDismissed?.view === v) {
+exception:                                            ^^^^
+exception: app\src\main\java\io\legado\app\utils\ViewExtensions.kt:80:63: warning: 'static field SHOW_IMPLICIT: Int' is deprecated. Deprecated in Java.
+exception:     inputMethodManager.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+exception:                                                               ^^^^^^^^^^^^^
+Error while indexing class null
+java.lang.NullPointerException: Cannot invoke "com.intellij.psi.PsiFile.getVirtualFile()" because "file" is null
+	at com.android.tools.lint.checks.fx.result.ClassId$Anon$Companion.invoke(Class.kt:94)
+	at com.android.tools.lint.checks.fx.result.ClassId$Companion.of(Class.kt:154)
+	at com.android.tools.lint.checks.fx.analysis.Module$Builder.addClass(Module.kt:156)
+	at com.android.tools.lint.checks.fx.JoinEffectDetector.visitClass(JoinEffectDetector.kt:124)
+	at com.android.tools.lint.client.api.UElementVisitor$SuperclassUastVisitor.visitClass(UElementVisitor.kt:338)
+	at org.jetbrains.uast.kotlin.AbstractKotlinUClass.accept(AbstractKotlinUClass.kt:220)
+	at org.jetbrains.uast.UObjectLiteralExpression.accept(UObjectLiteralExpression.kt:42)
+	at org.jetbrains.uast.internal.ImplementationUtilsKt.acceptList(implementationUtils.kt:15)
+	at org.jetbrains.uast.UCallExpression.accept(UCallExpression.kt:98)
+	at org.jetbrains.uast.internal.ImplementationUtilsKt.acceptList(implementationUtils.kt:15)
+	at org.jetbrains.uast.UBlockExpression.accept(UBlockExpression.kt:21)
+	at org.jetbrains.uast.UMethod.accept(UMethod.kt:45)
+	at org.jetbrains.uast.internal.ImplementationUtilsKt.acceptList(implementationUtils.kt:15)
+	at org.jetbrains.uast.kotlin.AbstractKotlinUClass.accept(AbstractKotlinUClass.kt:223)
+	at org.jetbrains.uast.internal.ImplementationUtilsKt.acceptList(implementationUtils.kt:15)
+	at org.jetbrains.uast.UFile.accept(UFile.kt:89)
+	at com.android.tools.lint.detector.api.UastLintUtilsKt.acceptSourceFile(UastLintUtils.kt:956)
+	at com.android.tools.lint.client.api.UElementVisitor$visitFile$2.run(UElementVisitor.kt:191)
+	at com.android.tools.lint.client.api.LintClient.runReadAction(LintClient.kt:1655)
+	at com.android.tools.lint.LintCliClient.runReadAction(LintCliClient.kt:228)
+	at com.android.tools.lint.client.api.LintDriver$LintClientWrapper.runReadAction(LintDriver.kt:2694)
+	at com.android.tools.lint.client.api.UElementVisitor.visitFile(UElementVisitor.kt:189)
+	at com.android.tools.lint.client.api.LintDriver$visitUastDetectors$1.run(LintDriver.kt:2032)
+	at com.android.tools.lint.client.api.LintClient.runReadAction(LintClient.kt:1655)
+	at com.android.tools.lint.LintCliClient.runReadAction(LintCliClient.kt:228)
+	at com.android.tools.lint.client.api.LintDriver$LintClientWrapper.runReadAction(LintDriver.kt:2694)
+	at com.android.tools.lint.client.api.LintDriver.visitUastDetectors(LintDriver.kt:2030)
+	at com.android.tools.lint.client.api.LintDriver.visitUast(LintDriver.kt:1977)
+	at com.android.tools.lint.client.api.LintDriver.runFileDetectors(LintDriver.kt:1234)
+	at com.android.tools.lint.client.api.LintDriver.checkProject(LintDriver.kt:1041)
+	at com.android.tools.lint.client.api.LintDriver.checkProjectRoot(LintDriver.kt:607)
+	at com.android.tools.lint.client.api.LintDriver.access$checkProjectRoot(LintDriver.kt:179)
+	at com.android.tools.lint.client.api.LintDriver$analyzeOnly$1.invoke(LintDriver.kt:434)
+	at com.android.tools.lint.client.api.LintDriver$analyzeOnly$1.invoke(LintDriver.kt:431)
+	at com.android.tools.lint.client.api.LintDriver.doAnalyze(LintDriver.kt:490)
+	at com.android.tools.lint.client.api.LintDriver.analyzeOnly(LintDriver.kt:431)
+	at com.android.tools.lint.LintCliClient$analyzeOnly$1.invoke(LintCliClient.kt:261)
+	at com.android.tools.lint.LintCliClient$analyzeOnly$1.invoke(LintCliClient.kt:258)
+	at com.android.tools.lint.LintCliClient.run(LintCliClient.kt:307)
+	at com.android.tools.lint.LintCliClient.analyzeOnly(LintCliClient.kt:258)
+	at com.android.tools.lint.Main.run(Main.java:1788)
+	at com.android.tools.lint.Main.run(Main.java:287)
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
+	at com.android.build.gradle.internal.lint.AndroidLintWorkAction.invokeLintMainRunMethod(AndroidLintWorkAction.kt:103)
+	at com.android.build.gradle.internal.lint.AndroidLintWorkAction.runLint(AndroidLintWorkAction.kt:90)
+	at com.android.build.gradle.internal.lint.AndroidLintWorkAction.execute(AndroidLintWorkAction.kt:64)
+	at org.gradle.workers.internal.DefaultWorkerServer.execute(DefaultWorkerServer.java:68)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1$1.create(NoIsolationWorkerFactory.java:64)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1$1.create(NoIsolationWorkerFactory.java:61)
+	at org.gradle.internal.classloader.ClassLoaderUtils.executeInClassloader(ClassLoaderUtils.java:102)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1.lambda$execute$0(NoIsolationWorkerFactory.java:61)
+	at org.gradle.workers.internal.AbstractWorker$1.call(AbstractWorker.java:44)
+	at org.gradle.workers.internal.AbstractWorker$1.call(AbstractWorker.java:41)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:210)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:205)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:67)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:167)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:54)
+	at org.gradle.workers.internal.AbstractWorker.executeWrappedInBuildOperation(AbstractWorker.java:41)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1.execute(NoIsolationWorkerFactory.java:58)
+	at org.gradle.workers.internal.DefaultWorkerExecutor.lambda$submitWork$0(DefaultWorkerExecutor.java:176)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:328)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.runExecution(DefaultConditionalExecutionQueue.java:194)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.access$700(DefaultConditionalExecutionQueue.java:127)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner$1.run(DefaultConditionalExecutionQueue.java:169)
+	at org.gradle.internal.Factories$1.create(Factories.java:30)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.lambda$withLocksAcquired$0(DefaultWorkerLeaseService.java:275)
+	at org.gradle.internal.work.ResourceLockStatistics$1.measure(ResourceLockStatistics.java:43)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.withLocksAcquired(DefaultWorkerLeaseService.java:273)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.withLocks(DefaultWorkerLeaseService.java:265)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:128)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:133)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.runBatch(DefaultConditionalExecutionQueue.java:164)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.run(DefaultConditionalExecutionQueue.java:133)
+	at java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:545)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:328)
+	at org.gradle.internal.concurrent.ExecutorPolicy$CatchAndRecordFailures.onExecute(ExecutorPolicy.java:64)
+	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:47)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1090)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:614)
+	at java.base/java.lang.Thread.run(Thread.java:1474)

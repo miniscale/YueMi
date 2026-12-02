@@ -21,6 +21,7 @@ import me.ag2s.epublib.domain.TOCReference
 import me.ag2s.epublib.epub.EpubReader
 import me.ag2s.epublib.util.zip.AndroidZipFile
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.TextNode
 import org.jsoup.parser.Parser
@@ -37,6 +38,13 @@ class EpubFile(var book: Book) {
 
     companion object : BaseLocalBookParse {
         private var eFile: EpubFile? = null
+
+        /** 使用显式字符集解析，避免 LazyResource 将读过的正文永久保留为原始字节缓存。 */
+        internal fun parseResource(resource: Resource, charset: Charset): Document {
+            return resource.inputStream.bufferedReader(charset).use { reader ->
+                Jsoup.parse(reader.readText())
+            }
+        }
 
         @Synchronized
         private fun getEFile(book: Book): EpubFile {
@@ -217,7 +225,7 @@ class EpubFile(var book: Book) {
         }
 
         // Jsoup可能会修复不规范的xhtml文件 解析处理后再获取
-        var bodyElement = Jsoup.parse(String(res.data, mCharset)).body()
+        var bodyElement = parseResource(res, mCharset).body()
         bodyElement.children().run {
             select("script").remove()
             select("style").remove()
@@ -347,7 +355,7 @@ class EpubFile(var book: Book) {
                     if (TextUtils.isEmpty(title)) {
                         try {
                             val doc =
-                                Jsoup.parse(String(resource.data, mCharset))
+                                parseResource(resource, mCharset)
                             val elements = doc.getElementsByTag("title")
                             if (elements.isNotEmpty()) {
                                 title = elements[0].text()
@@ -408,8 +416,8 @@ class EpubFile(var book: Book) {
             val chapter = BookChapter()
             var title = content.title
             if (TextUtils.isEmpty(title)) {
-                val elements = Jsoup.parse(
-                    String(epubBook!!.resources.getByHref(content.href).data, mCharset)
+                val elements = parseResource(
+                    epubBook!!.resources.getByHref(content.href), mCharset
                 ).getElementsByTag("title")
                 title =
                     if (elements.isNotEmpty() && elements[0].text().isNotBlank())

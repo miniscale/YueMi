@@ -13,6 +13,7 @@ const router = createRouter({
 router.afterEach(to => {
   if (to.name == 'shelf') document.title = '书架'
   if (to.name == 'backup') document.title = '数据备份'
+  if (to.name == 'reviewCards') document.title = '正文卡片设置'
 })
 
 export default router

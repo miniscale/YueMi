@@ -8,7 +8,6 @@ import io.legado.app.data.entities.BookSource
 import io.legado.app.help.source.SourceHelp
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonArray
-import io.legado.app.utils.fromJsonObject
 
 object BookSourceController {
 
@@ -22,20 +21,14 @@ object BookSourceController {
         }
 
     fun saveSource(postData: String?): ReturnData {
-        val returnData = ReturnData()
-        postData ?: return returnData.setErrorMsg("数据不能为空")
-        val bookSource = GSON.fromJsonObject<BookSource>(postData).getOrNull()
-        if (bookSource != null) {
+        return saveJsonObject<BookSource>(postData, { "转换源失败" }) { bookSource, returnData ->
             if (TextUtils.isEmpty(bookSource.bookSourceName) || TextUtils.isEmpty(bookSource.bookSourceUrl)) {
                 returnData.setErrorMsg("源名称和URL不能为空")
             } else {
                 appDb.bookSourceDao.insert(bookSource)
                 returnData.setData("")
             }
-        } else {
-            returnData.setErrorMsg("转换源失败")
         }
-        return returnData
     }
 
     fun saveSources(postData: String?): ReturnData {

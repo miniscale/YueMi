@@ -122,7 +122,11 @@ class RssExecutionRecorderTest {
         RssExecutionRecorder.clear()
         assertTrue(RssExecutionRecorder.getCurrentRecords().isEmpty())
         assertTrue(RssExecutionRecorder.getCurrentRuleRecords().isEmpty())
-        assertTrue(RssExecutionRecorder.recordsFlow.replayCache.single().isEmpty())
-        assertTrue(RssExecutionRecorder.ruleRecordsFlow.replayCache.single().isEmpty())
+        assertEquals(listOf(Unit), RssExecutionRecorder.recordsFlow.replayCache)
+        assertEquals(listOf(Unit), RssExecutionRecorder.ruleRecordsFlow.replayCache)
+        session.success(RssExecutionStep.PARSE_LIST, "late")
+        session.ruleSuccess(RssExecutionStep.PARSE_RULE_TITLE, output = "late")
+        assertTrue(RssExecutionRecorder.getCurrentRecords().isEmpty())
+        assertTrue(RssExecutionRecorder.getCurrentRuleRecords().isEmpty())
     }
 }

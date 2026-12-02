@@ -19,8 +19,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.legado.app.R
 import io.legado.app.model.debug.DebugLogUtils
 import io.legado.app.model.debug.FlowLogItem
 import io.legado.app.model.debug.FlowStage
@@ -82,17 +84,16 @@ private fun FlowLogCard(
     onLogClick: (FlowLogItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var expanded by remember { mutableStateOf(true) }
+    var expanded by remember(requestId) { mutableStateOf(true) }
+    var page by remember(requestId) { mutableStateOf(0) }
     val firstLog = logs.firstOrNull() ?: return
-    val totalDuration = logs.maxOfOrNull { (it.startTime + (it.duration ?: 0)) }
-        ?.let { it - firstLog.startTime } ?: 0L
-    val isSuccess = logs.none { it.error != null }
-    
-    val displayLogs = remember(logs) {
-        if (logs.size > MAX_VISIBLE_ITEMS) logs.take(MAX_VISIBLE_ITEMS) else logs
-    }
-    val hasMore = logs.size > MAX_VISIBLE_ITEMS
-    val remainingCount = logs.size - MAX_VISIBLE_ITEMS
+    val totalDuration = remember(logs) { flowLogDuration(logs) }
+    val isSuccess = remember(logs) { logs.none { it.error != null } }
+
+    val lastPage = (logs.size - 1).coerceAtLeast(0) / FLOW_LOG_PAGE_SIZE
+    val currentPage = page.coerceIn(0, lastPage)
+    val displayLogs = remember(logs, currentPage) { flowLogPage(logs, currentPage) }
+    val hasMore = currentPage < lastPage
     
     Card(
         modifier = modifier,
@@ -169,21 +170,46 @@ private fun FlowLogCard(
                     )
                 }
                 
-                if (hasMore) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "还有 ${remainingCount} 条日志，点击任意条目查看详情",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 44.dp)
-                    )
+                if (lastPage > 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            enabled = currentPage > 0,
+                            onClick = { page = currentPage - 1 }
+                        ) { Text(stringResource(R.string.prev_page)) }
+                        Text(
+                            text = "${currentPage * FLOW_LOG_PAGE_SIZE + 1}–${currentPage * FLOW_LOG_PAGE_SIZE + displayLogs.size} / ${logs.size}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        TextButton(
+                            enabled = hasMore,
+                            onClick = { page = currentPage + 1 }
+                        ) { Text(stringResource(R.string.next_page)) }
+                    }
                 }
             }
         }
     }
 }
 
-private const val MAX_VISIBLE_ITEMS = 50
+private const val FLOW_LOG_PAGE_SIZE = 50
+
+/** 日志按最新优先保存，跨度起点必须独立取最早时间。 */
+internal fun flowLogDuration(logs: List<FlowLogItem>): Long {
+    val start = logs.minOfOrNull { it.startTime } ?: return 0L
+    val end = logs.maxOf { it.startTime + (it.duration ?: 0L).coerceAtLeast(0L) }
+    return (end - start).coerceAtLeast(0L)
+}
+
+/** 每页只组合有限条目，同时允许访问一个请求的全部有界历史。 */
+internal fun flowLogPage(logs: List<FlowLogItem>, page: Int): List<FlowLogItem> {
+    val lastPage = (logs.size - 1).coerceAtLeast(0) / FLOW_LOG_PAGE_SIZE
+    val start = page.coerceIn(0, lastPage) * FLOW_LOG_PAGE_SIZE
+    return logs.subList(start, (start + FLOW_LOG_PAGE_SIZE).coerceAtMost(logs.size))
+}
 
 /**
  * 时间线项

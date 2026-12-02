@@ -106,7 +106,6 @@ import kotlinx.coroutines.withContext
 
 class VideoPlayerActivity :
     VMBaseActivity<ActivityVideoPlayerBinding, VideoPlayerViewModel>(),
-    SettingsDialog.CallBack,
     RssFavoritesDialog.Callback {
 
     companion object {
@@ -783,7 +782,7 @@ class VideoPlayerActivity :
             }
             R.id.menu_float_window -> startFloatingWindow()
             R.id.menu_video_cache -> showVideoCacheRangeDialog()
-            R.id.menu_config_settings -> showDialogFragment(SettingsDialog(this))
+            R.id.menu_config_settings -> showDialogFragment(SettingsDialog())
             R.id.menu_login -> VideoPlay.source?.let { s ->
                 when (s) {
                     is BookSource -> {

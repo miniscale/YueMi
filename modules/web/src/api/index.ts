@@ -7,14 +7,14 @@ import API, {
   setWebsocketOnMessage,
 } from './api'
 import ajax from './axios'
+import { normalizeServiceUrl } from '@/utils/authSession'
 import { validatorHttpUrl } from '@/utils/utils'
+import { requireAuthentication } from './auth'
 
-import { createApp } from 'vue'
-import App from '@/App.vue'
-import store, { useConnectionStore } from '@/store'
+import { useConnectionStore } from '@/store/connectionStore'
 
-createApp(App).use(store)
-const connectionStore = useConnectionStore()
+// Resolve the store at request time, after main.ts has installed Pinia.
+const connectionStore = () => useConnectionStore()
 
 const LeagdoApiResponseKeys: string[] = Array.of('isSuccess', 'errorMsg')
 
@@ -43,27 +43,37 @@ const responseCheckInterceptor = (resp: AxiosResponse) => {
     notification.warning({ message: '后端返回内容格式错误', grouping: true })
     throw new Error()
   }
-  connectionStore.setConnectType('primary')
-  connectionStore.setConnectStatus('已连接 ' + legado_http_entry_point)
+  connectionStore().authRequired = false
+  connectionStore().setConnectType('primary')
+  connectionStore().setConnectStatus('已连接 ' + legado_http_entry_point)
   return resp
 }
 
 const axiosErrorInterceptor = (err: unknown) => {
+  if ((err as { response?: { status?: number } })?.response?.status === 401) {
+    requireAuthentication()
+    throw new Error('认证失败，请检查连接与令牌')
+  }
   notification.error({
     message: '后端连接失败，请检查阅读WEB服务或者设置其它可用链接',
     grouping: true,
   })
-  connectionStore.setConnectType('danger')
-  connectionStore.setConnectStatus('连接异常')
-  throw err
+  connectionStore().setConnectType('danger')
+  connectionStore().setConnectStatus('连接异常')
+  throw new Error('后端连接失败，请检查连接与令牌后重试')
 }
 // http全局
 ajax.interceptors.response.use(responseCheckInterceptor, axiosErrorInterceptor)
 // websocket
-setWebsocketOnError(axiosErrorInterceptor)
+setWebsocketOnError(() => {
+  connectionStore().setConnectType('danger')
+  connectionStore().setConnectStatus('搜索或调试连接失败，请检查连接与令牌后重试')
+  notification.error({ message: 'WebSocket 连接失败，请检查连接与令牌后手动重试', grouping: true })
+})
 setWebsocketOnMessage(() => {
-  connectionStore.setConnectType('primary')
-  connectionStore.setConnectStatus('已连接 ' + legado_http_entry_point)
+  connectionStore().authRequired = false
+  connectionStore().setConnectType('primary')
+  connectionStore().setConnectStatus('已连接 ' + legado_http_entry_point)
 })
 /**
  * 按照阅读的默认规则 解析阅读HTTP WebSocket API入口地址
@@ -74,7 +84,7 @@ export const parseLeagdoHttpUrlWithDefault = (
 ): [string, string] => {
   let url = new URL(location.origin) //默认当前网址的origin部分
   if (validatorHttpUrl(http_url)) {
-    url = new URL(http_url)
+    url = new URL(normalizeServiceUrl(String(http_url)))
   }
   const { protocol, port } = url
   // websocket服务端口 为http服务端口 + 1
@@ -95,11 +105,6 @@ export const parseLeagdoHttpUrlWithDefault = (
   url.port = legado_webSocket_port
   const webSocket_entry_point = url.toString()
 
-  console.info('legado_api_config:')
-  console.table({
-    'http API入口': http_entry_point,
-    'webSocket API入口': webSocket_entry_point,
-  })
   return [http_entry_point, webSocket_entry_point]
 }
 

@@ -245,6 +245,7 @@ data class NavigationBarConfig(
          * 加载所有底栏配置：内置配置（日间/夜间）+ 用户自定义配置。
          * 支持从旧版 JSON 对象格式自动迁移到数组格式。
          */
+        @Synchronized
         fun loadConfigs(context: Context): MutableList<NavigationBarConfig> {
             val stored = context.getPrefString(PREF_KEY_CUSTOM_CONFIGS).orEmpty()
             cachedConfigs?.takeIf { it.first == stored }?.let { cached ->
@@ -267,8 +268,21 @@ data class NavigationBarConfig(
                         }
                 }
             }
+            val activeDay = activeId(context, false)
+            val activeNight = activeId(context, true)
+            val selectedDay = configs.firstOrNull { !it.isNight && it.id == activeDay }
+            val selectedNight = configs.firstOrNull { it.isNight && it.id == activeNight }
+            val uniqueIds = uniqueNavigationBarIds(configs.map { it.id })
+            configs.forEachIndexed { index, config ->
+                if (config.id != uniqueIds[index]) {
+                    config.id = uniqueIds[index]
+                    shouldMigrate = true
+                }
+            }
             if (shouldMigrate) {
                 saveConfigs(context, configs)
+                selectedDay?.takeIf { it.id != activeDay }?.let { setActiveId(context, false, it.id) }
+                selectedNight?.takeIf { it.id != activeNight }?.let { setActiveId(context, true, it.id) }
             }
             // 只缓存"未被迁移改写"的形态：迁移会重写偏好，下一次调用键不同、自然重新解析
             if (!shouldMigrate) {

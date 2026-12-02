@@ -1,7 +1,7 @@
 ```java
 public enum MimeTypeEnum {
 
-    AAC("acc", "AAC音频", "audio/aac"),
+    AAC("aac", "AAC音频", "audio/aac"),
 
     ABW("abw", "AbiWord文件", "application/x-abiword"),
 
@@ -115,7 +115,7 @@ public enum MimeTypeEnum {
 
     TTF("ttf", "ttf字体", "font/ttf"),
 
-    TXT("txt", "文本（通常为ASCII或ISO 8859- n", "text/plain"),
+    TXT("txt", "纯文本", "text/plain"),
 
     VSD("vsd", "微软Visio", "application/vnd.visio"),
 

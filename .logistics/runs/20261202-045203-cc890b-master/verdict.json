@@ -1,0 +1,511 @@
+{
+  "schemaVersion": 2,
+  "runId": "20261202-045203-cc890b-master",
+  "generatedAt": "2026-12-02T03:16:18.910Z",
+  "editor": "main-session",
+  "coverage": {
+    "expected": [
+      "correctness",
+      "security",
+      "reliability",
+      "maintainability",
+      "perf"
+    ],
+    "received": [
+      "correctness",
+      "security",
+      "reliability",
+      "maintainability",
+      "perf"
+    ],
+    "missing": [],
+    "complete": false
+  },
+  "findings": [
+    {
+      "id": "SEC-6E4B4",
+      "section": "authz",
+      "category": "未授权跨应用数据访问",
+      "severity": "high",
+      "confidence": "high",
+      "brief": "手机上其他应用无需授权就能读取阅读数据并修改或删除书源。",
+      "title": "导出的ReaderProvider没有权限保护和调用者校验，可直接读写书架、书源及阅读内容",
+      "file": "app/src/main/java/io/legado/app/api/ReaderProvider.kt",
+      "line": 78,
+      "evidence": "审查时 ReaderProvider exported=true，未设系统权限，query/insert/delete 直接分派书架、书源和正文控制器。普通独立 UID 可构造 content://<applicationId>.readerProvider/bookSources/query 或 bookSource/insert 请求，入口没有调用者检查。保存进度枚举没有 URI 注册，不计入可达能力；本轮未在设备执行跨 UID 攻击。",
+      "impact": "同设备其他应用可能读取书架、书源和缓存正文，写入或删除书源；恶意规则可在后续正常使用时被执行。未声称已复现设备代码执行。",
+      "kind": "plan",
+      "fix": {
+        "summary": "给跨应用接口建立明确的授权边界，并兼容已授权集成。",
+        "steps": [
+          "确认现有外部集成用途，默认关闭Provider导出或增加签名级权限。",
+          "若需第三方接入，建立显式用户授予的调用者白名单，并在query/insert/delete入口统一校验UID。",
+          "对读取敏感来源配置和写入脚本单独授权，拒绝请求在到达Controller前返回。",
+          "增加独立UID的测试应用，覆盖未授权读取、写入、删除和合法授权访问。"
+        ],
+        "files": [
+          "app/src/main/AndroidManifest.xml",
+          "app/src/main/java/io/legado/app/api/ReaderProvider.kt",
+          "app/src/androidTest/java/io/legado/app/api/ReaderProviderRoutingTest.kt"
+        ],
+        "tests": [
+          "普通第三方UID调用所有Provider路由应被拒绝，数据库内容不变。",
+          "允许的调用者仍能使用明确授权路由；Web token不能隐式授予Provider权限。"
+        ]
+      },
+      "expert": "security",
+      "module": "app",
+      "unit": "u01"
+    },
+    {
+      "id": "SEC-20F12",
+      "section": "browser",
+      "category": "TLS证书校验绕过",
+      "severity": "high",
+      "confidence": "high",
+      "brief": "书源登录页遇到伪造证书仍继续打开，网络攻击者可冒充网站窃取登录信息。",
+      "title": "WebView登录和多处内置浏览器无条件proceed，证书失效时仍接受远端页面",
+      "file": "app/src/main/java/io/legado/app/ui/login/WebViewLoginFragment.kt",
+      "line": 184,
+      "evidence": "WebViewLoginFragment.kt:199-202通过source.loginUrl构造absoluteUrl并currentWebView.loadUrl(absoluteUrl, viewModel.headerMap)，125-149的客户端在页面开始/结束时将CookieManager.getCookie(url)写入CookieStore；179-184的onReceivedSslError无条件handler?.proceed()，不检查error或AppConfig.unsafeSsl。相同放行见ui/widget/dialog/BottomWebViewDialog.kt:854-860、ui/rss/read/ReadRssActivity.kt:1097-1103、ui/browser/WebViewActivity.kt:650-656、help/http/BackstageWebView.kt:223-228。触发：用户在不可信Wi-Fi经书源登录入口访问HTTPS站点，链路攻击者提供不受信任证书并替换登录页面；SSL错误回调直接继续加载。证据为可达代码分支，未做真实设备MITM实验。",
+      "impact": "HTTPS登录页无法保证服务端真实性，密码、提交表单和会话Cookie可能被链路攻击者获取或替换；敏感登录流没有额外用户同意步骤。",
+      "kind": "plan",
+      "fix": {
+        "summary": "所有敏感WebView默认取消证书错误，统一管理必要的例外。",
+        "steps": [
+          "在登录、RSS、通用浏览器及后台WebView中默认调用cancel并显示可理解的错误。",
+          "使用统一策略复核所有onReceivedSslError实现，避免只修一个入口。",
+          "确需自签名站点时设计用户显式、按主机或证书绑定的信任流程，禁止全局永久放行。",
+          "在设备上分别验证可信证书、自签名、过期及主机名不匹配证书。"
+        ],
+        "files": [
+          "app/src/main/java/io/legado/app/ui/login/WebViewLoginFragment.kt",
+          "app/src/main/java/io/legado/app/ui/widget/dialog/BottomWebViewDialog.kt",
+          "app/src/main/java/io/legado/app/ui/rss/read/ReadRssActivity.kt",
+          "app/src/main/java/io/legado/app/ui/browser/WebViewActivity.kt",
+          "app/src/main/java/io/legado/app/help/http/BackstageWebView.kt",
+          "app/src/main/java/io/legado/app/ui/book/read/ReadWebSearchPanel.kt"
+        ],
+        "tests": [
+          "自签名、过期、错误主机名页面不得提交表单或进入已加载状态。",
+          "系统信任链正确的书源登录、RSS页面和后台抓取正常。"
+        ]
+      },
+      "expert": "security",
+      "module": "app",
+      "unit": "u01"
+    },
+    {
+      "id": "COR-0B445",
+      "section": "data-integrity",
+      "category": "目录替换原子性",
+      "severity": "medium",
+      "confidence": "high",
+      "brief": "同时刷新同一本书的目录时，读者可能得到两次结果混在一起的章节列表。",
+      "title": "refreshToc删除、插入目录与更新书籍未置于同一事务",
+      "file": "app/src/main/java/io/legado/app/api/controller/BookController.kt",
+      "line": 165,
+      "evidence": "BookController.kt:151-154及159-167先在事务外获取toc，再依次执行delByBook、insert、bookDao.update；BookChapterDao.kt:51-58是两个独立DAO写方法，没有组合事务。ReaderProvider.kt:114-135直接分派refreshToc，无串行保护。静态交错示例：同书请求A取得100章、B取得90章，A删除→B删除→A插100章→B插90章；BookChapter.kt:33-36的url/bookUrl主键和bookUrl/index唯一索引只替换0..89，保留A的90..99，数据库成为100章混合快照，与B更新的书籍元数据不一致。删除后插入失败也不能回滚到旧目录。未实跑该交错。",
+      "impact": "并发客户端或前后台刷新可持久化混合目录；读者还可能在删除与插入之间看到空目录。更新失败时旧目录已被提交删除。",
+      "kind": "plan",
+      "fix": {
+        "summary": "保留事务外网络解析，将同一本书的目录整体替换与相关书籍字段更新放入一个数据库事务。",
+        "steps": [
+          "新增仓储或数据库事务方法，组合目录删除、批量插入和必要的书籍字段更新。",
+          "本地与网络两条refreshToc分支统一调用事务方法，避免只修其中一条。",
+          "必要时增加每书请求代次或串行保护，明确并发刷新结果采用哪个完整快照。",
+          "增加可控并发交错及插入失败回滚回归，验证最终目录不会混合且失败保留旧目录。"
+        ],
+        "files": [
+          "app/src/main/java/io/legado/app/api/controller/BookController.kt",
+          "app/src/main/java/io/legado/app/data/dao/BookChapterDao.kt"
+        ],
+        "tests": [
+          "待新增：同书100章和90章两个刷新结果交错提交后，只允许一个完整快照。",
+          "待新增：删除之后注入插入异常，旧目录和书籍元数据应整体回滚。",
+          "待运行：./gradlew test及相关Room仪器测试。"
+        ]
+      },
+      "unit": "u01",
+      "expert": "correctness",
+      "module": "app"
+    },
+    {
+      "id": "COR-FD52A",
+      "section": "state",
+      "category": "编辑草稿隔离",
+      "severity": "medium",
+      "confidence": "high",
+      "brief": "更换底栏图标后即使取消编辑，原来保存的图片也可能已经被替换。",
+      "title": "图标选择直接覆盖正式配置资产，取消草稿无法撤销",
+      "file": "app/src/main/java/io/legado/app/ui/config/navigationbar/NavigationBarManageActivity.kt",
+      "line": 61,
+      "evidence": "NavigationBarManageViewModel.kt:89-95的startEdit保留原id，clearDraft仅将内存草稿设null。NavigationBarManageActivity.kt:55-64以draft.id和固定的itemKey_state.extension计算正式目录文件，FileOutputStream(file)在确认保存前截断写入。NavigationBarManageScreen.kt:176-186将取消直接绑定clearDraft。复现条件：先保存带PNG自定义图标的配置，再编辑同一项选择另一张PNG后取消；两次路径相同，已保存配置仍指向该路径，但原图片字节被覆盖，重新加载或重启后显示新图片。未在设备实跑。",
+      "impact": "用户以为取消了修改，但旧图标已不可恢复；复制中途失败时还可能损坏原资产。",
+      "kind": "plan",
+      "fix": {
+        "summary": "为编辑会话隔离图标资产，只有保存成功后才提交到正式配置。",
+        "steps": [
+          "选择图标时写入会话临时目录或生成独立新文件名，不覆盖当前配置引用的文件。",
+          "将资产路径与编辑会话绑定，异步选择结果返回时检查会话仍有效。",
+          "确认保存时提交新路径；取消或失败时清理仅属于该草稿的新资产。",
+          "增加同扩展名更换后取消、保存及复制失败的测试，对比旧图标字节和配置路径。"
+        ],
+        "files": [
+          "app/src/main/java/io/legado/app/ui/config/navigationbar/NavigationBarManageActivity.kt",
+          "app/src/main/java/io/legado/app/ui/config/navigationbar/NavigationBarManageViewModel.kt"
+        ],
+        "tests": [
+          "待新增：取消更换PNG后，旧配置引用文件的内容摘要保持不变。",
+          "待新增：保存后新图片生效；读取流中途抛错不破坏旧图片。",
+          "待运行：相关ViewModel及Android文件选择回归。"
+        ]
+      },
+      "unit": "u12",
+      "expert": "correctness",
+      "module": "app"
+    },
+    {
+      "id": "COR-06337",
+      "section": "edge-cases",
+      "category": "重复导入身份冲突",
+      "severity": "medium",
+      "confidence": "high",
+      "brief": "把自己导出的底栏配置再次导入，可能让配置列表因重复条目身份而无法正常显示。",
+      "title": "导入既有自定义底栏配置保留id并追加，破坏列表唯一键",
+      "file": "app/src/main/java/io/legado/app/ui/config/navigationbar/NavigationBarManageViewModel.kt",
+      "line": 241,
+      "evidence": "NavigationBarManageViewModel.kt:187-188直接导出config.toJson，225-243导入时只在id以builtin_开头才生成新id，自定义id被保留后allConfigs.add(config)、persist、reloadItems。NavigationBarConfig.kt:300-305按原列表保存，254-277按原数组加载，均不按id去重。NavigationBarManageScreen.kt:223-226使用itemKey={it.id}，DayNightPager.kt:178-191直接传给LazyColumn.items的key。复现输入：导出当前标签内id为custom_123的现有自定义配置，把该JSON复制回剪贴板并导入；状态立即有两个相同id，Compose列表唯一键契约被破坏，并已持久化。未实跑UI。",
+      "impact": "常见的配置备份回导操作会引入重复键，列表可能抛重复key异常，且按id编辑、应用、删除无法准确定位单个条目。",
+      "kind": "plan",
+      "fix": {
+        "summary": "明确同id导入应覆盖还是复制，并在入库前保证配置id唯一。",
+        "steps": [
+          "为自定义id重复定义确定行为：导入副本生成新id，或按id替换已有项。",
+          "在加入allConfigs和持久化前执行唯一性处理，不只处理builtin_前缀。",
+          "为历史已存重复id提供加载时的兼容处理，避免修复后仍无法打开管理页。",
+          "增加导出回导、连续两次导入和历史重复数据加载测试，断言列表key唯一。"
+        ],
+        "files": [
+          "app/src/main/java/io/legado/app/ui/config/navigationbar/NavigationBarManageViewModel.kt",
+          "app/src/main/java/io/legado/app/help/config/NavigationBarConfig.kt"
+        ],
+        "tests": [
+          "待新增：导入当前已有custom id的JSON后，所有展示项id仍唯一。",
+          "待新增：旧存储含重复id时可打开、应用和删除配置。",
+          "待运行：配置管理Compose仪器回归。"
+        ]
+      },
+      "unit": "u12",
+      "expert": "correctness",
+      "module": "app"
+    },
+    {
+      "id": "COR-AFDE9",
+      "section": "contracts",
+      "category": "上传体重放协议",
+      "severity": "medium",
+      "confidence": "high",
+      "brief": "使用Cronet重发上传数据时，可重复发送的内容反而被拒绝，一次性内容却会被错误地再次读取。",
+      "title": "两个上传提供器将isOneShot校验反写，大文件rewind还缺少完成通知",
+      "file": "app/src/main/java/io/legado/app/lib/cronet/BodyUploadProvider.kt",
+      "line": 56,
+      "evidence": "BodyUploadProvider.kt:55-59的rewind执行check(body.isOneShot())，LargeBodyUploadProvider.kt:64-68相同；这使默认isOneShot=false的可重放RequestBody必然抛异常，而isOneShot=true允许再次body.writeTo。CronetHelper.kt:98-105把两种provider注册给Cronet，分别覆盖32KiB阈值两侧。LargeBodyUploadProvider.rewind没有调用onRewindSucceeded/onRewindError，且未重建旧Pipe。契约验证：OkHttp RequestBody.isOneShot=true代表最多writeTo一次，默认false（已核对官方API文档）；Cronet UploadDataProvider.rewind必须通过sink完成一次回调。可用可重放body+记录sink直接调用rewind构造确定性回归；本轮没有运行。官方参考：https://developer.android.com/develop/connectivity/cronet/reference/org/chromium/net/UploadDataProvider 。",
+      "impact": "在Cronet要求重放上传体的路径上，普通body被错误拒绝；大文件可能一直等不到重放完成，一次性流还会被二次消费。并非断言所有重定向都会触发该方法。",
+      "kind": "plan",
+      "fix": {
+        "summary": "按一次性请求体语义拒绝不可重放内容，并完整实现Cronet重放状态机。",
+        "steps": [
+          "把两处校验改为拒绝isOneShot=true，并通过UploadDataSink错误回调明确结束不支持的重放。",
+          "为可重放的小请求体重建buffer，成功后仅调用一次onRewindSucceeded。",
+          "为大请求体重建或复位Pipe与生产任务，停止旧写入，完成准备后通知sink；不能只反转布尔条件。",
+          "增加大小请求体、一次性body与重放错误的契约测试，断言数据一致且恰好一次完成通知。"
+        ],
+        "files": [
+          "app/src/main/java/io/legado/app/lib/cronet/BodyUploadProvider.kt",
+          "app/src/main/java/io/legado/app/lib/cronet/LargeBodyUploadProvider.kt"
+        ],
+        "tests": [
+          "待新增：默认isOneShot=false的body重放成功且输出与首次一致。",
+          "待新增：isOneShot=true不再二次writeTo，并且sink收到明确错误。",
+          "待新增：大于32KiB的body重放回调恰好一次且无旧Pipe残留。"
+        ]
+      },
+      "unit": "u07",
+      "expert": "correctness",
+      "module": "app"
+    },
+    {
+      "id": "SEC-8909A",
+      "section": "auth",
+      "category": "网络管理接口默认免认证",
+      "severity": "medium",
+      "confidence": "medium",
+      "brief": "首次启用Web服务而未另开认证时，同网络的人可以下载备份和改动书源。",
+      "title": "局域网HTTP和WebSocket管理服务默认关闭鉴权，敏感接口直接开放",
+      "file": "app/src/main/java/io/legado/app/help/config/AppConfig.kt",
+      "line": 765,
+      "evidence": "AppConfig.kt:764-767的webServiceAuthEnabled读取默认false；HttpServer.kt:27为NanoHTTPD(port)，45-46在认证关闭时直接return null；117-131暴露保存/删除书源、书籍和规则等操作，148-150直接返回BackupController.backup()。WebSocketServer.kt:9、13-20同样仅在开关为true时检查token；BookSourceDebugWebSocket.kt:46-66接受tag/key并Debug.startDebug。触发条件：用户启动WebService，未主动打开认证开关，攻击者可访问手机服务端口；GET /backup或POST /saveBookSource不需token。依赖局域网连通和服务启用，未声称所有安装默认都在监听。",
+      "impact": "启用远程控制功能的用户可能在未理解认证默认值时把备份、书源和写操作暴露给同网设备；恶意网页也可利用反射Origin的CORS扩大攻击面，但未实测浏览器私网访问策略。",
+      "kind": "plan",
+      "fix": {
+        "summary": "启用网络服务前默认要求配对认证，并显式处理旧用户迁移。",
+        "steps": [
+          "首次启动时生成高熵token并默认开启HTTP和WebSocket鉴权。",
+          "迁移已有免认证配置，提供明确、限时且可见的兼容模式。",
+          "统一约束Origin和敏感接口访问，所有管理接口在读取请求体前完成认证。",
+          "在两台局域网设备上验证无token、错误token和正确token的读取/修改/调试路径。"
+        ],
+        "files": [
+          "app/src/main/java/io/legado/app/help/config/AppConfig.kt",
+          "app/src/main/java/io/legado/app/service/WebService.kt",
+          "app/src/main/java/io/legado/app/web/HttpServer.kt",
+          "app/src/main/java/io/legado/app/web/WebSocketServer.kt",
+          "app/src/main/java/io/legado/app/ui/config/OtherConfigFragment.kt"
+        ],
+        "tests": [
+          "全新配置启动后，备份、来源读写、搜索和调试接口均拒绝缺失或错误token。",
+          "旧配置迁移与用户主动选择的兼容模式行为明确，正确配对仍可用。"
+        ]
+      },
+      "expert": "security",
+      "module": "app",
+      "unit": "u04"
+    },
+    {
+      "id": "SEC-294FA",
+      "section": "secrets",
+      "category": "发布签名材料暴露",
+      "severity": "medium",
+      "confidence": "medium",
+      "brief": "默认发布构建使用仓库中自带的签名文件和公开口令，取得仓库的人也可生成同签名安装包。",
+      "title": "Release签名配置自动回退到随仓库提供的keystore及明文口令",
+      "file": "app/build.gradle",
+      "line": 81,
+      "evidence": "app/build.gradle:81-85将bundledReleaseStoreFile设为.github/workflows/legado.jks，未传RELEASE_STORE_FILE时回退到该文件，并为alias/password设置仓库内明文默认值；166-168在文件存在时release直接signingConfig = signingConfigs.myConfig。文件枚举确认.github/workflows/legado.jks存在。.github/workflows/release.yml:85-88直接执行assemble${product}Release，所读发布步骤没有传独立签名参数。触发：克隆含该keystore的仓库，在未指定私有RELEASE_*参数时构建发布包，发布签名使用共享材料。尚未解锁keystore或对线上APK比对证书，因此不宣称线上用户已能被覆盖安装。",
+      "impact": "默认本地/工作流发布产物的签名身份可能由所有仓库持有者共享；如果实际分发包也使用该身份，攻击者可签署伪造更新。实际线上证书和keystore私钥有效性需进一步核验。",
+      "kind": "plan",
+      "fix": {
+        "summary": "Release必须显式使用受保护签名材料，梳理既有分发证书迁移。",
+        "steps": [
+          "核对当前分发APK证书指纹与仓库keystore，确定真实受影响渠道。",
+          "移除release对仓库keystore和默认口令的自动回退，缺少签名参数时使发布任务失败。",
+          "将发布私钥放入受保护CI secret或专用签名服务，限制可用分支和环境。",
+          "对受影响分发身份制定密钥升级或用户迁移方案，并验证未配置签名的构建无法发布。"
+        ],
+        "files": [
+          "app/build.gradle",
+          ".github/workflows/release.yml",
+          ".github/workflows/test.yml"
+        ],
+        "tests": [
+          "无RELEASE_*配置时Release任务应拒绝生成可发布签名包。",
+          "正式渠道APK证书与受保护签名身份一致，未出现口令或私钥日志泄露。"
+        ]
+      },
+      "expert": "security",
+      "module": "app",
+      "unit": "u01"
+    },
+    {
+      "id": "SEC-E529B",
+      "section": "uploads",
+      "category": "ZIP路径穿越",
+      "severity": "medium",
+      "confidence": "high",
+      "brief": "导入恶意压缩包时，特定相邻目录名可能绕过目录边界检查并写出目标目录。",
+      "title": "ZIP解压使用字符串startsWith判断规范路径，目录名前缀相同即可绕过边界",
+      "file": "app/src/main/java/io/legado/app/utils/compress/ZipUtils.kt",
+      "line": 252,
+      "evidence": "ZipUtils.kt:249-253把entry.name拼接到dir后取canonicalPath，再用entryFile.canonicalPath.startsWith(dir.canonicalPath)判断；没有追加文件分隔符或使用Path.startsWith。若dir为/files/backup、entry为../backup2/payload，则规范路径为/files/backup2/payload，字符串仍以/files/backup开头而被接受。Restore.kt:163-183把用户选择或共享的备份复制到Backup.zipFilePath后调用ZipUtils.unZipToPath(zipFile, Backup.backupPath)；AppearanceKitImporter.kt:182、223、271、332和多个主题/模板导入器也把可导入ZIP解压到应用目录。触发：攻击者提供含有相邻目录前缀路径的ZIP并诱导用户导入；未执行设备写入复现。",
+      "impact": "恶意导入包可能覆盖备份目录旁边的应用配置或资源，造成配置篡改、数据破坏或后续加载非预期文件；具体可写目标取决于设备目录布局和导入入口。",
+      "kind": "direct",
+      "fix": {
+        "summary": "按真正的路径组件边界校验ZIP条目，并限制导入文件类型与总量。",
+        "steps": [
+          "将目标目录canonicalPath规范化为带分隔符的Path，并使用Path.startsWith(basePath)而不是字符串前缀。",
+          "拒绝绝对路径、空字节、符号链接和任何规范化后越界条目。",
+          "为备份、主题、气泡和模板导入分别添加相邻目录名与../的回归样例。",
+          "增加压缩包条目数、单条大小和总解压大小限制。"
+        ],
+        "files": [
+          "app/src/main/java/io/legado/app/utils/compress/ZipUtils.kt",
+          "app/src/main/java/io/legado/app/help/storage/Restore.kt",
+          "app/src/main/java/io/legado/app/help/config/AppearanceKitImporter.kt"
+        ],
+        "tests": [
+          "解压到/foo/backup时，../backup2/x和绝对路径条目必须拒绝。",
+          "合法嵌套目录仍能导入，条目/大小上限生效。"
+        ]
+      },
+      "expert": "security",
+      "module": "app",
+      "unit": "u03"
+    },
+    {
+      "id": "MNT-579D4",
+      "unit": "u10",
+      "section": "coupling",
+      "category": "global-reader-state",
+      "severity": "medium",
+      "confidence": "high",
+      "brief": "分页数据源接口直接从全局 ReadBook 取页码，使排版和阅读视图依赖隐式单例状态。",
+      "title": "DataSource 的 pageIndex 默认实现读取 ReadBook 全局状态",
+      "file": "app/src/main/java/io/legado/app/ui/book/read/page/api/DataSource.kt",
+      "line": 8,
+      "evidence": "DataSource.kt:3 导入 ReadBook，:8 的 pageIndex 默认 getter 直接返回 ReadBook.durPageIndex；ReadView.kt:62 实现 DataSource，而 PageFactory.kt:3-17、TextChapterLayout.kt 等排版组件通过 DataSource 协作。该接口没有页码参数或显式状态提供者。",
+      "impact": "排版、翻页和单元测试无法仅凭 DataSource 实例重放页码，必须先设置共享 ReadBook；并行预览、旋转重建或未来多阅读会话会扩大隐式状态耦合，改变全局字段时还要联动所有实现。",
+      "fix": {
+        "summary": "把当前页码改为阅读会话/数据源的显式状态，保留现有翻页顺序和 ReadBook 持久化副作用。",
+        "steps": [
+          "先列出所有 DataSource 实现和 pageIndex 读取点，补充使用不同当前页的纯 JVM 测试夹具。",
+          "在 DataSource 或具体实现中注入 pageIndex/state provider，默认适配器暂时桥接 ReadBook 以保持行为。",
+          "逐步让 ReadView/PageFactory/排版调用使用注入状态，最后移除默认全局读取。",
+          "验证翻页、章节切换、旋转重建和保存进度行为与当前一致。"
+        ],
+        "files": [
+          "app/src/main/java/io/legado/app/ui/book/read/page/api/DataSource.kt",
+          "app/src/main/java/io/legado/app/ui/book/read/page/api/PageFactory.kt",
+          "app/src/main/java/io/legado/app/ui/book/read/page/ReadView.kt",
+          "app/src/main/java/io/legado/app/ui/book/read/page/provider/TextChapterLayout.kt"
+        ],
+        "tests": [
+          "新增无 Android 全局状态的 DataSource/pageIndex 单元测试。",
+          "运行阅读翻页和章节切换回归测试；本报告未执行。"
+        ]
+      },
+      "kind": "plan",
+      "expert": "maintainability",
+      "module": "app"
+    },
+    {
+      "id": "MNT-D335F",
+      "unit": "u01",
+      "section": "cleanup",
+      "category": "unreachable-provider-route",
+      "severity": "low",
+      "confidence": "high",
+      "brief": "Provider 枚举和分派保留了 SaveBookProgress，但没有任何 URI 注册，代码路径不可达。",
+      "title": "ReaderProvider 的 SaveBookProgress 分支与路由表脱节",
+      "file": "app/src/main/java/io/legado/app/api/ReaderProvider.kt",
+      "line": 22,
+      "evidence": "ReaderProvider.kt:22-26 的 RequestCode 包含 SaveBookProgress；:32-49 的 sMatcher.addURI 列表没有任何对应 progress 路径；:78-109 的 insert when 仍保留 RequestCode.SaveBookProgress 分支。未知 URI 在 :79 直接返回 null，因此外部无法得到该分支。",
+      "impact": "路由能力的唯一事实来源分散在枚举、注册表和分派三处，维护者可能误判“保存阅读进度”已对外开放；新增或删除路由时还要排查不可达分支，增加 API 漂移成本。",
+      "fix": {
+        "summary": "明确该能力是否属于 Provider 契约，并让枚举、URI 注册和分派保持一致。",
+        "steps": [
+          "查阅现有客户端/文档确认是否需要对外暴露阅读进度路由。",
+          "若不属于契约，删除不可达枚举和 insert 分支并保留现有未知 URI 行为。",
+          "若属于契约，补 URI 注册、参数协议、返回语义和 Provider 回归测试，不能只恢复枚举分支。"
+        ],
+        "files": [
+          "app/src/main/java/io/legado/app/api/ReaderProvider.kt",
+          "app/src/main/java/io/legado/app/api/controller/BookController.kt"
+        ],
+        "tests": [
+          "覆盖已注册和未知 URI 的 insert/query/delete 行为；本报告未执行。"
+        ]
+      },
+      "kind": "plan",
+      "expert": "maintainability",
+      "module": "app"
+    },
+    {
+      "id": "MNT-E1B1D",
+      "unit": "u02",
+      "section": "simplify",
+      "category": "unused-constructor-surface",
+      "severity": "low",
+      "confidence": "high",
+      "brief": "视频设置弹窗携带 Context 和空回调接口，但实现完全不使用它们，造成误导性的构造 API。",
+      "title": "视频 SettingsDialog 保留未使用的 context 与空 CallBack",
+      "file": "app/src/main/java/io/legado/app/ui/video/config/SettingsDialog.kt",
+      "line": 7,
+      "evidence": "SettingsDialog.kt:7 声明 private val context 与 callBack，:11-15 的 DialogContent 只调用 VideoSettingsContent(onDismiss)，不读取二者；:17-18 的 CallBack 接口为空。源码调用点 VideoPlayerActivity.kt:109、:786 与 VideoPlayer.kt:647 仅传入 Activity/默认 null，且未提供回调行为。",
+      "impact": "调用者需要理解并实现无效的 callback 类型，构造函数暗示存在上下文/回调依赖却无法传递任何设置结果；未来修改设置时容易沿用错误扩展点。",
+      "fix": {
+        "summary": "删除未使用参数和空接口，或把真正需要的设置结果回调设计成明确的单向事件。",
+        "steps": [
+          "确认 VideoSettingsContent 是否已有持久化/事件入口，记录当前 dismiss 和保存行为。",
+          "若无调用者依赖，简化构造为无参对话并更新三个调用点。",
+          "若需要通知播放器，定义具体事件/回调方法并补保存后的回归测试，避免保留空接口。"
+        ],
+        "files": [
+          "app/src/main/java/io/legado/app/ui/video/config/SettingsDialog.kt",
+          "app/src/main/java/io/legado/app/ui/video/VideoPlayerActivity.kt",
+          "app/src/main/java/io/legado/app/ui/video/player/VideoPlayer.kt"
+        ],
+        "tests": [
+          "覆盖设置弹窗打开、保存和关闭；本报告未执行。"
+        ]
+      },
+      "kind": "plan",
+      "expert": "maintainability",
+      "module": "app"
+    },
+    {
+      "id": "PRF-9990E",
+      "unit": "u04",
+      "section": "hot-path",
+      "category": "quadratic-cache-validation",
+      "severity": "low",
+      "confidence": "high",
+      "brief": "缓存较多章节的音视频书籍在统计缓存或打开章节列表时，会重复翻查同一份清单并读取本可跳过的文件。",
+      "title": "媒体缓存批量核对逐章线性搜索清单，且sequenceOf参数提前执行文件兜底读取",
+      "file": "app/src/main/java/io/legado/app/help/book/CacheManifestHelper.kt",
+      "line": 240,
+      "evidence": "静态证据C：CacheManifestHelper.kt:240 val recorded = manifest?.let { manifestMediaUrl(it, chapter) }；:241 return sequenceOf(chapter.resourceUrl, recorded, contentMediaUrl(book, chapter))；:258-261 contentMediaUrl执行file.isFile及file.readText()；:266-267 manifest.chapters.firstOrNull { it.index == chapter.index } ?: manifest.chapters.firstOrNull { it.url == chapter.url }。调用链：CacheManageViewModel.kt:145-153 load -> fillCacheInfo，:220-221 calcCacheInfo -> countCachedMediaChapters，:311-317遍历manifest.chapters，:347-355 -> cachedMediaUrl；章节弹窗:447 mergeResourceUrls后:459-466又逐章判定；CacheManifestHelper.kt:453-454 mergeResourceUrls本身逐章调用cachedMediaUrl。StorageCalculator.kt:205-207和CacheViewModel.kt:109-112也批量调用。规模/公式：对有n个唯一索引、顺序相同且全部已缓存的清单，一轮需要sum(1..n)=n(n+1)/2次索引比较；章节弹窗的两轮为n(n+1)。即使resourceUrl已经可用，每次仍先求值contentMediaUrl；有旧版正文缓存时增加n次文件读取（新媒体缓存不落正文时仍有n次文件存在性检查）。n=1000是建议验证夹具、不是scope中的用户数据：单轮500500次比较，弹窗两轮1001000次比较。scope仅含代码文件规模，未提供实际章节数量，未测设备耗时，故严重度保守标为low。",
+      "impact": "媒体缓存管理、存储统计、章节弹窗和清单刷新随单书章节数平方增长；打开章节弹窗时两轮重复核对，增加后台CPU与磁盘访问，使缓存状态填充和章节呈现等待变长。没有证据声称必然ANR、秒级卡顿或内存溢出。",
+      "kind": "plan",
+      "fix": {
+        "summary": "为每次批量核对建立共享索引，并把文件兜底改为前面地址均不可用时才执行。",
+        "steps": [
+          "先加入带操作计数的回归夹具，覆盖当前地址命中、清单地址命中、旧正文兜底，以及索引改变时按URL找回缓存。",
+          "在一次批量核对中只构建一次index与url映射，保留现有firstOrNull的首条匹配优先级；通过上下文传入而非在每章重新建表。",
+          "依次短路检查当前地址、清单地址、正文地址，直到确实需要旧正文兜底时才读文件；不改变离线可用性语义。",
+          "复用章节弹窗中已得到的缓存判定，或用同一批量上下文消除两轮重复检索；清单写入/失效时不得复用过时索引。",
+          "对100、1000、10000章夹具统计比较次数、正文读取次数及设备耗时，再决定是否扩大改动。"
+        ],
+        "files": [
+          "app/src/main/java/io/legado/app/help/book/CacheManifestHelper.kt",
+          "app/src/main/java/io/legado/app/ui/book/storage/CacheManageViewModel.kt",
+          "app/src/main/java/io/legado/app/help/storage/StorageCalculator.kt",
+          "app/src/main/java/io/legado/app/ui/book/cache/CacheViewModel.kt"
+        ],
+        "tests": [
+          "1000章全部命中的批量核对：清单匹配从500500次线性比较降为一次O(n)建表加n次查找；1000->10000章的操作数应近似10倍而非100倍。",
+          "当前resourceUrl均命中时，contentMediaUrl调用数和正文文件读取数均应为0；清单命中时同样不读正文。",
+          "旧正文兜底、URL迁移、章节改名、无清单和部分缓存条件下，缓存判定结果必须与原行为一致。",
+          "实施后运行gradle test和./gradlew test，并在真实设备记录章节弹窗和缓存统计p95；本报告未执行这些测试。"
+        ]
+      },
+      "expert": "perf",
+      "module": "app"
+    }
+  ],
+  "relations": [
+    {
+      "from": "SEC-6E4B4",
+      "to": "MNT-D335F",
+      "type": "same-file",
+      "reason": "两条结论都定位到 ReaderProvider.kt，安全边界与不可达分支应合并检查。"
+    },
+    {
+      "from": "COR-FD52A",
+      "to": "COR-06337",
+      "type": "same-file",
+      "reason": "两条底栏配置问题共享同一编辑草稿与配置身份生命周期。"
+    }
+  ],
+  "deferred": [],
+  "dropped": [
+    {
+      "id": "MNT-2EFA4",
+      "reason": "重复结构存在，但各控制器的字段和校验语义不同；未证明现有错误或同步遗漏，抽象收益不足以支持本次重构。"
+    },
+    {
+      "id": "MNT-EE1A1",
+      "reason": "仅凭项目内无调用不能证明公开占位 API 有实际危害或可安全删除，保留以免破坏外部扩展。"
+    }
+  ]
+}

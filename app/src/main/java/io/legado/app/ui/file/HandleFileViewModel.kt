@@ -13,6 +13,7 @@ import io.legado.app.model.upload.DirectLinkUploadRepository
 import io.legado.app.utils.*
 
 import java.io.File
+import kotlinx.coroutines.ensureActive
 
 class HandleFileViewModel(application: Application) : BaseViewModel(application) {
 
@@ -135,23 +136,54 @@ class HandleFileViewModel(application: Application) : BaseViewModel(application)
 
     fun saveToLocal(uri: Uri, fileName: String, data: Any, success: (uri: Uri) -> Unit) {
         execute {
-            val bytes = when (data) {
-                is File -> data.readBytes()
-                is ByteArray -> data
-                is String -> data.toByteArray()
-                else -> GSON.toJson(data).toByteArray()
+            fun writeData(output: java.io.OutputStream, sourceData: Any = data) {
+                output.use {
+                    if (sourceData is File) {
+                        copyExportStream(sourceData.inputStream(), it) { coroutineContext.ensureActive() }
+                    } else {
+                        val bytes = when (sourceData) {
+                            is ByteArray -> sourceData
+                            is String -> sourceData.toByteArray()
+                            else -> GSON.toJson(sourceData).toByteArray()
+                        }
+                        coroutineContext.ensureActive()
+                        it.write(bytes)
+                    }
+                }
             }
             return@execute if (uri.isContentScheme()) {
-                val doc = DocumentFile.fromTreeUri(context, uri)!!
-                doc.findFile(fileName)?.delete()
-                val newDoc = doc.createFile("", fileName)
-                newDoc!!.writeBytes(context, bytes)
-                newDoc.uri
+                fun writeDocument(sourceData: Any): Uri {
+                    coroutineContext.ensureActive()
+                    val doc = DocumentFile.fromTreeUri(context, uri)!!
+                    doc.findFile(fileName)?.delete()
+                    val newDoc = doc.createFile("", fileName)
+                    writeData(context.contentResolver.openOutputStream(newDoc!!.uri)
+                        ?: throw java.io.IOException("Cannot open export destination"), sourceData)
+                    return newDoc.uri
+                }
+                if (data is File) {
+                    withExportFileSnapshot(data, context.cacheDir, { coroutineContext.ensureActive() }) {
+                        writeDocument(it)
+                    }
+                } else {
+                    writeDocument(data)
+                }
             } else {
                 val file = File(uri.path ?: uri.toString())
-                val newFile = FileUtils.createFileIfNotExist(file, fileName)
-                newFile.writeBytes(bytes)
-                Uri.fromFile(newFile)
+                val target = File(file, fileName)
+                coroutineContext.ensureActive()
+                if (data is File && data.canonicalFile == target.canonicalFile) {
+                    copyExportFile(data, target) { coroutineContext.ensureActive() }
+                    Uri.fromFile(target)
+                } else {
+                    val newFile = FileUtils.createFileIfNotExist(file, fileName)
+                    if (data is File) {
+                        copyExportFile(data, newFile) { coroutineContext.ensureActive() }
+                    } else {
+                        writeData(newFile.outputStream())
+                    }
+                    Uri.fromFile(newFile)
+                }
             }
         }.onError {
             it.printOnDebug()

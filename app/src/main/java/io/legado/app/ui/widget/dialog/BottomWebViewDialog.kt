@@ -31,6 +31,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.net.toUri
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import io.legado.app.R
@@ -421,36 +424,47 @@ class BottomWebViewDialog() :
             binding.tvTitle.visible()
         }
         binding.webViewContainer.addView(currentWebView)
-        lifecycleScope.launch(IO) {
+        // IO may finish after the view is destroyed. Publish only through cancellable Main
+        // dispatches, so it cannot restore cleared fields or touch a returned pooled WebView.
+        viewLifecycleOwner.lifecycleScope.launch(IO) {
             val args = arguments
             if (args == null) {
-                dismiss()
+                withContext(Dispatchers.Main) { dismiss() }
                 return@launch
             }
             val sourceKey = args.getString("sourceKey") ?: return@launch
             val url = args.getString("url") ?: return@launch
             kotlin.runCatching {
-                source = appDb.bookSourceDao.getBookSource(sourceKey)
+                val loadedSource = appDb.bookSourceDao.getBookSource(sourceKey)
                     ?: appDb.rssSourceDao.getByKey(sourceKey)
-                if (source == null) {
-                    activity?.toastOnUi("no find source")
-                    dismiss()
+                if (loadedSource == null) {
+                    withContext(Dispatchers.Main) {
+                        activity?.toastOnUi("no find source")
+                        dismiss()
+                    }
                     return@launch
+                }
+                val initialPreloadJs = args.getString("preloadJs")
+                withContext(Dispatchers.Main) {
+                    source = loadedSource
+                    preloadJs = initialPreloadJs
                 }
                 args.getString("config")?.let { json ->
                     try {
                         GSON.fromJsonObject<Config>(json).getOrThrow().let { config ->
-                            activity?.runOnUiThread {
+                            withContext(Dispatchers.Main) {
                                 setConfig(config, true)
                             }
                         }
                         true
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         AppLog.put("config err", e)
                         null
                     }
                 } ?: run {
-                    activity?.runOnUiThread {
+                    withContext(Dispatchers.Main) {
                         bottomSheet?.let { sheet ->
                             val layoutParams = sheet.layoutParams
                             layoutParams.height = ViewGroup.LayoutParams.MATCH_PARENT
@@ -464,10 +478,8 @@ class BottomWebViewDialog() :
                         }
                     }
                 }
-                preloadJs = args.getString("preloadJs")
                 val analyzeUrl =
-                    AnalyzeUrl(url, source = source, coroutineContext = coroutineContext)
-                headerMap = analyzeUrl.headerMap
+                    AnalyzeUrl(url, source = loadedSource, coroutineContext = coroutineContext)
                 val htmlArg = args.getString("html")
                 val spliceHtml = if (htmlArg == null && analyzeUrl.isSimpleGetRequest()) {
                     null
@@ -476,7 +488,7 @@ class BottomWebViewDialog() :
                     if (html.isNullOrEmpty()) {
                         throw NoStackTraceException("html is NullOrEmpty")
                     }
-                    if (preloadJs.isNullOrEmpty()) {
+                    if (initialPreloadJs.isNullOrEmpty()) {
                         html
                     } else {
                         val headIndex = html.indexOf("<head", ignoreCase = true)
@@ -494,13 +506,16 @@ class BottomWebViewDialog() :
                     }
                 }
                 val bookType = args.getInt("bookType", 0)
-                currentWebView.post {
+                withContext(Dispatchers.Main) {
+                    headerMap = analyzeUrl.headerMap
                     currentWebView.onResume() // 缓存库拿的需要激活
                     initWebView(analyzeUrl.url, spliceHtml, analyzeUrl.headerMap, bookType)
                     currentWebView.clearHistory()
                 }
             }.onFailure {
-                currentWebView.post {
+                if (it is CancellationException) throw it
+                coroutineContext.ensureActive()
+                withContext(Dispatchers.Main) {
                     currentWebView.resumeTimers()
                     currentWebView.onResume()
                     currentWebView.loadDataWithBaseURL(
@@ -635,6 +650,13 @@ class BottomWebViewDialog() :
 
     override fun onDestroyView() {
         customWebViewCallback?.onCustomViewHidden()
+        // 断开 Dialog key listener 到 Fragment/书源的额外引用；WebView 回调由 Pool.release 清理。
+        // OEM observer 仍可能经 Dialog.mOwnerActivity 保留 Activity，本地清理不覆盖该框架链。
+        dialog?.setOnKeyListener(null)
+        customWebViewCallback = null
+        source = null
+        preloadJs = null
+        headerMap = emptyMap()
         WebViewPool.release(pooledWebView)
         originOrientation?.let {
             activity?.requestedOrientation = it
@@ -829,13 +851,13 @@ class BottomWebViewDialog() :
             }
         }
 
-        @SuppressLint("WebViewClientOnReceivedSslError")
         override fun onReceivedSslError(
             view: WebView?,
             handler: SslErrorHandler?,
             error: SslError?,
         ) {
-            handler?.proceed()
+            handler?.cancel()
+            context?.toastOnUi(getString(R.string.error_load_msg, "SSL"))
         }
 
         private var jsInjected = false

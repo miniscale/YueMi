@@ -9,6 +9,7 @@ import io.legado.app.constant.MangaReadMode
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
 import io.legado.app.model.debug.DebugCategory
+import io.legado.app.web.WebServiceAuth
 import io.legado.app.utils.GSON
 import io.legado.app.utils.canvasrecorder.CanvasRecorderFactory
 import io.legado.app.utils.defaultSharedPreferences
@@ -761,18 +762,54 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
             appCtx.putPrefInt(PreferKey.webPort, value)
         }
 
+    /**
+     * Web 服务认证默认开启。旧版本的 false 可能只是 Preference XML 的默认值，
+     * 因此只有单独记录的用户选择才能关闭认证。
+     */
     var webServiceAuthEnabled: Boolean
-        get() = appCtx.getPrefBoolean(PreferKey.webServiceAuthEnabled, false)
+        get() {
+            val stored = if (appCtx.defaultSharedPreferences.contains(PreferKey.webServiceAuthEnabled)) {
+                appCtx.getPrefBoolean(PreferKey.webServiceAuthEnabled, true)
+            } else {
+                null
+            }
+            return WebServiceAuth.isEnabled(
+                storedEnabled = stored,
+                explicitlyDisabled = appCtx.getPrefBoolean(WebServiceAuth.EXPLICITLY_DISABLED_KEY, false),
+            )
+        }
         set(value) {
-            appCtx.putPrefBoolean(PreferKey.webServiceAuthEnabled, value)
+            appCtx.defaultSharedPreferences.edit()
+                .putBoolean(PreferKey.webServiceAuthEnabled, value)
+                .putBoolean(WebServiceAuth.EXPLICITLY_DISABLED_KEY, !value)
+                .apply()
         }
 
+    /** Initialize before preference inflation or opening either listening port. */
+    @Synchronized
+    fun initializeWebServiceAuth() {
+        val enabled = webServiceAuthEnabled
+        val token = webServiceToken
+        appCtx.defaultSharedPreferences.edit()
+            .putBoolean(PreferKey.webServiceAuthEnabled, enabled)
+            .putString(PreferKey.webServiceToken, token)
+            .apply()
+    }
+
+    /** Return a persisted 256-bit token; never fall back to a device identifier. */
     var webServiceToken: String
-        get() = appCtx.getPrefString(PreferKey.webServiceToken, "")
-            .orEmpty()
-            .ifBlank { AppConst.androidId }
+        @Synchronized get() {
+            val stored = appCtx.getPrefString(PreferKey.webServiceToken).orEmpty()
+            if (stored.isNotBlank()) return stored
+            return WebServiceAuth.newToken().also { appCtx.putPrefString(PreferKey.webServiceToken, it) }
+        }
         set(value) {
-            appCtx.putPrefString(PreferKey.webServiceToken, value)
+            val normalized = value.trim()
+            if (normalized.isBlank()) {
+                appCtx.removePref(PreferKey.webServiceToken)
+            } else {
+                appCtx.putPrefString(PreferKey.webServiceToken, normalized)
+            }
         }
 
     var unsafeSsl: Boolean
@@ -1335,26 +1372,30 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
             appCtx.putPrefString(PreferKey.bookshelfIconStyle, value.toString())
         }
 
-    /** 原生评论卡片开关；关闭或数据不受支持时沿用原 SVG。 */
+    /** 兼容旧调用口：现在仅表示旧 SVG 是否尝试转原生卡片，不控制原生卡片的显示。 */
     var nativeReviewCardEnabled: Boolean
-        get() = appCtx.getPrefBoolean("nativeReviewCardEnabled", true)
+        get() = NativeReviewCardSettings.current().convertLegacySvg
         set(value) {
-            appCtx.putPrefBoolean("nativeReviewCardEnabled", value)
+            NativeReviewCardSettings.updateLegacy { it.copy(convertLegacySvg = value) }
         }
 
     const val NATIVE_REVIEW_CARD_TEXT_SIZE_DEFAULT = 16
     const val NATIVE_REVIEW_CARD_TEXT_SIZE_MIN = 10
     const val NATIVE_REVIEW_CARD_TEXT_SIZE_MAX = 40
 
-    /** 原生评论卡片的独立字号，单位 sp，不随正文阅读字号变化。 */
+    /** 兼容旧统一字号调用；实际绘制使用同一快照内四类各内容项的独立排版。 */
     var nativeReviewCardTextSize: Int
-        get() = appCtx.getPrefInt("nativeReviewCardTextSize", NATIVE_REVIEW_CARD_TEXT_SIZE_DEFAULT)
-            .coerceIn(NATIVE_REVIEW_CARD_TEXT_SIZE_MIN, NATIVE_REVIEW_CARD_TEXT_SIZE_MAX)
+        get() = NativeReviewCardSettings.current().legacyTextSize
         set(value) {
-            appCtx.putPrefInt(
-                "nativeReviewCardTextSize",
-                value.coerceIn(NATIVE_REVIEW_CARD_TEXT_SIZE_MIN, NATIVE_REVIEW_CARD_TEXT_SIZE_MAX),
-            )
+            val size = value.coerceIn(NATIVE_REVIEW_CARD_TEXT_SIZE_MIN, NATIVE_REVIEW_CARD_TEXT_SIZE_MAX)
+            NativeReviewCardSettings.updateLegacy { before ->
+                val migrated = io.legado.app.model.NativeReviewCardTypography.fromLegacy(size.toFloat(), before.template)
+                var typography = before.typography
+                io.legado.app.model.NativeReviewCardTypography.Item.entries.forEach { item ->
+                    typography = typography.withStyle(item, before.typography[item].copy(sizeSp = migrated[item].sizeSp))
+                }
+                before.copy(legacyTextSize = size, typography = typography)
+            }
         }
 
     var forceSoftwareParagraphBubble: Boolean

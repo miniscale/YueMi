@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "runId": "20261202-045203-cc890b-master",
+  "createdAt": "2026-12-02T03:56:16Z",
+  "command": "/logi",
+  "version": "0.8.2",
+  "experts": [
+    "correctness",
+    "security",
+    "reliability",
+    "maintainability",
+    "perf"
+  ],
+  "reportPath": "C:/Legado_Max/.logistics/runs/20261202-045203-cc890b-master/report.md",
+  "reportMarkdownPath": "C:/Legado_Max/.logistics/runs/20261202-045203-cc890b-master/report.md",
+  "marker": "final-validated-report",
+  "markdownPath": "C:/Legado_Max/docs/logistics/latest.md",
+  "graphHtml": "C:/Legado_Max/.logistics/runs/20261202-045203-cc890b-master/graph.html",
+  "coverageComplete": false,
+  "publishable": true
+}

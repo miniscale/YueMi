@@ -15,14 +15,14 @@
 
 ### 7.2 魔法数字
 
-- 所有 dimens 必须集中定义在 `ui/theme/Dimensions.kt` 的 `AppDimens`（**已建立**，目录树见 `structure.md` §1；原就地定义的 `PageDimens` 已并入并删除，禁止再另起平行对象）。
+- 所有 dimens 必须集中定义在 `ui/theme/AppDimens.kt` 的 `AppDimens`（**已建立**，目录树见 `structure.md` §1；原就地定义的 `PageDimens` 已并入并删除，禁止再另起平行对象）。
 - 所有 shapes 必须集中定义在 `ui/theme/ComposeShapes.kt`（**已建立**）。圆角值不得在 Compose 侧另设常量，一律经 `composePanelShape()` / `composeActionShape()` 从 `lib/theme/UiCorner` 取，与 XML 侧保持同源。
 - **禁止**在 Composable 体内裸写 `16.dp`、`12.dp`、`0.8f`。
 - 动画参数（时长档位、easing、spring、无限动画）**必须**遵循 §7.6，禁止调用点随手写 `tween(200, ...)`、`tween(600, ...)` 这类无档位时长。
 - **禁止**自定义 `CubicBezier` / `keyframes` 曲线散落多处，新增自定义曲线必须集中定义在 `ui/theme/AnimationSpecs.kt`（**目标态文件，首次落地时创建**）并注释用途。
 
 ```kotlin
-// ui/theme/Dimensions.kt（目标态示例，落地时创建）
+// ui/theme/AppDimens.kt（已建立，新增尺寸在既有对象中按功能分组）
 object AppDimens {
     val cardCornerRadius = 12.dp
     val listItemVerticalPadding = 12.dp
@@ -55,8 +55,10 @@ Glide.with(context)
 
 - **必须**用自持的 `CustomTarget<Drawable>` 承接结果，再交给自实现的 Drawable Painter 渲染（`Image(painter = ...)`；参考 `AppBookCover.kt` 里的 `AppDrawablePainter`——依赖里的 glide-compose 只有 `GlideImage`，没有可直接复用的 Drawable→Painter）。取消时 `clear()` target 取消 in-flight 请求——页面滑走后 Glide 继续解码就是白烧内存和 CPU。
 - **必须**在拿到 `Animatable`（GifDrawable / AnimatedImageDrawable）后显式 `setVisible(true, true)` + `start()`：View 版由 ImageView 代劳，Compose 侧没有这一层，漏了动图依旧不动。
+- **必须**让请求变换与 Compose 的 `contentScale`、`alignment` 一致：`Fit` / `Inside` 不能预先 `centerCrop`；非居中的 `Crop`（如长图顶部对齐）必须保留完整 Drawable，再由 Compose 定位裁切。`AppImage` 的可选 `alignment` 已支持这一语义：默认居中行为保持不变，非居中裁切使用 `dontTransform()` 和按控件边界的 `CENTER_OUTSIDE` 降采样，不切换到全尺寸解码。
 - **禁止**在 Composable / ViewModel 里手写 `withContext(Dispatchers.IO) { BitmapFactory.decode... }` 自己解码 bitmap 塞 `Image()`——缓存、采样率、请求去重、取消逻辑全要自己维护，纯造轮子。
 - **禁止**在 Compose 层使用 View 版 API（`Glide.with(...).into(imageView)`）；老 XML 代码里的存量调用不动，新代码一律走上面的链路。
+- **局部例外：段评装饰头像框**由 `ParagraphReviewAvatarFrame` 使用可复用的 `AndroidView` + 原生 `ImageView` + Glide Drawable target 承载，复用系统 Drawable 帧调度，不经过 `AppDrawablePainter`。仍使用项目 `ImageLoader`、显式像素 `override`、`optionalFitCenter` 与 ImageView 的 FIT_CENTER；不得用必需的 Bitmap 变换处理 AnimatedImageDrawable，也不能用 `dontAnimate()` 代替禁用过渡。每个控件的内存级请求 key 必须隔离动画实例，磁盘缓存仍共享；`onReset/onRelease` 清理请求及 Drawable。仅可见、停止滚动、宿主 STARTED、窗口可见且允许动态效果时播放，暂停保留当前帧且不得重启图片请求。该例外不改变普通头像、徽章和正文图片的统一入口，也不扩大 Glide 在旧 Android 上的动图格式支持。
 
 ### 7.4 字体与排版
 

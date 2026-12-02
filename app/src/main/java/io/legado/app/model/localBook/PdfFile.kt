@@ -33,6 +33,8 @@ class PdfFile(var book: Book) {
         @Synchronized
         private fun getPFile(book: Book): PdfFile {
             if (pFile == null || pFile?.book?.bookUrl != book.bookUrl) {
+                pFile?.closePdf()
+                pFile = null
                 pFile = PdfFile(book)
                 return pFile!!
             }
@@ -62,18 +64,9 @@ class PdfFile(var book: Book) {
 
     }
 
-    /**
-     *持有引用，避免被回收
-     */
-    private var fileDescriptor: ParcelFileDescriptor? = null
-    private var pdfRenderer: PdfRenderer? = null
-        get() {
-            if (field != null && fileDescriptor != null) {
-                return field
-            }
-            field = readPdf()
-            return field
-        }
+    private val pdfResources = PdfResourceState<PdfRenderer, ParcelFileDescriptor>()
+    private val pdfRenderer: PdfRenderer?
+        get() = pdfResources.renderer ?: readPdf()
 
     init {
         upBookCover(true)
@@ -86,18 +79,12 @@ class PdfFile(var book: Book) {
      */
     private fun readPdf(): PdfRenderer? {
         val uri = book.getLocalUri()
-        if (uri.isContentScheme()) {
-            fileDescriptor = appCtx.contentResolver.openFileDescriptor(uri, "r")?.also {
-                pdfRenderer = PdfRenderer(it)
-            }
+        val descriptor = if (uri.isContentScheme()) {
+            appCtx.contentResolver.openFileDescriptor(uri, "r")
         } else {
-            fileDescriptor =
-                ParcelFileDescriptor.open(File(uri.path!!), ParcelFileDescriptor.MODE_READ_ONLY)
-                    ?.also {
-                        pdfRenderer = PdfRenderer(it)
-                    }
-        }
-        return pdfRenderer
+            ParcelFileDescriptor.open(File(uri.path!!), ParcelFileDescriptor.MODE_READ_ONLY)
+        } ?: return null
+        return pdfResources.open(descriptor) { PdfRenderer(it) }
     }
 
     /**
@@ -105,8 +92,7 @@ class PdfFile(var book: Book) {
      *
      */
     private fun closePdf() {
-        pdfRenderer?.close()
-        fileDescriptor?.close()
+        pdfResources.close()
     }
 
 
@@ -226,5 +212,41 @@ class PdfFile(var book: Book) {
 
     protected fun finalize() {
         closePdf()
+    }
+}
+
+/** Keeps cleanup independent of the lazy renderer getter, including failed PDF construction. */
+internal class PdfResourceState<R : AutoCloseable, D : AutoCloseable> : AutoCloseable {
+    var renderer: R? = null
+        private set
+    private var descriptor: D? = null
+
+    fun open(value: D, createRenderer: (D) -> R): R {
+        check(renderer == null && descriptor == null)
+        try {
+            return createRenderer(value).also {
+                descriptor = value
+                renderer = it
+            }
+        } catch (error: Throwable) {
+            try {
+                value.close()
+            } catch (closeError: Throwable) {
+                error.addSuppressed(closeError)
+            }
+            throw error
+        }
+    }
+
+    override fun close() {
+        val currentRenderer = renderer
+        val currentDescriptor = descriptor
+        renderer = null
+        descriptor = null
+        try {
+            currentRenderer?.close()
+        } finally {
+            currentDescriptor?.close()
+        }
     }
 }

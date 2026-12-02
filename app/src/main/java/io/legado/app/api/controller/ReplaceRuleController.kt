@@ -21,18 +21,13 @@ object ReplaceRuleController {
 
 
     fun saveRule(postData: String?): ReturnData {
-        val returnData = ReturnData()
-        postData ?: return returnData.setErrorMsg("数据不能为空")
-        val rule = GSON.fromJsonObject<ReplaceRule>(postData).getOrNull()
-        if (rule == null) {
-            returnData.setErrorMsg("格式不对")
-        } else {
+        return saveJsonObject<ReplaceRule>(postData, { "格式不对" }) { rule, returnData ->
             if (rule.order == Int.MIN_VALUE) {
                 rule.order = appDb.replaceRuleDao.maxOrder + 1
             }
             appDb.replaceRuleDao.insert(rule)
+            returnData.setData("")
         }
-        return returnData
     }
 
 
@@ -47,6 +42,7 @@ object ReplaceRuleController {
                 SourceRecycleBinHelp.recycleReplaceRules(listOf(rule))
                 appDb.replaceRuleDao.delete(rule)
             }
+            returnData.setData("")
         }
         return returnData
     }

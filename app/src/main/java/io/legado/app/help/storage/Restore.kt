@@ -54,11 +54,13 @@ import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.upType
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.config.LocalConfig
+import io.legado.app.help.config.NativeReviewCardSettings
 import io.legado.app.help.config.NavigationBarConfig
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.config.ThemeConfig
 import io.legado.app.model.VideoPlay.VIDEO_PREF_NAME
 import io.legado.app.model.BookCover
+import io.legado.app.model.ImageProvider
 import io.legado.app.model.localBook.LocalBook
 import io.legado.app.data.repository.CoverGalleryRepository
 import io.legado.app.ui.book.read.config.highlight.HighlightRuleStore
@@ -689,6 +691,8 @@ object Restore {
                 }
                 val edit = appCtx.defaultSharedPreferences.edit()
                 map.forEach { (key, value) ->
+                    // 专用快照不能作为孤立 SharedPreferences 键写入。
+                    if (key == NativeReviewCardSettings.BACKUP_KEY) return@forEach
                     if (BackupConfig.keyIsNotIgnore(key, allowHighlightKeys) || key in themeRestorePrefKeys) {
                         when (key) {
                             PreferKey.webDavPassword -> {
@@ -712,6 +716,24 @@ object Restore {
                     }
                 }
                 edit.apply()
+                // 旧备份没有该载荷时保持当前；无效数据或写盘失败不覆盖已应用快照。
+                if (map.containsKey(NativeReviewCardSettings.BACKUP_KEY)) {
+                    val raw = map[NativeReviewCardSettings.BACKUP_KEY]
+                    if (raw is String) {
+                        when (val result = NativeReviewCardSettings.restoreBackup(raw)) {
+                            is NativeReviewCardSettings.ApplyResult.Success -> {
+                                ImageProvider.clear()
+                                postEvent(EventBus.UP_CONFIG, arrayListOf(5))
+                            }
+                            is NativeReviewCardSettings.ApplyResult.Conflict ->
+                                AppLog.put("恢复卡片设置遇到版本冲突，当前配置与草稿已保留")
+                            is NativeReviewCardSettings.ApplyResult.Failure ->
+                                AppLog.put("恢复卡片设置失败：${result.message}")
+                        }
+                    } else {
+                        AppLog.put("恢复卡片设置失败：备份载荷类型错误，当前配置已保留")
+                    }
+                }
             }
             if (allowHighlightKeys) {
                 HighlightRuleStore.clearCache()

@@ -30,6 +30,13 @@ import io.legado.app.utils.postEvent
 import io.legado.app.utils.startService
 import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.CoroutineScope
+import io.legado.app.domain.model.AudioProgress
+import io.legado.app.domain.model.AudioPlaybackKey
+import io.legado.app.domain.model.AudioProgressBinding
+import io.legado.app.domain.gateway.AudioProgressGateway
+import io.legado.app.data.repository.AudioProgressRepository
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancelChildren
 import splitties.init.appCtx
@@ -66,6 +73,15 @@ object AudioPlay : CoroutineScope by MainScope() {
     private val context: Context get() = activityContext ?: serviceContext ?: appCtx
     var callback: CallBack? = null
     var book: Book? = null
+        set(value) {
+            synchronized(progressSaveLock) {
+                if (field?.bookUrl != value?.bookUrl) {
+                    value?.let { progressSaveLock.select(it.bookUrl, it.durChapterIndex) }
+                    lastProgressSaveTime = 0L
+                }
+                field = value
+            }
+        }
     var chapterSize = 0
     var simulatedChapterSize = 0
     var durChapterIndex = 0
@@ -76,16 +92,83 @@ object AudioPlay : CoroutineScope by MainScope() {
     var durAudioSize = 0
     var inBookshelf = false
     var bookSource: BookSource? = null
-    val loadingChapters = arrayListOf<Int>()
+    /** URL loads are keyed by book/chapter/generation so stale completions cannot release a new load. */
+    val loadingChapters = arrayListOf<AudioPlaybackKey>()
     private var lastProgressSaveTime = 0L
+    private val progressSaveLock = AudioProgressBinding()
+    private val progressDispatcher by lazy { executor.asCoroutineDispatcher() }
+    private val progressGateway: AudioProgressGateway
+        get() = AudioProgressRepository(appDb.bookDao)
+
+    /** Player identity is captured together with the original Book for source callbacks. */
+    data class PlaybackBinding(val key: AudioPlaybackKey, val book: Book, val source: BookSource?)
+
+    /**
+     * A seek refreshes the playback binding, but the admission token remains fixed so completion
+     * releases the original loading entry without touching a newer selection's request.
+     */
+    private class PlayUrlLoad(val loadingKey: AudioPlaybackKey, var binding: PlaybackBinding) {
+        var finished = false
+    }
+    private var pendingPlayUrlLoad: PlayUrlLoad? = null
+
+    fun playbackBinding(): PlaybackBinding? = synchronized(progressSaveLock) {
+        val book = book ?: return null
+        PlaybackBinding(progressSaveLock.current(book.bookUrl, durChapterIndex), book, bookSource)
+    }
+
+    fun bindPlayer(binding: PlaybackBinding) = progressSaveLock.bind(binding.key)
+    fun releasePlayer(binding: PlaybackBinding) = progressSaveLock.release(binding.key)
+    fun isCurrent(binding: PlaybackBinding) = progressSaveLock.isCurrent(binding.key)
+    fun targetsPlayer(binding: PlaybackBinding?, generation: Long?) =
+        progressSaveLock.targets(binding?.key, generation)
+
+    /** No reads of global coordinates occur after this admission check. */
+    fun playerProgress(binding: PlaybackBinding, position: Int, force: Boolean): Boolean =
+        synchronized(progressSaveLock) {
+            if (position < 0 || !progressSaveLock.accepts(binding.key)) return false
+            if (!force && !isCurrent(binding)) return false
+            if (isCurrent(binding)) durChapterPos = position
+            val now = System.currentTimeMillis()
+            if (force || now - lastProgressSaveTime >= PROGRESS_SAVE_INTERVAL) {
+                if (isCurrent(binding)) lastProgressSaveTime = now
+                submitProgressSave(binding.book, binding.key, position, binding.source, false)
+            }
+            true
+        }
+
+    private fun invalidatePlayer(): AudioPlaybackKey? = synchronized(progressSaveLock) {
+        book?.let { currentBook ->
+            progressSaveLock.select(currentBook.bookUrl, durChapterIndex)
+        }
+    }
+
+    /** Scalar coordinates are fixed before submission, independently of mutable playback state. */
+    private data class ProgressSave(
+        val book: Book,
+        val bookUrl: String,
+        val key: AudioPlaybackKey,
+        val chapterIndex: Int,
+        val position: Int,
+        val time: Long,
+        val variable: String?,
+        val source: BookSource?,
+        val notifyChapter: Boolean,
+        val displayBook: Book,
+    )
     val executor = globalExecutor
 
     /**
      * 切换播放模式
      */
     fun changePlayMode() {
-        playMode = playMode.next()
-        book?.setPlayMode(playMode.ordinal)
+        synchronized(progressSaveLock) {
+            playMode = playMode.next()
+            book?.let {
+                it.setPlayMode(playMode.ordinal)
+                submitReadConfigSave(it)
+            }
+        }
         postEvent(EventBus.PLAY_MODE_CHANGED, playMode)
     }
 
@@ -103,8 +186,11 @@ object AudioPlay : CoroutineScope by MainScope() {
         }
         if (durChapterIndex != book.durChapterIndex) {
             stopPlay()
-            durChapterIndex = book.durChapterIndex
-            durChapterPos = book.durChapterPos
+            synchronized(progressSaveLock) {
+                progressSaveLock.select(book.bookUrl, book.durChapterIndex)
+                durChapterIndex = book.durChapterIndex
+                durChapterPos = book.durChapterPos
+            }
             durPlayUrl = ""
             durLyric = null
             durAudioSize = 0
@@ -118,8 +204,13 @@ object AudioPlay : CoroutineScope by MainScope() {
      */
     fun resetData(book: Book) {
         stop()
-        AudioPlay.book = book
-        lastProgressSaveTime = 0L
+        synchronized(progressSaveLock) {
+            AudioPlay.book = book
+            progressSaveLock.select(book.bookUrl, book.durChapterIndex)
+            durChapterIndex = book.durChapterIndex
+            durChapterPos = book.durChapterPos
+            lastProgressSaveTime = 0L
+        }
         chapterSize = appDb.bookChapterDao.getChapterCount(book.bookUrl)
         simulatedChapterSize = if (book.readSimulating()) {
             book.simulatedTotalChapterNum()
@@ -127,8 +218,6 @@ object AudioPlay : CoroutineScope by MainScope() {
             chapterSize
         }
         bookSource = book.getBookSource()
-        durChapterIndex = book.durChapterIndex
-        durChapterPos = book.durChapterPos
         PlayMode.entries.getOrNull(book.getPlayMode())?.let{
             playMode = it
             postEvent(EventBus.PLAY_MODE_CHANGED, it)
@@ -175,25 +264,24 @@ object AudioPlay : CoroutineScope by MainScope() {
     }
 
     /**
-     * 添加加载中的章节
-     * @param index 章节索引
+     * 添加当前播放选择的加载项
+     * @param key 包含书籍、章节和选择代次的请求键
      * @return 是否添加成功
      */
-    private fun addLoading(index: Int): Boolean {
+    private fun addLoading(key: AudioPlaybackKey): Boolean {
         synchronized(this) {
-            if (loadingChapters.contains(index)) return false
-            loadingChapters.add(index)
+            if (loadingChapters.contains(key)) return false
+            loadingChapters.add(key)
             return true
         }
     }
 
     /**
-     * 移除加载中的章节
-     * @param index 章节索引
+     * 移除指定播放选择的加载项；旧请求完成时不能释放新 generation 的同章请求。
      */
-    private fun removeLoading(index: Int) {
+    private fun removeLoading(key: AudioPlaybackKey) {
         synchronized(this) {
-            loadingChapters.remove(index)
+            loadingChapters.remove(key)
         }
     }
 
@@ -212,59 +300,75 @@ object AudioPlay : CoroutineScope by MainScope() {
      * 加载播放URL
      */
     private fun loadPlayUrl() {
-        val index = durChapterIndex
-        if (addLoading(index)) {
-            val book = book
-            val bookSource = bookSource
-            if (book != null && bookSource != null) {
-                upDurChapter()
-                val chapter = durChapter
-                if (chapter == null) {
-                    removeLoading(index)
-                    return
-                }
-                if (chapter.isVolume) {
-                    skipTo(index + 1)
-                    removeLoading(index)
-                    return
-                }
-                // 已离线缓存的章节直接播本地缓存，不再解析链接（断网也能播，且链接可能已过期）；
-                // 缓存按缓存当时的地址做 key，所以这里取"确实有缓存的地址"，与视频播放链路口径一致；
-                // 清单功能之前边播边缓存留下的老缓存没有留地址，只有一章有时按缓存内容反推一次
-                val cachedUrl = CacheManifestHelper.cachedMediaUrl(book, chapter)
-                    ?: CacheManifestHelper.recoverLegacyMediaUrl(book)
-                if (cachedUrl != null) {
-                    removeLoading(index)
-                    if (chapter.index == durChapterIndex) {
-                        durPlayUrl = cachedUrl
-                        durLyric = chapter.getVariable("lyric")
-                        callback?.upLyric(durLyric)
-                        upPlayUrl()
-                    }
-                    return
-                }
-                upLoading(true)
-                WebBook.getContent(this, bookSource, book, chapter)
-                    .onSuccess { content ->
-                        val content = content.trim()
-                        if (content.isEmpty()) {
-                            appCtx.toastOnUi("未获取到资源链接")
-                        } else {
-                            contentLoadFinish(chapter, content)
-                        }
-                    }.onError {
-                        AppLog.put("获取资源链接出错\n$it", it, true)
-                        upLoading(false)
-                    }.onCancel {
-                        removeLoading(index)
-                    }.onFinally {
-                        callback?.upLyric(durLyric)
-                        removeLoading(index)
-                    }
-            } else {
-                removeLoading(index)
-                appCtx.toastOnUi("book or source is null")
+        val load = synchronized(progressSaveLock) {
+            val binding = playbackBinding() ?: return
+            // A same-selection seek rebinds the in-flight load; do not issue a duplicate fetch.
+            if (pendingPlayUrlLoad?.binding?.key == binding.key) return
+            if (!addLoading(binding.key)) return
+            PlayUrlLoad(binding.key, binding).also { pendingPlayUrlLoad = it }
+        }
+        val binding = load.binding
+        val index = binding.key.chapterIndex
+        val book = binding.book
+        val bookSource = binding.source
+        if (bookSource != null) {
+            upDurChapter()
+            val chapter = durChapter
+            if (chapter == null) {
+                finishPlayUrlLoad(load)
+                return
             }
+            if (chapter.isVolume) {
+                skipTo(index + 1)
+                finishPlayUrlLoad(load)
+                return
+            }
+            // 已离线缓存的章节直接播本地缓存，不再解析链接（断网也能播，且链接可能已过期）；
+            // 缓存按缓存当时的地址做 key，所以这里取"确实有缓存的地址"，与视频播放链路口径一致；
+            // 清单功能之前边播边缓存留下的老缓存没有留地址，只有一章有时按缓存内容反推一次
+            val cachedUrl = CacheManifestHelper.cachedMediaUrl(book, chapter)
+                ?: CacheManifestHelper.recoverLegacyMediaUrl(book)
+            if (cachedUrl != null) {
+                if (isCurrent(load.binding) && chapter.index == durChapterIndex) {
+                    durPlayUrl = cachedUrl
+                    durLyric = chapter.getVariable("lyric")
+                    callback?.upLyric(durLyric)
+                    upPlayUrl()
+                }
+                finishPlayUrlLoad(load)
+                return
+            }
+            upLoading(true)
+            WebBook.getContent(this, bookSource, book, chapter)
+                .onSuccess { content ->
+                    val content = content.trim()
+                    if (content.isEmpty()) {
+                        if (isCurrent(load.binding)) appCtx.toastOnUi("未获取到资源链接")
+                    } else {
+                        if (isCurrent(load.binding)) contentLoadFinish(chapter, content)
+                    }
+                }.onError {
+                    val current = isCurrent(load.binding)
+                    AppLog.put("获取资源链接出错\n$it", it, current)
+                    if (current) upLoading(false)
+                }.onCancel {
+                    finishPlayUrlLoad(load)
+                }.onFinally {
+                    if (isCurrent(load.binding)) callback?.upLyric(durLyric)
+                    finishPlayUrlLoad(load)
+                }
+        } else {
+            finishPlayUrlLoad(load)
+            appCtx.toastOnUi("book or source is null")
+        }
+    }
+
+    private fun finishPlayUrlLoad(load: PlayUrlLoad) {
+        synchronized(progressSaveLock) {
+            if (load.finished) return
+            load.finished = true
+            if (pendingPlayUrlLoad === load) pendingPlayUrlLoad = null
+            removeLoading(load.loadingKey)
         }
     }
 
@@ -350,9 +454,11 @@ object AudioPlay : CoroutineScope by MainScope() {
      * 停止播放
      */
     fun stop() {
+        val generation = progressSaveLock.boundKey()?.generation
         if (AudioPlayService.isRun) {
             context.startService<AudioPlayService> {
                 action = IntentAction.stop
+                generation?.let { putExtra("audioGeneration", it) }
             }
         }
     }
@@ -363,8 +469,13 @@ object AudioPlay : CoroutineScope by MainScope() {
      */
     fun setSpeed(speed: Float) {
         if (AudioPlayService.isRun) {
-            book?.setPlaySpeed(speed)
             val clampedSpeed = speed.coerceIn(ReadConstants.MIN_PLAY_SPEED, ReadConstants.MAX_PLAY_SPEED)
+            synchronized(progressSaveLock) {
+                book?.let {
+                    it.setPlaySpeed(clampedSpeed)
+                    submitReadConfigSave(it)
+                }
+            }
             context.startService<AudioPlayService> {
                 action = IntentAction.setSpeed
                 putExtra("speed", clampedSpeed)
@@ -377,12 +488,21 @@ object AudioPlay : CoroutineScope by MainScope() {
      * @param position 播放位置
      */
     fun adjustProgress(position: Int) {
-        durChapterPos = position
-        saveRead()
+        val binding = synchronized(progressSaveLock) {
+            val pendingLoad = pendingPlayUrlLoad?.takeIf { it.binding.key == playbackBinding()?.key }
+            invalidatePlayer()
+            durChapterPos = position.coerceAtLeast(0)
+            saveRead()
+            playbackBinding().also { selected ->
+                // Seeking changes the offset, not the resource being resolved for this selection.
+                if (selected != null) pendingLoad?.binding = selected
+            }
+        }
         if (AudioPlayService.isRun) {
             context.startService<AudioPlayService> {
                 action = IntentAction.adjustProgress
                 putExtra("position", position)
+                binding?.let { putExtra("audioGeneration", it.key.generation) }
             }
         }
     }
@@ -395,8 +515,11 @@ object AudioPlay : CoroutineScope by MainScope() {
         Coroutine.async {
             stopPlay()
             if (index in 0..<simulatedChapterSize) {
-                durChapterIndex = index
-                durChapterPos = 0
+                synchronized(progressSaveLock) {
+                    durChapterIndex = index
+                    durChapterPos = 0
+                    invalidatePlayer()
+                }
                 durPlayUrl = ""
                 durLyric = null
                 saveRead()
@@ -412,8 +535,11 @@ object AudioPlay : CoroutineScope by MainScope() {
         Coroutine.async {
             stopPlay()
             if (durChapterIndex > 0) {
-                durChapterIndex -= 1
-                durChapterPos = 0
+                synchronized(progressSaveLock) {
+                    durChapterIndex -= 1
+                    durChapterPos = 0
+                    invalidatePlayer()
+                }
                 durPlayUrl = ""
                 durLyric = null
                 saveRead()
@@ -431,8 +557,11 @@ object AudioPlay : CoroutineScope by MainScope() {
         when (playMode) {
             PlayMode.LIST_END_STOP -> {
                 if (durChapterIndex + 1 < simulatedChapterSize) {
-                    durChapterIndex += 1
-                    durChapterPos = 0
+                    synchronized(progressSaveLock) {
+                        durChapterIndex += 1
+                        durChapterPos = 0
+                        invalidatePlayer()
+                    }
                     durPlayUrl = ""
                     durLyric = null
                     saveRead()
@@ -441,7 +570,10 @@ object AudioPlay : CoroutineScope by MainScope() {
             }
 
             PlayMode.SINGLE_LOOP -> {
-                durChapterPos = 0
+                synchronized(progressSaveLock) {
+                    durChapterPos = 0
+                    invalidatePlayer()
+                }
                 durPlayUrl = ""
                 durLyric = null
                 saveRead()
@@ -449,8 +581,11 @@ object AudioPlay : CoroutineScope by MainScope() {
             }
 
             PlayMode.RANDOM -> {
-                durChapterIndex = (0 until simulatedChapterSize).random()
-                durChapterPos = 0
+                synchronized(progressSaveLock) {
+                    durChapterIndex = (0 until simulatedChapterSize).random()
+                    durChapterPos = 0
+                    invalidatePlayer()
+                }
                 durPlayUrl = ""
                 durLyric = null
                 saveRead()
@@ -458,8 +593,11 @@ object AudioPlay : CoroutineScope by MainScope() {
             }
 
             PlayMode.LIST_LOOP -> {
-                durChapterIndex = (durChapterIndex + 1) % simulatedChapterSize
-                durChapterPos = 0
+                synchronized(progressSaveLock) {
+                    durChapterIndex = (durChapterIndex + 1) % simulatedChapterSize
+                    durChapterPos = 0
+                    invalidatePlayer()
+                }
                 durPlayUrl = ""
                 durLyric = null
                 saveRead()
@@ -497,9 +635,11 @@ object AudioPlay : CoroutineScope by MainScope() {
      * 停止播放
      */
     fun stopPlay() {
+        val generation = progressSaveLock.boundKey()?.generation
         if (AudioPlayService.isRun) {
             context.startService<AudioPlayService> {
                 action = IntentAction.stopPlay
+                generation?.let { putExtra("audioGeneration", it) }
             }
         }
     }
@@ -509,26 +649,88 @@ object AudioPlay : CoroutineScope by MainScope() {
      * @param first 是否首次保存
      */
     fun saveRead(first: Boolean = false) {
-        val book = book ?: return
-        Coroutine.async {
-            book.lastCheckCount = 0
-            val durTime = System.currentTimeMillis()
-            book.durChapterTime = durTime
-            val chapterChanged = book.durChapterIndex != durChapterIndex
-            book.durChapterIndex = durChapterIndex
-            book.durChapterPos = durChapterPos
-            if (first || chapterChanged) {
-                appDb.bookChapterDao.getChapter(book.bookUrl, book.durChapterIndex)?.let {
-                    book.durChapterTitle = it.getDisplayTitle(
-                        ContentProcessor.get(book.name, book.origin).getTitleReplaceRules(),
-                        book.getUseReplaceRule(),
-                        replaceBook = book.toReplaceBook()
-                    )
-                    SourceCallBack.callBackBook(SourceCallBack.SAVE_READ, bookSource, book, it,durTime.toString())
-                }
-            }
-            book.update()
+        synchronized(progressSaveLock) {
+            val book = book ?: return
+            val key = progressSaveLock.current(book.bookUrl, durChapterIndex)
+            submitProgressSave(book, key, durChapterPos, bookSource, first)
         }
+    }
+
+    /** Caller holds progressSaveLock; settings use the same FIFO as coordinate writes. */
+    private fun submitReadConfigSave(book: Book) {
+        val bookUrl = book.bookUrl
+        val readConfig = Book.Converters().readConfigToString(book.readConfig)
+        Coroutine.async(context = progressDispatcher, executeContext = progressDispatcher,
+            start = CoroutineStart.LAZY) {
+            try {
+                progressGateway.saveReadConfig(bookUrl, readConfig)
+            } catch (e: Exception) {
+                AppLog.put("保存音频配置失败", e, true)
+            }
+        }.apply { start() }
+    }
+
+    /** Caller holds progressSaveLock, making snapshot capture and FIFO submission one operation. */
+    private fun submitProgressSave(
+        book: Book,
+        key: AudioPlaybackKey,
+        position: Int,
+        source: BookSource?,
+        first: Boolean,
+    ) {
+        val chapterIndex = key.chapterIndex
+        val time = System.currentTimeMillis()
+        val save = ProgressSave(book, key.bookUrl, key, chapterIndex, position, time, book.variable, source,
+            first || book.durChapterIndex != chapterIndex,
+            book.copy(durChapterIndex = chapterIndex, durChapterPos = position,
+                durChapterTime = time, lastCheckCount = 0))
+        // Existing play/resume callers read progress from the in-memory Book as well as globals.
+        book.lastCheckCount = 0
+        book.durChapterTime = time
+        book.durChapterIndex = chapterIndex
+        book.durChapterPos = position
+        Coroutine.async(context = progressDispatcher, executeContext = progressDispatcher,
+            start = CoroutineStart.LAZY) {
+            try {
+                progressGateway.save(AudioProgress(save.bookUrl, save.chapterIndex, save.position, save.time, save.variable))
+                if (save.notifyChapter) prepareSavedChapter(save)
+            } catch (e: Exception) {
+                AppLog.put("保存音频进度失败", e, true)
+            }
+        }.apply { start() }
+    }
+
+    /** Rule evaluation and source scripts must not block the shared serial DB writer. */
+    private fun prepareSavedChapter(save: ProgressSave) {
+        Coroutine.async(start = CoroutineStart.LAZY) {
+            val chapter = appDb.bookChapterDao.getChapter(save.bookUrl, save.chapterIndex)
+                ?: return@async
+            val title = chapter.getDisplayTitle(
+                ContentProcessor.get(save.displayBook.name, save.displayBook.origin).getTitleReplaceRules(),
+                save.displayBook.getUseReplaceRule(),
+                replaceBook = save.displayBook.toReplaceBook()
+            )
+            synchronized(progressSaveLock) {
+                if (progressSaveLock.accepts(save.key) && save.book.durChapterIndex == save.chapterIndex) {
+                    save.book.durChapterTitle = title
+                }
+                Coroutine.async(context = progressDispatcher, executeContext = progressDispatcher,
+                    start = CoroutineStart.LAZY) {
+                    try {
+                        if (progressSaveLock.accepts(save.key)) {
+                            progressGateway.saveTitle(save.bookUrl, save.chapterIndex, title)
+                        }
+                    } catch (e: Exception) {
+                        AppLog.put("保存音频章节标题失败", e, true)
+                    }
+                }.apply { start() }
+            }
+            // Retain the original Book reference so callback variable mutations remain visible.
+            SourceCallBack.callBackBook(SourceCallBack.SAVE_READ, save.source, save.book,
+                chapter, save.time.toString())
+        }.onError {
+            AppLog.put("准备音频章节信息失败", it, true)
+        }.apply { start() }
     }
 
     /**
@@ -548,12 +750,7 @@ object AudioPlay : CoroutineScope by MainScope() {
      * @param position 播放位置
      */
     fun playPositionChanged(position: Int) {
-        durChapterPos = position
-        val now = System.currentTimeMillis()
-        if (now - lastProgressSaveTime >= PROGRESS_SAVE_INTERVAL) {
-            lastProgressSaveTime = now
-            saveRead()
-        }
+        playbackBinding()?.let { playerProgress(it, position, force = false) }
     }
 
     /**

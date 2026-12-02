@@ -4,6 +4,7 @@ import android.app.Activity
 import android.net.Uri
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.appcompat.app.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.lifecycleScope
 import com.jaredrummler.android.colorpicker.ColorPickerDialog
@@ -11,7 +12,8 @@ import com.jaredrummler.android.colorpicker.ColorPickerDialogListener
 import io.legado.app.R
 import io.legado.app.constant.EventBus
 import io.legado.app.model.ImageProvider
-import io.legado.app.model.NativeReviewCardTemplate
+import io.legado.app.ui.config.review.NativeReviewCardSettingsActivity
+import io.legado.app.ui.config.review.withReviewContext
 import io.legado.app.model.ParagraphBubbleTemplate
 import io.legado.app.utils.postEvent
 import io.legado.app.base.BaseComposeActivity
@@ -19,6 +21,7 @@ import io.legado.app.help.HelpDocManager
 import io.legado.app.ui.code.CodeEditActivity
 import io.legado.app.ui.code.CodeEditLauncher
 import io.legado.app.ui.config.bubble.components.BubbleColorTarget
+import io.legado.app.ui.config.bubble.components.showLegacyBubbleTemplateDialog
 import io.legado.app.ui.file.HandleFileContract
 import io.legado.app.ui.widget.dialog.TextDialog
 import io.legado.app.utils.externalFiles
@@ -44,6 +47,7 @@ class BubbleManageActivity :
     ColorPickerDialogListener {
 
     private val viewModel: BubbleManageViewModel by viewModels()
+    private var legacyTemplateDialog: AlertDialog? = null
 
     private val importZip = registerForActivityResult(HandleFileContract()) { result ->
         val uri = result.uri ?: return@registerForActivityResult
@@ -67,13 +71,6 @@ class BubbleManageActivity :
         if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
         CodeEditLauncher.readText(result.data)?.let { text ->
             viewModel.updateDraft { it.copy(svgTemplate = text) }
-        }
-    }
-
-    private val nativeTemplateEditor = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
-        CodeEditLauncher.readText(result.data)?.let { text ->
-            viewModel.updateDraft { it.copy(nativeReviewTemplate = text) }
         }
     }
 
@@ -136,15 +133,7 @@ class BubbleManageActivity :
                     }
                     audioBadgeEditor.launch(intent)
                 },
-                onEditNativeReviewTemplate = { template ->
-                    val text = template?.takeIf { it.isNotBlank() } ?: NativeReviewCardTemplate.defaultJson()
-                    val intent = android.content.Intent(this, CodeEditActivity::class.java).apply {
-                        CodeEditLauncher.putText(this, text)
-                        putExtra("title", getString(R.string.native_review_template_title))
-                        putExtra("cursorPosition", text.length)
-                    }
-                    nativeTemplateEditor.launch(intent)
-                },
+                onEditNativeReviewTemplate = ::showLegacyCardTemplate,
                 onHelp = ::showHelp,
                 onReaderConfigChanged = {
                     ImageProvider.clear()
@@ -152,6 +141,31 @@ class BubbleManageActivity :
                 },
             ),
         )
+    }
+
+    private fun showLegacyCardTemplate(raw: String?) {
+        val config = viewModel.draft.value?.copy() ?: return
+        if (raw.isNullOrBlank() || raw != config.nativeReviewTemplate) return
+        legacyTemplateDialog?.dismiss()
+        legacyTemplateDialog = showLegacyBubbleTemplateDialog(this, config.name, raw) {
+            val request = NativeReviewCardSettingsActivity.templateImportIntent(
+                context = this,
+                packageId = config.dirName,
+                packageName = config.name,
+                templateText = raw,
+            )
+            if (request == null) {
+                toastOnUi(R.string.bubble_legacy_card_invalid)
+            } else {
+                startActivity(request.withReviewContext(intent))
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        legacyTemplateDialog?.dismiss()
+        legacyTemplateDialog = null
+        super.onDestroy()
     }
 
     private fun showColorPicker(target: Int, current: String) {

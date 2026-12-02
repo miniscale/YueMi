@@ -1,13 +1,15 @@
 # legacy/appTheme/ — 旧版应用主题管理
 
+> 历史说明：本目录已不含下表中的 Activity 实现。当前 Compose 入口为 [ApplicationThemeActivity.kt](../../application/ApplicationThemeActivity.kt) 与 [ApplicationThemeEditActivity.kt](../../application/edit/ApplicationThemeEditActivity.kt)，下文保留旧实现职责供迁移对照。
+
 基于 View + RecyclerView 实现的应用主题方案管理，将日间/夜间主题、顶栏、底栏、封面图集打包为整体方案。
 
 ## 文件说明
 
-| 文件 | 用途 |
-|------|------|
-| `ApplicationThemeActivity.kt` | 应用主题方案列表页，展示所有方案，支持创建、导入（支持按组件选择）、导出、应用、编辑、删除。列表项展示当前模式的预览效果（背景色 + 主色条 + 背景图）。 |
-| `ApplicationThemeEditActivity.kt` | 应用主题方案编辑页，编辑单个方案的各组件配置：日间/夜间主题、顶栏、底栏、封面图集。每个组件通过选择器对话框从已有配置中挑选。 |
+| 文件                              | 用途                                                                                                                                                   |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ApplicationThemeActivity.kt`     | 应用主题方案列表页，展示所有方案，支持创建、导入（支持按组件选择）、导出、应用、编辑、删除。列表项展示当前模式的预览效果（背景色 + 主色条 + 背景图）。 |
+| `ApplicationThemeEditActivity.kt` | 应用主题方案编辑页，编辑单个方案的各组件配置：日间/夜间主题、顶栏、底栏、封面图集。每个组件通过选择器对话框从已有配置中挑选。                          |
 
 ## 依赖
 

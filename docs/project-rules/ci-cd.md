@@ -6,16 +6,17 @@
 
 ## 当前 workflows
 
-| 文件                   | 名称                   | 触发                                                   | 作用                                                                                                        |
-| ---------------------- | ---------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `test.yml`             | Test Build             | push / pull_request / workflow_run / workflow_dispatch | 构建全部 3 个 release flavor；自动创建 GitHub/Gitee 发布，正文 = `updateLog.md` 摘要 + 自动生成的贡献者章节 |
-| `web.yml`              | Build Web              | push / pull_request / workflow_dispatch                | `modules/web/` 有过改动时构建 Vue 前端，并把产物提交到 `app/src/main/assets/web/vue/`                       |
-| `cronet.yml`           | Update Cronet          | schedule / workflow_dispatch                           | 更新 Cronet 原生库                                                                                          |
-| `lint.yaml`            | Quick Lint and Compile | push / pull_request                                    | commit 规范(commitlint) + 编译 + spotless 格式检查(可选) + Android lint + 帮助文档映射校验                  |
-| `unit-test.yaml`       | Unit Test              | push / pull_request                                    | 单元测试                                                                                                    |
-| `build-onlyDebug.yaml` | Build Debug APK        | push / pull_request                                    | 构建 Debug APK                                                                                              |
-| `release.yml`          | Release Build 双包打包 | workflow_dispatch                                      | 手动触发，打双包发布（同样带自动生成的贡献者章节）                                                          |
-| `stale.yml`            | closeStaleIssue        | schedule / workflow_dispatch                           | 清理 stale issue                                                                                            |
+| 文件                   | 名称                          | 触发                                                   | 作用                                                                                                        |
+| ---------------------- | ----------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `test.yml`             | Test Build                    | push / pull_request / workflow_run / workflow_dispatch | 构建全部 3 个 release flavor；自动创建 GitHub/Gitee 发布，正文 = `updateLog.md` 摘要 + 自动生成的贡献者章节 |
+| `web.yml`              | Build Web                     | push / pull_request / workflow_dispatch                | `modules/web/` 有过改动时构建 Vue 前端，并把产物提交到 `app/src/main/assets/web/vue/`                       |
+| `cronet.yml`           | Update Cronet                 | schedule / workflow_dispatch                           | 更新 Cronet 原生库                                                                                          |
+| `lint.yaml`            | Quick Lint and Compile        | push / pull_request                                    | commit 规范(commitlint) + 编译 + spotless 格式检查(可选) + Android lint + 帮助文档映射校验                  |
+| `unit-test.yaml`       | Unit Test                     | push / pull_request                                    | 单元测试                                                                                                    |
+| `build-onlyDebug.yaml` | Build Debug APK               | push / pull_request                                    | 构建 Debug APK                                                                                              |
+| `release.yml`          | Release Build 双包打包        | workflow_dispatch                                      | 手动触发，打双包发布（同样带自动生成的贡献者章节）                                                          |
+| `stale.yml`            | closeStaleIssue               | schedule / workflow_dispatch                           | 清理 stale issue                                                                                            |
+| `sync-upstream.yml`    | Sync Upstream（保留本地修改） | schedule（每 6 小时）/ workflow_dispatch               | 合并配置的上游 main；有新提交时推送 origin/main 并请求触发 test.yml。上游地址与目标分支以该文件为准         |
 
 ## 发布说明（Release Notes）的组成
 
@@ -49,7 +50,7 @@ CI 里用到的检查工具分散在各 workflow 中，这里集中登记，方�
 
 | 工具 / 检查项                  | 作用                                                                                                             | 配置位置                                                                                                                                           | 在 CI 中的使用                                                                                          | 状态                                                                                     |
 | ------------------------------ | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| commitlint                     | 提交消息规范（Conventional Commits，中文）                                                                       | `.commitlintrc.js`（含 `ignores` 放行历史遗留裸「更新日志」）                                                                                      | lint.yaml「Check Commit Messages」，`commitlint --from origin/main --to HEAD`                           | 硬性必过                                                                                 |
+| commitlint                     | 提交消息规范（Conventional Commits，中文）                                                                       | `.commitlintrc.js`（含 `ignores` 放行历史遗留裸「更新日志」「调整日志」）                                                                          | lint.yaml「Check Commit Messages」，`commitlint --from origin/main --to HEAD`                           | 硬性必过                                                                                 |
 | husky + lint-staged + prettier | 本地 git 钩子：commit-msg 调 commitlint、pre-commit 对 js/ts/jsx/tsx/vue/md 跑 prettier + help-doc-sync 映射校验 | `.husky/`、`package.json` 的 `lint-staged` 段                                                                                                      | 仅本地生效（CI 不跑 prettier，`npm ci --ignore-scripts` 是为了跑 commitlint）                           | 硬性（本地）                                                                             |
 | spotless + ktlint              | Kotlin 格式检查（尾随逗号、导入、换行等）                                                                        | 根 `build.gradle` 的 `spotless` 块（`ratchetFrom origin/main`；`editorConfigOverride` 关闭的多项冲突规则清单见 build-commands.md Kotlin 格式一节） | lint.yaml「Kotlin Format Check」，`./gradlew spotlessCheck`                                             | **可选**（`continue-on-error`，只警示不阻塞；本地可 `./gradlew spotlessApply` 自动修复） |
 | Android Lint                   | 静态分析（可用性 / 性能 / API 兼容等）                                                                           | 模块 `build.gradle`（`lint` 选项）                                                                                                                 | lint.yaml「Android Lint」，`:app:lintAppMaxDebug`                                                       | 硬性必过                                                                                 |
@@ -60,7 +61,14 @@ CI 里用到的检查工具分散在各 workflow 中，这里集中登记，方�
 
 - CI 中 commitlint 与 help-doc-sync 依赖 Node 环境：lint.yaml 先 `npm ci --ignore-scripts` 安装（`package-lock.json` 已入库，勿忽略）。
 - Gradle 相关 job 通过 `actions/cache` 缓存 `~/.gradle`，加速重复构建。
-- workflow 中用到 JDK 17（temurin），JDK、Gradle 版本以 `.github/workflows/` 与 `gradle/wrapper` 为准。
+- workflow 的 setup-java 步骤安装 JDK 17（temurin）；应用编译 toolchain 也为 17，但 Gradle Daemon 另受 `gradle/gradle-daemon-jvm.properties` 的 JVM criteria 控制（当前为 25）。不要用 setup-java 的版本代替实际 Daemon 版本；完整说明见 [build-commands.md](./build-commands.md)。
+
+## Release 签名输入
+
+- Release 打包必须显式提供 `RELEASE_STORE_FILE`、`RELEASE_KEY_ALIAS`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_PASSWORD`（Gradle project properties 或同名环境变量）。不再自动使用仓库 keystore、默认别名或默认口令；缺项/空值或文件不存在时，在 Release 打包任务执行前失败。Debug 使用 Android 本地 debug keystore，IDE 同步和单元测试不需要发布密钥。
+- `test.yml` 与 `release.yml` 使用 GitHub Actions secrets：`RELEASE_KEYSTORE_BASE64`（原有发布 keystore 的 Base64）、`RELEASE_KEY_ALIAS`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_PASSWORD`。由 `.github/scripts/prepare-release-signing.sh` 恢复到 runner 临时目录，并通过 `ORG_GRADLE_PROJECT_RELEASE_*` 传给 Gradle；不写入仓库 `gradle.properties`，构建后始终清理临时 keystore。`test.yml` 的 debug 分支跳过密钥准备。
+- 配置 secrets 前必须核对线上证书与现有安装的升级兼容性；此流程不生成或轮换证书。未配置 secrets 时发布会失败，不会自动换密钥。
+- 签名配置静态回归：`node --test scripts/release-signing.test.mjs`；不启动 Gradle，覆盖默认回退禁用、Release 任务门禁、Debug 独立性和 CI secret 传递。
 
 ## 使用注意
 

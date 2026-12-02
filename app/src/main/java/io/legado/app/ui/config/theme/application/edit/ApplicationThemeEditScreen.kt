@@ -14,7 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.legado.app.R
 import io.legado.app.ui.config.widget.ConfigDialogRow
+import io.legado.app.ui.config.theme.application.components.ThemeReaderPreview
 import io.legado.app.ui.theme.AppDimens
 import io.legado.app.ui.widget.components.AppPageTopBar
 import io.legado.app.ui.widget.components.AppScaffold
@@ -52,9 +53,15 @@ fun ApplicationThemeEditScreen(
     onBackClick: () -> Unit,
     onToast: (Int) -> Unit,
     onFinished: () -> Unit,
+    onToastMsg: (String) -> Unit,
 ) {
-    val draft by viewModel.draft.collectAsState()
-    val candidates by viewModel.candidates.collectAsState()
+    val draft by viewModel.draft.collectAsStateWithLifecycle()
+    val candidates by viewModel.candidates.collectAsStateWithLifecycle()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val loadError by viewModel.loadError.collectAsStateWithLifecycle()
+    val readerPicker by viewModel.readerPicker.collectAsStateWithLifecycle()
+    val readerPreview by viewModel.readerPreview.collectAsStateWithLifecycle()
+    val previewError by viewModel.previewError.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     var picker by remember { mutableStateOf(ThemeEditPicker.None) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -64,13 +71,27 @@ fun ApplicationThemeEditScreen(
             viewModel.events.collect { event ->
                 when (event) {
                     is ApplicationThemeEditEvent.Toast -> onToast(event.resId)
+                    is ApplicationThemeEditEvent.ToastMsg -> onToastMsg(event.message)
                     ApplicationThemeEditEvent.Saved, ApplicationThemeEditEvent.Deleted -> onFinished()
                 }
             }
         }
     }
 
-    val config = draft ?: return
+    val config = draft
+    if (config == null) {
+        AppScaffold(topBar = {
+            AppPageTopBar(title = stringResource(R.string.application_theme_edit), onBackClick = onBackClick)
+        }) { padding ->
+            Column(Modifier.padding(padding).padding(AppDimens.screenPadding)) {
+                Text(loadError ?: stringResource(R.string.application_theme_reader_preparing))
+                if (loadError != null) TextButton(onClick = viewModel::retryLoad) {
+                    Text(stringResource(R.string.application_theme_reader_retry))
+                }
+            }
+        }
+        return
+    }
     val notSet = stringResource(R.string.application_theme_not_set)
 
     AppScaffold(
@@ -81,7 +102,7 @@ fun ApplicationThemeEditScreen(
                 ),
                 onBackClick = onBackClick,
                 actions = {
-                    TextButton(onClick = viewModel::save) {
+                    TextButton(onClick = viewModel::save, enabled = !busy) {
                         Text(stringResource(R.string.action_save))
                     }
                 },
@@ -155,6 +176,23 @@ fun ApplicationThemeEditScreen(
                         .firstOrNull { it.first == config.nightCoverGroupId }?.second ?: notSet,
                     onClick = { picker = ThemeEditPicker.NightCover },
                 )
+
+                ConfigDialogRow(
+                    title = stringResource(R.string.application_theme_reader_bubble),
+                    value = config.bubble?.config?.name ?: stringResource(R.string.application_theme_reader_keep),
+                    onClick = { viewModel.openReaderPicker(ThemeReaderPicker.BUBBLE) },
+                )
+                ConfigDialogRow(
+                    title = stringResource(R.string.application_theme_reader_card),
+                    value = config.cardStyle?.source ?: stringResource(R.string.application_theme_reader_keep),
+                    onClick = { viewModel.openReaderPicker(ThemeReaderPicker.CARD) },
+                )
+                Text(stringResource(R.string.application_theme_reader_card_template_only),
+                    style = MaterialTheme.typography.bodySmall)
+                if (busy) Text(stringResource(R.string.application_theme_reader_preparing),
+                    style = MaterialTheme.typography.bodySmall)
+                readerPreview?.let { ThemeReaderPreview(it) }
+                previewError?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 
                 if (!viewModel.isNew) {
                     TextButton(
@@ -288,6 +326,58 @@ fun ApplicationThemeEditScreen(
                 picker = ThemeEditPicker.None
             },
             onDismissRequest = { picker = ThemeEditPicker.None },
+        )
+    }
+
+    when (readerPicker) {
+        ThemeReaderPicker.NONE -> Unit
+        ThemeReaderPicker.BUBBLE -> AppRadioChoiceDialog(
+            title = stringResource(R.string.application_theme_reader_bubble),
+            options = listOf(
+                stringResource(R.string.application_theme_reader_capture_current),
+                stringResource(R.string.application_theme_reader_choose_library),
+                stringResource(R.string.application_theme_reader_keep_component),
+            ),
+            selectedIndex = if (config.bubble == null) 2 else -1,
+            onSelect = { index ->
+                viewModel.dismissReaderPicker()
+                when (index) {
+                    0 -> viewModel.captureBubble()
+                    1 -> viewModel.openReaderPicker(ThemeReaderPicker.BUBBLE_LIBRARY)
+                    2 -> viewModel.omitBubble()
+                }
+            },
+            onDismissRequest = viewModel::dismissReaderPicker,
+        )
+        ThemeReaderPicker.CARD -> AppRadioChoiceDialog(
+            title = stringResource(R.string.application_theme_reader_card),
+            options = listOf(
+                stringResource(R.string.application_theme_reader_capture_current),
+                stringResource(R.string.application_theme_reader_use_builtin),
+                stringResource(R.string.application_theme_reader_keep_component),
+            ),
+            selectedIndex = if (config.cardStyle == null) 2 else -1,
+            onSelect = { index ->
+                viewModel.dismissReaderPicker()
+                when (index) {
+                    0 -> viewModel.captureCardStyle()
+                    1 -> viewModel.useDefaultCardStyle()
+                    2 -> viewModel.omitCardStyle()
+                }
+            },
+            onDismissRequest = viewModel::dismissReaderPicker,
+        )
+        ThemeReaderPicker.BUBBLE_LIBRARY -> AppRadioChoiceDialog(
+            title = stringResource(R.string.application_theme_reader_choose_library),
+            options = listOf(stringResource(R.string.application_theme_reader_keep_component)) +
+                candidates.bubbles.map { it.config.name },
+            selectedIndex = candidates.bubbles.indexOfFirst { it.dirName == config.bubble?.config?.dirName } + 1,
+            onSelect = { index ->
+                viewModel.dismissReaderPicker()
+                val entry = candidates.bubbles.getOrNull(index - 1)
+                if (entry == null) viewModel.omitBubble() else viewModel.captureBubble(entry)
+            },
+            onDismissRequest = viewModel::dismissReaderPicker,
         )
     }
 

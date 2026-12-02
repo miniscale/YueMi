@@ -53,6 +53,7 @@ import io.legado.app.utils.removePref
 import io.legado.app.utils.restart
 import io.legado.app.utils.setEdgeEffectColor
 import io.legado.app.utils.showDialogFragment
+import io.legado.app.web.WebServiceAuth
 import splitties.init.appCtx
 
 /**
@@ -78,6 +79,7 @@ class OtherConfigFragment : PreferenceFragment(),
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         putPrefBoolean(PreferKey.processText, isProcessTextEnabled())
+        AppConfig.initializeWebServiceAuth()
         addPreferencesFromResource(R.xml.pref_config_other)
         upPreferenceSummary(PreferKey.userAgent, AppConfig.userAgent)
         upPreferenceSummary(PreferKey.preDownloadNum, AppConfig.preDownloadNum.toString())
@@ -115,7 +117,7 @@ class OtherConfigFragment : PreferenceFragment(),
         when (preference.key) {
             PreferKey.userAgent -> showUserAgentDialog()
             PreferKey.customHosts -> showCustomHostsDialog()
-            PreferKey.videoSetting -> showDialogFragment(SettingsDialog(requireActivity()))
+            PreferKey.videoSetting -> showDialogFragment(SettingsDialog())
             PreferKey.defaultBookTreeUri -> localBookTreeSelect.launch {
                 title = getString(R.string.select_book_folder)
                 mode = HandleFileContract.DIR_SYS
@@ -199,7 +201,12 @@ class OtherConfigFragment : PreferenceFragment(),
                 restartWebServiceIfRunning()
             }
 
-            PreferKey.webServiceAuthEnabled -> restartWebServiceIfRunning()
+            PreferKey.webServiceAuthEnabled -> {
+                // Preference XML defaults are not a user choice; this marker is written only here.
+                val enabled = getPrefBoolean(PreferKey.webServiceAuthEnabled, true)
+                putPrefBoolean(WebServiceAuth.EXPLICITLY_DISABLED_KEY, !enabled)
+                restartWebServiceIfRunning()
+            }
 
             PreferKey.webServiceToken -> {
                 upWebServiceTokenSummary()

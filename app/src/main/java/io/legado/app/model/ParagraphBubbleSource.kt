@@ -1,0 +1,161 @@
+package io.legado.app.model
+
+import android.net.Uri
+import android.util.Base64
+import androidx.core.text.HtmlCompat
+import io.legado.app.utils.GSON
+import io.legado.app.utils.fromJsonObject
+import java.util.regex.Pattern
+
+/** Shared dp conversion, extracted without changing the reader text/color/badge precedence. */
+object ParagraphBubbleSource {
+    data class Result(val renderSrc: String, val click: String?)
+    private const val PARAGRAPH_BUBBLE_PREFIX = "dp:"
+    private val paramPattern = Pattern.compile("\\s*,\\s*(?=\\{)")
+    fun parse(src: String): Result {
+        val payload = src.substring(PARAGRAPH_BUBBLE_PREFIX.length).trim()
+        val optionIndex = payload.indexOf(",{")
+        val count = if (optionIndex >= 0) {
+            payload.substring(0, optionIndex)
+        } else {
+            payload
+        }.trim()
+        val option = if (optionIndex >= 0) {
+            GSON.fromJsonObject<Map<String, String>>(payload.substring(optionIndex + 1))
+                .getOrNull()
+                .orEmpty()
+        } else {
+            emptyMap()
+        }
+        val displayText = extractForcedBubbleDisplayText(src, src, option) ?: count
+        val status = option.valueIgnoreCase("status")?.takeIf { it.isNotBlank() } ?: "normal"
+        val displayColor = extractForcedBubbleColor(src, src, option)
+        val colorQuery = displayColor?.let { "&displayColor=${Uri.encode(it)}" }.orEmpty()
+        val encodedText = Uri.encode(displayText)
+        val encodedStatus = Uri.encode(status)
+        val pclick = option.valueIgnoreCase("pclick")?.takeIf { it.isNotBlank() }
+        val click = option.valueIgnoreCase("click")?.takeIf { it.isNotBlank() }
+        val bubbleUrl = "bubble://paragraph?displayText=$encodedText&num=$encodedText&status=$encodedStatus$colorQuery" +
+            bubbleBadgeQuery(src, option)
+        return Result(ParagraphReviewNavigator.preserveMarker(src, bubbleUrl), pclick ?: click)
+    }
+
+    private fun bubbleBadgeQuery(src: String, option: Map<String, String>): String {
+        val matcher = paramPattern.matcher(src)
+        val sourcePart = if (matcher.find()) src.substring(0, matcher.start()) else src
+        val svg = decodeDataSvg(sourcePart)
+        val type = ParagraphBubbleTemplate.badgeType(option, svg)
+        val badge = ParagraphBubbleTemplate.badgeText(option, svg)
+        val marker = when {
+            type > 0 -> "&badgeType=$type"
+            badge.isNotEmpty() -> "&badgeText=${Uri.encode(badge)}"
+            else -> return ""
+        }
+        val color = ParagraphBubbleTemplate.badgeColor(option)
+        return marker + color?.let { "&badgeColor=${Uri.encode(it)}" }.orEmpty()
+    }
+
+    private fun extractForcedBubbleDisplayText(
+        src: String,
+        renderSrc: String,
+        option: Map<String, String>,
+    ): String? {
+        listOf("displayText", "num", "\$num", "\${num}", "{{num}}", "count", "text", "label").forEach { key ->
+            normalizeForcedBubbleText(option.valueIgnoreCase(key).orEmpty())?.let { return it }
+        }
+        listOf("click", "pclick", "js").forEach { key ->
+            extractForcedBubbleTextFromScript(option.valueIgnoreCase(key).orEmpty())?.let { return it }
+        }
+        listOf(src, renderSrc).distinct().forEach { source ->
+            FORCED_BUBBLE_DISPLAY_PARAM_REGEX.find(source)?.groupValues?.getOrNull(1)?.let {
+                normalizeForcedBubbleText(Uri.decode(it))?.let { value -> return value }
+            }
+            val optionMatcher = paramPattern.matcher(source)
+            val sourcePart = if (optionMatcher.find()) {
+                source.substring(0, optionMatcher.start())
+            } else {
+                source
+            }
+            decodeDataSvg(sourcePart)
+                ?.let { extractForcedBubbleTextFromSvg(it) }
+                ?.let { return it }
+        }
+        return null
+    }
+
+    /** 从脚本中提取 createSvg 调用的 count 参数 */
+    private fun extractForcedBubbleTextFromScript(script: String): String? {
+        if (script.isBlank()) return null
+        return FORCED_BUBBLE_CREATE_SVG_COUNT_REGEX.find(script)
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.let { normalizeForcedBubbleText(it) }
+    }
+
+    /** 从 SVG 中提取 <text> 标签内容 */
+    private fun extractForcedBubbleTextFromSvg(svg: String): String? {
+        val texts = FORCED_BUBBLE_TEXT_REGEX.findAll(svg)
+            .mapNotNull { normalizeForcedBubbleText(it.groupValues[1]) }
+            .toList()
+        return texts.firstOrNull { text -> text.any { it.isDigit() } }
+            ?: texts.singleOrNull()
+            ?: texts.firstOrNull()
+    }
+
+    /** 从图片源中提取气泡颜色 */
+    private fun extractForcedBubbleColor(
+        src: String,
+        renderSrc: String,
+        option: Map<String, String>,
+    ): String? {
+        listOf("displayColor", "color", "\$color", "\${color}", "{{color}}").forEach { key ->
+            normalizeForcedBubbleText(option.valueIgnoreCase(key).orEmpty())?.let { return it }
+        }
+        listOf(src, renderSrc).distinct().forEach { source ->
+            FORCED_BUBBLE_COLOR_PARAM_REGEX.find(source)?.groupValues?.getOrNull(1)?.let {
+                normalizeForcedBubbleText(Uri.decode(it))?.let { value -> return value }
+            }
+        }
+        return null
+    }
+
+    /** 规范化气泡文本：去除 HTML 标签、trim、限制长度 */
+    private fun normalizeForcedBubbleText(raw: String): String? = HtmlCompat.fromHtml(raw, HtmlCompat.FROM_HTML_MODE_LEGACY)
+        .toString()
+        .trim()
+        .takeIf { it.isNotBlank() }
+        ?.take(24)
+
+    /** 解码 data:image/svg+xml URL */
+    private fun decodeDataSvg(sourcePart: String): String? {
+        if (!sourcePart.startsWith("data:image/svg+xml", ignoreCase = true)) return null
+        return runCatching {
+            if (sourcePart.contains(";base64,", ignoreCase = true)) {
+                val base64 = sourcePart.substringAfter(";base64,")
+                String(Base64.decode(base64, Base64.DEFAULT), Charsets.UTF_8)
+            } else {
+                Uri.decode(sourcePart.substringAfter(",", ""))
+            }
+        }.getOrNull()
+    }
+
+    private fun Map<String, String>.valueIgnoreCase(key: String): String? = entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value
+
+    private val FORCED_BUBBLE_TEXT_REGEX = Regex(
+        """<text\b[^>]*>(.*?)</text>""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+    private val FORCED_BUBBLE_DISPLAY_PARAM_REGEX = Regex(
+        """(?:^|[?&,])(?:displayText|num|\${'$'}num|\${'$'}\{num\}|\{\{num\}\}|count|text|label)=([^&,\s]{1,48})""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val FORCED_BUBBLE_COLOR_PARAM_REGEX = Regex(
+        """(?:^|[?&,])(?:displayColor|color|\${'$'}color|\${'$'}\{color\}|\{\{color\}\})=([^&,\s]{1,32})""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val FORCED_BUBBLE_CREATE_SVG_COUNT_REGEX = Regex(
+        """createSvg2?\s*\((?:[^,)]*,){3}\s*([0-9]{1,8})""",
+        RegexOption.IGNORE_CASE,
+    )
+
+}

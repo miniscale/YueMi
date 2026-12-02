@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "expert": "reliability",
+  "status": "failed",
+  "summary": "未完成可靠性分析：两次重试均未能按要求实际检查全部12个单元、每单元至少30个文件并覆盖全部core；本报告不可作为完整审查结论。",
+  "sections": {
+    "error-handling": 0,
+    "resilience": 0,
+    "observability": 0,
+    "tests": 0
+  },
+  "units": {
+    "u01": {"status": "skipped", "filesRead": 0, "notes": "未完成可靠性审查，不能将未检查区域记为干净。"},
+    "u02": {"status": "skipped", "filesRead": 0, "notes": "未检查。"},
+    "u03": {"status": "skipped", "filesRead": 0, "notes": "未检查。"},
+    "u04": {"status": "skipped", "filesRead": 0, "notes": "未检查。"},
+    "u05": {"status": "skipped", "filesRead": 0, "notes": "未检查。"},
+    "u06": {"status": "skipped", "filesRead": 0, "notes": "未检查。"},
+    "u07": {"status": "skipped", "filesRead": 0, "notes": "未检查。"},
+    "u08": {"status": "skipped", "filesRead": 0, "notes": "未检查。"},
+    "u09": {"status": "skipped", "filesRead": 0, "notes": "未检查。"},
+    "u10": {"status": "skipped", "filesRead": 0, "notes": "未检查。"},
+    "u11": {"status": "skipped", "filesRead": 0, "notes": "未检查。"},
+    "u12": {"status": "skipped", "filesRead": 0, "notes": "未检查。"}
+  },
+  "tests": {
+    "commands": [
+      {"command": "gradle test", "status": "not-run", "note": "审查未完成，未执行测试命令。"},
+      {"command": "./gradlew test", "status": "not-run", "note": "审查未完成，未执行测试命令。"}
+    ],
+    "summary": "可靠性专家两次重试均未完成覆盖，未运行测试。"
+  },
+  "findings": [],
+  "deferred": [],
+  "error": "两次均未完成12单元的实际文件读取覆盖。仅抽查u01的部分路径，未达到每单元30文件或全部core覆盖；u02-u12未实际审查。",
+  "notes": "sections 数字仅为契约占位，不能解释为已检查且干净；12个单元全部标为 skipped，整体覆盖明确为失败。"
+}

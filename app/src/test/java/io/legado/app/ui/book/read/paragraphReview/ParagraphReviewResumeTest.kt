@@ -1,0 +1,92 @@
+package io.legado.app.ui.book.read.paragraphReview
+
+import io.legado.app.MainDispatcherRule
+import io.legado.app.domain.gateway.ParagraphReviewGateway
+import io.legado.app.domain.model.*
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+
+class ParagraphReviewResumeTest {
+    @get:Rule val main = MainDispatcherRule(StandardTestDispatcher())
+
+    @Test fun `样式往返身份未变保留分页筛选回复且不取数`() = runTest(main.dispatcher) {
+        val gateway = FakeGateway()
+        val vm = ParagraphReviewViewModel(gateway) { _, _ -> }
+        vm.revalidateDataIdentity("rule-account")
+        runCurrent()
+        vm.selectFilter(ReviewFilter.IMAGE); runCurrent()
+        vm.loadMore(); runCurrent()
+        vm.toggleReplies("root"); runCurrent()
+        val before = vm.uiState.value
+        val calls = gateway.calls.toList()
+        vm.revalidateDataIdentity("rule-account"); runCurrent()
+        assertSame(before, vm.uiState.value)
+        assertEquals(calls, gateway.calls)
+    }
+
+    @Test fun `规则账号变化取消旧主回复请求并从当前筛选第零页重载`() = runTest(main.dispatcher) {
+        val gateway = FakeGateway()
+        val vm = ParagraphReviewViewModel(gateway) { _, _ -> }
+        vm.revalidateDataIdentity("old")
+        runCurrent()
+        vm.selectFilter(ReviewFilter.AUDIO); runCurrent()
+        var pageCancelled = false
+        var replyCancelled = false
+        gateway.pages = { _, _ -> try { awaitCancellation() } finally { pageCancelled = true } }
+        gateway.replies = { try { awaitCancellation() } finally { replyCancelled = true } }
+        vm.loadMore(); vm.toggleReplies("root"); runCurrent()
+        gateway.pages = { n, _ -> page("new", n) }
+        vm.revalidateDataIdentity("new"); runCurrent()
+        assertTrue(pageCancelled); assertTrue(replyCancelled)
+        assertEquals(ReviewFilter.AUDIO, vm.uiState.value.filter)
+        assertEquals(0, vm.uiState.value.page)
+        assertEquals(listOf("new"), vm.uiState.value.items.map { it.id })
+        assertTrue(vm.uiState.value.replies.isEmpty())
+        assertEquals(0 to ReviewFilter.AUDIO, gateway.calls.last())
+    }
+
+    @Test fun `失效身份清除旧数据且不再请求下一页`() = runTest(main.dispatcher) {
+        val gateway = FakeGateway()
+        val vm = ParagraphReviewViewModel(gateway) { _, _ -> }
+        vm.revalidateDataIdentity("old"); runCurrent()
+        val calls = gateway.calls.toList()
+        vm.revalidateDataIdentity(null); vm.retry(); runCurrent()
+        vm.selectFilter(ReviewFilter.IMAGE); runCurrent()
+        assertEquals(ReviewFilter.IMAGE, vm.uiState.value.filter)
+        assertTrue(vm.uiState.value.items.isEmpty())
+        assertFalse(vm.uiState.value.hasMore)
+        assertEquals(calls, gateway.calls)
+    }
+
+    @Test fun `首次身份无效取消初始化请求且不接受旧结果`() = runTest(main.dispatcher) {
+        var cancelled = false
+        val gateway = FakeGateway().apply {
+            pages = { _, _ -> try { awaitCancellation() } finally { cancelled = true } }
+        }
+        val vm = ParagraphReviewViewModel(gateway) { _, _ -> }
+        runCurrent()
+        vm.revalidateDataIdentity(null); runCurrent()
+        assertTrue(cancelled)
+        assertTrue(vm.uiState.value.items.isEmpty())
+        assertFalse(vm.uiState.value.loading)
+        assertFalse(vm.uiState.value.hasMore)
+    }
+
+    private class FakeGateway : ParagraphReviewGateway {
+        override val supportsLegacyFallback = false
+        val calls = mutableListOf<Pair<Int, ReviewFilter>>()
+        var pages: suspend (Int, ReviewFilter) -> ParagraphReviewPage = { n, _ -> page(if (n == 0) "root" else "next", n) }
+        var replies: suspend () -> ParagraphReviewPage = { page("reply", 0) }
+        override suspend fun loadPage(page: Int, filter: ReviewFilter): ParagraphReviewPage {
+            calls += page to filter
+            return pages(page, filter)
+        }
+        override suspend fun loadReplies(root: ParagraphReviewItem, page: Int) = replies()
+    }
+    companion object {
+        private fun page(id: String, number: Int) = ParagraphReviewPage(listOf(ParagraphReviewItem(id)), number, true, "$id:$number")
+    }
+}

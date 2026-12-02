@@ -1,0 +1,103 @@
+package io.legado.app.model
+
+import io.legado.app.domain.model.ParagraphReviewLocator
+import org.junit.Assert.*
+import org.junit.Test
+
+class ParagraphReviewNavigatorTest {
+    @Test fun `diagnostics identify a locator without exposing URLs or source payloads`() {
+        val locator = ParagraphReviewLocator(
+            bookUrl = "https://private.example/book?token=secret-book",
+            sourceUrl = "https://private.example/source?token=secret-source",
+            chapterUrl = "https://private.example/chapter?token=secret-chapter",
+            chapterIndex = 3,
+            paragraphId = "7",
+            legacySrc = "private-source-payload",
+            legacyClick = "private-script",
+        )
+        val diagnostic = locator.diagnosticContext("loadPage")
+        assertTrue(diagnostic.contains("operation=loadPage"))
+        assertTrue(diagnostic.contains("chapterIndex=3 paragraphId=7"))
+        assertEquals(3, Regex("(?:book|source|chapter)Hash=[0-9a-f]{12}").findAll(diagnostic).count())
+        listOf("private.example", "secret-", "private-source-payload", "private-script").forEach {
+            assertFalse(diagnostic.contains(it))
+        }
+        assertEquals(diagnostic, locator.copy(legacySrc = "other", legacyClick = "other").diagnosticContext("loadPage"))
+        assertNotEquals(diagnostic, locator.copy(chapterUrl = "another-chapter").diagnosticContext("loadPage"))
+    }
+
+    @Test fun `tokens are opaque and released after last owner`() {
+        val cache = ParagraphReviewTokenCache<String>(maxEntries = 2, ttlMillis = 100, now = { 0L })
+        val token = cache.put("private source locator")
+        assertEquals(36, token.length)
+        assertEquals("private source locator", cache.retain(token))
+        assertEquals("private source locator", cache.retain(token))
+        cache.release(token)
+        assertEquals("private source locator", cache.peek(token))
+        cache.release(token)
+        assertNull(cache.peek(token))
+    }
+
+    @Test fun `expired unowned entries disappear and capacity stays bounded`() {
+        var now = 0L
+        val cache = ParagraphReviewTokenCache<String>(maxEntries = 2, ttlMillis = 100, now = { now })
+        val first = cache.put("one")
+        cache.put("two")
+        cache.put("three")
+        assertNull(cache.peek(first))
+        now = 101L
+        assertNull(cache.retain(first))
+        assertEquals(0, cache.size())
+    }
+
+    @Test fun `active entries survive expiry and configuration gap`() {
+        var now = 0L
+        val cache = ParagraphReviewTokenCache<String>(maxEntries = 2, ttlMillis = 100, now = { now })
+        val token = cache.put("one")
+        cache.retain(token)
+        now = 200L
+        assertEquals("one", cache.peek(token))
+        cache.release(token, keepForRecreation = true)
+        assertEquals("one", cache.retain(token))
+        cache.release(token)
+        assertNull(cache.peek(token))
+    }
+
+    @Test fun `only opt in dp and svg actions matching paragraph id are accepted`() {
+        val dp = """dp:9,{"nativeReview":"qidian-paragraph-v1","paragraphId":"7","pclick":"showBrowser(7)"}"""
+        val svg = """data:image/svg+xml;base64,PHN2Zz4=,{"nativeReview":"qidian-paragraph-v1","paragraphId":"7","click":"showBrowser(7)"}"""
+        assertEquals("showBrowser(7)", ParagraphReviewNavigator.matchingClick(dp))
+        assertEquals("showBrowser(7)", ParagraphReviewNavigator.matchingClick(svg, ""))
+        assertNull(ParagraphReviewNavigator.matchingClick(dp, "showBrowser(8)"))
+        assertNull(ParagraphReviewNavigator.matchingClick(dp, "showBrowser(7);evil()"))
+        assertNull(ParagraphReviewNavigator.matchingClick(dp.replace("qidian-paragraph-v1", "unknown")))
+    }
+
+    @Test fun `native summary cards route the chapter list rather than the static activity`() {
+        val card = """native://review,{"nativeReview":"qidian-paragraph-v1","paragraphId":"0","click":"showBrowser(0)"}"""
+        assertEquals("showBrowser(0)", ParagraphReviewNavigator.matchingClick(card))
+        assertNull(ParagraphReviewNavigator.matchingClick(card, "showBrowser(-9999)"))
+    }
+
+    @Test fun `author sentinel is accepted only with matching fixed action`() {
+        val author = """dp:作家说,{"nativeReview":"qidian-paragraph-v1","paragraphId":"-10","click":"showBrowser(-10)"}"""
+        assertEquals("showBrowser(-10)", ParagraphReviewNavigator.matchingClick(author))
+        assertEquals(" showBrowser ( -10 ); ", ParagraphReviewNavigator.matchingClick(author, " showBrowser ( -10 ); "))
+        assertNull(ParagraphReviewNavigator.matchingClick(author, "showBrowser(-1)"))
+        assertNull(ParagraphReviewNavigator.matchingClick(author, "showBrowser(-10);evil()"))
+        assertNull(ParagraphReviewNavigator.matchingClick(author.replace("-10", "-11")))
+    }
+
+    @Test fun `software bubbles retain identity and validated original action for both entry paths`() {
+        val src = """dp:9,{"nativeReview":"qidian-paragraph-v1","paragraphId":"7","pclick":"showBrowser(7)","untrusted":"evil()"}"""
+        val bubble = ParagraphReviewNavigator.preserveMarker(src, "bubble://paragraph?num=9&status=normal")
+        assertEquals("7", ParagraphReviewProtocol.parseMarker(bubble))
+        assertEquals("showBrowser(7)", ParagraphReviewNavigator.matchingClick(bubble))
+        assertEquals("showBrowser(7)", ParagraphReviewNavigator.matchingClick(bubble, "showBrowser(7)"))
+        assertTrue(bubble.contains("status=normal&,"))
+        assertFalse(bubble.contains("untrusted"))
+        assertFalse(bubble.contains("evil"))
+        val ordinary = "bubble://paragraph?num=9"
+        assertEquals(ordinary, ParagraphReviewNavigator.preserveMarker("dp:9", ordinary))
+    }
+}

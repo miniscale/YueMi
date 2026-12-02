@@ -4,7 +4,7 @@
     :style="popupTheme"
     :class="{ night: isNight, day: !isNight }"
   >
-    <div class="settings-title">设置</div>
+    <div class="settings-title"><span>设置</span><button class="settings-close" type="button" aria-label="关闭设置" @click="emit('close')">×</button></div>
     <div class="setting-list">
       <ul>
         <li class="theme-list">
@@ -82,6 +82,10 @@
               ><em class="iconfont">&#58976;</em></span
             >
           </div>
+        </li>
+        <li class="font-size review-font-size">
+          <i>段评字号</i>
+          <div class="resize"><span class="less" @click="changeReviewFontSize(-1)">−</span><b></b><span class="lang">{{ store.config.reviewFontSize }} px</span><b></b><span class="more" @click="changeReviewFontSize(1)">＋</span></div>
         </li>
         <li class="letter-spacing">
           <i>字距</i>
@@ -168,6 +172,7 @@
         </li>
       </ul>
     </div>
+    <button class="reset-settings" type="button" @click="restoreDefaults">恢复阅读默认设置</button>
   </div>
 </template>
 
@@ -177,7 +182,9 @@ import '../assets/fonts/iconfont.css'
 import settings from '../config/themeConfig'
 import API from '@api'
 import { useDebounceFn } from '@vueuse/shared'
+import { normalizeReadingConfig, readingLimits } from '@/utils/readingConfig'
 
+const emit = defineEmits<{ close: [] }>()
 const store = useBookStore()
 const saveConfigDebounce = useDebounceFn(
   () => API.saveReadConfig(store.config),
@@ -193,6 +200,20 @@ watch(
     deep: 2, //深度为2
   },
 )
+
+const changeReviewFontSize = (delta: number) => {
+  store.config.reviewFontSize = Math.min(readingLimits.reviewFontSize[1], Math.max(readingLimits.reviewFontSize[0], store.config.reviewFontSize + delta))
+}
+const restoreDefaults = async () => {
+  try {
+    await ElMessageBox.confirm('仅恢复阅读主题、字体、字号、宽度与排版设置，不会清除书架或凭证。', '恢复阅读默认设置', { confirmButtonText: '恢复', cancelButtonText: '取消', type: 'warning' })
+    store.setConfig(normalizeReadingConfig())
+    customFontName.value = ''
+  } catch { /* 用户取消 */ }
+}
+const onEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') emit('close') }
+onMounted(() => window.addEventListener('keydown', onEscape))
+onUnmounted(() => window.removeEventListener('keydown', onEscape))
 
 //主题颜色
 const theme = computed(() => store.theme)
@@ -293,10 +314,10 @@ const fontSize = computed(() => {
   return store.config.fontSize
 })
 const moreFontSize = () => {
-  if (store.config.fontSize < 48) store.config.fontSize += 2
+  store.config.fontSize = Math.min(readingLimits.fontSize[1], store.config.fontSize + 2)
 }
 const lessFontSize = () => {
-  if (store.config.fontSize > 12) store.config.fontSize -= 2
+  store.config.fontSize = Math.max(readingLimits.fontSize[0], store.config.fontSize - 2)
 }
 
 //字 行 段落间距
@@ -304,22 +325,22 @@ const spacing = computed(() => {
   return store.config.spacing
 })
 const lessLetterSpacing = () => {
-  store.config.spacing.letter -= 0.01
+  store.config.spacing.letter = Math.max(readingLimits.letter[0], store.config.spacing.letter - 0.01)
 }
 const moreLetterSpacing = () => {
-  store.config.spacing.letter += 0.01
+  store.config.spacing.letter = Math.min(readingLimits.letter[1], store.config.spacing.letter + 0.01)
 }
 const lessLineSpacing = () => {
-  store.config.spacing.line -= 0.1
+  store.config.spacing.line = Math.max(readingLimits.line[0], store.config.spacing.line - 0.1)
 }
 const moreLineSpacing = () => {
-  store.config.spacing.line += 0.1
+  store.config.spacing.line = Math.min(readingLimits.line[1], store.config.spacing.line + 0.1)
 }
 const lessParagraphSpacing = () => {
-  store.config.spacing.paragraph -= 0.1
+  store.config.spacing.paragraph = Math.max(readingLimits.paragraph[0], store.config.spacing.paragraph - 0.1)
 }
 const moreParagraphSpacing = () => {
-  store.config.spacing.paragraph += 0.1
+  store.config.spacing.paragraph = Math.min(readingLimits.paragraph[1], store.config.spacing.paragraph + 0.1)
 }
 
 //页面宽度
@@ -327,12 +348,10 @@ const readWidth = computed(() => {
   return store.config.readWidth
 })
 const moreReadWidth = () => {
-  // 此时会截断页面
-  if (store.config.readWidth + 160 + 2 * 68 > window.innerWidth) return
-  store.config.readWidth += 160
+  store.config.readWidth = Math.min(readingLimits.readWidth[1], store.config.readWidth + 160)
 }
 const lessReadWidth = () => {
-  if (store.config.readWidth > 640) store.config.readWidth -= 160
+  if (store.config.readWidth > readingLimits.readWidth[0]) store.config.readWidth = Math.max(readingLimits.readWidth[0], store.config.readWidth - 160)
 }
 
 //翻页速度
@@ -340,11 +359,11 @@ const jumpDuration = computed(() => {
   return store.config.jumpDuration
 })
 const moreJumpDuration = () => {
-  store.config.jumpDuration += 100
+  store.config.jumpDuration = Math.min(readingLimits.jumpDuration[1], store.config.jumpDuration + 100)
 }
 const lessJumpDuration = () => {
   if (store.config.jumpDuration === 0) return
-  store.config.jumpDuration -= 100
+  store.config.jumpDuration = Math.max(0, store.config.jumpDuration - 100)
 }
 
 //无限加载
@@ -369,23 +388,34 @@ const setInfiniteLoading = (loading: boolean) => {
 
 .settings-wrapper {
   user-select: none;
-  margin: -13px;
+  box-sizing: border-box;
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  margin: 0;
   /*   width: 478px;
   height: 350px; */
   text-align: left;
-  padding: 40px 0 40px 24px;
+  padding: 20px 18px; overflow: hidden;
   background: #ede7da url('../assets/imgs/themes/popup_1.png') repeat;
 
   .settings-title {
     font-size: 18px;
     line-height: 22px;
-    margin-bottom: 28px;
+    margin-bottom: 18px;
+    display: flex; justify-content: space-between; align-items: center;
     font-family: FZZCYSK;
     font-weight: 400;
   }
 
+  .settings-title, .reset-settings { flex-shrink: 0; }
+  .settings-close { border: 0; background: transparent; font-size: 24px; cursor: pointer; min-width: 36px; min-height: 36px; }
+  .reset-settings { margin-top: 12px; min-height: 40px; cursor: pointer; }
+
   .setting-list {
-    max-height: calc(70vh - 50px);
+    min-height: 0;
+    max-height: calc(100dvh - 112px);
     overflow: auto;
 
     ul {

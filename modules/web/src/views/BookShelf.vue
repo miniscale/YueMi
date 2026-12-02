@@ -45,6 +45,9 @@
         <div class="setting-wrapper">
           <div class="setting-title">基本设定</div>
           <div class="setting-item">
+            <el-button @click="router.push('/reviewCards')">正文卡片设置</el-button>
+          </div>
+          <div class="setting-item">
             <el-tag
               :type="connectType"
               size="large"
@@ -94,13 +97,8 @@ import { useBookStore } from '@/store'
 import githubUrl from '@/assets/imgs/github.png'
 import { useLoading } from '@/hooks/loading'
 import { Search as SearchIcon } from '@element-plus/icons-vue'
-import { baseURL_localStorage_key } from '@/api/axios'
-import API, {
-  legado_http_entry_point,
-  parseLeagdoHttpUrlWithDefault,
-  setApiEntryPoint,
-} from '@api'
-import { validatorHttpUrl } from '@/utils/utils'
+import API from '@api'
+import { parseReadingRecent } from '@/utils/readingRecent'
 import type { Book, SeachBook } from '@/book'
 import type { webReadConfig } from '@/web'
 
@@ -153,16 +151,35 @@ watchEffect(() => {
   })
 })
 //搜索在线书籍
+let searchSocket: WebSocket | undefined
+let searchGeneration = 0
+const cancelSearch = () => {
+  // Invalidate callbacks before close(), including already queued messages.
+  searchGeneration++
+  const socket = searchSocket
+  searchSocket = undefined
+  socket?.close()
+  closeLoading()
+}
+watch(searchWord, () => {
+  cancelSearch()
+  isSearching.value = false
+}, { flush: 'sync' })
+onUnmounted(cancelSearch)
+
 const searchBook = () => {
+  cancelSearch()
   if (searchWord.value == '') return
+  const generation = searchGeneration
   books.value = []
   store.clearSearchBooks()
   showLoading()
   isSearching.value = true
-  API.search(
+  searchSocket = API.search(
     searchWord.value,
     searcBooks => {
-      if (isLoading) {
+      if (generation !== searchGeneration) return
+      if (isLoading.value) {
         closeLoading()
       }
       try {
@@ -175,6 +192,8 @@ const searchBook = () => {
       }
     },
     () => {
+      if (generation !== searchGeneration) return
+      searchSocket = undefined
       closeLoading()
       if (books.value.length == 0) {
         ElMessage.info('搜索结果为空')
@@ -188,55 +207,11 @@ const connectionStore = useConnectionStore()
 const { connectStatus, connectType, newConnect } = storeToRefs(connectionStore)
 
 const setLegadoRetmoteUrl = () => {
-  ElMessageBox.prompt(
-    '请输入 后端地址 ( 如：http://127.0.0.1:9527 或者通过内网穿透的地址)',
-    '提示',
-    {
-      confirmButtonText: '确定',
-      cancelButtonText: '取消',
-      inputPlaceholder: legado_http_entry_point,
-      inputValidator: value => validatorHttpUrl(value),
-      inputErrorMessage: '输入的格式不对',
-      beforeClose: (action, instance, done) => {
-        if (action === 'confirm') {
-          connectionStore.setNewConnect(true)
-          instance.confirmButtonLoading = true
-          instance.confirmButtonText = '校验中……'
-          // instance.inputValue
-          const url = new URL(instance.inputValue).toString()
-          API.getReadConfig(url)
-            .then(function (config) {
-              connectionStore.setNewConnect(false)
-              applyReadConfig(config)
-              instance.confirmButtonLoading = false
-              store.clearSearchBooks()
-              setApiEntryPoint(...parseLeagdoHttpUrlWithDefault(url))
-              if (url === location.origin) {
-                localStorage.removeItem(baseURL_localStorage_key)
-              } else {
-                localStorage.setItem(baseURL_localStorage_key, url)
-              }
-              store.loadBookShelf()
-              done()
-            })
-            .catch(function (error) {
-              connectionStore.setNewConnect(false)
-              instance.confirmButtonLoading = false
-              instance.confirmButtonText = '确定'
-              throw error
-            })
-        } else {
-          done()
-        }
-      },
-    },
-  )
+  window.dispatchEvent(new Event('legado:open-auth-settings'))
 }
 
 const router = useRouter()
-const goToBackup = () => {
-  window.open(`${legado_http_entry_point}backup/`, '_blank')
-}
+const goToBackup = () => router.push('/backup')
 const handleBookClick = async (book: SeachBook | Book) => {
   // 判断是否为 searchBook
   const isSeachBook = 'respondTime' in book
@@ -305,10 +280,9 @@ onMounted(() => {
   //获取最近阅读书籍
   const readingRecentStr = localStorage.getItem('readingRecent')
   if (readingRecentStr != null) {
-    readingRecent.value = JSON.parse(readingRecentStr)
-    if (typeof readingRecent.value.chapterIndex == 'undefined') {
-      readingRecent.value.chapterIndex = 0
-    }
+    const recent = parseReadingRecent(readingRecentStr)
+    if (recent) readingRecent.value = recent
+    else localStorage.removeItem('readingRecent')
   }
   console.log('bookshelf mounted')
   loadingWrapper(loadShelf())

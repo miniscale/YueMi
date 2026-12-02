@@ -6,9 +6,12 @@ package io.legado.app.api
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.UriMatcher
+import android.content.pm.PackageManager
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
+import android.os.Binder
+import android.os.Process
 import com.google.gson.Gson
 import io.legado.app.api.controller.BookController
 import io.legado.app.api.controller.BookSourceController
@@ -19,11 +22,22 @@ import kotlinx.coroutines.runBlocking
  * Export book data to other app.
  */
 class ReaderProvider : ContentProvider() {
+    private fun enforceProviderPermission() {
+        val currentContext = context ?: throw SecurityException("Provider context unavailable")
+        // Local resolver calls have no remote caller for checkCallingPermission to authorize.
+        if (Binder.getCallingUid() == Process.myUid()) return
+        val permission = "${currentContext.applicationInfo.packageName}.permission.READ_WRITE"
+        if (currentContext.checkCallingPermission(permission) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            throw SecurityException("Missing required permission: $permission")
+        }
+    }
+
     private enum class RequestCode {
         SaveBookSource, SaveBookSources, DeleteBookSources, GetBookSource, GetBookSources,
         SaveRssSource, SaveRssSources, DeleteRssSources, GetRssSource, GetRssSources,
-        SaveBook, GetBookshelf, RefreshToc, GetChapterList, GetBookContent, GetBookCover,
-        SaveBookProgress
+        SaveBook, GetBookshelf, RefreshToc, GetChapterList, GetBookContent, GetBookCover
     }
 
     private val postBodyKey = "json"
@@ -35,11 +49,11 @@ class ReaderProvider : ContentProvider() {
                 addURI(authority, "bookSources/delete", RequestCode.DeleteBookSources.ordinal)
                 addURI(authority, "bookSource/query", RequestCode.GetBookSource.ordinal)
                 addURI(authority, "bookSources/query", RequestCode.GetBookSources.ordinal)
-                addURI(authority, "rssSource/insert", RequestCode.SaveBookSource.ordinal)
-                addURI(authority, "rssSources/insert", RequestCode.SaveBookSources.ordinal)
-                addURI(authority, "rssSources/delete", RequestCode.DeleteBookSources.ordinal)
-                addURI(authority, "rssSource/query", RequestCode.GetBookSource.ordinal)
-                addURI(authority, "rssSources/query", RequestCode.GetBookSources.ordinal)
+                addURI(authority, "rssSource/insert", RequestCode.SaveRssSource.ordinal)
+                addURI(authority, "rssSources/insert", RequestCode.SaveRssSources.ordinal)
+                addURI(authority, "rssSources/delete", RequestCode.DeleteRssSources.ordinal)
+                addURI(authority, "rssSource/query", RequestCode.GetRssSource.ordinal)
+                addURI(authority, "rssSources/query", RequestCode.GetRssSources.ordinal)
                 addURI(authority, "book/insert", RequestCode.SaveBook.ordinal)
                 addURI(authority, "books/query", RequestCode.GetBookshelf.ordinal)
                 addURI(authority, "book/refreshToc/query", RequestCode.RefreshToc.ordinal)
@@ -62,10 +76,11 @@ class ReaderProvider : ContentProvider() {
         selection: String?,
         selectionArgs: Array<String>?
     ): Int {
+        enforceProviderPermission()
         if (sMatcher.match(uri) < 0) return -1
         when (RequestCode.entries[sMatcher.match(uri)]) {
             RequestCode.DeleteBookSources -> BookSourceController.deleteSources(selection)
-            RequestCode.DeleteRssSources -> BookSourceController.deleteSources(selection)
+            RequestCode.DeleteRssSources -> RssSourceController.deleteSources(selection)
             else -> throw IllegalStateException(
                 "Unexpected value: " + RequestCode.entries[sMatcher.match(uri)].name
             )
@@ -73,9 +88,13 @@ class ReaderProvider : ContentProvider() {
         return 0
     }
 
-    override fun getType(uri: Uri) = throw UnsupportedOperationException("Not yet implemented")
+    override fun getType(uri: Uri): String {
+        enforceProviderPermission()
+        throw UnsupportedOperationException("Not yet implemented")
+    }
 
     override fun insert(uri: Uri, values: ContentValues?): Uri? {
+        enforceProviderPermission()
         if (sMatcher.match(uri) < 0) return null
         runBlocking {
             when (RequestCode.entries[sMatcher.match(uri)]) {
@@ -99,10 +118,6 @@ class ReaderProvider : ContentProvider() {
                     BookController.saveBook(values.getAsString(postBodyKey))
                 }
 
-                RequestCode.SaveBookProgress -> values?.let {
-                    BookController.saveBookProgress(values.getAsString(postBodyKey))
-                }
-
                 else -> throw IllegalStateException(
                     "Unexpected value: " + RequestCode.entries[sMatcher.match(uri)].name
                 )
@@ -115,6 +130,7 @@ class ReaderProvider : ContentProvider() {
         uri: Uri, projection: Array<String>?, selection: String?,
         selectionArgs: Array<String>?, sortOrder: String?
     ): Cursor? {
+        enforceProviderPermission()
         val map: MutableMap<String, ArrayList<String>> = HashMap()
         uri.getQueryParameter("url")?.let {
             map["url"] = arrayListOf(it)
@@ -144,7 +160,10 @@ class ReaderProvider : ContentProvider() {
     override fun update(
         uri: Uri, values: ContentValues?, selection: String?,
         selectionArgs: Array<String>?
-    ) = throw UnsupportedOperationException("Not yet implemented")
+    ): Int {
+        enforceProviderPermission()
+        throw UnsupportedOperationException("Not yet implemented")
+    }
 
 
     /**

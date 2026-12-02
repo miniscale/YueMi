@@ -2,6 +2,7 @@ package io.legado.app.data.repository.debug
 
 import com.google.gson.Gson
 import io.legado.app.help.config.AppConfig
+import io.legado.app.help.http.DebugResponseStore
 import io.legado.app.model.debug.DebugEvent
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -47,12 +48,16 @@ object DebugEventCenter {
 
     val isEnabled: Boolean get() = AppConfig.debugLogFloatingBall
 
-    suspend fun emit(event: DebugEvent) {
+    /** responseGeneration 非空时拒绝清空前启动的网络采集；其他事件保持原有行为。 */
+    suspend fun emit(event: DebugEvent, responseGeneration: Long? = null) {
         val boundedEvent = event.copy(
             message = event.message.limitForEvent(MAX_MESSAGE_CHARS),
             detail = event.detail?.limitForEvent(MAX_DETAIL_CHARS)
         )
         synchronized(_events) {
+            if (responseGeneration != null &&
+                responseGeneration != DebugResponseStore.generationTicket()
+            ) return
             _events.addFirst(boundedEvent)
             while (_events.size > MAX_EVENTS) {
                 _events.removeLast()
@@ -134,16 +139,13 @@ object DebugEventCenter {
     /**
      * 清空所有日志
      */
-    suspend fun clear() {
-        synchronized(_events) {
-            _events.clear()
-        }
-    }
+    suspend fun clear() = clearSync()
 
     /** 同步清空 */
     fun clearSync() {
         synchronized(_events) {
             _events.clear()
+            DebugResponseStore.clear()
         }
     }
 

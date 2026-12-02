@@ -81,7 +81,15 @@ class BookshelfFragment2() :
     private var bookGroups: List<BookGroup> = emptyList()
     private var booksFlowJob: Job? = null
     override var groupId = BookGroup.IdRoot
-    override var books: List<Book> = emptyList()
+    override val books: List<Book>
+        get() = if (booksGroupId == groupId) {
+            shelfDisplays.map { it.toMinimalBook() }
+        } else {
+            emptyList()
+        }
+
+    // 切换分组后旧列表会保留到新数据就绪，不能把它作为当前分组的刷新书单。
+    private var booksGroupId: Long? = null
     override var onlyUpdateRead = false
     private var enableRefresh = true
     private var tagFilter: String? = null
@@ -133,7 +141,9 @@ class BookshelfFragment2() :
         binding.refreshLayout.setOnChildScrollUpCallback { _, _ -> canScrollBackward }
         binding.refreshLayout.setOnRefreshListener {
             binding.refreshLayout.isRefreshing = false
-            activityViewModel.upToc(books, onlyUpdateRead)
+            if (booksGroupId == groupId) {
+                activityViewModel.upToc(books, onlyUpdateRead)
+            }
         }
         binding.composeBookshelf.setViewCompositionStrategy(
             ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed
@@ -201,9 +211,12 @@ class BookshelfFragment2() :
      */
     private fun restartBooksFlow() {
         booksFlowJob?.cancel()
+        val targetGroupId = groupId
+        booksGroupId = null
+        binding.refreshLayout.isEnabled = false
         booksFlowJob = viewLifecycleOwner.lifecycleScope.launch {
-            appDb.bookDao.flowShelfByGroup(groupId).map { list ->
-                when (AppConfig.getBookSortByGroupId(groupId)) {
+            appDb.bookDao.flowShelfByGroup(targetGroupId).map { list ->
+                when (AppConfig.getBookSortByGroupId(targetGroupId)) {
                     1 -> list.sortedByDescending { it.latestChapterTime }
                     2 -> list.sortedWith { o1, o2 -> o1.name.cnCompare(o2.name) }
                     3 -> list.sortedBy { it.order }
@@ -219,9 +232,10 @@ class BookshelfFragment2() :
                 AppLog.put("书架更新出错", it)
             }.conflate().flowOn(Dispatchers.Default).collect { list ->
                 // 注意 flowOn 只影响上游，collect 仍运行在主线程，可安全取 context
+                if (groupId != targetGroupId) return@collect
                 val filtered = filterShelfByTag(list)
                 shelfDisplays = filtered
-                books = filtered.map { it.toMinimalBook() }
+                booksGroupId = targetGroupId
                 rebuildEntries()
             }
         }
@@ -238,6 +252,7 @@ class BookshelfFragment2() :
      */
     private fun rebuildEntries() {
         val targetGroupId = groupId
+        if (booksGroupId != targetGroupId) return
         val displays = shelfDisplays
         val config = displayConfig
         val groups = bookGroups
@@ -257,7 +272,7 @@ class BookshelfFragment2() :
                     bookItems.forEach { add(BookshelfBookEntry(it)) }
                 }
             }
-            if (groupId != targetGroupId) return@launch
+            if (groupId != targetGroupId || booksGroupId != targetGroupId) return@launch
             shelfEntries = entries
             lastCommittedGroupId = targetGroupId
             updateTagBarVisibility()

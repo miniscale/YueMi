@@ -33,6 +33,21 @@ internal object DebugLogFilter {
         }
     }
 
+    /** SOURCE 包含 RULE，分类汇总只遍历一次日志。 */
+    fun categoryCounts(logs: List<DebugEvent>): Map<DebugCategory, Int> {
+        val counts = DebugCategory.entries.associateWith { 0 }.toMutableMap()
+        counts[DebugCategory.ALL] = logs.size
+        logs.forEach { log ->
+            if (log.category != DebugCategory.ALL) {
+                counts[log.category] = counts.getValue(log.category) + 1
+            }
+            if (log.category == DebugCategory.RULE) {
+                counts[DebugCategory.SOURCE] = counts.getValue(DebugCategory.SOURCE) + 1
+            }
+        }
+        return counts
+    }
+
     fun flows(
         logs: List<FlowLogItem>,
         category: DebugCategory,

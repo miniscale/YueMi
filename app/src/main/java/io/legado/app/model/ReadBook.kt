@@ -5,6 +5,10 @@ import io.legado.app.constant.EventBus
 import io.legado.app.constant.PageAnim.scrollPageAnim
 import io.legado.app.constant.ReadConstants
 import io.legado.app.data.appDb
+import io.legado.app.data.repository.CardReviewGatewayFactory
+import io.legado.app.data.repository.CardReviewRuleMapper
+import io.legado.app.domain.model.ReviewCardRequest
+import io.legado.app.help.config.NativeReviewCardSettings
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.BookProgress
@@ -27,6 +31,7 @@ import io.legado.app.help.globalExecutor
 import io.legado.app.model.localBook.TextFile
 import io.legado.app.model.webBook.LazyContentCallback
 import io.legado.app.model.webBook.LazyContentManager
+import io.legado.app.model.webBook.ReviewCardResponseCapture
 import io.legado.app.model.webBook.WebBook
 import io.legado.app.service.BaseReadAloudService
 import io.legado.app.service.CacheBookService
@@ -47,6 +52,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
@@ -85,6 +91,7 @@ object ReadBook : CoroutineScope by MainScope() {
      * 确保高亮规则的 themeScope 按新主题重新匹配。
      */
     private var lastLayoutNightTheme: Boolean = false
+    private val reviewCardLayouts = ConcurrentHashMap<Int, Any>()
     private val chapterLoadingJobs = ConcurrentHashMap<Int, Coroutine<*>>()
     private val prevChapterLoadingLock = Mutex()
     private val curChapterLoadingLock = Mutex()
@@ -270,6 +277,7 @@ object ReadBook : CoroutineScope by MainScope() {
      * 清除文本章节
      */
     fun clearTextChapter() {
+        reviewCardLayouts.clear()
         clearExpiredChapterLoadingJob(true)
         clearAdjacentTextChapters()
         curTextChapter?.cancelLayout()
@@ -928,10 +936,75 @@ object ReadBook : CoroutineScope by MainScope() {
         loadingChapters.remove(index)
     }
 
-    /**
-     * 内容加载完成
-     */
-    @Synchronized
+    /** A new snapshot invalidates all older results for this chapter, including await/lazy loads. */
+    private fun beginReviewCardLayout(chapter: BookChapter): Any = Any().also {
+        reviewCardLayouts[chapter.index] = it
+    }
+
+    private suspend fun checkReviewCardLayout(ticket: Any, targetBook: Book, chapter: BookChapter) {
+        currentCoroutineContext().ensureActive()
+        if (reviewCardLayouts[chapter.index] !== ticket || book !== targetBook ||
+            chapter.index !in durChapterIndex - 1..durChapterIndex + 1) {
+            throw CancellationException("review_card_layout_superseded")
+        }
+    }
+
+    /** Enrich the in-memory layout snapshot after cache read; never rewrite cached chapter/source. */
+    private suspend fun loadReviewCards(
+        book: Book,
+        chapter: BookChapter,
+        body: String,
+        contents: io.legado.app.help.book.BookContent,
+        ticket: Any,
+    ): io.legado.app.help.book.BookContent = withContext(IO) {
+        checkReviewCardLayout(ticket, book, chapter)
+        val settings = NativeReviewCardSettings.current()
+        val snapshot = ReaderReviewCards.snapshot(contents.textList)
+        val source = bookSource?.takeIf { it.bookSourceUrl == book.origin }
+        if (source == null || book.isLocal) {
+            return@withContext contents.copy(textList = snapshot.merge(snapshot.existing, settings.showTypes))
+        }
+        val rules = CardReviewRuleMapper.fromEntity(source.ruleReview?.cardRules)
+        val bookUrl = book.bookUrl
+        val origin = book.origin
+        val chapterUrl = chapter.url
+        val chapterBase = chapter.baseUrl
+        val sourceRevision = CardReviewGatewayFactory.sourceRevisionFingerprint(source)
+        val expected = CardReviewGatewayFactory.sourceAuthFingerprint(source, bookUrl, chapterUrl)
+        val identity = listOf(origin, bookUrl, chapterUrl, chapter.index, chapterBase,
+            rules, settings.revision, expected).toString()
+        suspend fun validateLayout() {
+            checkReviewCardLayout(ticket, book, chapter)
+            if (bookSource !== source || book.bookUrl != bookUrl || book.origin != origin ||
+                chapter.url != chapterUrl || chapter.baseUrl != chapterBase ||
+                CardReviewRuleMapper.fromEntity(source.ruleReview?.cardRules) != rules ||
+                NativeReviewCardSettings.current().revision != settings.revision ||
+                CardReviewGatewayFactory.sourceRevisionFingerprint(source) != sourceRevision) {
+                throw CancellationException("review_card_context_changed")
+            }
+        }
+        val textList = snapshot.mergeLoaded(settings.showTypes, ::validateLayout) {
+            val response = ReviewCardResponseCapture.lookup(source, book, chapter, body, expected)
+            val result = CardReviewGatewayFactory.create(source, book, chapter,
+                requestTimeoutMillis = ReaderReviewCards.OPTIONAL_REQUEST_TIMEOUT_MILLIS).load(
+                ReviewCardRequest(identity, response?.body.orEmpty(),
+                    response?.baseUrl ?: chapterBase.ifBlank { chapterUrl },
+                    snapshot.paragraphCount, rules, snapshot.existing, settings.showTypes,
+                    responseAvailable = response != null)
+            )
+            validateLayout()
+            if (result.identity != identity) throw CancellationException("review_card_context_changed")
+            if (result.contextFingerprint != expected ||
+                CardReviewGatewayFactory.sourceAuthFingerprint(source, bookUrl, chapterUrl) != expected) {
+                throw io.legado.app.data.repository.ReviewCardContextChangedException()
+            }
+            NativeReviewCardDiagnostics.publish(
+                NativeReviewCardDiagnostics.Key(origin, bookUrl, chapterUrl, chapter.index, expected), result)
+            result
+        }
+        contents.copy(textList = textList)
+    }
+
     fun contentLoadFinish(
         book: Book,
         chapter: BookChapter,
@@ -945,6 +1018,7 @@ object ReadBook : CoroutineScope by MainScope() {
         if (canceled || chapter.index !in durChapterIndex - 1..durChapterIndex + 1) {
             return
         }
+        val reviewTicket = beginReviewCardLayout(chapter)
         chapterLoadingJobs[chapter.index]?.cancel()
         val job = Coroutine.async(this, start = CoroutineStart.LAZY) {
             val contentProcessor = ContentProcessor.get(book.name, book.origin)
@@ -955,14 +1029,15 @@ object ReadBook : CoroutineScope by MainScope() {
             )
             val contents = contentProcessor
                 .getContent(book, chapter, content, includeTitle = false)
-            ensureActive()
+            val reviewCards = loadReviewCards(book, chapter, content, contents, reviewTicket)
+            checkReviewCardLayout(reviewTicket, book, chapter)
             val textChapter = ChapterProvider.getTextChapterAsync(
-                this, book, chapter, displayTitle, contents, simulatedChapterSize
+                this, book, chapter, displayTitle, reviewCards, simulatedChapterSize
             )
             when (val offset = chapter.index - durChapterIndex) {
                 0 -> curChapterLoadingLock.withLock {
                     withContext(Main) {
-                        ensureActive()
+                        checkReviewCardLayout(reviewTicket, book, chapter)
                         curTextChapter?.cancelLayout()
                         curTextChapter = textChapter
                     }
@@ -990,7 +1065,7 @@ object ReadBook : CoroutineScope by MainScope() {
 
                 -1 -> prevChapterLoadingLock.withLock {
                     withContext(Main) {
-                        ensureActive()
+                        checkReviewCardLayout(reviewTicket, book, chapter)
                         prevTextChapter?.cancelLayout()
                         prevTextChapter = textChapter
                     }
@@ -1000,7 +1075,7 @@ object ReadBook : CoroutineScope by MainScope() {
 
                 1 -> nextChapterLoadingLock.withLock {
                     withContext(Main) {
-                        ensureActive()
+                        checkReviewCardLayout(reviewTicket, book, chapter)
                         nextTextChapter?.cancelLayout()
                         nextTextChapter = textChapter
                     }
@@ -1038,6 +1113,7 @@ object ReadBook : CoroutineScope by MainScope() {
         if (chapter.index !in durChapterIndex - 1..durChapterIndex + 1) {
             return
         }
+        val reviewTicket = beginReviewCardLayout(chapter)
         kotlin.runCatching {
             val contentProcessor = ContentProcessor.get(book.name, book.origin)
             val displayTitle = chapter.getDisplayTitle(
@@ -1047,13 +1123,16 @@ object ReadBook : CoroutineScope by MainScope() {
             )
             val contents = contentProcessor
                 .getContent(book, chapter, content, includeTitle = false)
+            val reviewCards = loadReviewCards(book, chapter, content, contents, reviewTicket)
+            checkReviewCardLayout(reviewTicket, book, chapter)
             val textChapter = ChapterProvider.getTextChapterAsync(
-                this@ReadBook, book, chapter, displayTitle, contents, simulatedChapterSize
+                this@ReadBook, book, chapter, displayTitle, reviewCards, simulatedChapterSize
             )
             when (val offset = chapter.index - durChapterIndex) {
                 0 -> {
-                    curTextChapter?.cancelLayout()
                     withContext(Main) {
+                        checkReviewCardLayout(reviewTicket, book, chapter)
+                        curTextChapter?.cancelLayout()
                         curTextChapter = textChapter
                     }
                     callBack?.upMenuView()
@@ -1079,8 +1158,9 @@ object ReadBook : CoroutineScope by MainScope() {
                 }
 
                 -1 -> {
-                    prevTextChapter?.cancelLayout()
                     withContext(Main) {
+                        checkReviewCardLayout(reviewTicket, book, chapter)
+                        prevTextChapter?.cancelLayout()
                         prevTextChapter = textChapter
                     }
                     textChapter.layoutChannel.receiveAsFlow().collect()
@@ -1088,8 +1168,9 @@ object ReadBook : CoroutineScope by MainScope() {
                 }
 
                 1 -> {
-                    nextTextChapter?.cancelLayout()
                     withContext(Main) {
+                        checkReviewCardLayout(reviewTicket, book, chapter)
+                        nextTextChapter?.cancelLayout()
                         nextTextChapter = textChapter
                     }
                     for (page in textChapter.layoutChannel) {
@@ -1121,6 +1202,7 @@ object ReadBook : CoroutineScope by MainScope() {
         if (chapter.index !in durChapterIndex - 1..durChapterIndex + 1) {
             return
         }
+        val reviewTicket = beginReviewCardLayout(chapter)
         try {
             val contentProcessor = ContentProcessor.get(book.name, book.origin)
             val displayTitle = chapter.getDisplayTitle(
@@ -1130,9 +1212,10 @@ object ReadBook : CoroutineScope by MainScope() {
             )
             val contents = contentProcessor
                 .getContent(book, chapter, content, includeTitle = false)
-            ensureActive()
+            val reviewCards = loadReviewCards(book, chapter, content, contents, reviewTicket)
+            checkReviewCardLayout(reviewTicket, book, chapter)
             val textChapter = ChapterProvider.getTextChapterAsync(
-                this, book, chapter, displayTitle, contents, simulatedChapterSize
+                this, book, chapter, displayTitle, reviewCards, simulatedChapterSize
             )
             if (lazyContent != null) {
                 textChapter.lazyContent = lazyContent
@@ -1141,8 +1224,9 @@ object ReadBook : CoroutineScope by MainScope() {
             }
             when (val offset = chapter.index - durChapterIndex) {
                 0 -> {
-                    curTextChapter?.cancelLayout()
                     withContext(Main) {
+                        checkReviewCardLayout(reviewTicket, book, chapter)
+                        curTextChapter?.cancelLayout()
                         curTextChapter = textChapter
                     }
                     callBack?.upMenuView()
@@ -1167,16 +1251,18 @@ object ReadBook : CoroutineScope by MainScope() {
                     callBack?.contentLoadFinish()
                 }
                 -1 -> {
-                    prevTextChapter?.cancelLayout()
                     withContext(Main) {
+                        checkReviewCardLayout(reviewTicket, book, chapter)
+                        prevTextChapter?.cancelLayout()
                         prevTextChapter = textChapter
                     }
                     textChapter.layoutChannel.receiveAsFlow().collect()
                     if (upContent) callBack?.upContent(offset, resetPageOffset)
                 }
                 1 -> {
-                    nextTextChapter?.cancelLayout()
                     withContext(Main) {
+                        checkReviewCardLayout(reviewTicket, book, chapter)
+                        nextTextChapter?.cancelLayout()
                         nextTextChapter = textChapter
                     }
                     for (page in textChapter.layoutChannel) {

@@ -33,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,17 +43,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.bumptech.glide.Glide
 import io.legado.app.domain.model.BookShelfState
 import io.legado.app.help.config.AppConfig
 import io.legado.app.model.BookCover
 import io.legado.app.ui.main.homepage.HomepageBookItemUi
 import io.legado.app.ui.widget.components.card.GlassCard
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.channels.Channel
 
 /**
  * 瀑布流单个项目组件
@@ -73,7 +71,6 @@ fun WaterfallItem(
     modifier: Modifier = Modifier,
 ) {
     val searchBook = book.book
-    val context = LocalContext.current
     val identity = remember(searchBook.bookUrl, searchBook.origin, searchBook.name, searchBook.author) {
         buildString {
             append(searchBook.bookUrl)
@@ -92,25 +89,20 @@ fun WaterfallItem(
     }
     // 动态宽高比，null 表示尚未加载完成
     var imageAspectRatio by remember(displayCover) { mutableStateOf<Float?>(null) }
-    // 后台预加载图片获取原始尺寸，使瀑布流适配宽图
-    LaunchedEffect(displayCover) {
-        val cover = displayCover
-        if (!cover.isNullOrEmpty()) {
-            withContext(Dispatchers.IO) {
-                try {
-                    val drawable = Glide.with(context)
-                        .load(cover)
-                        .submit()
-                        .get()
-                    val width = drawable.intrinsicWidth
-                    val height = drawable.intrinsicHeight
-                    if (width > 0 && height > 0) {
-                        imageAspectRatio = width.toFloat() / height.toFloat()
-                    }
-                } catch (_: Exception) {
-                    // 加载失败时使用默认 3:4 比例
-                }
-            }
+    val ratioUpdates = remember(displayCover) { Channel<Float>(Channel.CONFLATED) }
+    val onAspectRatioReady: ((Float) -> Unit)? = remember(displayCover, ratioUpdates) {
+        if (displayCover.isNullOrEmpty()) null else { ratio: Float ->
+            ratioUpdates.trySend(ratio)
+            Unit
+        }
+    }
+    DisposableEffect(ratioUpdates) {
+        onDispose { ratioUpdates.close() }
+    }
+    // Glide 的回调可能来自后台线程；只在当前封面的 composition 内更新一次比例。
+    LaunchedEffect(ratioUpdates) {
+        for (ratio in ratioUpdates) {
+            if (imageAspectRatio == null) imageAspectRatio = ratio
         }
     }
     // 加载完成前使用默认 3:4 比例
@@ -136,7 +128,8 @@ fun WaterfallItem(
                         .fillMaxWidth()
                         .aspectRatio(aspectRatio),
                     cornerRadius = 8.dp,
-                    identity = identity
+                    identity = identity,
+                    onAspectRatioReady = onAspectRatioReady,
                 )
                 // 新版样式：显示图标
                 if (AppConfig.bookshelfIconStyle == 0) {

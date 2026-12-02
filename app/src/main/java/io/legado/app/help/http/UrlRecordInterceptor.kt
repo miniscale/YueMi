@@ -12,12 +12,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.Response
 import okio.Buffer
 import okio.ForwardingSink
 import okio.buffer
 import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /**
@@ -33,6 +35,8 @@ object UrlRecordInterceptor : Interceptor {
 
     @Throws(IOException::class)
     override fun intercept(chain: Interceptor.Chain): Response {
+        // Sample before the flag so clearing/disabling cannot revive an in-flight request.
+        val responseGeneration = DebugResponseStore.generationTicket()
         val shouldRecordUrl = AppConfig.recordUrl
         val shouldCollectDebugLog = AppConfig.debugLogFloatingBall
         if (!shouldRecordUrl && !shouldCollectDebugLog) {
@@ -40,6 +44,7 @@ object UrlRecordInterceptor : Interceptor {
         }
 
         val request = chain.request()
+        val eventId = if (shouldCollectDebugLog) UUID.randomUUID().toString() else null
         val startTime = System.currentTimeMillis()
         val startNanos = System.nanoTime()
         var responseCode = 0
@@ -48,7 +53,12 @@ object UrlRecordInterceptor : Interceptor {
         try {
             val response = chain.proceed(request)
             responseCode = response.code
-            return response
+            if (eventId == null) return response
+            return runCatching {
+                val body = response.body
+                val capturedBody = DebugResponseStore.capture(eventId, body, responseGeneration)
+                if (capturedBody === body) response else response.newBuilder().body(capturedBody).build()
+            }.getOrDefault(response)
         } catch (t: Throwable) {
             failure = t
             throw t
@@ -76,9 +86,10 @@ object UrlRecordInterceptor : Interceptor {
                 } else {
                     null
                 }
-                val event = if (shouldCollectDebugLog) {
+                val event = if (eventId != null) {
                     runCatching {
                         createDebugEvent(
+                            id = eventId,
                             request = request,
                             responseCode = responseCode,
                             duration = duration,
@@ -92,7 +103,7 @@ object UrlRecordInterceptor : Interceptor {
                 }
                 enqueueLog {
                     event?.let {
-                        runCatching { DebugEventCenter.emit(it) }
+                        runCatching { DebugEventCenter.emit(it, responseGeneration = responseGeneration) }
                     }
                     record?.let {
                         runCatching { appDb.urlRecordDao.insert(it) }
@@ -105,6 +116,7 @@ object UrlRecordInterceptor : Interceptor {
     }
 
     private fun createDebugEvent(
+        id: String,
         request: okhttp3.Request,
         responseCode: Int,
         duration: Long,
@@ -112,8 +124,8 @@ object UrlRecordInterceptor : Interceptor {
         failure: Throwable?,
         errorMessage: String?
     ): DebugEvent {
-        val url = request.url.toString()
-        val domain = request.url.host
+        val url = request.url
+        val domain = url.host
         val sourceName = request.header("X-Source-Name")
         val sourceUrl = request.header("X-Source-Url")
         val sanitizedUrl = sanitizeUrl(url)
@@ -124,6 +136,7 @@ object UrlRecordInterceptor : Interceptor {
             else -> DebugLevel.INFO
         }
         return DebugEvent(
+            id = id,
             level = level,
             category = DebugCategory.NETWORK,
             message = "${request.method} $sanitizedUrl $responseCode ${duration}ms",
@@ -197,37 +210,55 @@ object UrlRecordInterceptor : Interceptor {
         return if (elapsedNanos <= 0L) 0L else TimeUnit.NANOSECONDS.toMillis(elapsedNanos)
     }
 
-    /** 调试 URL 脱敏，移除用户信息和常见敏感查询参数。 */
-    private fun sanitizeUrl(url: String): String {
+    /** 调试 URL 脱敏，移除用户信息并保留非敏感查询参数的原始编码。 */
+    private fun sanitizeUrl(url: HttpUrl): String {
+        if (url.encodedQuery == null) {
+            return url.newBuilder().username("").password("").build().toString()
+        }
+
         return try {
-            val uri = java.net.URI(url)
-            val sanitizedQuery = uri.query?.split("&")
-                ?.map { param ->
-                    val key = param.split("=").firstOrNull()?.lowercase()
-                    when {
-                        key in setOf(
-                            "token", "access_token", "auth_token",
-                            "api_key", "apikey", "key",
-                            "password", "passwd", "pwd",
-                            "secret", "authorization"
-                        ) -> "$key=***"
-                        else -> param
-                    }
+            val query = url.encodedQuery!!
+            val sanitizedQuery = StringBuilder(query.length)
+            var parameterStart = 0
+            var parameterIndex = 0
+            while (parameterStart <= query.length) {
+                val parameterEnd = query.indexOf('&', parameterStart).let {
+                    if (it == -1) query.length else it
                 }
-                ?.joinToString("&")
-            java.net.URI(
-                uri.scheme,
-                null,
-                uri.host,
-                uri.port,
-                uri.path,
-                sanitizedQuery,
-                uri.fragment
-            ).toString()
+                if (parameterIndex > 0) sanitizedQuery.append('&')
+                var equalsIndex = parameterStart
+                while (equalsIndex < parameterEnd && query[equalsIndex] != '=') equalsIndex++
+                sanitizedQuery.append(query, parameterStart, equalsIndex)
+                val decodedName = url.queryParameterName(parameterIndex)
+                if (SENSITIVE_QUERY_PARAMETERS.any {
+                        decodedName.equals(it, ignoreCase = true)
+                    }
+                ) {
+                    sanitizedQuery.append("=***")
+                } else if (equalsIndex < parameterEnd) {
+                    sanitizedQuery.append(query, equalsIndex, parameterEnd)
+                }
+                parameterIndex++
+                if (parameterEnd == query.length) break
+                parameterStart = parameterEnd + 1
+            }
+            url.newBuilder()
+                .username("")
+                .password("")
+                .encodedQuery(sanitizedQuery.toString())
+                .build()
+                .toString()
         } catch (_: Exception) {
-            url
+            url.newBuilder().username("").password("").encodedQuery(null).build().toString()
         }
     }
+
+    private val SENSITIVE_QUERY_PARAMETERS = setOf(
+        "token", "access_token", "auth_token",
+        "api_key", "apikey", "key",
+        "password", "passwd", "pwd",
+        "secret", "authorization"
+    )
 
     /** 取消当前批次的写入，但保留 scope 供后续请求继续记录。 */
     fun cancelAll() {

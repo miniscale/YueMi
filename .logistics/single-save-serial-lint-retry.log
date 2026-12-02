@@ -1,0 +1,358 @@
+WARNING: A restricted method in java.lang.System has been called
+WARNING: java.lang.System::load has been called by net.rubygrapefruit.platform.internal.NativeLibraryLoader in an unnamed module (file:/C:/Users/minis/.gradle/wrapper/dists/gradle-9.4.1-bin/45w7kj7s8jzqenl33wrwa0aoj/gradle-9.4.1/lib/native-platform-0.22-milestone-29.jar)
+WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.4.1/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+
+> Configure project :app
+WARNING: The option setting 'android.usesSdkInManifest.disallowed=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: The option setting 'android.sdk.defaultTargetSdkToCompileSdkIfUnset=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: The option setting 'android.enableAppCompileTimeRClass=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: The option setting 'android.builtInKotlin=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: The option setting 'android.newDsl=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: The option setting 'android.r8.optimizedResourceShrinking=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: API 'applicationVariants' is obsolete and has been replaced with 'AndroidComponentsExtension'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+The legacy variant API is disabled by default in AGP 9.0, but can be re-enabled by adding 
+    android.newDsl=false
+to this project's gradle.properties file.
+For more information, see http://developer.android.com/build/r/new-dsl.
+
+To determine what is calling applicationVariants, use -Pandroid.debug.obsoleteApi=true on the command line to display more information.
+WARNING: API 'testVariants' is obsolete and has been replaced with 'AndroidComponentsExtension'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+The legacy variant API is disabled by default in AGP 9.0, but can be re-enabled by adding 
+    android.newDsl=false
+to this project's gradle.properties file.
+For more information, see http://developer.android.com/build/r/new-dsl.
+
+To determine what is calling testVariants, use -Pandroid.debug.obsoleteApi=true on the command line to display more information.
+WARNING: API 'unitTestVariants' is obsolete and has been replaced with 'AndroidComponentsExtension'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+The legacy variant API is disabled by default in AGP 9.0, but can be re-enabled by adding 
+    android.newDsl=false
+to this project's gradle.properties file.
+For more information, see http://developer.android.com/build/r/new-dsl.
+
+To determine what is calling unitTestVariants, use -Pandroid.debug.obsoleteApi=true on the command line to display more information.
+ABI splits enabled: false (tasks: [:app:lintAppMaxDebug])
+[lint] 范围=全量（原因：触及依赖模块/测试源码/构建配置）
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+w: Deprecated 'org.jetbrains.kotlin.android' plugin usage
+The 'org.jetbrains.kotlin.android' plugin in project ':app' is no longer required for Kotlin support since AGP 9.0.
+Solution: Remove both `android.builtInKotlin=true` and `android.newDsl=false` from `gradle.properties`, then migrate to built-in Kotlin.
+See https://kotl.in/gradle/agp-built-in-kotlin for more details.
+
+
+> Configure project :modules:book
+WARNING: API 'libraryVariants' is obsolete and has been replaced with 'AndroidComponentsExtension'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+The legacy variant API is disabled by default in AGP 9.0, but can be re-enabled by adding 
+    android.newDsl=false
+to this project's gradle.properties file.
+For more information, see http://developer.android.com/build/r/new-dsl.
+
+To determine what is calling libraryVariants, use -Pandroid.debug.obsoleteApi=true on the command line to display more information.
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+w: Deprecated 'org.jetbrains.kotlin.android' plugin usage
+The 'org.jetbrains.kotlin.android' plugin in project ':modules:book' is no longer required for Kotlin support since AGP 9.0.
+Solution: Remove both `android.builtInKotlin=true` and `android.newDsl=false` from `gradle.properties`, then migrate to built-in Kotlin.
+See https://kotl.in/gradle/agp-built-in-kotlin for more details.
+
+
+> Configure project :modules:rhino
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+w: Deprecated 'org.jetbrains.kotlin.android' plugin usage
+The 'org.jetbrains.kotlin.android' plugin in project ':modules:rhino' is no longer required for Kotlin support since AGP 9.0.
+Solution: Remove both `android.builtInKotlin=true` and `android.newDsl=false` from `gradle.properties`, then migrate to built-in Kotlin.
+See https://kotl.in/gradle/agp-built-in-kotlin for more details.
+
+
+> Task :modules:book:preBuild UP-TO-DATE
+> Task :modules:book:preDebugBuild UP-TO-DATE
+> Task :modules:book:checkDebugAarMetadata UP-TO-DATE
+> Task :modules:book:mergeDebugJniLibFolders UP-TO-DATE
+> Task :modules:book:mergeDebugNativeLibs NO-SOURCE
+> Task :modules:book:stripDebugDebugSymbols NO-SOURCE
+> Task :modules:book:copyDebugJniLibsProjectAndLocalJars UP-TO-DATE
+> Task :modules:book:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :modules:book:generateDebugResources UP-TO-DATE
+> Task :modules:book:packageDebugResources UP-TO-DATE
+> Task :modules:book:processDebugNavigationResources UP-TO-DATE
+> Task :modules:book:parseDebugLocalResources UP-TO-DATE
+> Task :modules:book:generateDebugRFile UP-TO-DATE
+> Task :modules:book:compileDebugKotlin NO-SOURCE
+> Task :modules:book:extractDebugAnnotations UP-TO-DATE
+> Task :modules:book:extractDeepLinksForAarDebug UP-TO-DATE
+> Task :modules:book:generateDebugAssets UP-TO-DATE
+> Task :modules:book:mergeDebugAssets UP-TO-DATE
+> Task :modules:book:javaPreCompileDebug UP-TO-DATE
+> Task :modules:book:compileDebugJavaWithJavac UP-TO-DATE
+> Task :modules:book:mergeDebugGeneratedProguardFiles UP-TO-DATE
+> Task :modules:book:mergeDebugConsumerProguardFiles UP-TO-DATE
+> Task :modules:book:prepareDebugArtProfile UP-TO-DATE
+> Task :modules:book:prepareLintJarForPublish UP-TO-DATE
+> Task :modules:book:processDebugManifest UP-TO-DATE
+> Task :modules:book:processDebugJavaRes UP-TO-DATE
+> Task :modules:book:mergeDebugJavaResource UP-TO-DATE
+> Task :modules:book:syncDebugLibJars UP-TO-DATE
+> Task :modules:book:writeDebugAarMetadata UP-TO-DATE
+> Task :modules:book:bundleDebugLocalLintAar UP-TO-DATE
+> Task :modules:rhino:preBuild UP-TO-DATE
+> Task :modules:rhino:preDebugBuild UP-TO-DATE
+> Task :modules:rhino:checkDebugAarMetadata UP-TO-DATE
+> Task :modules:rhino:mergeDebugJniLibFolders UP-TO-DATE
+> Task :modules:rhino:mergeDebugNativeLibs NO-SOURCE
+> Task :modules:rhino:stripDebugDebugSymbols NO-SOURCE
+> Task :modules:rhino:copyDebugJniLibsProjectAndLocalJars UP-TO-DATE
+> Task :modules:rhino:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :modules:rhino:generateDebugResources UP-TO-DATE
+> Task :modules:rhino:packageDebugResources UP-TO-DATE
+> Task :modules:rhino:processDebugNavigationResources UP-TO-DATE
+> Task :modules:rhino:parseDebugLocalResources UP-TO-DATE
+> Task :modules:rhino:generateDebugRFile UP-TO-DATE
+> Task :modules:rhino:compileDebugKotlin UP-TO-DATE
+> Task :modules:rhino:extractDebugAnnotations UP-TO-DATE
+> Task :modules:rhino:extractDeepLinksForAarDebug UP-TO-DATE
+> Task :modules:rhino:generateDebugAssets UP-TO-DATE
+> Task :modules:rhino:mergeDebugAssets UP-TO-DATE
+> Task :modules:rhino:javaPreCompileDebug UP-TO-DATE
+> Task :modules:rhino:compileDebugJavaWithJavac UP-TO-DATE
+> Task :modules:rhino:mergeDebugGeneratedProguardFiles UP-TO-DATE
+> Task :modules:rhino:mergeDebugConsumerProguardFiles UP-TO-DATE
+> Task :modules:rhino:prepareDebugArtProfile UP-TO-DATE
+> Task :modules:rhino:prepareLintJarForPublish UP-TO-DATE
+> Task :modules:rhino:processDebugManifest UP-TO-DATE
+> Task :modules:rhino:processDebugJavaRes UP-TO-DATE
+> Task :modules:rhino:mergeDebugJavaResource UP-TO-DATE
+> Task :modules:rhino:syncDebugLibJars UP-TO-DATE
+> Task :modules:rhino:writeDebugAarMetadata UP-TO-DATE
+> Task :modules:rhino:bundleDebugLocalLintAar UP-TO-DATE
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preAppMaxDebugBuild UP-TO-DATE
+> Task :app:dataBindingMergeDependencyArtifactsAppMaxDebug UP-TO-DATE
+> Task :app:generateAppMaxDebugResources UP-TO-DATE
+> Task :app:mergeAppMaxDebugResources UP-TO-DATE
+> Task :app:packageAppMaxDebugResources UP-TO-DATE
+> Task :app:processAppMaxDebugNavigationResources UP-TO-DATE
+> Task :app:parseAppMaxDebugLocalResources UP-TO-DATE
+> Task :app:dataBindingGenBaseClassesAppMaxDebug UP-TO-DATE
+> Task :app:generateAppMaxDebugBuildConfig
+> Task :app:checkAppMaxDebugAarMetadata UP-TO-DATE
+> Task :app:mapAppMaxDebugSourceSetPaths UP-TO-DATE
+> Task :app:compileAppMaxDebugNavigationResources UP-TO-DATE
+> Task :app:createAppMaxDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksAppMaxDebug UP-TO-DATE
+> Task :modules:book:extractDeepLinksDebug UP-TO-DATE
+> Task :modules:rhino:extractDeepLinksDebug UP-TO-DATE
+> Task :app:processAppMaxDebugMainManifest
+> Task :app:processAppMaxDebugManifest
+> Task :app:processAppMaxDebugManifestForPackage
+> Task :modules:book:mapDebugSourceSetPaths UP-TO-DATE
+> Task :modules:book:compileDebugLibraryResources UP-TO-DATE
+> Task :modules:rhino:mapDebugSourceSetPaths UP-TO-DATE
+> Task :modules:rhino:compileDebugLibraryResources UP-TO-DATE
+> Task :app:processAppMaxDebugResources
+> Task :modules:book:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :modules:rhino:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :app:kspAppMaxDebugKotlin
+> Task :app:compileAppMaxDebugKotlin
+> Task :app:javaPreCompileAppMaxDebug UP-TO-DATE
+> Task :app:compileAppMaxDebugJavaWithJavac
+> Task :modules:book:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :modules:book:createFullJarDebug UP-TO-DATE
+> Task :modules:rhino:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :modules:rhino:createFullJarDebug UP-TO-DATE
+> Task :app:hiltSyncAppMaxDebug
+> Task :app:hiltAggregateDepsAppMaxDebug UP-TO-DATE
+> Task :app:hiltJavaCompileAppMaxDebug UP-TO-DATE
+> Task :app:copyRoomSchemas NO-SOURCE
+> Task :app:bundleAppMaxDebugClassesToCompileJar
+> Task :app:preAppMaxDebugAndroidTestBuild SKIPPED
+> Task :modules:book:writeDebugLintModelMetadata UP-TO-DATE
+> Task :modules:rhino:writeDebugLintModelMetadata UP-TO-DATE
+> Task :app:generateAppMaxDebugAndroidTestLintModel
+> Task :app:extractProguardFiles UP-TO-DATE
+> Task :modules:book:extractProguardFiles UP-TO-DATE
+> Task :modules:book:generateDebugLintModel UP-TO-DATE
+> Task :modules:rhino:extractProguardFiles UP-TO-DATE
+> Task :modules:rhino:generateDebugLintModel UP-TO-DATE
+> Task :app:generateAppMaxDebugLintReportModel
+> Task :app:preAppMaxDebugUnitTestBuild UP-TO-DATE
+> Task :app:generateAppMaxDebugUnitTestLintModel
+> Task :modules:book:lintAnalyzeDebug UP-TO-DATE
+> Task :modules:rhino:lintAnalyzeDebug UP-TO-DATE
+> Task :app:lintAnalyzeAppMaxDebug
+Error while indexing class null
+java.lang.NullPointerException: Cannot invoke "com.intellij.psi.PsiFile.getVirtualFile()" because "file" is null
+	at com.android.tools.lint.checks.fx.result.ClassId$Anon$Companion.invoke(Class.kt:94)
+	at com.android.tools.lint.checks.fx.result.ClassId$Companion.of(Class.kt:154)
+	at com.android.tools.lint.checks.fx.analysis.Module$Builder.addClass(Module.kt:156)
+	at com.android.tools.lint.checks.fx.JoinEffectDetector.visitClass(JoinEffectDetector.kt:124)
+	at com.android.tools.lint.client.api.UElementVisitor$SuperclassUastVisitor.visitClass(UElementVisitor.kt:338)
+	at org.jetbrains.uast.kotlin.AbstractKotlinUClass.accept(AbstractKotlinUClass.kt:220)
+	at org.jetbrains.uast.UObjectLiteralExpression.accept(UObjectLiteralExpression.kt:42)
+	at org.jetbrains.uast.internal.ImplementationUtilsKt.acceptList(implementationUtils.kt:15)
+	at org.jetbrains.uast.UCallExpression.accept(UCallExpression.kt:98)
+	at org.jetbrains.uast.internal.ImplementationUtilsKt.acceptList(implementationUtils.kt:15)
+	at org.jetbrains.uast.UBlockExpression.accept(UBlockExpression.kt:21)
+	at org.jetbrains.uast.UMethod.accept(UMethod.kt:45)
+	at org.jetbrains.uast.internal.ImplementationUtilsKt.acceptList(implementationUtils.kt:15)
+	at org.jetbrains.uast.kotlin.AbstractKotlinUClass.accept(AbstractKotlinUClass.kt:223)
+	at org.jetbrains.uast.internal.ImplementationUtilsKt.acceptList(implementationUtils.kt:15)
+	at org.jetbrains.uast.UFile.accept(UFile.kt:89)
+	at com.android.tools.lint.detector.api.UastLintUtilsKt.acceptSourceFile(UastLintUtils.kt:956)
+	at com.android.tools.lint.client.api.UElementVisitor$visitFile$2.run(UElementVisitor.kt:191)
+	at com.android.tools.lint.client.api.LintClient.runReadAction(LintClient.kt:1655)
+	at com.android.tools.lint.LintCliClient.runReadAction(LintCliClient.kt:228)
+	at com.android.tools.lint.client.api.LintDriver$LintClientWrapper.runReadAction(LintDriver.kt:2694)
+	at com.android.tools.lint.client.api.UElementVisitor.visitFile(UElementVisitor.kt:189)
+	at com.android.tools.lint.client.api.LintDriver$visitUastDetectors$1.run(LintDriver.kt:2032)
+	at com.android.tools.lint.client.api.LintClient.runReadAction(LintClient.kt:1655)
+	at com.android.tools.lint.LintCliClient.runReadAction(LintCliClient.kt:228)
+	at com.android.tools.lint.client.api.LintDriver$LintClientWrapper.runReadAction(LintDriver.kt:2694)
+	at com.android.tools.lint.client.api.LintDriver.visitUastDetectors(LintDriver.kt:2030)
+	at com.android.tools.lint.client.api.LintDriver.visitUast(LintDriver.kt:1977)
+	at com.android.tools.lint.client.api.LintDriver.runFileDetectors(LintDriver.kt:1234)
+	at com.android.tools.lint.client.api.LintDriver.checkProject(LintDriver.kt:1041)
+	at com.android.tools.lint.client.api.LintDriver.checkProjectRoot(LintDriver.kt:607)
+	at com.android.tools.lint.client.api.LintDriver.access$checkProjectRoot(LintDriver.kt:179)
+	at com.android.tools.lint.client.api.LintDriver$analyzeOnly$1.invoke(LintDriver.kt:434)
+	at com.android.tools.lint.client.api.LintDriver$analyzeOnly$1.invoke(LintDriver.kt:431)
+	at com.android.tools.lint.client.api.LintDriver.doAnalyze(LintDriver.kt:490)
+	at com.android.tools.lint.client.api.LintDriver.analyzeOnly(LintDriver.kt:431)
+	at com.android.tools.lint.LintCliClient$analyzeOnly$1.invoke(LintCliClient.kt:261)
+	at com.android.tools.lint.LintCliClient$analyzeOnly$1.invoke(LintCliClient.kt:258)
+	at com.android.tools.lint.LintCliClient.run(LintCliClient.kt:307)
+	at com.android.tools.lint.LintCliClient.analyzeOnly(LintCliClient.kt:258)
+	at com.android.tools.lint.Main.run(Main.java:1788)
+	at com.android.tools.lint.Main.run(Main.java:287)
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
+	at com.android.build.gradle.internal.lint.AndroidLintWorkAction.invokeLintMainRunMethod(AndroidLintWorkAction.kt:103)
+	at com.android.build.gradle.internal.lint.AndroidLintWorkAction.runLint(AndroidLintWorkAction.kt:90)
+	at com.android.build.gradle.internal.lint.AndroidLintWorkAction.execute(AndroidLintWorkAction.kt:64)
+	at org.gradle.workers.internal.DefaultWorkerServer.execute(DefaultWorkerServer.java:68)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1$1.create(NoIsolationWorkerFactory.java:64)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1$1.create(NoIsolationWorkerFactory.java:61)
+	at org.gradle.internal.classloader.ClassLoaderUtils.executeInClassloader(ClassLoaderUtils.java:102)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1.lambda$execute$0(NoIsolationWorkerFactory.java:61)
+	at org.gradle.workers.internal.AbstractWorker$1.call(AbstractWorker.java:44)
+	at org.gradle.workers.internal.AbstractWorker$1.call(AbstractWorker.java:41)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:210)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:205)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:67)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:167)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:54)
+	at org.gradle.workers.internal.AbstractWorker.executeWrappedInBuildOperation(AbstractWorker.java:41)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1.execute(NoIsolationWorkerFactory.java:58)
+	at org.gradle.workers.internal.DefaultWorkerExecutor.lambda$submitWork$0(DefaultWorkerExecutor.java:176)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:328)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.runExecution(DefaultConditionalExecutionQueue.java:194)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.access$700(DefaultConditionalExecutionQueue.java:127)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner$1.run(DefaultConditionalExecutionQueue.java:169)
+	at org.gradle.internal.Factories$1.create(Factories.java:30)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.lambda$withLocksAcquired$0(DefaultWorkerLeaseService.java:275)
+	at org.gradle.internal.work.ResourceLockStatistics$1.measure(ResourceLockStatistics.java:43)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.withLocksAcquired(DefaultWorkerLeaseService.java:273)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.withLocks(DefaultWorkerLeaseService.java:265)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:128)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:133)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.runBatch(DefaultConditionalExecutionQueue.java:164)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.run(DefaultConditionalExecutionQueue.java:133)
+	at java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:545)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:328)
+	at org.gradle.internal.concurrent.ExecutorPolicy$CatchAndRecordFailures.onExecute(ExecutorPolicy.java:64)
+	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:47)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1090)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:614)
+	at java.base/java.lang.Thread.run(Thread.java:1474)
+
+> Task :app:lintAnalyzeAppMaxDebugAndroidTest
+> Task :app:lintAnalyzeAppMaxDebugUnitTest
+> Task :modules:book:preDebugAndroidTestBuild UP-TO-DATE
+> Task :modules:book:generateDebugAndroidTestLintModel UP-TO-DATE
+> Task :modules:book:preDebugUnitTestBuild UP-TO-DATE
+> Task :modules:book:generateDebugUnitTestLintModel UP-TO-DATE
+> Task :modules:book:lintAnalyzeDebugAndroidTest UP-TO-DATE
+> Task :modules:book:lintAnalyzeDebugUnitTest UP-TO-DATE
+> Task :modules:rhino:preDebugAndroidTestBuild UP-TO-DATE
+> Task :modules:rhino:generateDebugAndroidTestLintModel UP-TO-DATE
+> Task :modules:rhino:preDebugUnitTestBuild UP-TO-DATE
+> Task :modules:rhino:generateDebugUnitTestLintModel UP-TO-DATE
+> Task :modules:rhino:lintAnalyzeDebugAndroidTest UP-TO-DATE
+> Task :modules:rhino:lintAnalyzeDebugUnitTest UP-TO-DATE
+
+> Task :app:lintReportAppMaxDebug
+Wrote HTML report to file:///C:/Legado_Max/app/build/reports/lint-results-appMaxDebug.html
+Lint found 280 warnings, 2 hints (and 46 errors, 1480 warnings and 38 hints filtered by baseline lint-baseline.xml)
+
+81 errors/warnings were listed in the baseline file (C:\Legado_Max\app\lint-baseline.xml) but not found in the project; perhaps they have been fixed?
+
+> Task :app:lintAppMaxDebug
+w: Detected multiple Kotlin daemon sessions at 
+
+[Incubating] Problems report is available at: file:///C:/Legado_Max/build/reports/problems/problems-report.html
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.4.1/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD SUCCESSFUL in 22m 39s
+109 actionable tasks: 19 executed, 90 up-to-date

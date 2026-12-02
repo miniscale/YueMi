@@ -25,13 +25,13 @@
         </el-popover>
         <el-popover
           placement="right"
-          :width="popupWidth"
+          :width="settingsWidth"
           trigger="click"
           :show-arrow="false"
           v-model:visible="readSettingsVisible"
           popper-class="pop-setting"
         >
-          <read-settings class="popup" />
+          <read-settings class="popup" @close="readSettingsVisible = false" />
           <template #reference>
             <div class="tool-icon" :class="{ 'no-point': noPoint }">
               <div class="iconfont">&#58971;</div>
@@ -57,6 +57,7 @@
         </div>
       </div>
     </div>
+    <ParagraphReviewPanel v-if="activeReview" :key="`${store.readingBook.bookUrl}:${activeReview.chapterIndex}:${activeReview.paragraphId}`" class="review-panel" @click.stop :book-url="store.readingBook.bookUrl" :chapter-index="activeReview.chapterIndex" :paragraph-id="activeReview.paragraphId" :font-family="fontFamily" :font-size="store.config.reviewFontSize" @close="activeReview = null" />
     <div class="read-bar" :style="rightBarTheme">
       <div class="tools">
         <div
@@ -92,10 +93,12 @@
             :chapterIndex="data.index"
             :contents="data.content"
             :title="data.title"
+            :title-html="data.titleHtml"
             :spacing="store.config.spacing"
             :fontSize="fontSize"
             :fontFamily="fontFamily"
             @readedLengthChange="onReadedLengthChange"
+            @openReview="onOpenReview"
             v-if="showContent"
           />
         </div>
@@ -108,13 +111,18 @@
 
 <script setup lang="ts">
 import jump from '@/plugins/jump'
+import { readingOuterWidth } from '@/utils/readingConfig'
+import ParagraphReviewPanel from '@/components/ParagraphReviewPanel.vue'
 import settings from '@/config/themeConfig'
 import API from '@api'
 import { useLoading } from '@/hooks/loading'
 import { useThrottleFn } from '@vueuse/shared'
 import { isNullOrBlank } from '@/utils/utils'
+import { isServiceNavigationPending } from '@/utils/serviceNavigation'
 
 const content = ref()
+const activeReview = ref<{ chapterIndex: number; paragraphId: string } | null>(null)
+const onOpenReview = (index: number, paragraphId: string) => { activeReview.value = { chapterIndex: index, paragraphId } }
 // loading spinner
 const { isLoading, loadingWrapper } = useLoading(content, '正在获取信息')
 const store = useBookStore()
@@ -147,6 +155,7 @@ const isSeachBook = computed({
 watch(
   () => store.readingBook,
   book => {
+    if (isServiceNavigationPending()) return
     // 保存localStorage
     // localStorage.setItem(book.bookUrl, JSON.stringify(book));
     // 最近阅读
@@ -170,6 +179,7 @@ watchEffect(() => {
   }
 })
 const loadMore = () => {
+  if (!chapterData.value.length) return
   const index = chapterData.value.slice(-1)[0].index
   if (catalog.value.length - 1 > index) {
     getContent(index + 1, false)
@@ -201,20 +211,11 @@ const bodyColor = computed(() => settings.themes[theme.value].body)
 const chapterColor = computed(() => settings.themes[theme.value].content)
 const popupColor = computed(() => settings.themes[theme.value].popup)
 
-const readWidth = computed(() => {
-  if (!miniInterface.value) {
-    return store.config.readWidth - 130 + 'px'
-  } else {
-    return window.innerWidth + 'px'
-  }
-})
-const popupWidth = computed(() => {
-  if (!miniInterface.value) {
-    return store.config.readWidth - 33
-  } else {
-    return window.innerWidth - 33
-  }
-})
+const viewportWidth = ref(window.innerWidth)
+const actualReadWidth = computed(() => readingOuterWidth(store.config.readWidth, viewportWidth.value, !!activeReview.value))
+const readWidth = computed(() => (miniInterface.value ? viewportWidth.value : actualReadWidth.value - 130) + 'px')
+const popupWidth = computed(() => Math.min(640, viewportWidth.value - 32))
+const settingsWidth = computed(() => Math.min(520, viewportWidth.value - 32))
 const bodyTheme = computed(() => {
   return {
     background: bodyColor.value,
@@ -232,7 +233,7 @@ const leftBarTheme = computed(() => {
     background: popupColor.value,
     marginLeft: miniInterface.value
       ? 0
-      : -(store.config.readWidth / 2 + 68) + 'px',
+      : -(actualReadWidth.value / 2 + 68) + 'px',
     display: miniInterface.value && !showToolBar.value ? 'none' : 'block',
   }
 })
@@ -241,30 +242,16 @@ const rightBarTheme = computed(() => {
     background: popupColor.value,
     marginRight: miniInterface.value
       ? 0
-      : -(store.config.readWidth / 2 + 52) + 'px',
+      : -(actualReadWidth.value / 2 + 52) + 'px',
     display: miniInterface.value && !showToolBar.value ? 'none' : 'block',
   }
 })
 
-/**
- * pc移动端判断 最大阅读宽度修正
- * 阅读宽度最小为640px 加上工具栏 68px 52px 取较大值 为 776px
- */
+// Keep the saved width preference independent from the current viewport.
 const onResize = () => {
+  viewportWidth.value = window.innerWidth
   store.setMiniInterface(window.innerWidth < 776)
-  const width = store.config.readWidth /**包含padding */
-  checkPageWidth(width)
 }
-/** 判断阅读宽度是否超出页面或者低于默认值640 */
-const checkPageWidth = (readWidth: number) => {
-  if (store.miniInterface) return
-  if (readWidth < 640) store.config.readWidth = 640
-  if (readWidth + 2 * 68 > window.innerWidth) store.config.readWidth -= 160
-}
-watch(
-  () => store.config.readWidth,
-  width => checkPageWidth(width),
-)
 // 顶部底部跳转
 const top = ref()
 const bottom = ref()
@@ -282,12 +269,18 @@ const toShelf = () => {
 }
 
 // 获取章节内容
-const chapterData = ref<{ index: number; content: string[]; title: string }[]>(
+const chapterData = ref<{ index: number; content: string[]; title: string; titleHtml?: string }[]>(
   [],
 )
 const noPoint = ref(true)
+let disposed = false
+let contentGeneration = 0
+let shelfRedirect: ReturnType<typeof setTimeout> | undefined
 const getContent = (index: number, reloadChapter = true, chapterPos = 0) => {
+  if (disposed || !Number.isInteger(index) || !catalog.value[index]) return
   if (reloadChapter) {
+    ++contentGeneration
+    activeReview.value = null
     //展示进度条
     store.setShowContent(false)
     //强制滚回顶层
@@ -296,16 +289,21 @@ const getContent = (index: number, reloadChapter = true, chapterPos = 0) => {
     saveReadingBookProgressToBrowser(index, chapterPos)
     chapterData.value = []
   }
+  const generation = contentGeneration
+  const current = () => !disposed && generation === contentGeneration
   const bookUrl = store.readingBook.bookUrl
   const { title, index: chapterIndex } = catalog.value[index]
 
   loadingWrapper(
-    API.getBookContent(bookUrl, chapterIndex).then(
+    API.getBookContent(bookUrl, chapterIndex, true).then(
       res => {
+        if (!current()) return
         if (res.data.isSuccess) {
           const data = res.data.data
-          const content = data.split(/\n+/)
-          chapterData.value.push({ index, content, title })
+          const lines = data.split('\n')
+          const titleHtml = lines.shift() || ''
+          const content = lines.join('\n').split(/\n+/)
+          chapterData.value.push({ index, content, title, titleHtml })
           if (reloadChapter) toChapterPos(chapterPos)
         } else {
           ElMessage({ message: res.data.errorMsg, type: 'error' })
@@ -320,6 +318,7 @@ const getContent = (index: number, reloadChapter = true, chapterPos = 0) => {
         }
       },
       err => {
+        if (!current()) return
         const content = ['获取章节内容失败！']
         chapterData.value.push({ index, content, title })
         store.setShowContent(true)
@@ -334,7 +333,7 @@ const chapter = ref()
 const chapterRef = ref()
 const toChapterPos = (pos: number) => {
   nextTick(() => {
-    if (chapterRef.value.length === 1)
+    if (!disposed && chapterRef.value?.length === 1)
       chapterRef.value[0].scrollToReadedLength(pos)
   })
 }
@@ -415,9 +414,17 @@ const toPreChapter = () => {
 }
 
 let canJump = true
+const ignoreReadingShortcut = (event: KeyboardEvent) =>
+  event.defaultPrevented || readSettingsVisible.value || popCataVisible.value || !!activeReview.value ||
+  (event.target instanceof HTMLElement && !!event.target.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], .el-popper'))
 // 监听方向键
 const handleKeyPress = (event: KeyboardEvent) => {
-  if (!canJump) return
+  if (event.key === 'Escape') {
+    readSettingsVisible.value = false
+    popCataVisible.value = false
+    return
+  }
+  if (!canJump || ignoreReadingShortcut(event)) return
   switch (event.key) {
     case 'ArrowLeft':
       event.stopPropagation()
@@ -464,6 +471,7 @@ const handleKeyPress = (event: KeyboardEvent) => {
 
 // 阻止默认滚动事件
 const ignoreKeyPress = (event: KeyboardEvent) => {
+  if (ignoreReadingShortcut(event)) return
   if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
     event.preventDefault()
     event.stopPropagation()
@@ -472,16 +480,20 @@ const ignoreKeyPress = (event: KeyboardEvent) => {
 
 onMounted(async () => {
   await store.loadWebConfig()
+  if (disposed) return
   //获取书籍数据
   const bookUrl = sessionStorage.getItem('bookUrl')
   const name = sessionStorage.getItem('bookName')
   const author = sessionStorage.getItem('bookAuthor')
-  const chapterIndex = Number(sessionStorage.getItem('chapterIndex') || 0)
-  const chapterPos = Number(sessionStorage.getItem('chapterPos') || 0)
+  const savedIndex = Number(sessionStorage.getItem('chapterIndex') || 0)
+  const chapterIndex = Number.isInteger(savedIndex) && savedIndex >= 0 ? savedIndex : 0
+  const savedPos = Number(sessionStorage.getItem('chapterPos') || 0)
+  const chapterPos = Number.isFinite(savedPos) && savedPos >= 0 ? savedPos : 0
   const isSeachBook = sessionStorage.getItem('isSeachBook') === 'true'
   if (isNullOrBlank(bookUrl) || isNullOrBlank(name) || author === null) {
     ElMessage.warning('书籍信息为空，即将自动返回书架页面...')
-    return setTimeout(toShelf, 500)
+    shelfRedirect = setTimeout(toShelf, 500)
+    return
   }
   const book: typeof store.readingBook = {
     // @ts-expect-error: bookUrl name author is NON_Blank string here
@@ -495,10 +507,19 @@ onMounted(async () => {
   }
   onResize()
   window.addEventListener('resize', onResize)
+  store.setReadingBook(book)
   loadingWrapper(
     store.loadWebCatalog(book).then(chapters => {
+      if (disposed) return
+      if (!chapters.length) {
+        ElMessage.warning('本书暂无章节')
+        return
+      }
+      const validIndex = Math.min(chapterIndex, chapters.length - 1)
+      book.chapterIndex = validIndex
+      if (validIndex !== chapterIndex) book.chapterPos = 0
       store.setReadingBook(book)
-      getContent(chapterIndex, true, chapterPos)
+      getContent(validIndex, true, book.chapterPos)
       window.addEventListener('keyup', handleKeyPress)
       window.addEventListener('keydown', ignoreKeyPress)
       // 兼容Safari < 14
@@ -510,12 +531,16 @@ onMounted(async () => {
       if (infiniteLoading.value === true) scrollObserver.observe(loading.value)
       //第二次点击同一本书 页面标题不会变化
       document.title = '...'
-      document.title = (name as string) + ' | ' + chapters[chapterIndex].title
+      document.title = (name as string) + ' | ' + chapters[validIndex].title
     }),
   )
 })
 
 onUnmounted(() => {
+  disposed = true
+  store.invalidateCatalogRequests()
+  ++contentGeneration
+  clearTimeout(shelfRedirect)
   window.removeEventListener('keyup', handleKeyPress)
   window.removeEventListener('keydown', ignoreKeyPress)
   window.removeEventListener('resize', onResize)
@@ -563,10 +588,17 @@ onBeforeRouteLeave(async (to, from, next) => {
 </script>
 
 <style lang="scss" scoped>
-:deep(.pop-setting) {
-  margin-left: 68px;
-  top: 0;
+.review-panel { position: fixed; right: 0; top: 0; width: min(440px, 100vw); height: 100dvh; z-index: 2100; }
+@media (min-width: 1200px) {
+  .chapter-wrapper:has(.review-panel) {
+    padding-right: 440px;
+    // Match the chapter center: the panel replaces the wrapper's 4% right padding.
+    .tool-bar { left: calc(52% - 220px); }
+    .read-bar { right: calc(48% + 220px); }
+  }
 }
+
+
 
 :deep(.pop-cata) {
   margin-left: 10px;
@@ -766,5 +798,15 @@ onBeforeRouteLeave(async (to, from, next) => {
       box-sizing: border-box;
     }
   }
+}
+</style>
+
+<style lang="scss">
+.pop-setting.el-popper {
+  box-sizing: border-box;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: hidden;
 }
 </style>

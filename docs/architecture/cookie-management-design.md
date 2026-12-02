@@ -1,6 +1,9 @@
 # Cookie 管理设计文档
 
-> 适用范围：Cookie 管理在 OkHttp / Cronet / WebView / Rhino / NanoHTTPD 五个子系统间的设计。**有效**。
+> 适用范围：Cookie 管理在 OkHttp / Cronet / WebView / Rhino / NanoHTTPD 五个子系统间的设计。本文包含架构说明与待验证的改进建议，**不代表第三节方案均已实现**。
+> 当前源码入口：[CookieStore](../../app/src/main/java/io/legado/app/help/http/CookieStore.kt)、[CookieManager](../../app/src/main/java/io/legado/app/help/http/CookieManager.kt)、[AnalyzeUrl](../../app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt)。正文旧行号仅供历史定位，查证应按符号搜索。
+> 脚本侧现经 [ScriptCookieStore](../../app/src/main/java/io/legado/app/help/http/ScriptCookieStore.kt) 检查读/写/删除权限；原生网络栈仍使用 CookieStore。关闭脚本删除权限时读取不会触发原 getter 的超长 Cookie 清理。权限边界见[权限目录说明](../权限/README.md)。
+> 当前 CookieStore 仍按域名存储，并在超过 4096 字符时随机淘汰；`AnalyzeUrl.saveCookie()` 仍保留。下文的 LRU、按源隔离及统一桥接类均属建议，不可作为现有 API 使用。
 
 ## 一、现状概述
 

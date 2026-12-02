@@ -5,6 +5,7 @@ import io.legado.app.model.debug.RssExecutionStatus
 import io.legado.app.model.debug.RssExecutionStep
 import io.legado.app.model.debug.RssRuleExecutionRecord
 import io.legado.app.model.debug.RuleExecutionTree
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -28,23 +29,27 @@ object RssExecutionRecorder {
     private val records = ArrayDeque<RssExecutionRecord>()
     private val ruleRecords = ArrayDeque<RssRuleExecutionRecord>()
 
-    private val _recordsFlow = MutableSharedFlow<List<RssExecutionRecord>>(
+    private val _recordsFlow = MutableSharedFlow<Unit>(
         replay = 1,
-        extraBufferCapacity = 16
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
-    val recordsFlow: SharedFlow<List<RssExecutionRecord>> = _recordsFlow.asSharedFlow()
+    val recordsFlow: SharedFlow<Unit> = _recordsFlow.asSharedFlow()
 
-    private val _ruleRecordsFlow = MutableSharedFlow<List<RssRuleExecutionRecord>>(
+    private val _ruleRecordsFlow = MutableSharedFlow<Unit>(
         replay = 1,
-        extraBufferCapacity = 16
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
     /**
      * 规则执行记录的响应式流
      * 用于 UI 层实时订阅最新记录
      */
-    val ruleRecordsFlow: SharedFlow<List<RssRuleExecutionRecord>> = _ruleRecordsFlow.asSharedFlow()
+    val ruleRecordsFlow: SharedFlow<Unit> = _ruleRecordsFlow.asSharedFlow()
 
     val isEnabled: Boolean get() = io.legado.app.help.config.AppConfig.debugLogFloatingBall
+
+    private var generation: Long = 0L
 
     /**
      * 开始一个独立执行会话；调用方须将返回值传至解析链，并在 finally 中结束会话。
@@ -54,14 +59,15 @@ object RssExecutionRecorder {
     /**
      * 记录一个步骤的执行结果
      */
-    fun record(record: RssExecutionRecord) {
+    fun record(record: RssExecutionRecord, expectedGeneration: Long? = null) {
         if (!isEnabled) return
         synchronized(records) {
+            if (expectedGeneration != null && expectedGeneration != generation) return
             records.addFirst(record)
             while (records.size > MAX_RECORDS) {
                 records.removeLast()
             }
-            emitUpdate()
+            emitUpdateLocked()
         }
     }
 
@@ -79,13 +85,14 @@ object RssExecutionRecorder {
      */
     fun clear() {
         synchronized(records) {
-            records.clear()
+            synchronized(ruleRecords) {
+                generation++
+                records.clear()
+                ruleRecords.clear()
+                emitUpdateLocked()
+                emitRuleRecordsUpdateLocked()
+            }
         }
-        synchronized(ruleRecords) {
-            ruleRecords.clear()
-        }
-        emitUpdate()
-        emitRuleRecordsUpdate()
     }
 
     /**
@@ -93,14 +100,17 @@ object RssExecutionRecorder {
      *
      * @param record 规则执行记录，包含执行树、输入输出等信息
      */
-    fun recordRuleExecution(record: RssRuleExecutionRecord) {
+    fun recordRuleExecution(record: RssRuleExecutionRecord, expectedGeneration: Long? = null) {
         if (!isEnabled) return
-        synchronized(ruleRecords) {
-            ruleRecords.addFirst(record)
-            while (ruleRecords.size > MAX_RULE_RECORDS) {
-                ruleRecords.removeLast()
+        synchronized(records) {
+            if (expectedGeneration != null && expectedGeneration != generation) return
+            synchronized(ruleRecords) {
+                ruleRecords.addFirst(record)
+                while (ruleRecords.size > MAX_RULE_RECORDS) {
+                    ruleRecords.removeLast()
+                }
+                emitRuleRecordsUpdateLocked()
             }
-            emitRuleRecordsUpdate()
         }
     }
 
@@ -125,6 +135,7 @@ object RssExecutionRecorder {
         private val executionId = UUID.randomUUID().toString().take(8)
         private val startTime = System.currentTimeMillis()
         private val ended = AtomicBoolean(false)
+        private val sessionGeneration = synchronized(records) { generation }
 
         /**
          * 记录配置检查步骤：字段为空则跳过，非空则执行正确
@@ -132,9 +143,9 @@ object RssExecutionRecorder {
         fun check(step: RssExecutionStep, value: String?) {
             if (!isEnabled || ended.get()) return
             if (value.isNullOrBlank()) {
-                record(makeRecord(step, RssExecutionStatus.EMPTY_SKIP))
+                record(makeRecord(step, RssExecutionStatus.EMPTY_SKIP), sessionGeneration)
             } else {
-                record(makeRecord(step, RssExecutionStatus.SUCCESS, detail = value.take(100)))
+                record(makeRecord(step, RssExecutionStatus.SUCCESS, detail = value.take(100)), sessionGeneration)
             }
         }
 
@@ -145,11 +156,11 @@ object RssExecutionRecorder {
             if (!isEnabled || ended.get()) return
             val (isValid, reason) = validation
             if (value.isNullOrBlank()) {
-                record(makeRecord(step, RssExecutionStatus.EMPTY_SKIP))
+                record(makeRecord(step, RssExecutionStatus.EMPTY_SKIP), sessionGeneration)
             } else if (!isValid) {
-                record(makeRecord(step, RssExecutionStatus.FAILED, error = reason, detail = value.take(100)))
+                record(makeRecord(step, RssExecutionStatus.FAILED, error = reason, detail = value.take(100)), sessionGeneration)
             } else {
-                record(makeRecord(step, RssExecutionStatus.SUCCESS, detail = value.take(100)))
+                record(makeRecord(step, RssExecutionStatus.SUCCESS, detail = value.take(100)), sessionGeneration)
             }
         }
 
@@ -158,7 +169,7 @@ object RssExecutionRecorder {
          */
         fun check(step: RssExecutionStep, value: Boolean) {
             if (!isEnabled || ended.get()) return
-            record(makeRecord(step, RssExecutionStatus.SUCCESS, detail = value.toString()))
+            record(makeRecord(step, RssExecutionStatus.SUCCESS, detail = value.toString()), sessionGeneration)
         }
 
         /**
@@ -166,7 +177,7 @@ object RssExecutionRecorder {
          */
         fun success(step: RssExecutionStep, detail: String? = null, duration: Long? = null) {
             if (!isEnabled || ended.get()) return
-            record(makeRecord(step, RssExecutionStatus.SUCCESS, detail = detail, duration = duration))
+            record(makeRecord(step, RssExecutionStatus.SUCCESS, detail = detail, duration = duration), sessionGeneration)
         }
 
         /**
@@ -174,7 +185,7 @@ object RssExecutionRecorder {
          */
         fun failed(step: RssExecutionStep, error: String, duration: Long? = null) {
             if (!isEnabled || ended.get()) return
-            record(makeRecord(step, RssExecutionStatus.FAILED, error = error, duration = duration))
+            record(makeRecord(step, RssExecutionStatus.FAILED, error = error, duration = duration), sessionGeneration)
         }
 
         /**
@@ -189,7 +200,7 @@ object RssExecutionRecorder {
                 detail = "本次执行共耗时 ${formatDuration(totalDuration)}",
                 duration = totalDuration,
                 isSessionEnd = true
-            ))
+            ), sessionGeneration)
         }
 
         /**
@@ -224,7 +235,7 @@ object RssExecutionRecorder {
                 sourceUrl = sourceUrl,
                 sourceName = sourceName,
                 executionId = executionId
-            ))
+            ), sessionGeneration)
         }
 
         /**
@@ -250,7 +261,7 @@ object RssExecutionRecorder {
                 sourceUrl = sourceUrl,
                 sourceName = sourceName,
                 executionId = executionId
-            ))
+            ), sessionGeneration)
         }
 
         private fun makeRecord(
@@ -277,25 +288,13 @@ object RssExecutionRecorder {
         }
     }
 
-    /**
-     * 发射规则执行记录更新
-     *
-     * 将当前规则执行记录列表通过 Flow 发射给订阅者
-     */
-    private fun emitRuleRecordsUpdate() {
-        try {
-            _ruleRecordsFlow.tryEmit(getCurrentRuleRecords())
-        } catch (e: Exception) {
-            io.legado.app.model.Debug.log("RssExecutionRecorder", "emitRuleRecordsUpdate失败: ${e.message}")
-        }
+    /** 发布失效通知；调用方收到后从 recorder 读取当前快照。 */
+    private fun emitRuleRecordsUpdateLocked() {
+        _ruleRecordsFlow.tryEmit(Unit)
     }
 
-    private fun emitUpdate() {
-        try {
-            _recordsFlow.tryEmit(getCurrentRecords())
-        } catch (e: Exception) {
-            io.legado.app.model.Debug.log("RssExecutionRecorder", "emitUpdate失败: ${e.message}")
-        }
+    private fun emitUpdateLocked() {
+        _recordsFlow.tryEmit(Unit)
     }
 
     private fun formatDuration(ms: Long): String = when {

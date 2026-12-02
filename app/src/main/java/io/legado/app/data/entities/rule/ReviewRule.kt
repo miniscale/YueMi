@@ -20,6 +20,9 @@ data class ReviewRule(
     var postReviewUrl: String? = null,      // 发送回复URL
     var postQuoteUrl: String? = null,       // 发送回复段评URL
     var deleteUrl: String? = null,          // 删除段评URL
+
+    /** Selectors for the native review-card protocol remain alongside the legacy fields. */
+    var cardRules: ReviewCardRule? = null,
 ) : Parcelable {
 
     companion object {

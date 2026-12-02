@@ -1,0 +1,56 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>阅读布局回归：示例数据</title><div id="app"></div><pre id="result"></pre><script type="module">
+import {createApp,h,nextTick} from '/node_modules/.vite/deps/vue.js'
+import {createRouter,createMemoryHistory} from '/node_modules/.vite/deps/vue-router.js'
+import pinia,{useBookStore} from '/src/store/index.ts'
+import API from '/src/api/index.ts'
+import BookChapter from '/src/views/BookChapter.vue'
+import '/node_modules/element-plus/dist/index.css'
+const response=data=>Promise.resolve({data:{isSuccess:true,data,errorMsg:''}})
+const label='示例数据：用于阅读布局的长标题'.repeat(8)
+const tag="<img src='dp:8,{\"click\":\"showBrowser(-10)\"}'>"
+API.getReadConfig=async()=>({readWidth:960,font:2,fontSize:34})
+API.getChapterList=()=>response([{index:0,title:label,url:'fixture-chapter'}])
+API.getBookContent=(_url,_index,includeTitle)=>response((includeTitle?label+tag+'\n':'')+('示例正文'.repeat(20)+'\n').repeat(30))
+API.saveReadConfig=async value=>{window.savedConfig=JSON.parse(JSON.stringify(value));return response('')}
+API.getParagraphReviews=()=>response({mode:'native',sessionId:'fixture',items:[],hasMore:false,page:0,quote:'示例原文'})
+API.getProxyImageUrl=()=> 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="32" height="32"%3E%3Ccircle cx="16" cy="16" r="12" fill="gray"/%3E%3C/svg%3E'
+API.saveBookProgressWithBeacon=()=>{}
+sessionStorage.setItem('bookUrl','fixture');sessionStorage.setItem('bookName','示例数据');sessionStorage.setItem('bookAuthor','示例作者');sessionStorage.setItem('chapterIndex','999');
+const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',component:BookChapter}]})
+await router.push('/');await router.isReady();createApp({render:()=>h(BookChapter)}).use(pinia).use(router).mount('#app')
+const store=useBookStore();window.store=store
+window.flush=async()=>{await nextTick();await new Promise(r=>setTimeout(r,160))}
+window.runChecks=async()=>{
+ const results=[];const check=(ok,name)=>{results.push({name,pass:!!ok});if(!ok)throw Error(name)}
+ await window.flush();check(store.readingBook.chapterIndex===0,'旧章节索引越界安全回退')
+ const settings=()=>document.querySelector('.settings-wrapper')
+ for(const width of [640,960,2560]){
+  store.config.readWidth=width;await window.flush()
+  check(store.config.readWidth===width,'保留宽度偏好 '+width)
+  check(document.documentElement.scrollWidth<=innerWidth+1,'正文无横向溢出 '+width)
+ }
+ store.readSettingsVisible=true;await window.flush()
+ const box=settings().getBoundingClientRect();check(box.width<=Math.min(520,innerWidth-32)+1,'设置宽度与正文解耦');check(box.left>=-1&&box.right<=innerWidth+1,'设置在视口内')
+ check(box.top>=-1&&box.bottom<=innerHeight+1,'设置上下边界')
+ const list=document.querySelector('.setting-list');check(getComputedStyle(list).overflowY==='auto' && (innerHeight>650 || list.clientHeight<list.scrollHeight),'设置内部可滚动')
+ document.querySelector('.review-font-size .more').click();await window.flush();check(store.config.reviewFontSize===17,'段评字号独立修改')
+ const current=store.config.readWidth;window.dispatchEvent(new Event('resize'));await window.flush();check(store.config.readWidth===current,'resize不改保存偏好')
+ window.dispatchEvent(new KeyboardEvent('keyup',{key:'Escape',bubbles:true}));await window.flush();check(!store.readSettingsVisible,'Escape关闭设置')
+ store.readSettingsVisible=true;await window.flush();document.querySelector('.settings-close').click();await window.flush();check(!store.readSettingsVisible,'关闭按钮生效')
+ const title=document.querySelector('.title');check(getComputedStyle(title).fontFamily.includes('Kai'),'标题跟随阅读字体')
+ const bubble=title.querySelector('[data-review-source]');check(!!bubble,'标题气泡按协议呈现');bubble.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await window.flush();check(!!document.querySelector('.review-panel'),'标题气泡键盘打开段评')
+ store.readSettingsVisible=true;await window.flush();check(document.documentElement.scrollWidth<=innerWidth+1,'段评设置同时开启无横向溢出')
+ const hit=node=>{const box=node.getBoundingClientRect();return document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)===node}
+ if(innerWidth<1200){
+  const panel=document.querySelector('.review-panel'), reviewClose=panel.querySelector('button[aria-label="关闭段评"]');check(hit(reviewClose),'窄屏顶层段评关闭按钮可达');reviewClose.click();await window.flush();check(!document.querySelector('.review-panel'),'窄屏关闭段评生效')
+  const close=document.querySelector('.settings-close');check(hit(close),'关闭段评后设置关闭按钮恢复可达');close.click();await window.flush();check(!store.readSettingsVisible,'关闭段评后设置可关闭')
+  bubble.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await window.flush();const reopened=document.querySelector('.review-panel');check(!!reopened,'窄屏重新打开段评');reopened.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await window.flush();check(!document.querySelector('.review-panel'),'窄屏顶层段评Escape可关闭')
+  bubble.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await window.flush();store.readSettingsVisible=true;await window.flush()
+ }else{check(hit(document.querySelector('.settings-close')),'并排时设置关闭按钮仍可点击')}
+ for(const width of [1,960,100000]){store.config.readWidth=width;await window.flush();check(document.documentElement.scrollWidth<=innerWidth+1,'段评开启无横向溢出 '+width);if(innerWidth>=1200){const panel=document.querySelector('.review-panel').getBoundingClientRect();for(const node of document.querySelectorAll('.tool-bar,.read-bar,.chapter')){const box=node.getBoundingClientRect();check(box.left>=-1&&box.right<=panel.left+1,'正文与工具未被右栏遮挡 '+width)}}}
+ store.config.readWidth=960;await window.flush();await new Promise(r=>setTimeout(r,600));check(window.savedConfig?.readWidth===960 && window.savedConfig?.reviewFontSize===17,'设置变更持久化包含独立段评字号')
+ document.querySelector('.review-panel button[aria-label="关闭段评"]')?.click();
+ document.getElementById('result').textContent=JSON.stringify(results);return results
+}
+window.ready=true
+</script><style>html,body{margin:0}#result{display:none}</style></html>

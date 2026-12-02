@@ -31,7 +31,7 @@ Cronet 原生库不随仓库分发，**首次构建前必须先下载**：
 
 ```bash
 ./gradlew app:downloadCronet   # Windows: gradlew.bat app:downloadCronet
-./gradlew assembleDebug        # Debug 构建（默认 flavor：appMax）
+./gradlew assembleAppMaxDebug  # 日常开发只构建 appMax；assembleDebug 聚合所有 flavor
 ./gradlew installAppMaxDebug   # 安装到已连接设备
 ```
 
@@ -50,7 +50,7 @@ Cronet 原生库不随仓库分发，**首次构建前必须先下载**：
 - `appMax` — `io.legado.app.yuedu`，**主开发目标**，共存不覆盖原版
 - `appS` — `io.legado.app.yuedu.a`，另一个共存包名
 
-日常贡献默认针对 `appMax`。
+日常贡献默认针对 `appMax`。以上为基础包名，release/debug 构建还分别追加 `.release` / `.debug`；覆盖安装要求完整包名和签名兼容。
 
 ---
 

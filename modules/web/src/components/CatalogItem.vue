@@ -5,6 +5,10 @@
       class="cata-text"
       :key="cata.url"
       :class="{ selected: isSelected(cata.index) }"
+      role="button"
+      tabindex="0"
+      @keydown.enter.prevent="gotoChapter(cata)"
+      @keydown.space.prevent="gotoChapter(cata)"
       @click="gotoChapter(cata)"
     >
       {{ cata.title }}
@@ -34,6 +38,7 @@ const catas = computed(() => {
 </script>
 
 <style lang="scss" scoped>
+.cata-text:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .selected {
   color: #eb4259;
 }

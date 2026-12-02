@@ -1,0 +1,495 @@
+WARNING: A restricted method in java.lang.System has been called
+WARNING: java.lang.System::load has been called by net.rubygrapefruit.platform.internal.NativeLibraryLoader in an unnamed module (file:/C:/Users/minis/.gradle/wrapper/dists/gradle-9.4.1-bin/45w7kj7s8jzqenl33wrwa0aoj/gradle-9.4.1/lib/native-platform-0.22-milestone-29.jar)
+WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+
+Starting a Gradle Daemon, 12 busy and 1 incompatible and 1 stopped Daemons could not be reused, use --status for details
+
+> Configure project :app
+WARNING: The option setting 'android.usesSdkInManifest.disallowed=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: The option setting 'android.sdk.defaultTargetSdkToCompileSdkIfUnset=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: The option setting 'android.enableAppCompileTimeRClass=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: The option setting 'android.builtInKotlin=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: The option setting 'android.newDsl=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: The option setting 'android.r8.optimizedResourceShrinking=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: API 'applicationVariants' is obsolete and has been replaced with 'AndroidComponentsExtension'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+The legacy variant API is disabled by default in AGP 9.0, but can be re-enabled by adding 
+    android.newDsl=false
+to this project's gradle.properties file.
+For more information, see http://developer.android.com/build/r/new-dsl.
+
+To determine what is calling applicationVariants, use -Pandroid.debug.obsoleteApi=true on the command line to display more information.
+WARNING: API 'testVariants' is obsolete and has been replaced with 'AndroidComponentsExtension'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+The legacy variant API is disabled by default in AGP 9.0, but can be re-enabled by adding 
+    android.newDsl=false
+to this project's gradle.properties file.
+For more information, see http://developer.android.com/build/r/new-dsl.
+
+To determine what is calling testVariants, use -Pandroid.debug.obsoleteApi=true on the command line to display more information.
+WARNING: API 'unitTestVariants' is obsolete and has been replaced with 'AndroidComponentsExtension'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+The legacy variant API is disabled by default in AGP 9.0, but can be re-enabled by adding 
+    android.newDsl=false
+to this project's gradle.properties file.
+For more information, see http://developer.android.com/build/r/new-dsl.
+
+To determine what is calling unitTestVariants, use -Pandroid.debug.obsoleteApi=true on the command line to display more information.
+ABI splits enabled: false (tasks: [:app:testAppMaxDebugUnitTest, --tests, io.legado.app.data.repository.ParagraphReviewRepositoryTest])
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+w: Deprecated 'org.jetbrains.kotlin.android' plugin usage
+The 'org.jetbrains.kotlin.android' plugin in project ':app' is no longer required for Kotlin support since AGP 9.0.
+Solution: Remove both `android.builtInKotlin=true` and `android.newDsl=false` from `gradle.properties`, then migrate to built-in Kotlin.
+See https://kotl.in/gradle/agp-built-in-kotlin for more details.
+
+
+> Configure project :modules:book
+WARNING: API 'libraryVariants' is obsolete and has been replaced with 'AndroidComponentsExtension'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+The legacy variant API is disabled by default in AGP 9.0, but can be re-enabled by adding 
+    android.newDsl=false
+to this project's gradle.properties file.
+For more information, see http://developer.android.com/build/r/new-dsl.
+
+To determine what is calling libraryVariants, use -Pandroid.debug.obsoleteApi=true on the command line to display more information.
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+w: Deprecated 'org.jetbrains.kotlin.android' plugin usage
+The 'org.jetbrains.kotlin.android' plugin in project ':modules:book' is no longer required for Kotlin support since AGP 9.0.
+Solution: Remove both `android.builtInKotlin=true` and `android.newDsl=false` from `gradle.properties`, then migrate to built-in Kotlin.
+See https://kotl.in/gradle/agp-built-in-kotlin for more details.
+
+
+> Configure project :modules:rhino
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+w: Deprecated 'org.jetbrains.kotlin.android' plugin usage
+The 'org.jetbrains.kotlin.android' plugin in project ':modules:rhino' is no longer required for Kotlin support since AGP 9.0.
+Solution: Remove both `android.builtInKotlin=true` and `android.newDsl=false` from `gradle.properties`, then migrate to built-in Kotlin.
+See https://kotl.in/gradle/agp-built-in-kotlin for more details.
+
+
+> Task :app:preBuild UP-TO-DATE
+> Task :modules:rhino:preBuild UP-TO-DATE
+> Task :modules:book:preBuild UP-TO-DATE
+> Task :modules:rhino:preDebugBuild UP-TO-DATE
+> Task :modules:book:preDebugBuild UP-TO-DATE
+> Task :app:preAppMaxDebugBuild UP-TO-DATE
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :modules:rhino:generateDebugResources UP-TO-DATE
+> Task :modules:book:generateDebugResources UP-TO-DATE
+> Task :modules:book:packageDebugResources UP-TO-DATE
+> Task :modules:rhino:packageDebugResources UP-TO-DATE
+> Task :modules:book:processDebugNavigationResources UP-TO-DATE
+> Task :modules:rhino:processDebugNavigationResources UP-TO-DATE
+> Task :modules:book:parseDebugLocalResources UP-TO-DATE
+> Task :modules:rhino:parseDebugLocalResources UP-TO-DATE
+> Task :modules:book:generateDebugRFile UP-TO-DATE
+> Task :modules:rhino:generateDebugRFile UP-TO-DATE
+> Task :modules:book:writeDebugAarMetadata UP-TO-DATE
+> Task :modules:book:extractDeepLinksDebug UP-TO-DATE
+> Task :modules:rhino:writeDebugAarMetadata UP-TO-DATE
+> Task :modules:book:processDebugManifest UP-TO-DATE
+> Task :modules:rhino:extractDeepLinksDebug UP-TO-DATE
+> Task :modules:book:mapDebugSourceSetPaths UP-TO-DATE
+> Task :modules:book:compileDebugLibraryResources UP-TO-DATE
+> Task :modules:book:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :modules:rhino:processDebugManifest UP-TO-DATE
+> Task :modules:rhino:mapDebugSourceSetPaths UP-TO-DATE
+> Task :modules:rhino:compileDebugLibraryResources UP-TO-DATE
+> Task :modules:rhino:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :modules:book:compileDebugKotlin NO-SOURCE
+> Task :modules:book:javaPreCompileDebug UP-TO-DATE
+> Task :modules:book:compileDebugJavaWithJavac UP-TO-DATE
+> Task :modules:book:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :modules:book:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :modules:rhino:compileDebugKotlin UP-TO-DATE
+> Task :modules:rhino:javaPreCompileDebug UP-TO-DATE
+> Task :modules:book:processDebugJavaRes UP-TO-DATE
+> Task :modules:book:createFullJarDebug UP-TO-DATE
+> Task :modules:rhino:compileDebugJavaWithJavac UP-TO-DATE
+> Task :modules:rhino:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :modules:rhino:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :modules:rhino:processDebugJavaRes UP-TO-DATE
+> Task :modules:rhino:createFullJarDebug UP-TO-DATE
+> Task :app:dataBindingMergeDependencyArtifactsAppMaxDebug UP-TO-DATE
+> Task :app:generateAppMaxDebugResources UP-TO-DATE
+> Task :app:mergeAppMaxDebugResources UP-TO-DATE
+> Task :app:packageAppMaxDebugResources UP-TO-DATE
+> Task :app:processAppMaxDebugNavigationResources UP-TO-DATE
+> Task :app:parseAppMaxDebugLocalResources UP-TO-DATE
+> Task :app:dataBindingGenBaseClassesAppMaxDebug UP-TO-DATE
+> Task :app:generateAppMaxDebugBuildConfig
+> Task :app:checkAppMaxDebugAarMetadata UP-TO-DATE
+> Task :app:mapAppMaxDebugSourceSetPaths UP-TO-DATE
+> Task :app:compileAppMaxDebugNavigationResources UP-TO-DATE
+> Task :app:createAppMaxDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksAppMaxDebug UP-TO-DATE
+> Task :app:processAppMaxDebugMainManifest
+> Task :app:processAppMaxDebugManifest
+> Task :app:javaPreCompileAppMaxDebug UP-TO-DATE
+> Task :app:preAppMaxDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileAppMaxDebugUnitTest UP-TO-DATE
+> Task :app:processAppMaxDebugManifestForPackage
+> Task :app:processAppMaxDebugResources
+> Task :app:kspAppMaxDebugKotlin
+> Task :app:compileAppMaxDebugKotlin
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/base/BaseComposeActivity.kt:54:16 'var navigationBarColor: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/data/dao/BookDao.kt:136:35 Unnecessary safe call on a non-null receiver of type 'Book.ReadConfig'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/data/dao/BookDao.kt:136:83 Unnecessary safe call on a non-null receiver of type 'Book.ReadConfig'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/data/entities/BaseSource.kt:283:27 No cast needed.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/data/entities/BaseSource.kt:300:31 No cast needed.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/data/repository/ReviewCardResponseCache.kt:91:67 'val id: Long' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/domain/model/HomepageModels.kt:62:48 This annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+- To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+- To keep applying to the value parameter only, use the '@param:' annotation target.
+
+See https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/help/book/SmartTag.kt:48:9 This annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+- To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+- To keep applying to the value parameter only, use the '@param:' annotation target.
+
+See https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/help/book/SmartTag.kt:49:9 This annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+- To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+- To keep applying to the value parameter only, use the '@param:' annotation target.
+
+See https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/help/config/NavigationBarConfig.kt:79:9 This annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+- To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+- To keep applying to the value parameter only, use the '@param:' annotation target.
+
+See https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/help/config/NavigationBarConfig.kt:80:9 This annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+- To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+- To keep applying to the value parameter only, use the '@param:' annotation target.
+
+See https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/help/config/NavigationBarConfig.kt:81:9 This annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+- To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+- To keep applying to the value parameter only, use the '@param:' annotation target.
+
+See https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/help/config/ThemeConfig.kt:240:13 'when' is exhaustive so 'else' is redundant here.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/help/storage/Backup.kt:1039:38 Elvis operator (?:) always returns the left operand of non-nullable type 'String'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/help/storage/Restore.kt:1478:83 Unnecessary safe call on a non-null receiver of type 'Book'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/help/storage/Restore.kt:1627:27 Unnecessary safe call on a non-null receiver of type 'String'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/lib/dialogs/AndroidAlertBuilder.kt:238:24 'fun setDecorFitsSystemWindows(p0: Boolean): Unit' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/model/Debug.kt:109:13 This is a delicate API and its use requires care. Make sure you fully read and understand documentation of the declaration that is marked as a delicate API.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/model/ImageProvider.kt:210:71 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/model/NativeReviewCardRenderer.kt:577:42 'var isElegantTextHeight: Boolean' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/model/ReaderReviewCards.kt:76:80 Java type mismatch: inferred type is 'String?', but 'String' was expected.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/model/SharedJsScope.kt:132:59 'val id: Long' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/model/WebSvgImageLoader.kt:32:46 Elvis operator (?:) always returns the left operand of non-nullable type 'ResponseBody'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/model/blockrule/BlockRuleStore.kt:311:60 'val SCOPE_RSS_INTRO: Int' is deprecated. 订阅源简介无实际内容，已废弃.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/model/blockrule/BlockRuleStore.kt:321:53 'val SCOPE_RSS_INTRO: Int' is deprecated. 订阅源简介无实际内容，已废弃.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/model/webBook/BookContent.kt:234:33 Unnecessary safe call on a non-null receiver of type 'String'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/service/AudioPlayService.kt:661:32 'static field FLAG_HANDLES_MEDIA_BUTTONS: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/service/AudioPlayService.kt:662:40 'static field FLAG_HANDLES_TRANSPORT_CONTROLS: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/service/VideoPlayService.kt:245:32 'static field FLAG_HANDLES_MEDIA_BUTTONS: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/service/VideoPlayService.kt:246:36 'static field FLAG_HANDLES_TRANSPORT_CONTROLS: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/association/OpenUrlConfirmMemory.kt:35:54 Java type mismatch: inferred type is 'Nothing?', but 'String' was expected.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/autoTask/AutoTaskAdapter.kt:189:49 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/autoTask/ImportAutoTaskDialog.kt:75:69 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/blockrule/BlockRuleConfigDialog.kt:877:60 'fun Modifier.menuAnchor(): Modifier' is deprecated. Use overload that takes ExposedDropdownMenuAnchorType and enabled parameters.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/cacheSelector/BookCacheSelectorScreen.kt:97:44 'val Icons.Filled.Help: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.Help.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/cacheSelector/BookCacheSelectorViewModel.kt:229:54 Elvis operator (?:) always returns the left operand of non-nullable type 'String'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/changesource/ChangeBookSourceDialog.kt:471:17 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/changesource/ChangeChapterSourceDialog.kt:401:17 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/explore/compose/ExploreShowItems.kt:451:30 Unnecessary safe call on a non-null receiver of type 'String'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/explore/compose/ExploreShowItems.kt:452:34 Unnecessary safe call on a non-null receiver of type 'String'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/info/BookInfoActivity.kt:960:30 Unnecessary safe call on a non-null receiver of type 'LinearLayout'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/info/BookInfoActivity.kt:963:26 Unnecessary safe call on a non-null receiver of type 'LinearLayout'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/info/BookInfoActivity.kt:970:22 Unnecessary safe call on a non-null receiver of type 'TextView'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/info/BookInfoActivity.kt:1060:17 Unnecessary safe call on a non-null receiver of type 'AccentBgTextView'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/info/BookInfoActivity.kt:1126:26 Unnecessary safe call on a non-null receiver of type 'SwipeRefreshLayout'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/info/BookInfoViewModel.kt:293:125 Condition is always 'true'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/manage/BookAdapter.kt:158:56 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/manage/BookAdapter.kt:225:49 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/manga/config/MangaQuickSettingDialog.kt:47:27 'val defaultDisplay: Display!' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/manga/config/MangaQuickSettingDialog.kt:47:42 'fun getSize(p0: Point!): Unit' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/read/ReadWebSearchPanel.kt:493:52 Unnecessary safe call on a non-null receiver of type 'View'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/read/config/MoreConfigDialog.kt:63:27 'val defaultDisplay: Display!' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/read/config/MoreConfigDialog.kt:63:42 'fun getSize(p0: Point!): Unit' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/read/config/SpeakEngineContentSearchViewModel.kt:20:25 Elvis operator (?:) always returns the left operand of non-nullable type 'List<HttpTTS>'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/read/config/SpeakEngineContentSearchViewModel.kt:37:17 Condition is always 'true'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/read/config/TtsDebugModel.kt:75:36 Redundant call of conversion method.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/read/config/UnderlineWidthDialog.kt:144:55 Redundant call of conversion method.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/read/config/highlight/BgColorSpan.kt:127:48 Redundant call of conversion method.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/read/config/highlight/BgColorSpan.kt:127:72 Redundant call of conversion method.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/read/config/highlight/BgImageSpan.kt:219:48 Redundant call of conversion method.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/read/config/highlight/BgImageSpan.kt:219:72 Redundant call of conversion method.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/read/config/highlight/HighlightRuleEditDialog.kt:154:57 'static field SOFT_INPUT_ADJUST_RESIZE: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/read/page/ReaderInfoTemplateRenderer.kt:147:55 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/read/page/entities/TextLine.kt:314:53 Redundant call of conversion method.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/read/page/entities/TextLine.kt:432:44 Unnecessary non-null assertion (!!) on a non-null receiver of type 'TextBaseColumn'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/read/page/entities/TextLine.kt:438:42 Unnecessary non-null assertion (!!) on a non-null receiver of type 'TextBaseColumn'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/read/page/entities/TextLine.kt:442:44 Unnecessary non-null assertion (!!) on a non-null receiver of type 'TextBaseColumn'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/read/page/provider/TextChapterLayout.kt:573:36 Redundant call of conversion method.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/read/page/provider/TextChapterLayout.kt:581:61 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/read/page/provider/TextChapterLayout.kt:595:61 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/read/paragraphReview/components/ParagraphReviewMedia.kt:214:25 'fun CircularProgressIndicator(progress: Float, modifier: Modifier = ..., color: Color = ..., strokeWidth: Dp = ..., trackColor: Color = ..., strokeCap: StrokeCap = ...): Unit' is deprecated. Use the overload that takes `progress` as a lambda.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/readRecord/BookReadRecordActivity.kt:137:56 'val Icons.Filled.MenuBook: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.MenuBook.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt:275:75 'val Icons.Filled.List: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.List.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt:320:73 'val Icons.Filled.MergeType: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.MergeType.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/readRecord/ReadRecordScreen.kt:390:57 'val Icons.Filled.MenuBook: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.MenuBook.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/search/SearchActivity.kt:610:66 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/source/check/CheckSourceScreen.kt:606:65 'val Icons.Filled.List: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.List.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/source/check/CheckSourceScreen.kt:829:38 'val Icons.Filled.Assignment: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.Assignment.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/source/check/CheckSourceScreen.kt:850:38 'val Icons.Filled.TrendingUp: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.TrendingUp.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/source/check/CheckSourceScreen.kt:947:67 'val Icons.Filled.List: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.List.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/source/edit/BookSourceEditAdapter.kt:238:17 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.4. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/source/edit/BookSourceEditAdapter.kt:274:17 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.4. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/source/edit/ReviewCardResultPreview.kt:48:78 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/source/edit/ReviewCardResultPreview.kt:52:58 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/source/manage/BookSourceActivity.kt:732:17 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/source/manage/BookSourceActivity.kt:752:29 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/source/manage/BookSourceActivity.kt:758:29 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/source/manage/BookSourceAdapter.kt:55:41 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/source/manage/BookSourceAdapter.kt:167:54 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/source/manage/BookSourceAdapter.kt:269:46 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/source/manage/BookSourceAdapter.kt:281:46 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/source/manage/BookSourceAdapter.kt:300:56 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/source/manage/BookSourceAdapter.kt:367:49 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/source/manage/SourceContentSearchViewModel.kt:31:25 Elvis operator (?:) always returns the left operand of non-nullable type 'List<Triple<String, String, JsonObject!>>'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/source/manage/SourceContentSearchViewModel.kt:50:17 Condition is always 'true'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/source/usedapi/SourceUsedApiScreen.kt:373:60 'val Icons.Filled.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowRight.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/storage/CacheManageModels.kt:15:5 This annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+- To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+- To keep applying to the value parameter only, use the '@param:' annotation target.
+
+See https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/storage/CacheManageModels.kt:96:22 This annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+- To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+- To keep applying to the value parameter only, use the '@param:' annotation target.
+
+See https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/storage/StorageManageViewModel.kt:261:47 'val Icons.Filled.List: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.List.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/toc/rule/TxtTocRuleAdapter.kt:155:46 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/toc/rule/TxtTocRuleAdapter.kt:167:46 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/toc/rule/TxtTocRuleAdapter.kt:215:49 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/toc/rule/TxtTocRuleContentSearchViewModel.kt:24:25 Elvis operator (?:) always returns the left operand of non-nullable type 'List<TxtTocRule>'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/toc/rule/TxtTocRuleContentSearchViewModel.kt:41:17 Condition is always 'true'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/book/toc/rule/TxtTocRuleDialog.kt:295:55 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/config/coverhtml/CoverHtmlCodeScreen.kt:224:44 'val Icons.Filled.Sort: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.Sort.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/config/review/NativeReviewCardPreviewView.kt:56:84 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/config/review/NativeReviewCardPreviewView.kt:68:58 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/config/review/NativeReviewCardPreviewView.kt:84:60 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/debug/CurlTestScreen.kt:51:28 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/debug/CurlTestScreen.kt:420:76 'val Icons.Filled.FormatAlignLeft: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.FormatAlignLeft.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/debug/EncodeToolsScreen.kt:103:45 'typealias MenuAnchorType = ExposedDropdownMenuAnchorType' is deprecated. Renamed to ExposedDropdownMenuAnchorType.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/debug/HttpDebugScreen.kt:317:64 'typealias MenuAnchorType = ExposedDropdownMenuAnchorType' is deprecated. Renamed to ExposedDropdownMenuAnchorType.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/debug/HttpDebugScreen.kt:381:45 'typealias MenuAnchorType = ExposedDropdownMenuAnchorType' is deprecated. Renamed to ExposedDropdownMenuAnchorType.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/debug/PingTestScreen.kt:56:28 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/debug/TimestampConvertScreen.kt:219:45 'typealias MenuAnchorType = ExposedDropdownMenuAnchorType' is deprecated. Renamed to ExposedDropdownMenuAnchorType.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/debuglog/components/DebugCategoryTabs.kt:43:5 'fun ScrollableTabRow(selectedTabIndex: Int, modifier: Modifier = ..., containerColor: Color = ..., contentColor: Color = ..., edgePadding: Dp = ..., indicator: ComposableFunction1<List<TabPosition>, Unit> = ..., divider: ComposableFunction0<Unit> = ..., tabs: ComposableFunction0<Unit>): Unit' is deprecated. Replaced with PrimaryScrollableTabRow and SecondaryScrollableTabRow tab variants.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/debuglog/components/DebugCategoryTabs.kt:94:40 'val Icons.Filled.List: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.List.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/debuglog/components/DebugLogDetailDialog.kt:53:8 'interface ClipboardManager : Any' is deprecated. Use Clipboard instead, which supports suspend functions.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/debuglog/components/DebugLogDetailDialog.kt:346:54 Unnecessary safe call on a non-null receiver of type 'Throwable'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/debuglog/components/DebugLogDetailDialog.kt:361:65 Elvis operator (?:) always returns the left operand of non-nullable type 'String'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/debuglog/components/DebugLogDetailDialog.kt:406:28 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/debuglog/components/DebugLogDetailDialog.kt:503:28 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/debuglog/components/DebugLogItem.kt:112:58 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Long'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/debuglog/components/EntityDisplay.kt:27:8 'typealias MenuAnchorType = ExposedDropdownMenuAnchorType' is deprecated. Renamed to ExposedDropdownMenuAnchorType.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/debuglog/components/EntityDisplay.kt:90:33 'typealias MenuAnchorType = ExposedDropdownMenuAnchorType' is deprecated. Renamed to ExposedDropdownMenuAnchorType.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/debuglog/components/EntityDisplay.kt:468:33 'typealias MenuAnchorType = ExposedDropdownMenuAnchorType' is deprecated. Renamed to ExposedDropdownMenuAnchorType.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/debuglog/components/FlowLogDetailDialog.kt:51:8 'interface ClipboardManager : Any' is deprecated. Use Clipboard instead, which supports suspend functions.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/debuglog/components/FlowLogDetailDialog.kt:336:65 Elvis operator (?:) always returns the left operand of non-nullable type 'String'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/debuglog/components/FlowLogDetailDialog.kt:355:50 Unnecessary safe call on a non-null receiver of type 'Throwable'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/debuglog/components/FlowLogDetailDialog.kt:760:28 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/debuglog/components/RssExecutionStatus.kt:416:71 Unnecessary non-null assertion (!!) on a non-null receiver of type 'RuleExecutionTree'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/dict/rule/DictRuleAdapter.kt:67:46 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/dict/rule/DictRuleAdapter.kt:79:46 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/dict/rule/DictRuleAdapter.kt:193:49 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/dict/rule/DictRuleContentSearchViewModel.kt:24:25 Elvis operator (?:) always returns the left operand of non-nullable type 'List<DictRule>'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/dict/rule/DictRuleContentSearchViewModel.kt:41:17 Condition is always 'true'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/dict/rule/DictRuleDebugModel.kt:52:71 Elvis operator (?:) always returns the left operand of non-nullable type 'String'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/download/DownloadManageScreen.kt:89:17 'fun TabRow(selectedTabIndex: Int, modifier: Modifier = ..., containerColor: Color = ..., contentColor: Color = ..., indicator: ComposableFunction1<List<TabPosition>, Unit> = ..., divider: ComposableFunction0<Unit> = ..., tabs: ComposableFunction0<Unit>): Unit' is deprecated. Replaced with PrimaryTabRow and SecondaryTabRow.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/download/DownloadManageViewModel.kt:25:24 This annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+- To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+- To keep applying to the value parameter only, use the '@param:' annotation target.
+
+See https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/download/DownloadManageViewModel.kt:41:22 This annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+- To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+- To keep applying to the value parameter only, use the '@param:' annotation target.
+
+See https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/download/components/DownloadTaskCard.kt:131:83 Redundant call of conversion method.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/download/components/DownloadTaskCard.kt:196:83 Redundant call of conversion method.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/download/components/DownloadTaskCard.kt:196:141 Redundant call of conversion method.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/download/components/DownloadTaskCard.kt:248:56 'val Icons.Filled.OpenInNew: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.OpenInNew.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/file/components/FileList.kt:78:35 'val Icons.Filled.InsertDriveFile: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.InsertDriveFile.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/main/explore/ExploreFragment.kt:347:18 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/main/explore/ExploreFragment.kt:350:15 'fun onPrepareOptionsMenu(p0: Menu): Unit' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/main/homepage/HomepageScreen.kt:687:52 Unnecessary safe call on a non-null receiver of type 'ModuleLoadState.RankingTabs'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/main/homepage/HomepageScreen.kt:1048:53 Unnecessary non-null assertion (!!) on a non-null receiver of type 'List<HomepageBookItemUi>'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/main/homepage/manage/AddCustomModuleDialog.kt:145:30 'fun Modifier.menuAnchor(): Modifier' is deprecated. Use overload that takes ExposedDropdownMenuAnchorType and enabled parameters.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/main/homepage/manage/RssSourceBrowseDetailPage.kt:114:9 'fun TabRow(selectedTabIndex: Int, modifier: Modifier = ..., containerColor: Color = ..., contentColor: Color = ..., indicator: ComposableFunction1<List<TabPosition>, Unit> = ..., divider: ComposableFunction0<Unit> = ..., tabs: ComposableFunction0<Unit>): Unit' is deprecated. Replaced with PrimaryTabRow and SecondaryTabRow.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/main/homepage/manage/RssSourceBrowseDetailPage.kt:293:22 'fun Modifier.menuAnchor(): Modifier' is deprecated. Use overload that takes ExposedDropdownMenuAnchorType and enabled parameters.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/main/homepage/manage/RssSourceBrowseDetailPage.kt:361:26 'fun Modifier.menuAnchor(): Modifier' is deprecated. Use overload that takes ExposedDropdownMenuAnchorType and enabled parameters.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/main/homepage/manage/SourceBrowseDetailPage.kt:108:9 'fun TabRow(selectedTabIndex: Int, modifier: Modifier = ..., containerColor: Color = ..., contentColor: Color = ..., indicator: ComposableFunction1<List<TabPosition>, Unit> = ..., divider: ComposableFunction0<Unit> = ..., tabs: ComposableFunction0<Unit>): Unit' is deprecated. Replaced with PrimaryTabRow and SecondaryTabRow.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/main/homepage/manage/SourceBrowseDetailPage.kt:305:22 'fun Modifier.menuAnchor(): Modifier' is deprecated. Use overload that takes ExposedDropdownMenuAnchorType and enabled parameters.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/main/homepage/manage/SourceBrowseDetailPage.kt:375:26 'fun Modifier.menuAnchor(): Modifier' is deprecated. Use overload that takes ExposedDropdownMenuAnchorType and enabled parameters.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/main/my/MyFragment.kt:104:48 Unnecessary safe call on a non-null receiver of type 'String'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/main/my/MySettingsUiState.kt:32:5 This annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+- To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+- To keep applying to the value parameter only, use the '@param:' annotation target.
+
+See https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/main/my/MySettingsUiState.kt:33:5 This annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+- To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+- To keep applying to the value parameter only, use the '@param:' annotation target.
+
+See https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/main/my/MySettingsUiState.kt:34:5 This annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+- To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+- To keep applying to the value parameter only, use the '@param:' annotation target.
+
+See https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/main/my/MySettingsUiState.kt:48:5 This annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+- To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+- To keep applying to the value parameter only, use the '@param:' annotation target.
+
+See https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/replace/ReplaceRuleAdapter.kt:75:46 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/replace/ReplaceRuleAdapter.kt:87:46 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/replace/ReplaceRuleAdapter.kt:217:49 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/replace/ReplaceRuleContentSearchViewModel.kt:24:25 Elvis operator (?:) always returns the left operand of non-nullable type 'List<ReplaceRule>'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/replace/ReplaceRuleContentSearchViewModel.kt:41:17 Condition is always 'true'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/rss/article/ReadRecordDialog.kt:97:26 Unnecessary safe call on a non-null receiver of type 'String'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/rss/read/ReadRssActivity.kt:180:92 'static field SHOW_IMPLICIT: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/rss/source/edit/RssSourceEditAdapter.kt:187:17 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.4. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/rss/source/edit/RssSourceEditAdapter.kt:223:17 Return in function with expression body and without explicit return type. Use block body '{...}' or add an explicit return type. This will become an error in language version 2.4. See https://youtrack.jetbrains.com/issue/KTLC-288.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/rss/source/manage/RssSourceAdapter.kt:49:41 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/rss/source/manage/RssSourceAdapter.kt:149:50 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/rss/source/manage/RssSourceAdapter.kt:157:46 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/rss/source/manage/RssSourceAdapter.kt:169:46 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/rss/source/manage/RssSourceAdapter.kt:188:56 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/rss/source/manage/RssSourceAdapter.kt:286:49 'fun bundleOf(vararg pairs: Pair<String, Any?>): Bundle' is deprecated. This method does not provide type safety at compile time. Use the platform `Bundle` class directly instead.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/rss/source/manage/RssSourceContentSearchViewModel.kt:24:25 Elvis operator (?:) always returns the left operand of non-nullable type 'List<RssSource>'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/rss/source/manage/RssSourceContentSearchViewModel.kt:43:17 Condition is always 'true'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/source/recycle/SourceRecycleBinViewModel.kt:45:22 This annotation is currently applied to the value parameter only, but in the future it will also be applied to field.
+- To opt in to applying to both value parameter and field, add '-Xannotation-default-target=param-property' to your compiler arguments.
+- To keep applying to the value parameter only, use the '@param:' annotation target.
+
+See https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/upload/DirectLinkUploadScreen.kt:164:13 'fun TabRow(selectedTabIndex: Int, modifier: Modifier = ..., containerColor: Color = ..., contentColor: Color = ..., indicator: ComposableFunction1<List<TabPosition>, Unit> = ..., divider: ComposableFunction0<Unit> = ..., tabs: ComposableFunction0<Unit>): Unit' is deprecated. Replaced with PrimaryTabRow and SecondaryTabRow.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/video/QuickJumpButtons.kt:69:45 'val Icons.Filled.KeyboardArrowLeft: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowLeft.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/video/QuickJumpButtons.kt:77:45 'val Icons.Filled.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowRight.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/video/QuickJumpButtons.kt:131:41 'val Icons.Filled.KeyboardArrowLeft: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowLeft.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/video/QuickJumpButtons.kt:136:41 'val Icons.Filled.KeyboardArrowLeft: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowLeft.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/video/QuickJumpButtons.kt:151:41 'val Icons.Filled.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowRight.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/video/QuickJumpButtons.kt:156:41 'val Icons.Filled.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowRight.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/video/player/BiliDanmukuParser.kt:236:33 Condition is always 'true'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/widget/BatteryView.kt:33:66 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/widget/BatteryView.kt:242:51 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/widget/LogFindBar.kt:72:67 'static field SHOW_IMPLICIT: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/widget/components/dialog/MultiSelectDialog.kt:325:9 'fun Divider(modifier: Modifier = ..., thickness: Dp = ..., color: Color = ...): Unit' is deprecated. Renamed to HorizontalDivider.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/widget/components/image/AppImagePreviewDialog.kt:119:12 'var statusBarColor: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/widget/components/image/AppImagePreviewDialog.kt:120:12 'var navigationBarColor: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/widget/components/image/AppImagePreviewDialog.kt:122:16 'var isStatusBarContrastEnforced: Boolean' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/widget/components/image/AppImageSource.kt:60:26 Unnecessary safe call on a non-null receiver of type 'ImagePreviewFileLease'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/widget/components/image/AppImageSource.kt:139:7 Elvis operator (?:) always returns the left operand of non-nullable type 'BitmapRegionDecoder'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/widget/components/image/AppTiledImageView.kt:7:8 'class AsyncTask<Params : Any!, Progress : Any!, Result : Any!> : Any' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/widget/dialog/SourceInfoDialog.kt:163:25 'constructor(p0: String!, p1: String!): Locale' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/widget/number/InputNumberDialog.kt:164:61 'static field SOFT_INPUT_ADJUST_RESIZE: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/widget/recycler/scroller/FastScroller.kt:437:32 'static fun getLayoutDirection(p0: View): Int' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/widget/recycler/scroller/FastScroller.kt:437:79 'static field LAYOUT_DIRECTION_RTL: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/widget/text/EditTextFastScroller.kt:251:31 'static fun getLayoutDirection(p0: View): Int' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/ui/widget/text/EditTextFastScroller.kt:251:70 'static field LAYOUT_DIRECTION_RTL: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/utils/ToastUtils.kt:45:11 'var view: View?' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/utils/ToastUtils.kt:48:42 Unnecessary safe call on a non-null receiver of type 'Toast'.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/utils/ToastUtils.kt:48:44 'var view: View?' is deprecated. Deprecated in Java.
+w: file:///C:/Legado_Max/app/src/main/java/io/legado/app/utils/ViewExtensions.kt:80:63 'static field SHOW_IMPLICIT: Int' is deprecated. Deprecated in Java.
+
+> Task :app:compileAppMaxDebugJavaWithJavac
+> Task :app:hiltSyncAppMaxDebug
+> Task :app:hiltAggregateDepsAppMaxDebug UP-TO-DATE
+> Task :app:hiltJavaCompileAppMaxDebug UP-TO-DATE
+> Task :app:bundleAppMaxDebugClassesToCompileJar UP-TO-DATE
+> Task :app:kspAppMaxDebugUnitTestKotlin UP-TO-DATE
+> Task :app:compileAppMaxDebugUnitTestKotlin UP-TO-DATE
+> Task :app:compileAppMaxDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :app:copyRoomSchemas NO-SOURCE
+> Task :app:transformAppMaxDebugClassesWithAsm UP-TO-DATE
+> Task :app:processAppMaxDebugJavaRes
+> Task :app:processAppMaxDebugUnitTestJavaRes UP-TO-DATE
+> Task :app:bundleAppMaxDebugClassesToRuntimeJar
+> Task :app:hiltSyncAppMaxDebugUnitTest
+> Task :app:hiltAggregateDepsAppMaxDebugUnitTest UP-TO-DATE
+> Task :app:hiltJavaCompileAppMaxDebugUnitTest NO-SOURCE
+> Task :app:transformAppMaxDebugUnitTestClassesWithAsm FAILED
+w: Detected multiple Kotlin daemon sessions at 
+
+[Incubating] Problems report is available at: file:///C:/Legado_Max/build/reports/problems/problems-report.html
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:transformAppMaxDebugUnitTestClassesWithAsm'.
+> A failure occurred while executing com.android.build.gradle.tasks.TransformClassesWithAsmTask$TransformClassesFullAction
+   > C:\Legado_Max\app\build\tmp\kotlin-classes\appMaxDebugUnitTest\io\legado\app\ui\widget\components\image\AppImageRequestLifetimeTest$same target can deliver again after clear$1$target$1.class -> C:\Legado_Max\app\build\intermediates\classes\appMaxDebugUnitTest\transformAppMaxDebugUnitTestClassesWithAsm\dirs\io\legado\app\ui\widget\components\image\AppImageRequestLifetimeTest$same target can deliver again after clear$1$target$1.class
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+> Get more help at https://help.gradle.org.
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.4.1/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD FAILED in 6m 21s
+68 actionable tasks: 14 executed, 54 up-to-date

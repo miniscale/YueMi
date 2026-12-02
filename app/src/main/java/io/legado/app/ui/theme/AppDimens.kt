@@ -15,6 +15,18 @@ import androidx.compose.ui.unit.dp
  */
 object AppDimens {
 
+    // ── 调试悬浮球 ──
+    val debugBallSize: Dp = 56.dp
+    val debugBallEndMargin: Dp = 16.dp
+    val debugBallBottomMargin: Dp = 100.dp
+    val debugBallInitialInset: Dp = 8.dp
+    val debugBallSnapThreshold: Dp = 84.dp
+    val debugBallElevation: Dp = 12.dp
+    val debugBallBorderWidth: Dp = 1.5.dp
+    val debugBallGlowSize: Dp = 42.dp
+    val debugBallIconSize: Dp = 28.dp
+    val debugBallBadgeInset: Dp = 4.dp
+
     // ── 通用整页列表 ──
 
     /** 整页列表（精准管理、下载管理等）的四周内边距 */
@@ -475,6 +487,9 @@ object AppDimens {
     /** 单选列表弹窗的选项区最大高度，超出后滚动，避免弹窗顶穿屏幕 */
     val dialogOptionsMaxHeight: Dp = 320.dp
 
+    /** 数值输入弹窗在宽屏上的最大宽度，保持输入与步进操作紧凑。 */
+    val numberDialogMaxWidth: Dp = 420.dp
+
     // ── 通用快速滚动条（VerticalScrollbar）──
     // 对齐参考分支 NG_main 阅读页目录抽屉的快速滚动块（NgLazyListFastScroller 的 FLOATING_HANDLE 变体）：
     // 无常驻轨道，只有一块带上下箭头的浮动拖柄
@@ -525,4 +540,122 @@ object AppDimens {
 
     /** 拖柄内箭头颜色相对主色的透明度 */
     const val SCROLLBAR_HANDLE_ICON_ALPHA = 0.86f
+
+    // ── 原生段评（native paragraph review）──
+
+    /** 半屏宿主尺寸与遮罩；共享给 Dialog 与 Screen，墨水屏不投阴影。 */
+    const val paragraphReviewSheetHeightFraction = 0.8f
+    const val paragraphReviewSheetDimAmount = 0.16f
+    val paragraphReviewSheetElevationEInk: Dp = 0.dp
+
+    /** 段评根卡片之间的外层间距；回复共享根卡片，不另画卡片。 */
+    val paragraphReviewCardSpacing: Dp = 12.dp
+
+    /** 段评卡片内容内边距 */
+    val paragraphReviewCardPadding: Dp = 10.dp
+    val paragraphReviewCardVerticalPadding: Dp = 12.dp
+    val paragraphReviewGodHeaderInset: Dp = 8.dp
+
+    /** 段评卡片柔和阴影高度 */
+    val paragraphReviewCardShadowElevation: Dp = 2.dp
+    val paragraphReviewCardShadowElevationEInk: Dp = 0.dp
+
+    /** 段评头像视觉尺寸；外层命中区由父布局保证 */
+    val paragraphReviewAvatarSize: Dp = 36.dp
+
+    /** 装饰框只适度超出头像布局，避免侵入相邻昵称。 */
+    const val PARAGRAPH_REVIEW_AVATAR_FRAME_RATIO = 1.3225f
+
+    /** 已测金色框的头像直径按画布一半适配透明开口。 */
+    const val PARAGRAPH_REVIEW_GOLD_FRAME_OPENING_RATIO = 0.5f
+
+    /** 头像与正文列的间距 */
+    val paragraphReviewAvatarSpacing: Dp = 10.dp
+
+    /** 段评正文与元信息的垂直间距 */
+    val paragraphReviewContentSpacing: Dp = 8.dp
+
+    /** 元信息与操作行之间的垂直间距 */
+    val paragraphReviewFooterSpacing: Dp = 6.dp
+
+    /** 引用卡片的左右内边距 */
+    val paragraphReviewQuotePaddingHorizontal: Dp = 14.dp
+
+    /** 引用卡片的上下内边距 */
+    val paragraphReviewQuotePaddingVertical: Dp = 12.dp
+
+    /** 引用左侧强调边宽度 */
+    val paragraphReviewQuoteRailWidth: Dp = 4.dp
+
+    /** HTML .left 正文列的缩进；子回复起点与根正文一致，不再叠加第二层。 */
+    val paragraphReviewReplyIndent: Dp = 30.dp
+
+    /** 回复展开按钮左右内边距 */
+    val paragraphReviewReplyActionPadding: Dp = 12.dp
+
+    /** 回复头像比根评更紧凑。 */
+    val paragraphReviewReplyAvatarSize: Dp = 28.dp
+    val paragraphReviewTouchTarget: Dp = 48.dp
+    val paragraphReviewBadgePaddingHorizontal: Dp = 6.dp
+    val paragraphReviewBadgePaddingVertical: Dp = 2.dp
+    val paragraphReviewIdentitySpacing: Dp = 4.dp
+    val paragraphReviewNameMinWidth: Dp = 64.dp
+    val paragraphReviewBadgeHeight: Dp = 22.dp
+    val paragraphReviewReplyBadgeHeight: Dp = 18.dp
+    val paragraphReviewBadgeMinWidth: Dp = 24.dp
+    val paragraphReviewBadgeMaxWidth: Dp = 88.dp
+    const val PARAGRAPH_REVIEW_BADGE_PLACEHOLDER_RATIO = 2.5f
+    val paragraphReviewFilterSpacing: Dp = 24.dp
+    val paragraphReviewFilterUnderlineWidth: Dp = 32.dp
+    val paragraphReviewFilterUnderlineHeight: Dp = 3.dp
+    val paragraphReviewFilterLabelBottomSpacing: Dp = 2.dp
+    val paragraphReviewMediaPlaceholderHeight: Dp = 70.dp
+    val paragraphReviewMediaMinHeight: Dp = 48.dp
+    val paragraphReviewBadgeDescriptionMaxHeight: Dp = 320.dp
+    const val PARAGRAPH_REVIEW_QUOTE_COLLAPSED_LINES = 1
+    val paragraphReviewPullDismissDistance: Dp = 80.dp
+    val paragraphReviewSwipeDismissDistance: Dp = 96.dp
+    val paragraphReviewBadgeDetailImageHeight: Dp = 96.dp
+
+    /** 图片初始占位宽高比（真实资源加载后由 paragraphMediaRatio 更新） */
+    const val PARAGRAPH_REVIEW_MEDIA_PLACEHOLDER_RATIO = 1.6f
+    const val PARAGRAPH_REVIEW_MEDIA_MIN_RATIO = 0.5f
+    const val PARAGRAPH_REVIEW_MEDIA_MAX_RATIO = 2.5f
+
+    /** 段评图片显示的最大高度，避免超长图撑满列表 */
+    val paragraphReviewMediaMaxHeight: Dp = 500.dp
+    val paragraphReviewReplyMediaMaxSize: Dp = 160.dp
+    val paragraphReviewAudioIconSize: Dp = 24.dp
+    val paragraphReviewAudioHorizontalPadding: Dp = 12.dp
+    val paragraphReviewAudioIconPadding: Dp = 2.dp
+
+    /** 段评音频装饰波形高度 */
+    val paragraphReviewAudioWaveHeight: Dp = 20.dp
+
+    /** 段评音频装饰波形宽度 */
+    val paragraphReviewAudioWaveWidth: Dp = 74.dp
+
+    /** 段评音频胶囊最小命中高度 */
+    val paragraphReviewAudioMinHeight: Dp = 48.dp
+
+    /** 徽章内图标尺寸 */
+    val paragraphReviewBadgeIconSize: Dp = 16.dp
+
+    /** 音频装饰波形柱宽 */
+    val paragraphReviewAudioWaveBarWidth: Dp = 2.dp
+
+    /** 音频装饰波形柱间距 */
+    val paragraphReviewAudioWaveBarSpacing: Dp = 3.dp
+
+    /** 静态配音装饰波形柱高 */
+    val paragraphReviewAudioWaveBars: List<Dp> = listOf(6.dp, 12.dp, 17.dp, 10.dp, 15.dp, 8.dp, 13.dp)
+
+    // ── 段评全屏图片浮动操作 ──
+    val paragraphPreviewButtonSize: Dp = 36.dp
+    val paragraphPreviewTouchSize: Dp = 48.dp
+    val paragraphPreviewIconSize: Dp = 20.dp
+    val paragraphPreviewControlSpacing: Dp = 0.dp
+    val paragraphPreviewControlPadding: Dp = 12.dp
+    /** 留出阅读一张图片的时间；不是界面过渡动画时长。 */
+    const val paragraphPreviewSlideIntervalMillis = 3_000L
 }

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="debug_log_export_failed">匯出偵錯日誌失敗：%1$s</string>
+    <string name="debug_log_response">回應</string>
+    <string name="debug_log_copy_response">複製回應</string>
+    <string name="debug_log_copying_response">正在複製回應…</string>
+    <string name="debug_log_response_hint">點擊時複製已擷取的文字，回應內文不在此顯示。</string>
+    <string name="debug_log_response_unavailable">回應無法使用：未擷取、已被淘汰或為二進位內容。請開啟偵錯日誌後重新發出請求。</string>
+    <string name="debug_log_response_unread">回應尚未讀取，請在請求完成後重試。</string>
+    <string name="debug_log_response_empty">回應內文為空。</string>
+    <string name="debug_log_response_copied">已複製回應。</string>
+    <string name="debug_log_response_partial_copied">僅複製已擷取片段，回應尚未完整讀取。</string>
+    <string name="debug_log_response_truncated_copied">僅複製已擷取的前 64 KiB，回應已截斷。</string>
+    <string name="debug_log_response_partial_truncated_copied">僅複製已擷取的前 64 KiB，回應已截斷且尚未完整讀取。</string>
+    <string name="debug_log_response_copy_failed">複製回應失敗，請重試。</string>
+</resources>

@@ -84,6 +84,12 @@ internal object MySettingsCatalog {
                     summaryRes = R.string.theme_setting_s
                 ),
                 MySettingsRow(
+                    key = "reviewAndBubbleSettings",
+                    iconRes = R.drawable.ic_cfg_review,
+                    titleRes = R.string.review_settings_title,
+                    summaryRes = R.string.review_settings_summary
+                ),
+                MySettingsRow(
                     key = "setting",
                     iconRes = R.drawable.ic_cfg_other,
                     titleRes = R.string.other_setting,

@@ -17,7 +17,6 @@
 
 > 只需要把单URL的可选框勾选上，然后把源名称和源URL填写好即可。
 
-
 - jsLib、并发率、CookieJar、登录UI、请求头代理、封面解密等重复说明见书源帮助
 - 订阅源类型
 
@@ -33,11 +32,12 @@
 
 > 启用后加载网页会优先加载缓存内容，而不是从网络加载。如果缓存不存在才从网络加载。\
 > **应用场景**：
+>
 > 1. RSS阅读界面：用户阅读文章正文时，WebView会优先加载缓存的网页内容。\
-> 2. 规则执行：订阅源规则中使用WebView相关方法时（如 `webView()`、`webViewGetSource()`、`webViewGetOverrideUrl()`），也会优先使用缓存。\
-> **实际效果**：
-> 启用时：如果之前访问过相同URL，直接从缓存读取，加载速度快，节省流量。\
-> 未启用时（默认）：按照标准HTTP缓存策略，由WebView根据缓存控制头决定是否使用缓存。
+> 2. 规则执行：`java.webView()` 等方法使用各自的 `cacheFirst` 参数（默认 false），不会因为勾选此项而自动改为 true。\
+>    **实际效果**：
+>    启用时：如果之前访问过相同URL，直接从缓存读取，加载速度快，节省流量。\
+>    未启用时（默认）：按照标准HTTP缓存策略，由WebView根据缓存控制头决定是否使用缓存。
 
 - 网页JS
 
@@ -57,8 +57,7 @@
 window.ajaxAwait = ajaxAwait;
 window.java = java;
 //在网页内容
-window.ajaxAwait("https://example.com")
-.then(r=>alert(r));
+window.ajaxAwait("https://example.com").then((r) => alert(r));
 java.toast("调用java函数");
 ```
 
@@ -67,59 +66,57 @@ java.toast("调用java函数");
 ```js
 //执行阅读函数代码字符串，并返回字符串结果
 run("java.toast('执行成功');'成功'")
-.then(r=>alert(r))
-.catch(e=>alert("执行出错:"+e));
+  .then((r) => alert(r))
+  .catch((e) => alert("执行出错:" + e));
 //用java.ajax异步访问
-ajaxAwait(url, callTimeout)
-//用java.connect异步访问，返回序列化后的响应
-connectAwait(url, header, callTimeout)
+ajaxAwait(url, callTimeout);
+//用java.connect异步访问，返回响应体字符串
+connectAwait(url, header, callTimeout);
 //返回响应体结果
-getAwait(url, header, callTimeout)
+getAwait(url, header, callTimeout);
 //返回序列化后的响应头
-headAwait(url, header, callTimeout)
+headAwait(url, header, callTimeout);
 //返回响应体结果
-postAwait(url, body, header, callTimeout)
+postAwait(url, body, header, callTimeout);
 //用java.webView异步访问
-webViewAwait(html, url, js, cacheFirst)
+webViewAwait(html, url, js, cacheFirst);
 //用java.webViewGetSourceAwait异步访问
-webViewGetSourceAwait(html, url, js, sourceRegex, cacheFirst, delayTime)
+webViewGetSourceAwait(html, url, js, sourceRegex, cacheFirst, delayTime);
 //同java.createSymmetricCrypto(transformation, key, iv).decryptStr(data)
-decryptStrAwait(transformation, key, iv, data)
+decryptStrAwait(transformation, key, iv, data);
 //同java.createSymmetricCrypto(transformation, key, iv).encryptBase64(data)
-encryptBase64Await(transformation, key, iv, data)
+encryptBase64Await(transformation, key, iv, data);
 //同java.createSymmetricCrypto(transformation, key, iv).encryptHex(data)
-encryptHexAwait(transformation, key, iv, data)
+encryptHexAwait(transformation, key, iv, data);
 //同java.createSign(algorithm).setPublicKey(publicKey).setPrivateKey(privateKey).signHex(data)
-createSignHexAwait(algorithm, publicKey, privateKey, data)
+createSignHexAwait(algorithm, publicKey, privateKey, data);
 //同java.downloadFile(url)
-downloadFileAwait(url)
+downloadFileAwait(url);
 //同java.readTxtFile(url)
-readTxtFileAwait(path)
+readTxtFileAwait(path);
 //同java.importScript(url)
-importScriptAwait(url)
+importScriptAwait(url);
 //同java.getString(ruleStr, mContent)
-getStringAwait(ruleStr, mContent)
-
+getStringAwait(ruleStr, mContent);
 ```
 
 > 同步调用
 
 支持直接调用java、source和cache对象上的函数。\
-java函数支持度同js教程[RssJsExtensions](https://github.com/Luoyacheng/legado/blob/main/app/src/main/java/io/legado/app/ui/rss/read/RssJsExtensions.kt)。\
+接口见 [WebView 桥接实现](https://github.com/youfengknight/Legado_Max/blob/main/app/src/main/java/io/legado/app/help/webView/WebJsExtensions.kt)；不能直接套用 Rhino 的返回对象类型。\
 额外注意，参数或返回结果任意一个不属于字符串、数字、布尔、空的函数无法支持，\
 再次打开浏览器startBrowser等相关函数不支持。
 
 ```js
 //部分示例参考
-java.put("cs","v");
-java.toast("cs"):
+java.put("cs", "v");
+java.toast("cs");
 java.ajax("https://example.com");
-java.get("https://example.com","{}");
+java.get("https://example.com", "{}");
 java.base64Encode("cs");
-java.aesDecodeToString("str","key","tran","iv");
+java.aesDecodeToString("str", "key", "tran", "iv");
 java.searchBook("系统");
 source.login();
 source.getLoginInfo();
-cache.putMemory("cs","v");
+cache.putMemory("cs", "v");
 ```
-

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="number_input_value">数值</string>
+    <string name="number_input_minimum">最小值：%1$s</string>
+    <string name="number_input_range">范围：%1$s – %2$s</string>
+    <string name="number_input_precision">最多 %1$d 位小数</string>
+    <string name="number_input_invalid">请输入范围内且符合精度的有效数值</string>
+    <string name="number_input_decrease">减少 %1$s</string>
+    <string name="number_input_increase">增加 %1$s</string>
+    <string name="number_input_with_unit">%1$s %2$s</string>
+</resources>

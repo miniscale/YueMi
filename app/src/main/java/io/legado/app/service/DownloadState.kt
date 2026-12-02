@@ -27,8 +27,8 @@ data class DownloadTask(
     val startTime: Long,
     val status: DownloadStatus = DownloadStatus.PENDING,
     val progress: Int = 0,
-    val totalSize: Int = 0,
-    val downloadedSize: Int = 0,
+    val totalSize: Long = 0L,
+    val downloadedSize: Long = 0L,
     val speed: Long = 0,              // 下载速度 bytes/s
     val sourceUrl: String = "",       // 来源页面 URL
     val downloadUrl: String = ""      // 文件直链 URL
@@ -60,7 +60,7 @@ object DownloadState {
     private val taskMap = mutableMapOf<Long, DownloadTask>()
 
     // 用于计算瞬时速度：记录上一次轮询的已下载字节数
-    private val lastDownloadedMap = mutableMapOf<Long, Int>()
+    private val lastDownloadedMap = mutableMapOf<Long, Long>()
 
     /**
      * 添加新下载任务
@@ -93,16 +93,16 @@ object DownloadState {
         id: Long,
         status: DownloadStatus,
         progress: Int = 0,
-        totalSize: Int = 0,
-        downloadedSize: Int = 0,
+        totalSize: Long = 0L,
+        downloadedSize: Long = 0L,
         sourceUrl: String? = null,
         downloadUrl: String? = null
     ) {
         taskMap[id]?.let { existing ->
             // 计算瞬时速度: 与上一次的差值 / 轮询间隔(1s)
-            val lastDownloaded = lastDownloadedMap[id] ?: 0
+            val lastDownloaded = lastDownloadedMap[id] ?: 0L
             val speed = if (status == DownloadStatus.RUNNING && downloadedSize > lastDownloaded) {
-                (downloadedSize - lastDownloaded).toLong()
+                downloadedSize - lastDownloaded
             } else if (status == DownloadStatus.RUNNING) {
                 existing.speed // 保持上次速度（防止瞬间为0跳动）
             } else {
@@ -204,9 +204,9 @@ object DownloadState {
             
             do {
                 val taskId = cursor.getLong(idIndex)
-                val downloaded = cursor.getInt(progressIndex)
-                val total = cursor.getInt(fileSizeIndex)
-                val progress = if (total > 0) (downloaded * 100 / total) else 0
+                val downloaded = cursor.getLong(progressIndex)
+                val total = cursor.getLong(fileSizeIndex)
+                val progress = DownloadProgress.calculate(downloaded, total)
                 val status = when (cursor.getInt(statusIndex)) {
                     DownloadManager.STATUS_PAUSED -> DownloadStatus.PAUSED
                     DownloadManager.STATUS_PENDING -> DownloadStatus.PENDING

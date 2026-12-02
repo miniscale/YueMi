@@ -40,6 +40,7 @@ class PhotoView @JvmOverloads constructor(
     private var mMinRotate = 0
     var mAnimaDuring = 0
     private var mMaxScale = 0f
+    private var mMinScale = 1f
 
     var MAX_OVER_SCROLL = 0
     var MAX_FLING_OVER_SCROLL = 0
@@ -55,6 +56,7 @@ class PhotoView @JvmOverloads constructor(
     private val mDetector: GestureDetector
     private val mScaleDetector: ScaleGestureDetector
     private var mClickListener: OnClickListener? = null
+    private var mConfirmedTapListener: ((Float, Float) -> Unit)? = null
 
     private var mScaleType: ScaleType? = null
 
@@ -147,6 +149,11 @@ class PhotoView @JvmOverloads constructor(
         }
     }
 
+    /** Confirmed tap coordinates; the null default preserves legacy click timing. */
+    fun setOnSingleTapConfirmedListener(listener: ((Float, Float) -> Unit)?) {
+        mConfirmedTapListener = listener
+    }
+
     override fun setOnLongClickListener(l: OnLongClickListener?) {
         mLongClick = l
     }
@@ -173,9 +180,26 @@ class PhotoView @JvmOverloads constructor(
     }
 
     /**
-     * 设置最大可以缩放的倍数
+     * 设置相对初始适配尺寸的最小倍率；默认 1，不改变其他图片页面的回弹行为。
+     * 初始和重置尺寸仍为 1，因此下限必须在 (0, 1] 内。
      */
+    fun setMinScale(minScale: Float) {
+        require(minScale.isFinite() && minScale > 0f && minScale <= 1f) {
+            "minScale must be finite and in (0, 1]"
+        }
+        mMinScale = minScale
+    }
+
+    /** 获取相对初始适配尺寸的最小倍率。 */
+    fun getMinScale(): Float {
+        return mMinScale
+    }
+
+    /** 设置最大倍率；必须是包含初始倍率 1 的有限值。 */
     fun setMaxScale(maxScale: Float) {
+        require(maxScale.isFinite() && maxScale >= 1f) {
+            "maxScale must be finite and at least 1"
+        }
         mMaxScale = maxScale
     }
 
@@ -498,9 +522,9 @@ class PhotoView @JvmOverloads constructor(
             mDegrees = toDegrees
         }
         var scale = mScale
-        if (mScale < 1) {
-            scale = 1f
-            mTranslate.withScale(mScale, 1F)
+        if (mScale < mMinScale) {
+            scale = mMinScale
+            mTranslate.withScale(mScale, mMinScale)
         } else if (mScale > mMaxScale) {
             scale = mMaxScale
             mTranslate.withScale(mScale, mMaxScale)
@@ -750,6 +774,8 @@ class PhotoView @JvmOverloads constructor(
         }
 
         fun start() {
+            // Multiple gestures can update the scrollers before the next frame.
+            removeCallbacks(this)
             isRunning = true
             postExecute()
         }
@@ -764,8 +790,7 @@ class PhotoView @JvmOverloads constructor(
         }
 
         override fun run() {
-
-            // if (!isRuning) return;
+            if (!isRunning) return
             var endAnima = true
             if (mScaleScroller.computeScrollOffset()) {
                 mScale = mScaleScroller.currX / 10000f
@@ -860,7 +885,8 @@ class PhotoView @JvmOverloads constructor(
         }
 
         private fun postExecute() {
-            if (isRunning) post(this)
+            // Matrix work between display frames cannot produce an additional visible frame.
+            if (isRunning) postOnAnimation(this)
         }
 
     }
@@ -936,6 +962,47 @@ class PhotoView @JvmOverloads constructor(
         mScale = 1f
         mTranslateX = 0
         mTranslateY = 0
+    }
+
+    /** 当前相对初始适配尺寸的倍率；源像素倍率还需乘以 base matrix 的倍率。 */
+    fun getScale(): Float = mScale
+
+    /** 工具栏缩放复用双击的原生动画和边界回正；图片或视口未就绪时忽略。 */
+    fun setScale(scale: Float) {
+        if (!hasDrawable || !isKnowSize || !isInit || !scale.isFinite()) return
+        animateScaleTo(scale.coerceIn(mMinScale, mMaxScale), mScreenCenter.x, mScreenCenter.y)
+    }
+
+    /** 停止原生动画并重新适配居中，不影响其他页面的默认手势配置。 */
+    fun resetZoom() {
+        if (!hasDrawable || !isKnowSize || !isInit) return
+        mTranslate.stop()
+        reset()
+        initBase()
+        invalidate()
+    }
+
+    // Shared with double-tap so programmatic zoom keeps the native animation state and bounds.
+    private fun animateScaleTo(to: Float, focusX: Float, focusY: Float) {
+        mTranslate.stop()
+        val from = mScale
+        val imgCx = mImgRect.left + mImgRect.width() / 2
+        val imgCy = mImgRect.top + mImgRect.height() / 2
+        mScaleCenter[focusX] = focusY
+        mRotateCenter[imgCx] = imgCy
+        mTranslateX = 0
+        mTranslateY = 0
+        mTmpMatrix.reset()
+        mTmpMatrix.postTranslate(-mBaseRect.left, -mBaseRect.top)
+        mTmpMatrix.postTranslate(mRotateCenter.x, mRotateCenter.y)
+        mTmpMatrix.postTranslate(-mHalfBaseRectWidth, -mHalfBaseRectHeight)
+        mTmpMatrix.postRotate(mDegrees, mRotateCenter.x, mRotateCenter.y)
+        mTmpMatrix.postScale(to, to, mScaleCenter.x, mScaleCenter.y)
+        mTmpMatrix.postTranslate(mTranslateX.toFloat(), mTranslateY.toFloat())
+        mTmpMatrix.mapRect(mTmpRect, mBaseRect)
+        doTranslateReset(mTmpRect)
+        mTranslate.withScale(from, to)
+        mTranslate.start()
     }
 
     /** 返回当前显示矩阵的副本，用于裁剪计算 */
@@ -1219,40 +1286,27 @@ class PhotoView @JvmOverloads constructor(
         }
 
         override fun onSingleTapUp(e: MotionEvent): Boolean {
-            postDelayed(mClickRunnable, 250)
+            if (mConfirmedTapListener == null) postDelayed(mClickRunnable, 250)
             return false
         }
 
+        override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+            val listener = mConfirmedTapListener ?: return false
+            listener(e.x, e.y)
+            return true
+        }
+
         override fun onDoubleTap(e: MotionEvent): Boolean {
-            mTranslate.stop()
-            val from: Float
-            val to: Float
-            val imgCx = mImgRect.left + mImgRect.width() / 2
-            val imgCy = mImgRect.top + mImgRect.height() / 2
-            mScaleCenter[imgCx] = imgCy
-            mRotateCenter[imgCx] = imgCy
-            mTranslateX = 0
-            mTranslateY = 0
             if (isZoonUp) {
-                from = mScale
-                to = 1f
+                animateScaleTo(
+                    mMinScale,
+                    mImgRect.left + mImgRect.width() / 2,
+                    mImgRect.top + mImgRect.height() / 2
+                )
             } else {
-                from = mScale
-                to = mMaxScale
-                mScaleCenter[e.x] = e.y
+                animateScaleTo(mMaxScale, e.x, e.y)
             }
-            mTmpMatrix.reset()
-            mTmpMatrix.postTranslate(-mBaseRect.left, -mBaseRect.top)
-            mTmpMatrix.postTranslate(mRotateCenter.x, mRotateCenter.y)
-            mTmpMatrix.postTranslate(-mHalfBaseRectWidth, -mHalfBaseRectHeight)
-            mTmpMatrix.postRotate(mDegrees, mRotateCenter.x, mRotateCenter.y)
-            mTmpMatrix.postScale(to, to, mScaleCenter.x, mScaleCenter.y)
-            mTmpMatrix.postTranslate(mTranslateX.toFloat(), mTranslateY.toFloat())
-            mTmpMatrix.mapRect(mTmpRect, mBaseRect)
-            doTranslateReset(mTmpRect)
             isZoonUp = !isZoonUp
-            mTranslate.withScale(from, to)
-            mTranslate.start()
             return false
         }
     }

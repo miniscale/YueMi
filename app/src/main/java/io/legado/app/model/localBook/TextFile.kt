@@ -118,7 +118,8 @@ class TextFile(private var book: Book) {
     fun getContent(chapter: BookChapter): String {
         val start = chapter.start!!
         val end = chapter.end!!
-        if (txtBuffer == null || start > bufferEnd || end < bufferStart) {
+        // 缓冲区是 [bufferStart, bufferEnd)，相邻章节也需要重新定位。
+        if (txtBuffer == null || start >= bufferEnd || end <= bufferStart) {
             LocalBook.getBookInputStream(book).use { bis ->
                 bufferStart = txtBufferSize * (start / txtBufferSize)
                 txtBuffer = ByteArray(min(txtBufferSize, bis.available() - bufferStart.toInt()))
@@ -131,8 +132,7 @@ class TextFile(private var book: Book) {
         val count = (end - start).toInt()
         val buffer = ByteArray(count)
 
-        @Suppress("ConvertTwoComparisonsToRangeCheck")
-        if (start < bufferEnd && end > bufferEnd || start < bufferStart && end > bufferStart) {
+        if (start < bufferStart || end > bufferEnd) {
             /** 章节内容在缓冲区交界处 */
             LocalBook.getBookInputStream(book).use { bis ->
                 bis.skip(start)

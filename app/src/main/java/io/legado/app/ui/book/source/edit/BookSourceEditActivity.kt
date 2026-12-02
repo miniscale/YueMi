@@ -24,6 +24,7 @@ import io.legado.app.data.entities.rule.ContentRule
 import io.legado.app.data.entities.rule.ExploreRule
 import io.legado.app.data.entities.rule.SearchRule
 import io.legado.app.data.entities.rule.TocRule
+import io.legado.app.data.entities.rule.ReviewRule
 import io.legado.app.databinding.ActivityBookSourceEditBinding
 import io.legado.app.help.config.LocalConfig
 import io.legado.app.help.config.AppConfig
@@ -96,9 +97,6 @@ class BookSourceEditActivity :
     private val infoEntities: ArrayList<EditEntity> = ArrayList()      // 详情页规则
     private val tocEntities: ArrayList<EditEntity> = ArrayList()       // 目录页规则
     private val contentEntities: ArrayList<EditEntity> = ArrayList()   // 正文页规则
-
-    // 段评规则（已废弃）
-    // private val reviewEntities: ArrayList<EditEntity> = ArrayList()
     
     // 保存全屏编辑前的焦点EditText引用，用于返回时恢复光标位置
     private var lastFocusedEditText: EditText? = null
@@ -166,6 +164,11 @@ class BookSourceEditActivity :
             upSourceView(viewModel.bookSource)
             // 处理从源内容查询界面/「源所用API」跳转来的字段定位请求
             locateFieldFromIntent(intent)
+            (supportFragmentManager.findFragmentByTag("reviewCardRules") as? ReviewCardRuleDialog)?.onHostSourceReady()
+            if (intent.getBooleanExtra("cardRules", false)) {
+                intent.removeExtra("cardRules")
+                binding.root.post { openCardRuleEditor() }
+            }
         }
     }
 
@@ -185,11 +188,26 @@ class BookSourceEditActivity :
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.getBooleanExtra("cardRules", false)) {
+            val currentSource = viewModel.bookSource?.bookSourceUrl
+                ?: this.intent.getStringExtra("sourceUrl")
+            val requestedSource = intent.getStringExtra("sourceUrl")
+            // A singleTask reuse must not attach another source's test context to an unsaved draft.
+            if (requestedSource.isNullOrBlank() || requestedSource != currentSource) {
+                toastOnUi(R.string.review_card_source_other_source_open)
+                return
+            }
+        }
         setIntent(intent)
         // singleTask 复用时同样要拦住 JS 源：直接转代码编辑页
         if (redirectToJsEditorIfNeeded(intent)) return
         if (viewModel.bookSource != null) {
             locateFieldFromIntent(intent)
+            if (intent.getBooleanExtra("cardRules", false)) {
+                intent.removeExtra("cardRules")
+                val newContext = cardRuleTestChapter().takeIf { it.chapterUrl.isNotBlank() }
+                binding.root.post { openCardRuleEditor(newContext) }
+            }
         }
     }
 
@@ -249,6 +267,7 @@ class BookSourceEditActivity :
      */
     override fun onCompatCreateOptionsMenu(menu: Menu): Boolean {
         menuInflater.inflate(R.menu.source_edit, menu)
+        menu.add(Menu.NONE, R.id.menu_review_card_rules, Menu.NONE, R.string.review_card_source_title)
         return super.onCompatCreateOptionsMenu(menu)
     }
 
@@ -465,6 +484,46 @@ class BookSourceEditActivity :
         textEditLauncher.launch(intent)
     }
 
+    private fun openCardRuleEditor(newContext: io.legado.app.domain.gateway.ReviewCardTestChapter? = null) {
+        if (!isCardSourceReady()) return
+        val existing = supportFragmentManager.findFragmentByTag("reviewCardRules") as? ReviewCardRuleDialog
+        val editor = existing ?: ReviewCardRuleDialog()
+        if (newContext != null) editor.replaceTestContext(newContext)
+        if (existing == null) editor.show(supportFragmentManager, "reviewCardRules")
+    }
+
+    private fun cardRuleTestChapter() = io.legado.app.domain.gateway.ReviewCardTestChapter(
+        bookUrl = intent.getStringExtra("bookUrl").orEmpty(),
+        bookName = intent.getStringExtra("bookName").orEmpty(),
+        chapterUrl = intent.getStringExtra("chapterUrl").orEmpty(),
+        chapterName = intent.getStringExtra("chapterName").orEmpty(),
+        chapterIndex = intent.getIntExtra("chapterIndex", 0),
+        chapterCount = intent.getIntExtra("chapterCount", 0))
+
+    internal fun isCardSourceReady(): Boolean = viewModel.bookSource != null
+
+    internal fun cardRuleEditorFactory(): androidx.lifecycle.ViewModelProvider.Factory =
+        object : androidx.lifecycle.ViewModelProvider.Factory {
+            override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+                val source = getSource()
+                val repository = io.legado.app.data.repository.ReviewCardDraftRepository(source,
+                    java.io.File(noBackupFilesDir, "review-card-source-drafts"))
+                val chapter = cardRuleTestChapter()
+                @Suppress("UNCHECKED_CAST")
+                return ReviewCardEditViewModel(application, repository, repository,
+                    io.legado.app.data.repository.CardReviewRuleMapper.fromEntity(source.ruleReview?.cardRules), chapter) as T
+            }
+        }
+
+    /** Merge only the card group into this source draft; the existing Save action owns persistence. */
+    internal fun mergeCardRuleDraft(rules: io.legado.app.domain.model.ReviewCardRules) {
+        val source = getSource()
+        source.ruleReview = (source.ruleReview?.copy() ?: ReviewRule()).apply {
+            cardRules = io.legado.app.data.repository.CardReviewRuleMapper.toEntity(rules)
+        }
+        viewModel.bookSource = source
+    }
+
     /**
      * 处理全屏编辑按钮点击
      * 将当前光标焦点的文本框内容打开到 CodeEditActivity 进行全屏编辑
@@ -515,6 +574,13 @@ class BookSourceEditActivity :
      */
     override fun onCompatOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
+            R.id.menu_review_card_rules -> {
+                if (supportFragmentManager.findFragmentByTag("reviewCardRules") == null) {
+                    ReviewCardRuleDialog().show(supportFragmentManager, "reviewCardRules")
+                }
+                return true
+            }
+
             R.id.menu_fullscreen_edit -> onFullEditClicked()
 
             R.id.menu_edit_js -> openJsSourceEdit()
@@ -717,7 +783,6 @@ class BookSourceEditActivity :
                 3 -> infoEntities
                 4 -> tocEntities
                 5 -> contentEntities
-//            6 -> reviewEntities
                 else -> sourceEntities
             }
         )
@@ -846,21 +911,6 @@ class BookSourceEditActivity :
             add(EditEntity("callBackJs", cr.callBackJs, R.string.rule_call_back))
         }
         binding.cbNextPageLazyLoad.isChecked = bs.nextPageLazyLoad
-        // 段评
-//        val rr = bs.getReviewRule()
-//        reviewEntities.clear()
-//        reviewEntities.apply {
-//            add(EditEntity("reviewUrl", rr.reviewUrl, R.string.rule_review_url))
-//            add(EditEntity("avatarRule", rr.avatarRule, R.string.rule_avatar))
-//            add(EditEntity("contentRule", rr.contentRule, R.string.rule_review_content))
-//            add(EditEntity("postTimeRule", rr.postTimeRule, R.string.rule_post_time))
-//            add(EditEntity("reviewQuoteUrl", rr.reviewQuoteUrl, R.string.rule_review_quote))
-//            add(EditEntity("voteUpUrl", rr.voteUpUrl, R.string.review_vote_up))
-//            add(EditEntity("voteDownUrl", rr.voteDownUrl, R.string.review_vote_down))
-//            add(EditEntity("postReviewUrl", rr.postReviewUrl, R.string.post_review_url))
-//            add(EditEntity("postQuoteUrl", rr.postQuoteUrl, R.string.post_quote_url))
-//            add(EditEntity("deleteUrl", rr.deleteUrl, R.string.delete_review_url))
-//        }
         binding.tabLayout.selectTab(binding.tabLayout.getTabAt(0))
         setEditEntities(0)
     }
@@ -967,7 +1017,6 @@ class BookSourceEditActivity :
         val bookInfoRule = BookInfoRule()
         val tocRule = TocRule()
         val contentRule = ContentRule()
-//        val reviewRule = ReviewRule()
         sourceEntities.forEach {
             it.value = it.value?.takeIf { s -> s.isNotBlank() }
             when (it.key) {
@@ -1125,34 +1174,11 @@ class BookSourceEditActivity :
                 "callBackJs" -> contentRule.callBackJs = it.value
             }
         }
-//        reviewEntities.forEach {
-//            when (it.key) {
-//                "reviewUrl" -> reviewRule.reviewUrl = it.value
-//                "avatarRule" -> reviewRule.avatarRule =
-//                    viewModel.ruleComplete(it.value, reviewRule.reviewUrl, 3)
-//
-//                "contentRule" -> reviewRule.contentRule =
-//                    viewModel.ruleComplete(it.value, reviewRule.reviewUrl)
-//
-//                "postTimeRule" -> reviewRule.postTimeRule =
-//                    viewModel.ruleComplete(it.value, reviewRule.reviewUrl)
-//
-//                "reviewQuoteUrl" -> reviewRule.reviewQuoteUrl =
-//                    viewModel.ruleComplete(it.value, reviewRule.reviewUrl, 2)
-//
-//                "voteUpUrl" -> reviewRule.voteUpUrl = it.value
-//                "voteDownUrl" -> reviewRule.voteDownUrl = it.value
-//                "postReviewUrl" -> reviewRule.postReviewUrl = it.value
-//                "postQuoteUrl" -> reviewRule.postQuoteUrl = it.value
-//                "deleteUrl" -> reviewRule.deleteUrl = it.value
-//            }
-//        }
         source.ruleSearch = searchRule
         source.ruleExplore = exploreRule
         source.ruleBookInfo = bookInfoRule
         source.ruleToc = tocRule
         source.ruleContent = contentRule
-//        source.ruleReview = reviewRule
         return source
     }
 

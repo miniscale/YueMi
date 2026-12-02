@@ -15,9 +15,9 @@ import io.legado.app.utils.getFile
 import io.legado.app.utils.share
 import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.FileOutputStream
 
 /**
  * 底栏管理容器 Activity。
@@ -31,7 +31,7 @@ class NavigationBarManageActivity :
 
     private val viewModel: NavigationBarManageViewModel by viewModels()
 
-    private data class IconRequest(val itemKey: String, val state: String)
+    private data class IconRequest(val itemKey: String, val state: String, val session: String, val configId: String)
 
     private var pendingIconRequest: IconRequest? = null
 
@@ -41,29 +41,29 @@ class NavigationBarManageActivity :
         pendingIconRequest = null
         if (request == null || uri == null) return@registerForActivityResult
         lifecycleScope.launch(Dispatchers.IO) {
-            val path = runCatching { copyIconFile(uri, request) }.getOrNull()
-            withContext(Dispatchers.Main) {
-                if (path != null) {
-                    viewModel.updateDraftIcon(request.itemKey, request.state, path)
-                } else {
-                    toastOnUi(R.string.select_image_failed)
+            val file = runCatching { copyIconFile(uri, request) }.getOrNull()
+            var accepted = false
+            try {
+                ensureActive()
+                withContext(Dispatchers.Main) {
+                    if (file != null) {
+                        accepted = viewModel.acceptDraftIcon(request.session, request.itemKey, request.state, file)
+                    } else if (request.session == viewModel.iconSession) {
+                        toastOnUi(R.string.select_image_failed)
+                    }
                 }
+            } finally {
+                // 生命周期取消可能发生在 IO 复制完成、Main 接收之前。
+                if (!accepted) file?.delete()
             }
         }
     }
 
-    private fun copyIconFile(uri: Uri, request: IconRequest): String? {
-        val configId = viewModel.draft.value?.id ?: return null
-        val dir = externalFiles
-            .getFile("navigationBarIcons", configId)
-            .apply { mkdirs() }
-        val extension = uri.lastPathSegment?.substringAfterLast('.', "png") ?: "png"
-        val file = dir.getFile("${request.itemKey}_${request.state}.$extension")
-        contentResolver.openInputStream(uri)?.use { input ->
-            FileOutputStream(file).use { output -> input.copyTo(output) }
-        } ?: return null
-        return file.absolutePath
-    }
+    private fun copyIconFile(uri: Uri, request: IconRequest) = copyNavigationBarIcon(
+        directory = externalFiles.getFile("navigationBarIcons", request.configId),
+        extension = uri.lastPathSegment?.substringAfterLast('.', "png") ?: "png",
+        openInput = { contentResolver.openInputStream(uri) },
+    )
 
     @Composable
     override fun ComposeContent() {
@@ -76,10 +76,14 @@ class NavigationBarManageActivity :
                 onShareJson = { json -> share(json, getString(R.string.share_nav_bar_config)) },
                 onPickColor = ::showColorPicker,
                 onPickIcon = { itemKey, state, _ ->
-                    pendingIconRequest = IconRequest(itemKey, state)
-                    selectIcon.launch {
-                        mode = HandleFileContract.FILE
-                        title = getString(R.string.select_image)
+                    val session = viewModel.iconSession
+                    val configId = viewModel.draft.value?.id
+                    if (session != null && configId != null) {
+                        pendingIconRequest = IconRequest(itemKey, state, session, configId)
+                        selectIcon.launch {
+                            mode = HandleFileContract.FILE
+                            title = getString(R.string.select_image)
+                        }
                     }
                 },
             ),

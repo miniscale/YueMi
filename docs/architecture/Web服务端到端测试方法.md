@@ -122,6 +122,14 @@ await tab.playwright.getByText("备份成功").isVisible();
 - **npm install 的 `--prefix` 污染**：在主仓库 CWD 下对其他目录执行 `npm install --prefix`，会把主仓库误注册成 `file:` 依赖写进目标目录的 package.json/lock。必须在目标目录内执行。
 - **worktree 场景**：worktree 没有本地依赖，提交钩子（commitlint/lint-staged）需要先在 worktree 根目录 `npm install`；构建验证用 `gradlew.bat -p <worktree> :app:compileAppMaxDebugKotlin`。
 
+## 正文卡片设置回归
+
+1. 开启服务后进入网页书架「基本设定 → 正文卡片设置」，确认四种卡片、外观、文案与 19 项排版均能读取。
+2. 修改一项小数字号并保存，重新读取确认数值；到手机评论设置中核对同一值，最后恢复原配置。
+3. 先读取两个相同版本，保存第一份，再保存旧版本，确认返回冲突且网页草稿保留；提交越界字号和未知字段，确认失败且已应用快照不变。
+4. 开启认证时，缺失和错误令牌对读取、保存均应返回 401；正确令牌可继续操作，离页后令牌不写入 localStorage。
+5. 保存过程中输入和离页均受保护；未保存时重新读取须先允许放弃。分别检查窄屏和桌面布局，以及全局入口和旧书架入口。
+
 ## 九、快速复现清单
 
 1. `gradlew :app:assembleAppMaxDebug` + `adb install -r`

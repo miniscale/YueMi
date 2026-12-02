@@ -61,7 +61,8 @@ class AnalyzeRule(
     private var ruleData: RuleDataInterface? = null,
     private val source: BaseSource? = null,
     private val preUpdateJs: Boolean = false,
-    private var isFromBookInfo : Boolean = false
+    private var isFromBookInfo : Boolean = false,
+    private val extraParams: Map<String, Any> = emptyMap()
 ) : JsExtensions {
 
     private val book get() = ruleData as? BaseBook
@@ -1062,6 +1063,10 @@ class AnalyzeRule(
             bindings["nextChapterUrl"] = nextChapterUrl
             bindings["rssArticle"] = rssArticle
             bindings["fromBookInfo"] = isFromBookInfo
+            // Keep rule-specific variables local and prevent overriding engine capabilities.
+            extraParams.forEach { (key, value) ->
+                if (key == "paraIndex" || key == "paraData" || key == "page") bindings[key] = value
+            }
         }
         val topScope = source?.getShareScope(coroutineContext) ?: topScopeRef?.get()
         val scope = if (topScope == null) {

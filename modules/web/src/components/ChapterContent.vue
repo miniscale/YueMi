@@ -1,121 +1,70 @@
 <template>
-  <div class="title" data-chapterpos="0" ref="titleRef">{{ title }}</div>
+  <div class="title" data-chapterpos="0" ref="titleRef" :style="{ fontFamily }"
+    v-html="replaceImage(titleHtml ?? title)"
+    @error.capture="handleImgLoadError" @click="openReview" @keydown="onReviewKey" />
   <div
     v-for="(para, index) in contents"
     :key="index"
     ref="paragraphRef"
     :data-chapterpos="chapterPos[index]"
   >
-    <img
-      class="full"
-      v-if="/^\s*<img[^>]*src[^>]+>$/.test(String(para))"
-      :src="getImageSrc(para)"
-      @error.once="proxyImage"
-      loading="lazy"
-    />
-    <p v-else :style="{ fontFamily, fontSize }" v-html="replaceImage(para)" @error.capture="handleImgLoadError" />
+    <p :style="{ fontFamily, fontSize }" v-html="replaceImage(para)"
+      @error.capture="handleImgLoadError" @click="openReview" @keydown="onReviewKey" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { isLegadoUrl, lazyRegex } from '@/utils/utils'
+import { replaceChapterImageTags, parseReviewSource } from '@/utils/paragraphReview.js'
+import { renderChapterHtml } from '@/utils/chapterHtml'
 import API from '@api'
 import jump from '@/plugins/jump'
 import type { webReadConfig } from '@/web'
 
 const store = useBookStore()
 const readWidth = computed(() => store.config.readWidth)
-const lineImgWidth = computed(() => store.config.fontSize * 2)
 const bookUrl = computed(() => store.readingBook.bookUrl)
 
 const props = defineProps<{
   chapterIndex: number
   contents: Array<string>
   title: string
+  titleHtml?: string
   spacing: webReadConfig['spacing']
   fontFamily: string
   fontSize: string
 }>()
 
-const imgPatternStr = '<img[^>]*src=[\'"]([^\'"]*(?:[\'"][^>]+\\})?)[\'"][^>]*>'
-const imgPattern = lazyRegex(imgPatternStr)
-const imgPatternAll = lazyRegex(imgPatternStr, 'g')
-const imgDataUrlPattern = lazyRegex('data:image[^;]+;base64,[^,]{39,}')
-
-const replaceImage = (content: string) => {
-  return content.replace(imgPatternAll(), (match, src) => {
-    const dataUrl = src.match(imgDataUrlPattern())
-    if (dataUrl) {
-      return dataUrl[0]
-    }
-    if (isLegadoUrl(src)) {
-      const proxySrc = API.getProxyImageUrl(
-        bookUrl.value,
-        src,
-        lineImgWidth.value,
-      )
-      return match.replace(src, proxySrc)
-    }
-    return match
-  })
-}
-
-const getImageSrc = (content: string) => {
-  const src = content.match(imgPattern())![1] //reg tested in template
-  const dataUrl = src.match(imgDataUrlPattern())
-  if (dataUrl) {
-      return dataUrl[0] //现成的base64图片，去掉阅读格式后缀
-  }
-  if (isLegadoUrl(src))
-    return API.getProxyImageUrl(
-      bookUrl.value,
-      src,
-      readWidth.value,
-    )
-  return src
-}
-const proxyImage = (event: Event) => {
-  /* 获取IMG标签原始的src
-    <img src="/test" />
-    假设location.href = http://example.com
-    event.target.src 返回 http://example.com/test
-    (event.target as HTMLImageElement)?.getAttribute("src")  返回/test
-  */
-  const src = (event.target as HTMLImageElement)?.getAttribute("src")
-  if (src != null && src.length > 0) {
-    (event.target as HTMLImageElement).src = API.getProxyImageUrl(
-      bookUrl.value,
-      src,
-      readWidth.value,
-    )
-  }
-}
-
-/**
- * 处理传入的IMG标签错误事件，自动替换图片的代理链接
- */
-const handleImgLoadError = (event: Event) => {
+const replaceImage = (content: string) => renderChapterHtml(content,
+  (src: string, full: boolean) => API.getProxyImageUrl(bookUrl.value, src,
+    full ? readWidth.value : store.config.fontSize * 2))
+const openReview = (event: Event) => {
   const target = event.target
-  if (target instanceof HTMLImageElement) {
-    const srcUrl = target.getAttribute("src")
-    console.log(
-      "[ChapterContent]: IMG Load Error, replace src:",
-      srcUrl,
-      "=>",
-      API.getProxyImageUrl(
-        bookUrl.value,
-        srcUrl ?? "",
-        readWidth.value,
-      )
-    )
-    proxyImage(event)
+  if (!(target instanceof HTMLImageElement) || !target.dataset.reviewSource) return
+  const { paragraphId } = parseReviewSource(target.dataset.reviewSource)
+  if (paragraphId === null) return
+  event.stopPropagation()
+  emit('openReview', props.chapterIndex, paragraphId)
+}
+const onReviewKey = (event: KeyboardEvent) => {
+  if (event.target instanceof HTMLImageElement && event.target.dataset.reviewSource &&
+      (event.key === 'Enter' || event.key === ' ')) {
+    event.preventDefault()
+    openReview(event)
   }
+}
+const handleImgLoadError = (event: Event) => {
+  const image = event.target
+  if (!(image instanceof HTMLImageElement)) return
+  const src = image.getAttribute('src') || ''
+  if (image.dataset.proxied || !/^https?:/i.test(src) || src.includes('/image?')) return
+  image.dataset.proxied = 'true'
+  image.src = API.getProxyImageUrl(bookUrl.value, src, readWidth.value)
 }
 
 const calculateWordCount = (paragraph: string) => {
   //内嵌图片文字为1
   const imagePlaceHolder = ' '
-  return paragraph.replace(imgPatternAll(), imagePlaceHolder).length
+  return replaceChapterImageTags(paragraph, () => imagePlaceHolder).length
 }
 const chapterPos = computed(() => {
   let pos = -1
@@ -143,7 +92,7 @@ defineExpose({
   scrollToReadedLength,
 })
 let intersectionObserver: IntersectionObserver | null = null
-const emit = defineEmits(['readedLengthChange'])
+const emit = defineEmits(['readedLengthChange', 'openReview'])
 onMounted(() => {
   intersectionObserver = new IntersectionObserver(
     entries => {
@@ -184,6 +133,12 @@ onUnmounted(() => {
     sans-serif;
 }
 
+.title :deep(img) { height: 1em; max-width: 100%; vertical-align: middle; }
+.title :deep(img[data-review-source]) {
+  cursor: pointer;
+  &:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+}
+
 p {
   display: block;
   word-wrap: break-word;
@@ -194,11 +149,18 @@ p {
 
   :deep(img) {
     height: 1em;
+    max-width: 100%;
+    vertical-align: middle;
   }
-}
-
-.full {
-  display: block;
-  width: 100%;
+  :deep(img[data-review-source]) {
+    cursor: pointer;
+    &:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+  }
+  :deep(img.review-full), :deep(img.chapter-full) {
+    display: block;
+    width: 100%;
+    height: auto;
+    margin-block: 12px;
+  }
 }
 </style>

@@ -108,11 +108,13 @@ fun BubbleEditDialog(
             value = stringResource(R.string.bubble_audio_badge_svg_hint),
             onClick = callbacks.onEditAudioBadgeSvg,
         )
-        ConfigDialogRow(
-            title = stringResource(R.string.native_review_template_title),
-            value = stringResource(R.string.native_review_template_edit_hint),
-            onClick = callbacks.onEditNativeReviewTemplate,
-        )
+        if (!config.nativeReviewTemplate.isNullOrBlank()) {
+            ConfigDialogRow(
+                title = stringResource(R.string.bubble_legacy_card_template),
+                value = stringResource(R.string.bubble_legacy_card_owner, config.name),
+                onClick = callbacks.onEditNativeReviewTemplate,
+            )
+        }
     }
 
     when (picker) {

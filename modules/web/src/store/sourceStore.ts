@@ -6,6 +6,7 @@ import {
   convertSourcesToMap,
 } from '@utils/souce'
 import type { BookSoure, RssSource, Source } from '@/source'
+import { normalizeSourceForEdit, createEditHistory, recordEdit, undoEdit, redoEdit } from '@/utils/sourceEdit.js'
 
 const isBookSource = /bookSource/i.test(location.href)
 const emptySource = isBookSource ? emptyBookSource : emptyRssSource
@@ -19,7 +20,10 @@ export const useSourceStore = defineStore('source', {
       currentSource: JSON.parse(JSON.stringify(emptySource)) as Source, // 当前编辑的源
       currentTab: localStorage.getItem('tabName') || 'editTab',
       editTabSource: {} as Source, // 生成序列化的json数据
+      editTabValid: false,
       isDebuging: false,
+      sourceEditError: '',
+      editHistoryState: createEditHistory(emptySource),
     }
   },
   getters: {
@@ -70,58 +74,71 @@ export const useSourceStore = defineStore('source', {
         if (index > -1) sources.splice(index, 1)
       })
     },
-    //保存当前编辑源
-    saveCurrentSource() {
-      const source = this.currentSource,
-        map = this.sourcesMap
+    // Save the exact submitted snapshot, even if the user selected another source meanwhile.
+    saveCurrentSource(submitted?: Source) {
+      const source = submitted ?? this.currentSource
+      const map = this.sourcesMap
       map.set(getSourceUniqueKey(source), JSON.parse(JSON.stringify(source)))
       this.saveSources(Array.from(map.values()))
     },
-    // 更改当前编辑的源qq
-    changeCurrentSource(source: Source) {
-      this.currentSource = JSON.parse(JSON.stringify(source))
+    changeCurrentSource(source: unknown, preserveHistory = false) {
+      try {
+        const next = normalizeSourceForEdit(source, isBookSource) as Source
+        if (preserveHistory) {
+          this.recordCurrentEdit()
+          recordEdit(this.editHistoryState, next, Date.now(), true)
+        } else {
+          // Selecting another source starts a separate editing session.
+          this.editHistoryState = createEditHistory(next)
+        }
+        this.currentSource = next
+        this.sourceEditError = ''
+        return true
+      } catch (error) {
+        this.sourceEditError = error instanceof Error ? error.message : '源格式无效'
+        return false
+      }
     },
-    // update editTab tabName and editTab info
     changeTabName(tabName: string) {
       this.currentTab = tabName
       localStorage.setItem('tabName', tabName)
     },
-    changeEditTabSource(source: Source) {
-      this.editTabSource = JSON.parse(JSON.stringify(source))
-    },
-    editHistory(history: Source) {
-      let historyObj
-      if (localStorage.getItem('history')) {
-        historyObj = JSON.parse(localStorage.getItem('history')!)
-        historyObj.new.push(history)
-        if (historyObj.new.length > 50) {
-          historyObj.new.shift()
-        }
-        if (historyObj.old.length > 50) {
-          historyObj.old.shift()
-        }
-        localStorage.setItem('history', JSON.stringify(historyObj))
-      } else {
-        const arr = { new: [history], old: [] }
-        localStorage.setItem('history', JSON.stringify(arr))
+    changeEditTabSource(source: unknown) {
+      this.editTabValid = false
+      try {
+        this.editTabSource = normalizeSourceForEdit(source, isBookSource) as Source
+        this.editTabValid = true
+        this.sourceEditError = ''
+        return true
+      } catch (error) {
+        this.sourceEditError = error instanceof Error ? error.message : '源格式无效'
+        return false
       }
+    },
+    recordCurrentEdit() {
+      recordEdit(this.editHistoryState, this.currentSource)
     },
     editHistoryUndo() {
-      if (localStorage.getItem('history')) {
-        const historyObj = JSON.parse(localStorage.getItem('history')!)
-        historyObj.old.push(this.currentSource)
-        if (historyObj.new.length) {
-          this.currentSource = historyObj.new.pop()
-        }
-        localStorage.setItem('history', JSON.stringify(historyObj))
-      }
+      this.recordCurrentEdit()
+      const previous = undoEdit(this.editHistoryState)
+      if (previous) this.currentSource = previous as Source
+    },
+    editHistoryRedo() {
+      this.recordCurrentEdit()
+      const next = redoEdit(this.editHistoryState)
+      if (next) this.currentSource = next as Source
     },
     clearAllHistory() {
-      localStorage.setItem('history', JSON.stringify({ new: [], old: [] }))
+      this.editHistoryState = createEditHistory(this.currentSource)
     },
     clearEdit() {
+      this.recordCurrentEdit()
+      const empty = JSON.parse(JSON.stringify(emptySource)) as Source
+      recordEdit(this.editHistoryState, empty, Date.now(), true)
+      this.currentSource = empty
       this.editTabSource = {} as Source
-      this.currentSource = JSON.parse(JSON.stringify(emptySource)) //复制一份新对象
+      this.editTabValid = false
+      this.sourceEditError = ''
     },
 
     // clear all source

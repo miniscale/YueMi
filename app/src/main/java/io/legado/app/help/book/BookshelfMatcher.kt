@@ -7,10 +7,13 @@ import io.legado.app.help.coroutine.Coroutine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -65,18 +68,24 @@ object BookshelfMatcher {
     fun start() {
         if (initJob != null) return
         initJob = CoroutineScope(Dispatchers.IO).launch {
-            appDb.bookDao.flowShelfKeys().collect { keys ->
-                nameAuthorKeys.clear()
-                nameOnlyKeys.clear()
-                bookUrlKeys.clear()
-                keys.forEach { key: ShelfKey ->
-                    nameAuthorKeys.add(key.name to key.author)
-                    nameOnlyKeys.add(key.name)
-                    bookUrlKeys.add(key.bookUrl)
-                }
-                _version.update { it + 1 }
-                _refreshSignal.tryEmit(Unit)
+            collectShelfKeys(appDb.bookDao.flowShelfKeys())
+        }
+    }
+
+    /** Collects the production key stream; accepts a controlled flow for deterministic regression tests. */
+    internal suspend fun collectShelfKeys(keysFlow: Flow<List<ShelfKey>>) {
+        // Reading progress changes SQL ordering but not shelf membership.
+        keysFlow.map { it.toSet() }.distinctUntilChanged().collect { keys ->
+            nameAuthorKeys.clear()
+            nameOnlyKeys.clear()
+            bookUrlKeys.clear()
+            keys.forEach { key: ShelfKey ->
+                nameAuthorKeys.add(key.name to key.author)
+                nameOnlyKeys.add(key.name)
+                bookUrlKeys.add(key.bookUrl)
             }
+            _version.update { it + 1 }
+            _refreshSignal.tryEmit(Unit)
         }
     }
 

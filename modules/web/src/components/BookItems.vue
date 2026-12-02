@@ -5,6 +5,11 @@
         class="book"
         v-for="book in books"
         :key="book.bookUrl"
+        role="button"
+        tabindex="0"
+        :aria-label="`阅读${book.name}`"
+        @keydown.enter.prevent="handleClick(book)"
+        @keydown.space.prevent="handleClick(book)"
         @click="handleClick(book)"
       >
         <div class="cover-img">
@@ -54,7 +59,8 @@
 <script setup lang="ts">
 import type { Book, SeachBook } from '@/book'
 import { dateFormat, isLegadoUrl } from '../utils/utils'
-import API from '@api'
+import API, { legado_http_entry_point } from '@api'
+import { authSession } from '@/api/axios'
 const props = defineProps<{
   books: Array<Book | SeachBook>
   isSearch: boolean
@@ -64,7 +70,11 @@ const emit = defineEmits(['bookClick'])
 const handleClick = (book: Book | SeachBook) => emit('bookClick', book)
 const getCover = ({ bookUrl, coverUrl }: Book | SeachBook) => {
   if (coverUrl === undefined) return API.getProxyCoverUrl(bookUrl)
-  return isLegadoUrl(coverUrl) ? API.getProxyCoverUrl(coverUrl) : coverUrl
+  return isLegadoUrl(coverUrl)
+    ? API.getProxyCoverUrl(coverUrl)
+    : /^https?:\/\//i.test(coverUrl)
+      ? authSession.withHttpToken(coverUrl, legado_http_entry_point)
+      : coverUrl
 }
 const proxyImage = (evt: Event) => {
   const target = evt.target as HTMLImageElement
@@ -77,6 +87,7 @@ const subJustify = computed(() =>
 </script>
 
 <style lang="scss" scoped>
+.book:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .books-wrapper {
   overflow: auto;
 

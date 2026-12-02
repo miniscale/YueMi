@@ -57,6 +57,7 @@ import io.legado.app.utils.isXml
 import io.legado.app.utils.parseIpsFromString
 import io.legado.app.utils.stackTraceStr
 import kotlinx.coroutines.runBlocking
+import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -98,7 +99,8 @@ class AnalyzeUrl(
     private var coroutineContext: CoroutineContext = EmptyCoroutineContext,
     headerMapF: Map<String, String>? = null,
     hasLoginHeader: Boolean = true,
-    private val infoMap: MutableMap<String, String>? = null
+    private val infoMap: MutableMap<String, String>? = null,
+    private val extraParams: Map<String, Any> = emptyMap()
 ) : JsExtensions {
     constructor(mUrl: String) : this(mUrl, null)
 
@@ -387,6 +389,10 @@ class AnalyzeUrl(
             bindings["source"] = source
             bindings["result"] = result
             bindings["infoMap"] = infoMap
+            // Scoped values, never interpolate untrusted paragraph data into JavaScript source.
+            extraParams.forEach { (key, value) ->
+                if (key == "paraIndex" || key == "paraData" || key == "page") bindings[key] = value
+            }
         }
         val sharedScope = source?.getShareScope(coroutineContext)
         val scope = if (sharedScope == null) {
@@ -689,10 +695,13 @@ class AnalyzeUrl(
     /**
      * 访问网站,返回Response
      */
-    suspend fun getResponseAwait(): Response {
+    suspend fun getResponseAwait(): Response = getResponseAwait {}
+
+    /** Exposes each call so a body consumer can retain transport cancellation after headers. */
+    suspend fun getResponseAwait(onCallCreated: (Call) -> Unit): Response {
         concurrentRateLimiter.withLimit {
             setCookie()
-            val response = getClient().newCallResponse(retry) {
+            val response = getClient().newCallResponse(retry, onCallCreated) {
                 addHeaders(headerMap)
                 when (method) {
                     RequestMethod.POST -> {

@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "runId": "20261202-045203-cc890b-master",
+  "status": "completed",
+  "phase": "done",
+  "startedAt": "2026-12-01T20:52:04Z",
+  "updatedAt": "2026-12-02T03:56:16Z",
+  "elapsedMs": 25452150,
+  "experts": {
+    "correctness": {
+      "status": "done",
+      "findings": 4,
+      "childId": "correctness",
+      "startedAt": "2026-12-01T20:53:25Z",
+      "finishedAt": "2026-12-01T21:12:53Z"
+    },
+    "security": {
+      "status": "running",
+      "findings": 0,
+      "childId": "security",
+      "startedAt": "2026-12-01T20:53:25Z",
+      "finishedAt": null
+    },
+    "reliability": {
+      "status": "done",
+      "findings": 0,
+      "childId": "reliability",
+      "startedAt": "2026-12-01T20:53:25Z",
+      "finishedAt": "2026-12-01T21:18:17Z"
+    },
+    "maintainability": {
+      "status": "running",
+      "findings": 0,
+      "childId": "maintainability",
+      "startedAt": "2026-12-01T20:55:25Z",
+      "finishedAt": null
+    },
+    "perf": {
+      "status": "done",
+      "findings": 1,
+      "childId": "perf",
+      "startedAt": "2026-12-01T20:55:25Z",
+      "finishedAt": "2026-12-01T21:12:53Z"
+    }
+  },
+  "waves": {
+    "total": 2,
+    "dispatched": 3,
+    "done": 1
+  },
+  "units": {
+    "total": 12,
+    "covered": 12
+  },
+  "findings": 5,
+  "eta": {
+    "lowMinutes": 0,
+    "highMinutes": 0,
+    "basis": "done"
+  },
+  "cancelRequested": false
+}

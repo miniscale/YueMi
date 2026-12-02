@@ -644,7 +644,7 @@ class VideoPlayer : StandardGSYVideoPlayer {
     private fun showSettingsDialog() {
         val activity = CommonUtil.scanForActivity(context)
         if (activity is AppCompatActivity) {
-            activity.showDialogFragment(SettingsDialog(activity))
+            activity.showDialogFragment(SettingsDialog())
         }
     }
 

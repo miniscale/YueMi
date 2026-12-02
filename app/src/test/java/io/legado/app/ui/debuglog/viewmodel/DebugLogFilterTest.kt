@@ -37,6 +37,42 @@ class DebugLogFilterTest {
     }
 
     @Test
+    fun `category counts include rules in source and traverse logs once`() {
+        val entries = listOf(
+            event.copy(category = DebugCategory.APP),
+            event.copy(category = DebugCategory.SOURCE),
+            event,
+            event,
+            event.copy(category = DebugCategory.TOAST)
+        )
+        var accesses = 0
+        val logs = object : AbstractList<DebugEvent>() {
+            override val size: Int get() = entries.size
+            override fun get(index: Int): DebugEvent {
+                accesses++
+                return entries[index]
+            }
+        }
+
+        val counts = DebugLogFilter.categoryCounts(logs)
+
+        assertEquals(entries.size, accesses)
+        assertEquals(DebugCategory.entries.associateWith {
+            when (it) {
+                DebugCategory.ALL -> 5
+                DebugCategory.APP, DebugCategory.TOAST -> 1
+                DebugCategory.SOURCE -> 3
+                DebugCategory.RULE -> 2
+                else -> 0
+            }
+        }, counts)
+        assertEquals(
+            DebugCategory.entries.associateWith { 0 },
+            DebugLogFilter.categoryCounts(emptyList())
+        )
+    }
+
+    @Test
     fun `event search covers message detail url and source name`() {
         val events = listOf(
             event.copy(detail = null, message = "needle"), event,

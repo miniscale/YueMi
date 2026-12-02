@@ -25,6 +25,8 @@ import java.io.File
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import java.util.zip.ZipEntry
+import io.legado.app.model.ImageProvider
+import io.legado.app.model.NativeReviewCardTemplate
 
 /**
  * 应用主题管理器。
@@ -70,6 +72,8 @@ object ApplicationThemeManager {
                 defaults.firstOrNull { !it.isNightTheme && it.themeName == builtinDayThemeName }
                     ?: defaults.firstOrNull { !it.isNightTheme }
                 )?.copy(backgroundImgPath = null),
+            dayTopBarDir = TopBarConfig.DEFAULT_DIR_NAME,
+            nightTopBarDir = TopBarConfig.DEFAULT_DIR_NAME,
             nightTheme = (
                 defaults.firstOrNull { it.isNightTheme && it.themeName == builtinNightThemeName }
                     ?: defaults.firstOrNull { it.isNightTheme }
@@ -113,19 +117,22 @@ object ApplicationThemeManager {
         var name: String = "",
         var dayTheme: ThemeConfig.Config? = null,
         var nightTheme: ThemeConfig.Config? = null,
-        var dayTopBarDir: String = TopBarConfig.DEFAULT_DIR_NAME,
-        var nightTopBarDir: String = TopBarConfig.DEFAULT_DIR_NAME,
+        // Blank means Keep when a theme omits this independently selectable component.
+        var dayTopBarDir: String = "",
+        var nightTopBarDir: String = "",
         var dayBottomBarId: String? = null,
         var nightBottomBarId: String? = null,
         var dayCoverGroupId: Long? = null,
         var nightCoverGroupId: Long? = null,
         var updatedAt: Long = System.currentTimeMillis(),
+        var bubble: ApplicationThemeComponents.Bubble? = null,
+        var cardStyle: ApplicationThemeComponents.CardStyle? = null,
     )
 
     /** zip 包内部数据结构，包含清单和各子配置的打包数据 */
     @Keep
     private data class PackageData(
-        val version: Int = 1,
+        val version: Int = 2,
         val config: Config,
         val dayTopBar: TopBarConfig.Config? = null,
         val nightTopBar: TopBarConfig.Config? = null,
@@ -169,6 +176,8 @@ object ApplicationThemeManager {
         val importNightBottomBar: Boolean = true,
         val importDayCover: Boolean = true,
         val importNightCover: Boolean = true,
+        val importBubble: Boolean = true,
+        val importCardStyle: Boolean = true,
     )
 
     /** 删除应用主题时的可选范围，控制是否一并删除关联组件，默认全部不勾选 */
@@ -194,6 +203,8 @@ object ApplicationThemeManager {
         context.putPrefBoolean(PreferKey.appThemeImportNightBottomBar, options.importNightBottomBar)
         context.putPrefBoolean(PreferKey.appThemeImportDayCover, options.importDayCover)
         context.putPrefBoolean(PreferKey.appThemeImportNightCover, options.importNightCover)
+        context.putPrefBoolean("appThemeImportBubble", options.importBubble)
+        context.putPrefBoolean("appThemeImportCardStyle", options.importCardStyle)
     }
 
     /** 从 SharedPreferences 读取持久化的导入选项，默认全部为 true */
@@ -206,6 +217,8 @@ object ApplicationThemeManager {
         importNightBottomBar = context.getPrefBoolean(PreferKey.appThemeImportNightBottomBar, true),
         importDayCover = context.getPrefBoolean(PreferKey.appThemeImportDayCover, true),
         importNightCover = context.getPrefBoolean(PreferKey.appThemeImportNightCover, true),
+        importBubble = context.getPrefBoolean("appThemeImportBubble", true),
+        importCardStyle = context.getPrefBoolean("appThemeImportCardStyle", true),
     )
 
     /** 将删除选项持久化到 SharedPreferences */
@@ -282,7 +295,10 @@ object ApplicationThemeManager {
                 )
             }
         if (format == ExportFormat.NATIVE) validateForApply(context, current)
-        return exportConfig(context, current, format)
+        return exportConfig(context, current.copy(
+            bubble = ApplicationThemeComponents.captureBubble(),
+            cardStyle = ApplicationThemeComponents.captureCard(),
+        ), format)
     }
 
     /** 导出指定应用主题为 zip 文件（含所有关联资源） */
@@ -302,6 +318,8 @@ object ApplicationThemeManager {
                 val packagedConfig = config.copy(
                     dayTheme = packageTheme(zip, config.dayTheme, "themes/day"),
                     nightTheme = packageTheme(zip, config.nightTheme, "themes/night"),
+                    bubble = config.bubble?.let { ApplicationThemeComponents.pack(zip, it) },
+                    cardStyle = config.cardStyle?.also(ApplicationThemeComponents::validate),
                 )
                 val data = PackageData(
                     config = packagedConfig,
@@ -349,6 +367,11 @@ object ApplicationThemeManager {
             GSON.fromJson(file.readText(), Config::class.java)
                 ?: throw IllegalArgumentException("Invalid application theme"),
         )
+        imported.cardStyle?.let(ApplicationThemeComponents::validate)
+        imported.bubble?.let {
+            require(it.assets.isEmpty()) { "有资源的气泡组件请使用 ZIP 导入" }
+            ApplicationThemeComponents.validate(it)
+        }
         return addImported(stripComponents(imported, options))
     }
 
@@ -392,8 +415,11 @@ object ApplicationThemeManager {
         val data = zip.getInputStream(manifestEntry).bufferedReader().use {
             GSON.fromJson(it, PackageData::class.java)
         } ?: throw IllegalArgumentException(appCtx.getString(R.string.app_theme_invalid_format))
-        require(data.version == 1) { appCtx.getString(R.string.app_theme_unsupported_version) }
+        require(data.version in 1..2) { appCtx.getString(R.string.app_theme_unsupported_version) }
         validatePackage(zip, data, options)
+        // Validate new payloads before any library writes; old native v1 has no such components.
+        data.config.cardStyle?.let(ApplicationThemeComponents::validate)
+        data.config.bubble?.let { ApplicationThemeComponents.validate(it, requireFiles = false) }
         val source = sanitize(data.config)
         val importDayTheme = options?.importDayTheme ?: true
         val importNightTheme = options?.importNightTheme ?: true
@@ -405,16 +431,18 @@ object ApplicationThemeManager {
         val importNightCover = options?.importNightCover ?: true
         val dayTheme = restoreThemeAsset(zip, temp, source.dayTheme, false, registerTheme = importDayTheme)
         val nightTheme = restoreThemeAsset(zip, temp, source.nightTheme, true, registerTheme = importNightTheme)
-        val dayTop = if (importDayTopBar) restoreTopBar(zip, temp, false, source.dayTopBarDir, data.dayTopBar) else TopBarConfig.DEFAULT_DIR_NAME
-        val nightTop = if (importNightTopBar) restoreTopBar(zip, temp, true, source.nightTopBarDir, data.nightTopBar) else TopBarConfig.DEFAULT_DIR_NAME
+        val dayTop = if (importDayTopBar) restoreTopBar(zip, temp, false, source.dayTopBarDir, data.dayTopBar) else ""
+        val nightTop = if (importNightTopBar) restoreTopBar(zip, temp, true, source.nightTopBarDir, data.nightTopBar) else ""
         val dayBottom = if (importDayBottomBar) restoreBottomBar(zip, temp, false, data.dayBottomBar) else null
         val nightBottom = if (importNightBottomBar) restoreBottomBar(zip, temp, true, data.nightBottomBar) else null
         val dayCover = if (importDayCover) restoreCover(zip, temp, data.dayCover) else null
         val nightCover = if (importNightCover) restoreCover(zip, temp, data.nightCover) else null
         return addImported(
             source.copy(
-                dayTheme = dayTheme,
-                nightTheme = nightTheme,
+                dayTheme = dayTheme.takeIf { importDayTheme },
+                nightTheme = nightTheme.takeIf { importNightTheme },
+                bubble = if (options?.importBubble != false) source.bubble?.let { ApplicationThemeComponents.unpack(zip, temp, it) } else null,
+                cardStyle = source.cardStyle.takeIf { options?.importCardStyle != false },
                 dayTopBarDir = dayTop,
                 nightTopBarDir = nightTop,
                 dayBottomBarId = dayBottom,
@@ -436,8 +464,12 @@ object ApplicationThemeManager {
     internal fun stripComponents(config: Config, options: ImportOptions?): Config {
         if (options == null) return config
         return config.copy(
-            dayTopBarDir = if (options.importDayTopBar) config.dayTopBarDir else TopBarConfig.DEFAULT_DIR_NAME,
-            nightTopBarDir = if (options.importNightTopBar) config.nightTopBarDir else TopBarConfig.DEFAULT_DIR_NAME,
+            dayTheme = config.dayTheme.takeIf { options.importDayTheme },
+            nightTheme = config.nightTheme.takeIf { options.importNightTheme },
+            bubble = config.bubble.takeIf { options.importBubble },
+            cardStyle = config.cardStyle.takeIf { options.importCardStyle },
+            dayTopBarDir = if (options.importDayTopBar) config.dayTopBarDir else "",
+            nightTopBarDir = if (options.importNightTopBar) config.nightTopBarDir else "",
             dayBottomBarId = if (options.importDayBottomBar) config.dayBottomBarId else null,
             nightBottomBarId = if (options.importNightBottomBar) config.nightBottomBarId else null,
             dayCoverGroupId = if (options.importDayCover) config.dayCoverGroupId else null,
@@ -502,6 +534,8 @@ object ApplicationThemeManager {
             nightBottomBarId = NavigationBarConfig.activeConfig(context, true).id,
             dayCoverGroupId = selectedCoverGroupId(context, false),
             nightCoverGroupId = selectedCoverGroupId(context, true),
+            bubble = ApplicationThemeComponents.captureBubble(),
+            cardStyle = ApplicationThemeComponents.captureCard(),
         )
     }
 
@@ -652,34 +686,73 @@ object ApplicationThemeManager {
      * 依次应用主题颜色、顶栏、底栏、封面图集，
      * 然后发送事件总线通知 UI 刷新。
      */
-    fun apply(context: Context, config: Config) {
-        validateForApply(context, config)
+    enum class DraftDecision { CANCEL, KEEP_DRAFT, DISCARD_DRAFT }
+
+    /** 选中且存在才 Set；缺失与未选均 Keep。草稿/CAS 冲突在任何外观写入之前处理。 */
+    fun apply(
+        context: Context,
+        config: Config,
+        options: ImportOptions = ImportOptions(),
+        draftDecision: DraftDecision = DraftDecision.CANCEL,
+        resetBubble: Boolean = false,
+        resetCardStyle: Boolean = false,
+        expectedCardRevision: Long = -1,
+    ) {
+        val selected = stripComponents(config, options)
+        val hasCard = selected.cardStyle != null || resetCardStyle
+        val applyCard = hasCard && draftDecision != DraftDecision.KEEP_DRAFT
+        if (applyCard && NativeReviewCardDrafts.hasDraft() && draftDecision == DraftDecision.CANCEL) {
+            error("卡片存在未保存草稿，请先选择保留或丢弃")
+        }
+        validateForApply(context, selected)
+        selected.bubble?.let(ApplicationThemeComponents::validate)
+        selected.cardStyle?.let(ApplicationThemeComponents::validate)
+        // Prepare resources before CAS; invalid resources must not partially change the card style.
+        val preparedBubble = if (resetBubble) BubblePackageManager.builtinEntry()
+            else selected.bubble?.let(ApplicationThemeComponents::prepare)
+        fun failCardApply(message: String): Nothing {
+            // prepare() creates a unique, still unselected library entry. A failed CAS owns it.
+            if (!resetBubble) preparedBubble?.localDir?.deleteRecursively()
+            error(message)
+        }
+        // CAS must run first, so a stale card editor cannot cause a partially applied ordinary theme.
+        if (applyCard) {
+            val template = if (resetCardStyle) NativeReviewCardTemplate.Config()
+                else requireNotNull(NativeReviewCardTemplate.parse(requireNotNull(selected.cardStyle).template))
+            val source = if (resetCardStyle) "builtin" else requireNotNull(selected.cardStyle).source
+            when (val result = NativeReviewCardSettings.applyStyle(
+                expectedCardRevision.takeIf { it >= 0 } ?: NativeReviewCardSettings.current().revision,
+                template, source,
+            )) {
+                is NativeReviewCardSettings.ApplyResult.Success -> if (draftDecision == DraftDecision.DISCARD_DRAFT) NativeReviewCardDrafts.discard()
+                is NativeReviewCardSettings.ApplyResult.Conflict -> failCardApply("卡片设置已变化，请重新确认应用")
+                is NativeReviewCardSettings.ApplyResult.Failure -> failCardApply(result.message)
+            }
+        }
+        if (preparedBubble != null) {
+            // BubblePackageManager owns the single combined reader invalidation.
+            BubblePackageManager.apply(preparedBubble)
+        } else if (applyCard) {
+            ImageProvider.clear()
+            postEvent(EventBus.UP_CONFIG, arrayListOf(5))
+        }
         val wasNight = AppConfig.isNightTheme
-        config.dayTheme?.let { ThemeConfig.applyConfig(context, it.copy(isNightTheme = false), applyNow = false) }
-        config.nightTheme?.let { ThemeConfig.applyConfig(context, it.copy(isNightTheme = true), applyNow = false) }
-
-        applyTopBar(context, false, config.dayTopBarDir)
-        applyTopBar(context, true, config.nightTopBarDir)
-        applyBottomBar(context, false, config.dayBottomBarId)
-        applyBottomBar(context, true, config.nightBottomBarId)
-
-        val coverRepository = CoverGalleryRepository()
-        // 封面图集为 null 表示「未设置」，应用时重置为默认（不使用图集），而非保持现状
-        coverRepository.setSelectedGroup(false, config.dayCoverGroupId)
-        coverRepository.setSelectedGroup(true, config.nightCoverGroupId)
-
-        if (config.dayTheme != null && context.getPrefString(PreferKey.dThemeName) != config.dayTheme?.themeName) {
-            throw IllegalStateException(appCtx.getString(R.string.app_theme_day_apply_failed))
+        selected.dayTheme?.let { ThemeConfig.applyConfig(context, it.copy(isNightTheme = false), applyNow = false) }
+        selected.nightTheme?.let { ThemeConfig.applyConfig(context, it.copy(isNightTheme = true), applyNow = false) }
+        if (selected.dayTopBarDir.isNotBlank()) applyTopBar(context, false, selected.dayTopBarDir)
+        if (selected.nightTopBarDir.isNotBlank()) applyTopBar(context, true, selected.nightTopBarDir)
+        selected.dayBottomBarId?.let { applyBottomBar(context, false, it) }
+        selected.nightBottomBarId?.let { applyBottomBar(context, true, it) }
+        // null is Keep, never an implicit cover reset.
+        selected.dayCoverGroupId?.let { CoverGalleryRepository().setSelectedGroup(false, it) }
+        selected.nightCoverGroupId?.let { CoverGalleryRepository().setSelectedGroup(true, it) }
+        if (selected.dayTheme != null || selected.nightTheme != null) {
+            AppConfig.isNightTheme = wasNight
+            ThemeConfig.applyDayNight(context)
         }
-        if (config.nightTheme != null && context.getPrefString(PreferKey.dNThemeName) != config.nightTheme?.themeName) {
-            throw IllegalStateException(appCtx.getString(R.string.app_theme_night_apply_failed))
-        }
-
-        AppConfig.isNightTheme = wasNight
-        ThemeConfig.applyDayNight(context)
         context.putPrefString(currentIdKey, config.id)
-        postEvent(EventBus.TOP_BAR_CHANGED, wasNight)
-        postEvent(EventBus.NAVIGATION_BAR_CHANGED, wasNight)
+        if (selected.dayTopBarDir.isNotBlank() || selected.nightTopBarDir.isNotBlank()) postEvent(EventBus.TOP_BAR_CHANGED, wasNight)
+        if (selected.dayBottomBarId != null || selected.nightBottomBarId != null) postEvent(EventBus.NAVIGATION_BAR_CHANGED, wasNight)
         postEvent(EventBus.BOOKSHELF_REFRESH, "")
     }
 
@@ -836,8 +909,7 @@ object ApplicationThemeManager {
         val source = packaged ?: throw IllegalArgumentException(appCtx.getString(R.string.app_theme_missing_top_bar))
         val wallpaper = source.wallpaperPath?.let { extractAsset(zip, temp, it)?.absolutePath }
         // 同名顶栏直接复用已有条目进行更新，避免追加“名称 2”
-        val existingEntry = TopBarConfig.loadEntries(appCtx, isNight)
-            .firstOrNull { it.config.name == source.name.trim() }
+        val existingEntry = TopBarConfig.loadEntries(appCtx, isNight).firstOrNull { false }
         return TopBarConfig.addOrUpdate(
             source.copy(isNightMode = isNight, wallpaperPath = wallpaper),
             oldEntry = existingEntry,
@@ -857,7 +929,7 @@ object ApplicationThemeManager {
         }
         val existing = NavigationBarConfig.loadConfigs(appCtx)
         // 同名底栏直接覆盖已有配置，避免追加"名称 2"
-        val existingIndex = existing.indexOfFirst { it.isNight == isNight && it.name == packaged.name.trim() && !it.isBuiltin }
+        val existingIndex = -1
         val id = if (existingIndex >= 0) existing[existingIndex].id else UUID.randomUUID().toString()
         val iconDir = appCtx.externalFiles.getFile("navigationBarIcons", id).apply { mkdirs() }
         val icons = packaged.icons.mapNotNull { (key, path) ->
@@ -878,7 +950,7 @@ object ApplicationThemeManager {
         val repository = CoverGalleryRepository()
         val baseName = payload.name.trim().ifBlank { appCtx.getString(R.string.app_theme_component_default_name) }
         // 同名封面图集直接复用已有图集，避免管理列表堆积重复组件
-        val existingGroup = repository.allGroupsWithImages().firstOrNull { it.group.name == baseName }
+        val existingGroup = repository.allGroupsWithImages().firstOrNull { false }
         val groupId = existingGroup?.group?.id ?: repository.addGroup(baseName)
         val files = payload.images.mapNotNull { extractAsset(zip, temp, it) }
         if (files.isNotEmpty()) repository.addImageFiles(appCtx, groupId, files)
@@ -997,6 +1069,9 @@ object ApplicationThemeManager {
             dayCoverGroupId = runCatching { source.dayCoverGroupId }.getOrNull(),
             nightCoverGroupId = runCatching { source.nightCoverGroupId }.getOrNull(),
             updatedAt = runCatching { source.updatedAt }.getOrDefault(System.currentTimeMillis()),
+            bubble = source.bubble,
+            cardStyle = source.cardStyle,
+
         )
     }
 }
