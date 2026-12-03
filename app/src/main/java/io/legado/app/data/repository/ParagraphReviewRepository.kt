@@ -1,8 +1,6 @@
 package io.legado.app.data.repository
 
-import android.util.Log
 import com.script.rhino.runScriptWithContext
-import io.legado.app.BuildConfig
 import io.legado.app.constant.BookType
 import io.legado.app.data.dao.BookChapterDao
 import io.legado.app.data.dao.BookDao
@@ -18,7 +16,9 @@ import io.legado.app.domain.model.ReviewFilter
 import io.legado.app.help.CacheManager
 import io.legado.app.help.http.CookieManager
 import io.legado.app.model.ParagraphReviewProtocol
+import io.legado.app.model.ParagraphReviewCapability
 import io.legado.app.ui.login.SourceLoginJsExtensions
+import io.legado.app.utils.DebugLog
 import io.legado.app.utils.NetworkUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +29,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 
-/** Hashes the complete source/account identity without retaining credentials in sessions or logs. */
+/** 对完整书源与账号状态计算摘要，避免在会话或日志中保留凭据原文。 */
 internal fun paragraphReviewSourceIdentity(source: BookSource): String {
     val key = source.getKey()
     val domain = NetworkUtils.getSubDomain(key)
@@ -44,6 +44,7 @@ private fun paragraphReviewIdentityDigest(vararg values: String?): String {
     val digest = MessageDigest.getInstance("SHA-256")
     values.forEach { value ->
         val bytes = value?.toByteArray(Charsets.UTF_8)
+        // 长度前缀区分相邻字段的拼接边界，-1 与 0 分别表示 null 和空字符串。
         digest.update((bytes?.size ?: -1).toString().toByteArray(Charsets.UTF_8))
         digest.update(0.toByte())
         if (bytes != null) digest.update(bytes)
@@ -52,9 +53,9 @@ private fun paragraphReviewIdentityDigest(vararg values: String?): String {
 }
 
 /**
- * Executes the opt-in paragraph protocol against a captured book/chapter, never the mutable reader.
- * DAO and evaluator injection keep source resolution testable; no Activity is retained by fetches.
- * First-page results survive repository recreation for 30 seconds, bounded by count and weight.
+ * 使用捕获的书籍与章节执行书源主动启用的段评协议，不读取可变的当前阅读器状态。
+ * DAO 和脚本求值器均可注入，以便单独测试书源解析；请求过程不持有 Activity。
+ * 默认共享缓存中的首页结果可跨 Repository 实例复用 30 秒，并同时受条目数与权重上限约束。
  */
 class ParagraphReviewRepository(
     private val bookDao: BookDao,
@@ -83,7 +84,7 @@ class ParagraphReviewRepository(
     private var resolvedLocator: ParagraphReviewLocator? = locator.takeIf { it.context != null }
     private var resolvedIdentity: String? = null
 
-    /** Resolves lazily, sharing only within the same source/account revision; cancellation propagates. */
+    /** 延迟解析段评上下文，仅复用相同书源与账号版本的结果；协程取消会继续向上传播。 */
     suspend fun resolveContext(): ParagraphReviewLocator? = withContext(Dispatchers.IO) {
         try {
             val legacy = resolveLegacyContext()
@@ -109,11 +110,10 @@ class ParagraphReviewRepository(
             }
             resolvedLocator = null
             try {
-                val context = ParagraphReviewProtocol.parseContext(
-                    evaluate(legacy, CONTEXT_SCRIPT, emptyMap()) ?: return@withLock null
+                val context = ParagraphReviewCapability.parseContext(
+                    locator.paragraphId, evaluate(legacy, CONTEXT_SCRIPT, emptyMap())
                 ) ?: return@withLock null
-                if (context.paragraphId != locator.paragraphId) return@withLock null
-                // Commit only under the identity that produced the context, including retries A→B→A.
+                // 仅在生成上下文的身份仍有效时提交，避免 A→B→A 重试期间写入过期结果。
                 checkIdentity(legacy, identity)
                 locator.copy(context = context).also {
                     resolvedLocator = it
@@ -129,16 +129,18 @@ class ParagraphReviewRepository(
             }
         }
 
+    /** 加载指定分类的零基页码；仅首页参与跨实例缓存，后续页重新执行书源脚本。 */
     override suspend fun loadPage(page: Int, filter: ReviewFilter): ParagraphReviewPage =
         fetch(page, PAGE_SCRIPT, mapOf("__filter" to filter.wireValue))
 
+    /** 按根评论的 id 与 userId 加载零基回复页，不复用首页缓存。 */
     override suspend fun loadReplies(root: ParagraphReviewItem, page: Int): ParagraphReviewPage =
         fetch(page, REPLIES_SCRIPT, mapOf("__rootId" to root.id, "__userId" to root.userId))
 
     private suspend fun fetch(page: Int, script: String, arguments: Map<String, Any>): ParagraphReviewPage =
         withContext(Dispatchers.IO) {
             require(page >= 0)
-            // Only the first reader request can use captured entities; auth is still hashed on every hit.
+            // 只有首次阅读器请求可使用捕获的实体；每次命中仍重新计算账号摘要以校验身份。
             val legacy = resolveLegacyContext(allowInitial = page == 0 && script == PAGE_SCRIPT)
             val identity = identityOf(legacy)
             val result = if (page == 0 && script == PAGE_SCRIPT) {
@@ -150,12 +152,12 @@ class ParagraphReviewRepository(
                     evaluated = true
                     load(legacy, identity, page, script, arguments)
                 }
-                if (!evaluated && BuildConfig.DEBUG) Log.d(TAG, "page cache reuse")
+                if (!evaluated) DebugLog.d(TAG, "page cache reuse")
                 result
             } else {
                 load(legacy, identity, page, script, arguments)
             }
-            // Cache hits and shared-flight waiters must validate their own current account too.
+            // 缓存命中与共享加载的等待者也必须分别确认当前账号身份未变化。
             checkIdentity(legacy, identity)
             result
         }
@@ -165,13 +167,12 @@ class ParagraphReviewRepository(
         if (identityOf(legacy) != expected) throw ReviewCardContextChangedException()
         val currentSource = sourceDao.getBookSource(locator.sourceUrl)
         currentCoroutineContext().ensureActive()
-        // BookSource.equals only compares URL; toString is also the source component of identityOf.
+        // BookSource.equals 只比较 URL；identityOf 还使用 toString 表示书源配置内容。
         val sourceUnchanged = if (legacy.sourcePersisted) {
             currentSource?.bookSourceUrl == locator.sourceUrl &&
                 currentSource.toString() == legacy.source.toString()
         } else {
-            // A reader snapshot may be the only source of truth for an unsaved book/source pair.
-            // Once this request observed no persisted source, a later row is a different revision.
+            // 尚未保存的书籍或书源可能只能从阅读器快照取得；若本次观察到数据库无书源，之后出现记录即视为新版本。
             currentSource == null
         }
         if (!sourceUnchanged) throw ReviewCardContextChangedException()
@@ -192,15 +193,14 @@ class ParagraphReviewRepository(
             "__page" to page,
         )) ?: error("Paragraph reviews unavailable")
         val result = ParagraphReviewProtocol.parsePage(json, page)
-        // Reject before the page-cache producer can retain a response from a changed account.
+        // 在分页缓存生产者保存结果前拒绝身份已变化的响应，避免污染共享缓存。
         checkIdentity(legacy, identity)
         return result
     }
 
     /**
-     * Resolved entities stay in the caller, never the page cache. Only an explicit first-reader
-     * snapshot may start without a persisted source; its book/chapter also need not be saved yet.
-     * Source existence is captured per request so deletion or creation cannot validate a late page.
+     * 已解析实体只保留在当前调用中，不进入分页缓存。只有显式提供的首次阅读器快照允许在书源未持久化时开始，
+     * 且该快照中的书籍与章节也可以尚未保存。每次请求都会记录书源是否存在，避免之后的新增或删除使迟到页面误通过校验。
      */
     private data class LegacyContext(
         val source: BookSource,
@@ -209,6 +209,10 @@ class ParagraphReviewRepository(
         val sourcePersisted: Boolean = true,
     )
 
+    /**
+     * 优先消费仍属于当前阅读会话的一次性快照，否则按定位从数据库重新取实体并校验归属。
+     * getAndSet 在检查快照是否活跃前即清除引用，因此失效快照也不会被之后的请求再次尝试。
+     */
     private suspend fun resolveLegacyContext(allowInitial: Boolean = false): LegacyContext {
         val captured = if (allowInitial) initialReaderContext.getAndSet(null) else null
         if (captured != null && isInitialContextActive()) {
@@ -243,7 +247,7 @@ class ParagraphReviewRepository(
 
     private suspend fun evaluate(legacy: LegacyContext, script: String, arguments: Map<String, Any>): String? {
         currentCoroutineContext().ensureActive()
-        if (script == PAGE_SCRIPT && BuildConfig.DEBUG) Log.d(TAG, "page evaluation")
+        if (script == PAGE_SCRIPT) DebugLog.d(TAG, "page evaluation")
         val (source, book, chapter) = legacy
         return runScriptWithContext {
             evaluate(source, book, chapter, script, arguments + ("__paragraphId" to locator.paragraphId))
@@ -253,12 +257,7 @@ class ParagraphReviewRepository(
     private companion object {
         const val TAG = "AppTag.ParagraphReview"
 
-        const val CONTEXT_SCRIPT = """
-            typeof getNativeParagraphReviewContext === 'function' &&
-            typeof getNativeParagraphReviews === 'function' &&
-            typeof getNativeParagraphReplies === 'function'
-                ? getNativeParagraphReviewContext(__paragraphId) : null
-        """
+        const val CONTEXT_SCRIPT = ParagraphReviewCapability.CONTEXT_SCRIPT
         const val PAGE_SCRIPT = "getNativeParagraphReviews(__bookId, __chapterId, __paragraphId, __page, __filter)"
         const val REPLIES_SCRIPT = "getNativeParagraphReplies(__bookId, __chapterId, __paragraphId, __rootId, __page, __userId)"
     }

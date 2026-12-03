@@ -24,6 +24,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +46,7 @@ import io.legado.app.R
 import io.legado.app.ui.book.read.paragraphReview.ParagraphAudioState
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewAction
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewCardSegment
+import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewCollapseScrollRequest
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewListEntry
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewPullDismiss
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewUiState
@@ -54,6 +57,10 @@ import io.legado.app.ui.theme.composeActionShape
 import io.legado.app.ui.widget.components.navigationBarBottomInset
 import kotlinx.coroutines.flow.distinctUntilChanged
 
+/**
+ * 将段评状态投影成稳定 key 的惰性列表，并把可见分页尾行转换为加载事件。
+ * 收起回复后只为本地点击恢复根评论锚点；下拉关闭仅观察列表到顶后的未消费位移，避免干扰列表滚动。
+ */
 @Composable
 internal fun ParagraphReviewList(
     modifier: Modifier = Modifier,
@@ -92,16 +99,33 @@ internal fun ParagraphReviewList(
             }
         }
     }
-    // Overlay and audio changes do not affect rows or restart the pagination observer.
+    // 遮罩层与音频状态不会改变列表行，因此不纳入投影键；分页观察器通过 latestEntries 获取最新行。
     val projector = remember { ParagraphReviewListProjector() }
     val entries = remember(state.items, state.replies, state.quote, state.quoteExpanded,
         state.loading, state.error, state.hasMore, state.page) { projector.project(state) }
     val latestEntries by rememberUpdatedState(entries)
+    val collapseRequest = remember { mutableStateOf<ParagraphReviewCollapseScrollRequest?>(null) }
+    val onToggleReplies = { rootId: String ->
+        collapseRequest.value = ParagraphReviewCollapseScrollRequest.create(rootId, state.filter, entries)
+        latestOnAction(ParagraphReviewAction.ToggleReplies(rootId))
+    }
+    val pendingCollapse = collapseRequest.value
+    SideEffect {
+        if (pendingCollapse != null &&
+            (pendingCollapse.filter != state.filter || pendingCollapse.entries !== entries)
+        ) {
+            pendingCollapse.targetIndex(entries, state.filter)?.let { index ->
+                // 回复行删除后原滚动锚点已失效；在新行重新测量时同步锚定到根评论。
+                listState.requestScrollToItem(index)
+            }
+            collapseRequest.value = null
+        }
+    }
     LaunchedEffect(listState) {
         snapshotFlow {
             val rows = latestEntries
             val layout = listState.layoutInfo
-            // Check identity as well as index: a pending layout can still describe the old rows.
+            // 同时核对 key 与索引：待完成的布局信息仍可能对应旧列表中的同一索引。
             if (layout.totalItemsCount == rows.size) layout.visibleItemsInfo.mapNotNull { visible ->
                 rows.getOrNull(visible.index)?.takeIf { entry ->
                     entry.key == visible.key && (entry is ParagraphReviewListEntry.Footer || entry is ParagraphReviewListEntry.ReplyFooter)
@@ -125,7 +149,7 @@ internal fun ParagraphReviewList(
         state = listState,
         modifier = modifier.fillMaxWidth().pointerInput(pull) {
             awaitEachGesture {
-                // Observe before child click/drag detectors; this observer never consumes pointer changes.
+                // 在子项点击与拖动检测器之前观察手势，但不消费指针事件，避免拦截子项交互。
                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 pull.reset()
                 pull.beginDrag(!listState.canScrollBackward)
@@ -136,7 +160,7 @@ internal fun ParagraphReviewList(
         verticalArrangement = Arrangement.Top,
     ) {
         items(items = entries, key = { it.key }, contentType = { it.contentType }) { entry ->
-            // Read this state only inside the frame component: pixel scroll offsets must not recompose cards.
+            // 将该状态限制在卡片边框组件内读取，避免像素级滚动偏移触发评论卡片重组。
             val frameMotion = remember(listState, entry.key) {
                 derivedStateOf {
                     !listState.isScrollInProgress && listState.layoutInfo.visibleItemsInfo.any { it.key == entry.key }
@@ -154,7 +178,7 @@ internal fun ParagraphReviewList(
                             AppDimens.paragraphReviewCardSpacing else 0.dp),
                         reviewItem = entry.item, audioState = audioState, onAction = latestOnAction,
                         onAudioClick = onAudioClick, onAudioSeek = onAudioSeek,
-                        onToggleReplies = if (entry.hasToggle) ({ latestOnAction(ParagraphReviewAction.ToggleReplies(entry.item.id)) }) else null,
+                        onToggleReplies = if (entry.hasToggle) ({ onToggleReplies(entry.item.id) }) else null,
                         repliesExpanded = entry.expanded, segment = entry.segment,
                     )
                     is ParagraphReviewListEntry.Reply -> ParagraphReviewCard(
@@ -164,7 +188,7 @@ internal fun ParagraphReviewList(
                         audioState = audioState, onAction = latestOnAction, onAudioClick = onAudioClick,
                         onAudioSeek = onAudioSeek, segment = entry.segment, rootIsGod = entry.rootIsGod,
                         repliesExpanded = entry.expanded,
-                        onToggleReplies = if (entry.hasToggle) ({ latestOnAction(ParagraphReviewAction.ToggleReplies(entry.rootId)) }) else null,
+                        onToggleReplies = if (entry.hasToggle) ({ onToggleReplies(entry.rootId) }) else null,
                     )
                     is ParagraphReviewListEntry.ReplyToggle -> ParagraphReviewConversationSegment(
                         modifier = Modifier.padding(bottom = AppDimens.paragraphReviewCardSpacing),
@@ -175,7 +199,7 @@ internal fun ParagraphReviewList(
                             end = AppDimens.paragraphReviewCardPadding, top = AppDimens.paragraphReviewContentSpacing,
                             bottom = AppDimens.paragraphReviewCardVerticalPadding)) {
                             ParagraphReviewReplyToggle(entry.count) {
-                                latestOnAction(ParagraphReviewAction.ToggleReplies(entry.rootId))
+                                onToggleReplies(entry.rootId)
                             }
                         }
                     }

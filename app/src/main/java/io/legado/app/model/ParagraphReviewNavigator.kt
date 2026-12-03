@@ -1,7 +1,8 @@
 package io.legado.app.model
 
 import androidx.appcompat.app.AppCompatActivity
-import com.google.gson.JsonParser
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import io.legado.app.constant.AppLog
 import io.legado.app.data.appDb
 import io.legado.app.data.repository.ParagraphReviewReaderContext
@@ -24,15 +25,13 @@ interface ParagraphReviewLegacyHost {
 object ParagraphReviewNavigator {
     const val EXTRA_TOKEN = "paragraphReviewToken"
     private val cache = ParagraphReviewTokenCache<ParagraphReviewDestination>()
-    private val clickPattern = Regex("""\s*showBrowser\s*\(\s*(-10|[0-9]{1,24})\s*\)\s*;?\s*""")
+    private val clickPattern = Regex("""\s*showBrowser\s*\(\s*(-10|-1|[0-9]{1,24})\s*\)\s*;?\s*""")
 
     /** Accept only the original, fixed showBrowser(ID) action matching the opt-in metadata. */
     fun matchingClick(src: String, click: String? = null): String? {
         val paragraphId = ParagraphReviewProtocol.parseMarker(src) ?: return null
-        val action = click?.takeIf { it.isNotBlank() } ?: runCatching {
-            val options = JsonParser.parseString(src.substring(src.lastIndexOf(",{\"") + 1)).asJsonObject
-            (options.get("pclick") ?: options.get("click"))?.asString
-        }.getOrNull() ?: return null
+        val action = click?.takeIf { it.isNotBlank() }
+            ?: ParagraphReviewProtocol.markerClick(src) ?: return null
         return action.takeIf { clickPattern.matchEntire(it)?.groupValues?.get(1) == paragraphId }
     }
 
@@ -60,17 +59,35 @@ object ParagraphReviewNavigator {
         val source = ReadBook.bookSource ?: return false
         val book = ReadBook.book ?: return false
         val chapter = ReadBook.curTextChapter?.chapter ?: return false
-        return open(activity, locator, host, ParagraphReviewReaderContext(source, book, chapter))
+        if (matchingClick(locator.legacySrc, locator.legacyClick) == null ||
+            ParagraphReviewProtocol.parseMarker(locator.legacySrc) != locator.paragraphId ||
+            !host.isParagraphReviewContextActive(locator)
+        ) return false
+        val readerContext = ParagraphReviewReaderContext(source, book, chapter)
+        activity.lifecycleScope.launch {
+            ParagraphReviewCapability.route(
+                paragraphId = locator.paragraphId,
+                evaluate = { readerContext.evaluateNativeCapability(locator.paragraphId) },
+                isActive = {
+                    !activity.isFinishing && !activity.isDestroyed &&
+                        host.isParagraphReviewContextActive(locator)
+                },
+                openNative = { context -> open(activity, locator.copy(context = context), host, readerContext) },
+                openLegacy = { host.openLegacyParagraphReview(locator) },
+            )
+        }
+        return true
     }
 
-    /** Opens the loading surface immediately; the Fragment starts first-page loading during creation. */
+    /** Opens only after the shared capability gate; the Fragment owns first-page data loading. */
     private fun open(
         activity: AppCompatActivity,
         locator: ParagraphReviewLocator,
         host: ParagraphReviewLegacyHost,
         initialContext: ParagraphReviewReaderContext? = null,
     ): Boolean {
-        if (matchingClick(locator.legacySrc, locator.legacyClick) == null ||
+        if (locator.context?.paragraphId != locator.paragraphId ||
+            matchingClick(locator.legacySrc, locator.legacyClick) == null ||
             ParagraphReviewProtocol.parseMarker(locator.legacySrc) != locator.paragraphId
         ) return false
         if (activity.isFinishing || activity.isDestroyed || !host.isParagraphReviewContextActive(locator)) return false
@@ -79,7 +96,9 @@ object ParagraphReviewNavigator {
         if (fragmentManager.findFragmentByTag(ParagraphReviewDialogFragment.TAG) != null) return true
         var token: String? = null
         return try {
-            val createdToken = cache.put(ParagraphReviewDestination(locator, host, initialContext))
+            // Preflight approves this UI launch only. Resolve again under the repository's account
+            // identity so a login/settings change between the gate and first request cannot reuse it.
+            val createdToken = cache.put(ParagraphReviewDestination(locator.copy(context = null), host, initialContext))
             token = createdToken
             ParagraphReviewDialogFragment.newInstance(createdToken)
                 .showNow(fragmentManager, ParagraphReviewDialogFragment.TAG)
@@ -106,7 +125,7 @@ object ParagraphReviewNavigator {
 
     fun retain(token: String): ParagraphReviewLocator? = cache.retain(token)?.locator
 
-    /** The VM owns first-page loading, so opening a panel never waits for the source. */
+    /** The VM owns page loading after the reader's capability preflight has succeeded. */
     fun gateway(token: String): ParagraphReviewGateway? =
         cache.peek(token)?.let { destination ->
             repository(destination.locator, destination.takeInitialContext()) {

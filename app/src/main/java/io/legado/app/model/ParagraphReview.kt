@@ -24,13 +24,24 @@ object ParagraphReviewProtocol {
     private val identifier = Regex("[0-9]{1,24}")
     private val markerPrefixes = listOf("dp:", "bubble:", "data:image/svg+xml;base64,", "native://review,")
 
-    fun parseMarker(src: String): String? = runCatching {
-        if (src.length > MAX_PAYLOAD || markerPrefixes.none(src::startsWith)) return null
-        val start = src.lastIndexOf(",{\"")
+    fun parseMarker(src: String): String? = markerOptions(src)?.text("paragraphId")
+
+    /** Only validated opt-in markers may supply a legacy action to the native navigator. */
+    internal fun markerClick(src: String): String? = runCatching {
+        val options = markerOptions(src) ?: return null
+        options.text("pclick").ifBlank { options.text("click") }
+    }.getOrNull()
+
+    private fun markerOptions(src: String): JsonObject? = runCatching {
+        if (src.length > MAX_PAYLOAD) return null
+        // The first suffix delimiter belongs to the image, not JSON text inside a click value.
+        val start = src.indexOf(",{")
         if (start < 0) return null
+        val prefix = src.substring(0, start)
+        if (markerPrefixes.none(src::startsWith) && safeMediaUrl(prefix) == null) return null
         val options = objectFrom(src.substring(start + 1))
-        if (options.text("nativeReview") != MARKER) return null
-        options.text("paragraphId").takeIf(::isParagraphId)
+        if (options.text("nativeReview") != MARKER || !isParagraphId(options.text("paragraphId"))) return null
+        options
     }.getOrNull()
 
     fun parseContext(json: String): ParagraphReviewContext? = runCatching {
@@ -154,7 +165,7 @@ object ParagraphReviewProtocol {
         return parsed.asJsonObject
     }
 
-    private fun isParagraphId(value: String): Boolean = value == "-10" || value == "0" ||
+    private fun isParagraphId(value: String): Boolean = value == "-10" || value == "-1" || value == "0" ||
         (identifier.matches(value) && value.any { it != '0' })
 
     private fun JsonObject.text(key: String): String {

@@ -7,9 +7,7 @@ import android.view.ViewGroup
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import io.legado.app.base.BaseDialogFragment
-import io.legado.app.help.book.BookHelp
 import io.legado.app.model.ImageProvider
-import io.legado.app.model.NativeReviewCard
 import io.legado.app.model.ReadBook
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.widget.components.image.AppImagePreviewContent
@@ -17,10 +15,10 @@ import io.legado.app.ui.widget.components.image.AppImagePreviewSource
 import io.legado.app.ui.widget.components.image.configureAppImagePreviewWindow
 
 /**
- * Restorable entry point for existing image-preview callers.
+ * 为既有图片预览调用方保留可恢复的入口。
  *
- * This Fragment supplies the only dialog window. Reading-session files and bitmap-cache snapshots
- * are adapted here so the shared image engine has no dependency on the reading feature.
+ * 由此 Fragment 独占对话框窗口；阅读会话文件与位图缓存快照在此适配，
+ * 使共享图片预览引擎无需依赖阅读功能模块。
  */
 class PhotoDialog() : BaseDialogFragment(0, adaptationSoftKeyboard = true) {
 
@@ -38,20 +36,14 @@ class PhotoDialog() : BaseDialogFragment(0, adaptationSoftKeyboard = true) {
         savedInstanceState: Bundle?,
     ): View {
         val src = arguments?.getString("src").orEmpty()
+        // 在建视图时捕获阅读书籍，后续文件查找与导出复用同一对象，避免随阅读器切书改变来源。
         val book = if (arguments?.getBoolean("isBook") == true) ReadBook.book else null
         val source = AppImagePreviewSource(
             sourceOrigin = arguments?.getString("sourceOrigin"),
-            localFile = { url ->
-                book?.let {
-                    if (NativeReviewCard.isNativeSource(url)) {
-                        // Native cards use style-aware cache keys, not the virtual source URL.
-                        ImageProvider.cacheImage(it, url, null)
-                    } else {
-                        BookHelp.getImage(it, url)
-                    }
-                }
+            localFile = { url -> book?.let { ImageProvider.previewFile(it, url) } },
+            snapshot = { url, destination ->
+                ImageProvider.writePreviewSnapshot(book, url, destination)
             },
-            snapshot = { url, destination -> ImageProvider.writeSnapshot(url, destination) },
         )
         return ComposeView(requireContext()).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)

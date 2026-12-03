@@ -2,12 +2,14 @@ package io.legado.app.model
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.os.Handler
 import android.os.Looper
 import android.util.Size
 import androidx.collection.LruCache
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.resource.gif.GifDrawable
+import com.caverock.androidsvg.SVG
 import io.legado.app.R
 import io.legado.app.constant.AppLog.putDebug
 import io.legado.app.data.entities.Book
@@ -42,6 +44,12 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.min
 
+/**
+ * 统一管理书籍图片的获取、解码、缓存与预览导出。
+ *
+ * 网络图片和本地书籍图片先按书籍资源规则解析为文件，再解码并放入按位图字节数计量的 LRU 缓存；
+ * 原生评论卡片、段评气泡及受限 SVG 则走各自的渲染路径，避免将虚拟协议或不可信内容交给普通下载流程。
+ */
 object ImageProvider {
 
     private val errorBitmap: Bitmap by lazy {
@@ -50,10 +58,6 @@ object ImageProvider {
 
     private val gifFileCache = ConcurrentHashMap<String, Boolean>()
 
-    /**
-     * 缓存bitmap LruCache实现
-     * filePath bitmap
-     */
     private const val M = 1024 * 1024
     val cacheSize: Int
         get() {
@@ -65,6 +69,10 @@ object ImageProvider {
 
     val bitmapLruCache = BitmapLruCache()
 
+    /**
+     * 按位图字节数计量的 LRU 缓存，拥有所存位图并在移除、替换或淘汰时回收。
+     * 全局共享的错误占位图不回收；读取缓存不会转移位图所有权。
+     */
     class BitmapLruCache : LruCache<String, Bitmap>(cacheSize) {
 
         private var removeCount = 0
@@ -86,23 +94,19 @@ object ImageProvider {
                     removeCount++
                 }
             }
-            //错误图片不能释放,占位用,防止一直重复获取图片
+            // errorBitmap 是全局共享的错误占位图，不能随缓存淘汰回收，否则后续失败占位也会失效。
             if (oldValue != errorBitmap) {
-                // Preview snapshots hold this same monitor until compression has finished.
+                // 预览导出会持有同一把位图监视器直至压缩结束，避免导出过程中被淘汰并回收。
                 synchronized(oldValue) {
                     if (!oldValue.isRecycled) oldValue.recycle()
                 }
-                //putDebug("ImageProvider: trigger bitmap recycle. URI: $filePath")
-                //putDebug("ImageProvider : cacheUsage ${size()}bytes / ${maxSize()}bytes")
             }
         }
 
     }
 
     /**
-     * 存储位图到缓存
-     * @param key 键
-     * @param bitmap 位图
+     * 将位图交由缓存管理；调用方不得自行回收，替换或淘汰缓存项时会回收旧位图。
      */
     fun put(key: String, bitmap: Bitmap) {
         ensureLruCacheSize(bitmap)
@@ -115,26 +119,24 @@ object ImageProvider {
         return plan.render()?.also { put(plan.cacheKey, it) }
     }
 
-    /** Native-only cards retain one measured placeholder variant; drawing never reparses metadata. */
+    /** 原生卡片预留已测量的占位变体；绘制阶段不再解析元数据，渲染失败时依次回退到占位卡和错误图。 */
     fun getNativeCardWithPlaceholder(plan: NativeReviewCardRenderer.Prepared): Bitmap =
         getNativeCard(plan) ?: plan.placeholderFallback?.let(::getNativeCard) ?: errorBitmap
 
     /**
-     * 从缓存获取位图
-     * @param key 键
-     * @return 位图
+     * 直接读取缓存位图，不检查是否已回收；返回值仍归缓存所有，调用方不得自行回收。
      */
     fun get(key: String): Bitmap? {
         return bitmapLruCache[key]
     }
 
     /**
-     * Writes an independent preview PNG for a cache-only image, such as a verification code.
+     * 为验证码等仅存在于位图缓存中的图片写出独立的 PNG 预览文件。
      *
-     * Call on IO and prefer the original file when one exists, to retain animation frames. The
-     * bitmap stays owned by this cache; sharing its recycle monitor prevents eviction while it is
-     * compressed. The caller owns [destination], including partial output on failure or cancellation.
-     * Returns false for a miss, an evicted bitmap or the shared error placeholder.
+     * 调用方应在 IO 线程执行；需要保留动画帧时应通过 [previewFile] 获取原文件。
+     * 缓存仍拥有位图，压缩期间持有与回收逻辑相同的监视器，防止位图被同时回收。
+     * [destination] 及失败或取消时可能留下的不完整文件均由调用方管理。
+     * 缓存未命中、位图已回收或命中共享错误占位图时返回 false；文件写入异常向上传递。
      */
     fun writeSnapshot(key: String, destination: File): Boolean {
         val bitmap = bitmapLruCache[key] ?: return false
@@ -150,9 +152,91 @@ object ImageProvider {
     }
 
     /**
-     * 从缓存移除位图
-     * @param key 键
-     * @return 被移除的位图
+     * 返回普通图片的原始文件，保留动画帧；这里只定位文件，不负责下载或保证文件存在。
+     *
+     * 原生卡片、气泡等生成资源及 SVG 返回 null，由调用方通过 [writePreviewSnapshot] 栅格化。
+     */
+    suspend fun previewFile(book: Book, src: String): File? = withContext(IO) {
+        if (ReaderImagePreviewSource.needsSnapshot(src)) return@withContext null
+        val file = BookHelp.getImage(book, src)
+        if (isPreviewSvg(file)) null else file
+    }
+
+    /**
+     * 将阅读页资源写为独立 PNG 快照，文件由调用方管理。
+     *
+     * 原生评论、段评气泡及内联 SVG 按预览规格渲染；普通文件若为 SVG 则读取后栅格化，
+     * 否则按 [src] 键调用 [writeSnapshot] 导出缓存位图，不复用或重新解码普通原图。
+     * 新渲染位图写出后回收；缓存位图仍归缓存所有。无法取得内容时返回 false，
+     * 渲染或写入异常向上传递，失败时可能留下不完整的目标文件。
+     */
+    suspend fun writePreviewSnapshot(book: Book?, src: String, destination: File): Boolean = withContext(IO) {
+        val image = ReaderImagePreviewSource.imagePart(src)
+        val bitmap = when {
+            NativeReviewCard.isNativeSource(src) -> prepareNativeSource(src, 1080, 32768)?.render()
+                ?: throw NoStackTraceException("原生评论无法导出为单张图片，请在阅读页查看完整文字")
+            image.startsWith("dp:", true) -> {
+                val bubble = ReaderImagePreviewSource.imagePart(ParagraphBubbleSource.parse(src).renderSrc)
+                renderPreviewSvg(ParagraphBubbleRenderer.renderSvg(bubble))
+            }
+            ParagraphBubbleRenderer.isBubbleSrc(image) -> renderPreviewSvg(ParagraphBubbleRenderer.renderSvg(image))
+            image.startsWith("data:image/svg+xml", true) -> {
+                val settings = NativeReviewCardSettings.current()
+                val mode = NativeReviewCardDisplayPolicy.resolve(src, settings.showTypes, settings.convertLegacySvg)
+                val native = if (mode == NativeReviewCardDisplayPolicy.Mode.NATIVE) {
+                    prepareNativeSource(src, 1080, 32768)?.render()
+                } else null
+                native ?: run {
+                    val svg = ReaderImagePreviewSource.svgText(src) ?: return@withContext false
+                    renderPreviewSvg(svg)
+                }
+            }
+            else -> {
+                val file = book?.let { BookHelp.getImage(it, src) }
+                if (file != null && isPreviewSvg(file)) {
+                    if (file.length() > WebSvgImage.MAX_BYTES) return@withContext false
+                    renderPreviewSvg(file.readText())
+                } else return@withContext writeSnapshot(src, destination)
+            }
+        } ?: return@withContext false
+        try {
+            FileOutputStream(destination).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun renderPreviewSvg(svg: String): Bitmap? {
+        // 复用静态 SVG 白名单；预览不加载外部引用，也不执行点击代码。
+        val safe = WebSvgImage.selfContained(svg) { null }
+        val document = SVG.getFromString(safe)
+        val viewBox = document.documentViewBox
+        val width = document.documentWidth.takeIf { it > 0 } ?: viewBox?.width() ?: return null
+        val height = document.documentHeight.takeIf { it > 0 } ?: viewBox?.height() ?: return null
+        val (rasterWidth, rasterHeight) = ReaderImagePreviewSource.rasterSize(width, height) ?: return null
+        if (viewBox == null) document.setDocumentViewBox(0f, 0f, width, height)
+        document.setDocumentWidth("100%")
+        document.setDocumentHeight("100%")
+        val bitmap = Bitmap.createBitmap(rasterWidth, rasterHeight, Bitmap.Config.ARGB_8888)
+        try {
+            document.renderToCanvas(Canvas(bitmap))
+            return bitmap
+        } catch (error: Throwable) {
+            bitmap.recycle()
+            throw error
+        }
+    }
+
+    private fun isPreviewSvg(file: File): Boolean = file.isFile && file.inputStream().use { input ->
+        val prefix = ByteArray(4096)
+        val count = input.read(prefix)
+        count > 0 && ReaderImagePreviewSource.isSvgPrefix(prefix.decodeToString(0, count))
+    }
+
+    /**
+     * 移除缓存项，并通过缓存回调回收其位图（共享错误占位图除外）。
+     *
+     * @return 原缓存位图或 null；非占位图返回时已回收，不表示向调用方转移可用位图的所有权。
      */
     fun remove(key: String): Bitmap? {
         return bitmapLruCache.remove(key)
@@ -173,8 +257,8 @@ object ImageProvider {
     }
 
     /**
-     * 确保LRU缓存大小
-     * @param bitmap 位图
+     * 单图超出现有容量，或加入后超容且缓存计数不足 5 时，预留约 30% 余量扩容，候选上限为 256 MiB。
+     * 仅在候选容量大于现有上限时调整，因此只增不减，也不会压低已配置的更大容量。
      */
     private fun ensureLruCacheSize(bitmap: Bitmap) {
         val lruMaxSize = bitmapLruCache.maxSize()
@@ -192,7 +276,7 @@ object ImageProvider {
         }
     }
 
-    /** Native-only preview/export uses bounded PNG output and never evaluates a book-source rule. */
+    /** 为原生评论预览或导出准备尺寸受限的绘制计划，不执行书源规则。 */
     private fun prepareNativeSource(src: String, width: Int, height: Int): NativeReviewCardRenderer.Prepared? {
         val settings = NativeReviewCardSettings.current()
         val metrics = appCtx.resources.displayMetrics
@@ -213,7 +297,9 @@ object ImageProvider {
     }
 
     /**
-     *缓存网络图片和epub图片
+     * 在 IO 上下文准备书籍图片缓存文件：EPUB、PDF、MOBI 从本地书籍提取，其余交给书源保存。
+     * 原生评论按绘制计划和样式键生成 PNG；dp: 只返回目标路径，不下载，也不保证文件存在。
+     * 普通资源已有缓存时直接复用；返回文件路径不代表提取器一定提供了内容。
      */
     suspend fun cacheImage(
         book: Book,
@@ -266,7 +352,8 @@ object ImageProvider {
     }
 
     /**
-     *获取图片宽度高度信息
+     * 获取图片尺寸：气泡直接测量，dp: 返回零尺寸；其余先准备缓存，再探测位图或 SVG 尺寸。
+     * 无法识别格式时使用错误占位图的尺寸。
      */
     suspend fun getImageSize(
         book: Book,
@@ -284,20 +371,21 @@ object ImageProvider {
 
         val file = cacheImage(book, src, bookSource)
         val op = BitmapFactory.Options()
-        // inJustDecodeBounds如果设置为true,仅仅返回图片实际的宽和高,宽和高是赋值给opts.outWidth,opts.outHeight;
+        // 只探测尺寸并填充 outWidth、outHeight，不分配像素位图。
         op.inJustDecodeBounds = true
         BitmapFactory.decodeFile(file.absolutePath, op)
         if (op.outWidth < 1 && op.outHeight < 1) {
-            //svg size
+            // 位图解码器无法识别时，再尝试读取 SVG 尺寸。
             val size = SvgUtils.getSize(file.absolutePath)
             if (size != null) return size
             putDebug("ImageProvider: $src Unsupported image type")
-            //file.delete() 重复下载
+            // 保留无法识别的文件，避免后续反复下载。
             return Size(errorBitmap.width, errorBitmap.height)
         }
         return Size(op.outWidth, op.outHeight)
     }
 
+    /** 原生评论与 dp: 直接视为非 GIF；其他资源先准备缓存文件，再检查文件头。 */
     suspend fun isGif(
         book: Book,
         src: String,
@@ -314,6 +402,7 @@ object ImageProvider {
         return isGifFile(file)
     }
 
+    /** 按 GIF 文件头判断，读取失败视为非 GIF；结果按绝对路径缓存，文件内容变化不会自动失效。 */
     fun isGifFile(file: File): Boolean {
         return gifFileCache.getOrPut(file.absolutePath) {
             if (!file.exists() || file.length() < 6) {
@@ -386,7 +475,8 @@ object ImageProvider {
     }
 
     /**
-     *获取bitmap 使用LruCache缓存
+     * 获取阅读页位图：气泡和原生评论按各自绘制规则缓存，普通图片从已有文件解码，不负责下载。
+     * 普通图片解码失败会缓存错误占位图；返回值由缓存或全局占位持有，调用方不得自行回收。
      */
     fun getImage(
         book: Book,
@@ -425,8 +515,7 @@ object ImageProvider {
         }
         val vFile = BookHelp.getImage(book, src)
         if (!vFile.exists()) return errorBitmap
-        //epub文件提供图片链接是相对链接，同时阅读多个epub文件，缓存命中错误
-        //bitmapLruCache的key同一改成缓存文件的路径
+        // 普通图片统一以缓存文件绝对路径为键，避免不同 EPUB 中相同相对链接串图。
         val cacheBitmap = getNotRecycled(vFile.absolutePath)
         if (cacheBitmap != null) return cacheBitmap
         return kotlin.runCatching {
@@ -442,7 +531,7 @@ object ImageProvider {
     }
 
     /**
-     * 清除缓存
+     * 清空位图 LRU 并回收非占位位图；不清除磁盘图片或 GIF 文件头判断缓存。
      */
     fun clear() {
         bitmapLruCache.evictAll()

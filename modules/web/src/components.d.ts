@@ -33,6 +33,7 @@ declare module 'vue' {
     ParagraphReviewPanel: typeof import('./components/ParagraphReviewPanel.vue')['default']
     PopCatalog: typeof import('./components/PopCatalog.vue')['default']
     ReadSettings: typeof import('./components/ReadSettings.vue')['default']
+    ReviewCardColorField: typeof import('./components/ReviewCardColorField.vue')['default']
     ReviewCardPreview: typeof import('./components/ReviewCardPreview.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']

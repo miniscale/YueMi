@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { ReviewCardSnapshot } from '@/utils/reviewCardSettings'
-import { previewCard, previewText, previewTypography, previewDetails, previewRowGap } from '@/utils/reviewCardPreview'
+import { previewCard, previewText, previewTypography, previewDetails, previewRowGap, previewDivider } from '@/utils/reviewCardPreview'
 
 const props = defineProps<{ snapshot: ReviewCardSnapshot; expanded: boolean; kind: string }>()
 const emit = defineEmits<{ 'update:expanded': [value: boolean]; 'update:kind': [value: string] }>()
 const kind = computed({ get: () => props.kind, set: (value: string) => emit('update:kind', value) })
-const types = [ ['godReview', '神评'], ['authorReview', '作者评'], ['authorSay', '作者说'], ['chapterSay', '段评'] ]
-const card = computed(() => previewCard(props.snapshot, kind.value))
+const types = [ ['godReview', '神评'], ['authorReview', '作者评'], ['authorSay', '作家说'], ['chapterSay', '本章说'] ]
+const mode = ref<'day' | 'night'>('day')
+const card = computed(() => previewCard(props.snapshot, kind.value, mode.value))
 const template = computed(() => props.snapshot.template)
-const typography = (key: string) => previewTypography(props.snapshot.typography.items[key])
+const dividerStyle = computed(() => previewDivider(template.value.divider, mode.value))
+const typography = (key: string) => previewTypography(props.snapshot.typography.items[key], template.value.textColors?.[key], mode.value)
 const rowGap = (parts: { text: string; key: string }[]) => previewRowGap(props.snapshot.typography.items, parts)
+// 以下作者、群组和评论文本只用于浏览器样例，不是从手机读取的真实评论数据。
 const groupParts = [{ text: '山海书友群', key: 'authorSay.groupName' }, { text: '（交流剧情）', key: 'authorSay.groupTips' }]
 const values = { authorName: '示例作者', totalCount: '128', replyCount: '12', number: '123456789' }
 const label = computed(() => kind.value === 'godReview' ? template.value.godReviewTitle : template.value.authorReviewTitle)
@@ -18,9 +21,11 @@ const reviews = [
   { name: '山间读者', text: ['读到这里，才明白前面那个伏笔的用意。', '慢慢读，故事里的细节总会有回响。'], time: '昨天 20:30', likes: '24' },
   { name: '晚风', text: ['这一段写得很有画面感，期待接下来的故事。'], time: '', likes: '8' },
 ]
+// 有时间和无时间时分别选用模板；自定义模板再拆成带各自排版键的文本片段。
 function details(time: string, likes: string) {
   return previewDetails(time ? template.value.reviewDetails : template.value.reviewDetailsNoTime, time, likes)
 }
+// 默认模板的两段可直接分别渲染；其他模板必须走片段渲染，才能支持用户改写顺序与文案。
 function defaultDetails(time: string) {
   return time ? template.value.reviewDetails === '${time} · 赞 ${agreeAmount}' : template.value.reviewDetailsNoTime === '赞 ${agreeAmount}'
 }
@@ -36,8 +41,11 @@ function defaultDetails(time: string) {
       <label class="preview-select">卡片类型
         <select v-model="kind" aria-label="预览卡片类型"><option v-for="type in types" :key="type[0]" :value="type[0]">{{ type[1] }}</option></select>
       </label>
+      <label class="preview-select preview-mode">预览模式
+        <select v-model="mode" aria-label="预览日夜模式"><option value="day">日间</option><option value="night">夜间</option></select>
+      </label>
       <p class="preview-note">示例数据 · 跟随未保存的编辑即时更新</p>
-      <div class="preview-scroll" tabindex="0" aria-label="卡片预览内容，可滚动">
+      <div class="preview-scroll" :class="`mode-${mode}`" tabindex="0" aria-label="卡片预览内容，可滚动">
         <p v-if="!card.visible" class="preview-hidden" role="status">此类型已隐藏。勾选「显示此类卡片」后可预览。</p>
         <article v-else class="sample-card" :class="kind" :style="card.style">
           <div v-if="kind === 'godReview' || kind === 'authorReview'" class="review-row">
@@ -62,7 +70,9 @@ function defaultDetails(time: string) {
               <strong :style="typography('chapterSay.title')">{{ previewText(template.chapterSayTitle, values) }}</strong>
               <span :style="typography('chapterSay.totalCount')">128条评论 ❯</span>
             </div>
-            <section v-for="(review, index) in reviews" :key="review.name" class="sample-review" :class="{ 'has-divider': index > 0 }">
+            <template v-for="(review, index) in reviews" :key="review.name">
+            <div v-if="index > 0" class="sample-divider" :style="dividerStyle" role="separator" aria-label="本章说评论分隔线"></div>
+            <section class="sample-review">
               <div class="avatar-row">
                 <span v-if="card.showAvatar" class="sample-avatar" aria-hidden="true">{{ review.name[0] }}</span>
                 <strong :style="typography('chapterSay.userName')">{{ review.name }}</strong>
@@ -74,10 +84,11 @@ function defaultDetails(time: string) {
               </div>
               <p v-else :style="rowGap(details(review.time, review.likes))"><span v-for="(part, partIndex) in details(review.time, review.likes)" :key="partIndex" :style="typography(part.key)">{{ part.text }}</span></p>
             </section>
+            </template>
           </template>
         </article>
       </div>
-      <p class="preview-note">浏览器近似排版，字体、配色及最终效果以手机阅读页为准。预览不会自动保存。</p>
+      <p class="preview-note">浏览器近似排版，最终效果以手机阅读页为准。预览不代表手机已保存，请查看保存状态。</p>
     </div>
   </aside>
 </template>
@@ -94,21 +105,26 @@ function defaultDetails(time: string) {
 .preview-select select { flex: 1; min-width: 0; font: inherit; padding: 8px; border: 1px solid var(--el-border-color); border-radius: 4px; background: var(--el-bg-color); color: inherit; min-height: 40px; }
 .preview-note { font-size: 13px; line-height: 1.6; margin: 8px 0; flex-shrink: 0; }
 .preview-note:last-child { margin-bottom: 0; }
-.preview-scroll { min-height: 96px; flex-shrink: 0; padding: 2px; }
-.sample-card { box-sizing: border-box; background: var(--el-fill-color-light); color: var(--el-text-color-primary); min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.preview-scroll { min-height: 96px; flex-shrink: 0; padding: 2px; color: var(--sample-text); }
+.preview-mode { margin-top: 8px; }
+.mode-day { --sample-bg: #e6ecda; --sample-text: #333333; --sample-detail: #666666; --sample-border: #d4d9c9; --sample-accent: #536d35; --sample-chip: #d7dfc6; background: #f7f8f3; }
+.mode-night { --sample-bg: #2c2c2e; --sample-text: #ffffff; --sample-detail: #aaaaaa; --sample-border: #414142; --sample-accent: #b7cc9a; --sample-chip: #454549; background: #1c1c1e; }
+.sample-card { box-sizing: border-box; background: var(--sample-bg); color: var(--sample-text); min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.sample-link, .sample-card .detail-row > span { color: var(--sample-detail); }
+.sample-card .sample-link { color: var(--sample-accent); }
 .sample-card p { margin: 0; }
 .sample-card strong { font-weight: 600; }
 .sample-card > p:last-child, .sample-review:last-child > p:last-child { margin-bottom: 0 !important; }
 .sample-review { margin: 0; padding: 0; }
-.has-divider { border-top: 1px solid var(--el-border-color); }
+.sample-divider { flex-shrink: 0; background: var(--sample-border); }
 .detail-row, .avatar-row, .review-row { display: flex; align-items: flex-start; gap: var(--card-gap); }
 .detail-row { justify-content: space-between; }
 .detail-row > *, .avatar-row > strong, .review-row > p { min-width: 0; }
 .avatar-row { align-items: center; }
-.sample-avatar { display: grid; place-items: center; flex-shrink: 0; width: var(--avatar-size); height: var(--avatar-size); border-radius: 50%; background: var(--el-fill-color-darker); }
-.review-label { padding: 0 var(--badge-inset); border-radius: var(--badge-inset); background: var(--el-fill-color-darker); flex-shrink: 0; max-width: 100%; }
+.sample-avatar { display: grid; place-items: center; flex-shrink: 0; width: var(--avatar-size); height: var(--avatar-size); border-radius: 50%; background: var(--sample-chip); }
+.review-label { padding: 0 var(--badge-inset); border-radius: var(--badge-inset); background: var(--sample-chip); flex-shrink: 0; max-width: 100%; }
 .ribbon-row { display: flex; justify-content: flex-end; }
-.ribbon { background: var(--el-fill-color-darker); padding: 0 8px; }
+.ribbon { background: var(--sample-chip); padding: 0 8px; }
 .preview-hidden { font-size: 14px; line-height: 1.6; margin: 16px 0; }
 .is-collapsed { top: auto; bottom: 16px; width: auto; }
 @media (max-width: 1099px) {

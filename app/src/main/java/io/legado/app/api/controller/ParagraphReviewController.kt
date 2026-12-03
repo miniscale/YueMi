@@ -29,14 +29,18 @@ import kotlinx.coroutines.sync.withLock
 import java.net.URI
 import java.util.UUID
 
-/** The embedded Web API delegates to the same domain gateways as Android paragraph review. */
+/**
+ * 嵌入式 Web API 的段评入口；数据加载统一委托给 Android 段评页面使用的领域网关，
+ * 避免 Web 与原生界面各自实现一套协议访问逻辑。
+ */
 object ParagraphReviewController {
     private val api by lazy { ParagraphReviewApi(appDb.bookDao, appDb.bookChapterDao, appDb.bookSourceDao) }
 
+    /** 将 Web 请求体交由段评 API 解析，并返回统一的 HTTP 服务响应结构。 */
     suspend fun load(body: String?): ReturnData = api.load(body)
 }
 
-/** Kept separate so controller behavior can be exercised with injected DAOs and gateways. */
+/** 独立封装 API 处理逻辑，便于通过注入 DAO 与 Gateway 单独验证控制器行为。 */
 internal class ParagraphReviewApi(
     private val bookDao: BookDao,
     private val chapterDao: BookChapterDao,
@@ -63,6 +67,10 @@ internal class ParagraphReviewApi(
 
     private enum class Mode { NATIVE, LEGACY }
 
+    /**
+     * 服务端持有的定位、书源身份与模式快照。roots 仅保留已加载根评论的回复定位信息，按分类隔离。
+     * mutex 串行化同一会话的分页；leases 记录包含锁等待者在内的在途请求，防止清理时误删正在使用的会话。
+     */
     private data class Session(
         val locator: ParagraphReviewLocator,
         val mode: Mode,
@@ -78,7 +86,7 @@ internal class ParagraphReviewApi(
 
     private val sessions = linkedMapOf<String, Session>()
 
-    /** Client input is limited to a validated locator, filter, page, and opaque server session token. */
+    /** 校验请求参数并解析服务端会话，再按原生协议或旧版页面模式加载段评。 */
     suspend fun load(body: String?): ReturnData {
         val result = ReturnData()
         try {
@@ -155,6 +163,10 @@ internal class ParagraphReviewApi(
         }
     }
 
+    /**
+     * 复用与定位及书源身份一致的令牌，或仅为首页请求创建新会话。
+     * 脚本执行前后均复查身份，避免耗时能力检查期间的书源或账号变更污染新会话。
+     */
     private suspend fun resolveSession(
         request: Request,
         locator: ParagraphReviewLocator,
@@ -216,7 +228,7 @@ internal class ParagraphReviewApi(
         val source = sourceDao.getBookSource(session.locator.sourceUrl)
         val current = source?.takeIf { it.bookSourceUrl == session.locator.sourceUrl }?.let(sourceIdentity)
         synchronized(sessions) {
-            // An in-flight waiter must not revive a token another request has invalidated.
+            // 等待中的并发请求不得复活已被其他请求失效的会话令牌。
             if (sessions[session.id] !== session || current != session.identity || current != expected) {
                 sessions.remove(session.id)
                 error("段评会话身份已变更，请重新加载")
@@ -240,6 +252,7 @@ internal class ParagraphReviewApi(
         session.touched = System.currentTimeMillis()
     }
 
+    /** 仅清理无在途请求且超时的会话；调用方须已持有 sessions 的同步锁。 */
     private fun pruneSessions() {
         val threshold = System.currentTimeMillis() - SESSION_TTL_MS
         val expired = sessions.filterValues { it.leases == 0 && it.touched < threshold }.keys
@@ -259,7 +272,7 @@ internal class ParagraphReviewApi(
         paragraphId: String,
     ): LegacyReviewFrame {
         val capture = LegacyReviewCapture(source)
-        // Deliberately invoke only this server-constructed call with a validated numeric paragraph id.
+        // 仅执行服务端拼装的调用；段落编号已校验为数字，避免把任意客户端脚本带入此处。
         val fixedCall = "showBrowser($paragraphId)"
         runScriptWithContext {
             source.evalJS(fixedCall) {
@@ -311,7 +324,7 @@ internal class ParagraphReviewApi(
         const val MAX_ROOT_ID = 128
         const val MAX_LEGACY_HTML = 2_000_000
         const val MAX_LEGACY_URL = 8_192
-        val PARAGRAPH_ID = Regex("-10|0|[1-9][0-9]{0,23}")
+        val PARAGRAPH_ID = Regex("-10|-1|0|[1-9][0-9]{0,23}")
         val SESSION_ID = Regex("[0-9a-fA-F-]{36}")
         const val NATIVE_CAPABILITY_SCRIPT = "typeof getNativeParagraphReviewContext === 'function' && " +
             "typeof getNativeParagraphReviews === 'function' && " +
@@ -319,11 +332,11 @@ internal class ParagraphReviewApi(
     }
 }
 
-/** Result container intentionally omits the Android dialog's preload script and config. */
+/** Web 端响应不包含 Android 对话框使用的预加载脚本和配置。 */
 @Keep
 internal data class LegacyReviewFrame(val html: String?, val url: String?, val baseUrl: String?)
 
-/** Runs only inside the captured source evaluation; no UI activity or dialog is started. */
+/** 仅在已捕获的书源脚本求值期间记录旧版页面，不启动 Activity 或 Android 对话框。 */
 @Keep
 internal class LegacyReviewCapture(source: BookSource) : RssJsExtensions(null, source, BookType.text) {
     var url: String? = null
@@ -336,7 +349,7 @@ internal class LegacyReviewCapture(source: BookSource) : RssJsExtensions(null, s
     fun showBrowser(url: String, html: String? = null, preloadJs: String? = null, config: String? = null) {
         this.url = url.take(MAX_LEGACY_URL)
         this.html = html?.take(MAX_LEGACY_HTML + 1)
-        // preloadJs/config may contain executable client source or application credentials.
+        // preloadJs/config 可能包含可执行客户端脚本或应用凭据，因此不复制到 Web 响应。
     }
 
     private companion object {

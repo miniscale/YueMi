@@ -14,7 +14,7 @@ class ParagraphReviewProtocolTest {
         assertEquals("12", ParagraphReviewProtocol.parseMarker("""dp:99+,{"nativeReview":"qidian-paragraph-v1","paragraphId":"12","pclick":"showBrowser(12)"}"""))
         assertEquals("12", ParagraphReviewProtocol.parseMarker("""bubble:99+,{"nativeReview":"qidian-paragraph-v1","paragraphId":"12"}"""))
         assertNull(ParagraphReviewProtocol.parseMarker("""dp:5,{"pclick":"showBrowser(12)"}"""))
-        assertNull(ParagraphReviewProtocol.parseMarker("""https://example.org/img,{"nativeReview":"qidian-paragraph-v1","paragraphId":"12"}"""))
+        assertNull(ParagraphReviewProtocol.parseMarker("""https://example.org/img,{"paragraphId":"12"}"""))
         assertNull(ParagraphReviewProtocol.parseMarker("""dp:5,{"nativeReview":"qidian-paragraph-v1","paragraphId":"1);evil()"}"""))
         assertNull(ParagraphReviewProtocol.parseMarker("""dp:5,{"nativeReview":"qidian-paragraph-v2","paragraphId":"12"}"""))
     }
@@ -25,6 +25,24 @@ class ParagraphReviewProtocolTest {
             assertEquals(ParagraphReviewContext("1", "2", id), ParagraphReviewProtocol.parseContext("""{"version":1,"bookId":"1","chapterId":"2","paragraphId":"$id"}"""))
         }
         assertNull(ParagraphReviewProtocol.parseMarker("""native://review,{"nativeReview":"qidian-paragraph-v1","paragraphId":"-11"}"""))
+    }
+
+    @Test fun `标题段落保留负一且不归并本章说`() {
+        assertEquals("-1", ParagraphReviewProtocol.parseMarker("""dp:标题,{"nativeReview":"qidian-paragraph-v1","paragraphId":"-1"}"""))
+        assertEquals(ParagraphReviewContext("1", "2", "-1"), ParagraphReviewProtocol.parseContext("""{"version":1,"bookId":"1","chapterId":"2","paragraphId":"-1"}"""))
+        assertNull(ParagraphReviewProtocol.parseMarker("""dp:标题,{"nativeReview":"qidian-paragraph-v1","paragraphId":"-2"}"""))
+    }
+
+    @Test fun `远程图片标记必须明确声明协议并通过媒体地址安全校验`() {
+        val options = """,{"nativeReview":"qidian-paragraph-v1","paragraphId":"-1","click":"showBrowser(-1)"}"""
+        for (url in listOf("https://example.org/title.png", "http://example.org/image?id=42&sign=abc%2F123")) {
+            assertEquals("-1", ParagraphReviewProtocol.parseMarker(url + options))
+            assertNull(ParagraphReviewProtocol.parseMarker(url))
+            assertNull(ParagraphReviewProtocol.parseMarker(url + """,{"paragraphId":"-1"}"""))
+        }
+        for (url in listOf("javascript:evil()", "file:///secret", "content://private/image", "//example.org/image", "https://user:pass@example.org/image", "https:///image", "https://example.org/\nimage", "https://example.org/" + "a".repeat(8_192))) {
+            assertNull(url.take(100), ParagraphReviewProtocol.parseMarker(url + options))
+        }
     }
 
     @Test fun `上下文必须关联有效书籍章节和正文段落`() {

@@ -88,6 +88,16 @@ class ParagraphReviewNavigatorTest {
         assertNull(ParagraphReviewNavigator.matchingClick(author.replace("-10", "-11")))
     }
 
+    @Test fun `title and remote image markers accept only their unchanged fixed action`() {
+        val title = """https://example.org/title.png,{"nativeReview":"qidian-paragraph-v1","paragraphId":"-1","click":"showBrowser(-1)"}"""
+        assertEquals("showBrowser(-1)", ParagraphReviewNavigator.matchingClick(title))
+        assertNull(ParagraphReviewNavigator.matchingClick(title, "showBrowser(0)"))
+        assertNull(ParagraphReviewNavigator.matchingClick(title, "showBrowser(-1);evil()"))
+        assertNull(ParagraphReviewNavigator.matchingClick(title.replace("https://example.org/title.png", "javascript:evil()")))
+        // JSON-looking text inside a click must not be mistaken for another marker suffix.
+        assertNull(ParagraphReviewNavigator.matchingClick(title.replace("showBrowser(-1)", "showBrowser(-1);/*,{\"ignored\":1}*/")))
+    }
+
     @Test fun `software bubbles retain identity and validated original action for both entry paths`() {
         val src = """dp:9,{"nativeReview":"qidian-paragraph-v1","paragraphId":"7","pclick":"showBrowser(7)","untrusted":"evil()"}"""
         val bubble = ParagraphReviewNavigator.preserveMarker(src, "bubble://paragraph?num=9&status=normal")

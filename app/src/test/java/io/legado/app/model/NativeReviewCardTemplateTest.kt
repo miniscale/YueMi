@@ -199,6 +199,59 @@ class NativeReviewCardTemplateTest {
     }
 
     @Test
+    fun `nullable overrides and empty theme colors retain legacy defaults`() {
+        val config = NativeReviewCardTemplate.parse("""{"v":1,"showAuthorAvatar":null,"showChapterAvatar":null,"textColors":{"authorSay.body":{}},"divider":{"color":{}}}""")!!
+        assertEquals(true, config.avatarVisibleFor("authorSay"))
+        assertEquals(config, NativeReviewCardTemplate.parse(config.toJson()))
+        assertEquals(0xFF112233.toInt(), NativeReviewCardTemplate.ThemeColor(day = "#112233").resolve(false, 0))
+        assertEquals(0x80112233.toInt(), NativeReviewCardTemplate.ThemeColor(night = "#80112233").resolve(true, 0))
+        assertEquals(42, NativeReviewCardTemplate.ThemeColor(day = "#112233").resolve(true, 42))
+    }
+
+    @Test
+    fun `new style fields round trip and preserve legacy avatar fallback`() {
+        val legacy = NativeReviewCardTemplate.parse("""{"v":1,"showAvatar":false}""")!!
+        assertEquals(false, legacy.avatarVisibleFor("authorSay"))
+        assertEquals(false, legacy.avatarVisibleFor("chapterSay"))
+
+        val custom = NativeReviewCardTemplate.parse("""{
+            "v":1,
+            "showAvatar":false,
+            "showAuthorAvatar":true,
+            "textColors":{"authorSay.groupName":{"day":"#112233","night":"#AABBCCDD"}},
+            "cardBackground":{"chapterSay":{"day":"#010203"}},
+            "divider":{"lengthRatio":0.75,"thicknessDp":2,"verticalSpacingDp":4,"color":{"night":"#334455"}}
+        }""")!!
+        assertEquals(true, custom.avatarVisibleFor("authorSay"))
+        assertEquals(false, custom.avatarVisibleFor("chapterSay"))
+        assertEquals("#112233", custom.textColors.getValue("authorSay.groupName").day)
+        assertEquals("#AABBCCDD", custom.textColors.getValue("authorSay.groupName").night)
+        assertEquals("#010203", custom.cardBackground.getValue("chapterSay").day)
+        assertEquals(0.75f, custom.divider.lengthRatio!!, 0f)
+        assertEquals(2f, custom.divider.thicknessDp!!, 0f)
+        assertEquals(4f, custom.divider.verticalSpacingDp!!, 0f)
+        assertEquals("#334455", custom.divider.color.night)
+        assertEquals(custom, NativeReviewCardTemplate.parse(custom.toJson()))
+    }
+
+    @Test
+    fun `new style fields reject unknown names invalid colors and out of range dimensions`() {
+        val invalid = listOf(
+            """{"v":1,"showAuthorAvatar":"yes"}""",
+            """{"v":1,"showChapterAvatar":1}""",
+            """{"v":1,"textColors":{"unknown.body":{"day":"#112233"}}}""",
+            """{"v":1,"textColors":{"authorSay.body":{"day":"red"}}}""",
+            """{"v":1,"cardBackground":{"unknown":{"day":"#112233"}}}""",
+            """{"v":1,"divider":{"lengthRatio":1.01}}""",
+            """{"v":1,"divider":{"thicknessDp":16.01}}""",
+            """{"v":1,"divider":{"verticalSpacingDp":-0.01}}""",
+            """{"v":1,"divider":{"unknown":1}}""",
+            """{"v":1,"textColors":{"authorSay.body":{"day":"#112233","day":"#445566"}}}"""
+        )
+        invalid.forEach { assertNull(it, NativeReviewCardTemplate.parse(it)) }
+    }
+
+    @Test
     fun `complete canonical JSON distinguishes even fields unused by a card`() {
         val original = NativeReviewCardTemplate.Config()
         val changed = original.copy(chapterSayTitle = "另一个标题")

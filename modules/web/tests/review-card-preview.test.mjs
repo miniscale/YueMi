@@ -1,6 +1,44 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { previewCard, previewText, previewTypography, previewDetails, previewRowGap } from '../src/utils/reviewCardPreview.js'
+import { previewCard, previewText, previewTypography, previewDetails, previewRowGap, previewColor, previewDivider } from '../src/utils/reviewCardPreview.js'
+
+test('colors resolve per mode and translate Android alpha before safe CSS output', () => {
+  assert.equal(previewColor({ day: '#123456', night: '#80112233' }, 'day'), '#123456')
+  assert.equal(previewColor({ day: '#123456', night: '#80112233' }, 'night'), '#11223380')
+  assert.equal(previewColor({ day: '#112233' }, 'night'), undefined)
+  for (const value of ['', '#fff', 'red', 'url(x)', null]) assert.equal(previewColor({ day: value }), undefined)
+})
+
+test('avatar controls are independent and missing values inherit the legacy toggle', () => {
+  const draft = snapshot()
+  draft.template.showAuthorAvatar = false
+  assert.equal(previewCard(draft, 'authorSay').showAvatar, false)
+  assert.equal(previewCard(draft, 'chapterSay').showAvatar, true)
+  draft.template.showChapterAvatar = false
+  draft.template.showAuthorAvatar = true
+  assert.equal(previewCard(draft, 'authorSay').showAvatar, true)
+  assert.equal(previewCard(draft, 'chapterSay').showAvatar, false)
+})
+
+test('card and text color edits select the current mode without mutating the draft', () => {
+  const draft = snapshot()
+  draft.template.cardBackground = { chapterSay: { day: '#123456', night: '#80112233' } }
+  assert.equal(previewCard(draft, 'chapterSay', 'night').style.backgroundColor, '#11223380')
+  assert.equal(previewCard(draft, 'authorSay').style.backgroundColor, undefined)
+  assert.equal(previewTypography(undefined, { day: '#123456' }).color, '#123456')
+})
+
+test('divider uses an actual line size with symmetric spacing and zero thickness hides it', () => {
+  const style = previewDivider({ lengthRatio: 0.5, thicknessDp: 2.5, verticalSpacingDp: 8, color: { night: '#80112233' } }, 'night')
+  assert.equal(style.width, '50%')
+  assert.equal(style.height, '2.5px')
+  assert.equal(style.marginTop, '8px')
+  assert.equal(style.marginBottom, '8px')
+  assert.equal(style.backgroundColor, '#11223380')
+  assert.equal(previewDivider({ thicknessDp: 0 }).display, 'none')
+  assert.equal(previewDivider({ lengthRatio: 8, thicknessDp: 99, verticalSpacingDp: 120 }).width, '100%')
+  assert.equal(previewDivider({ thicknessDp: NaN }).height, previewDivider().height)
+})
 
 test('mixed rows use the largest nonempty item gap on the outer paragraph', () => {
   const items = { a: { paragraphSpacingDp: 12.5 }, b: { paragraphSpacingDp: 20 }, empty: { paragraphSpacingDp: 96 } }

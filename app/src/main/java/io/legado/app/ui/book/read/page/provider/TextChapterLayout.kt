@@ -133,7 +133,7 @@ class TextChapterLayout(
     private val titleSubPaintFontMetrics = ChapterProvider.titleSubPaintFontMetrics
 
     private val contentPaint = ChapterProvider.contentPaint
-    // One immutable settings revision governs measurement, avatars and lazy continuation pages.
+    // 固定同一份不可变配置快照，保证测量、头像和懒加载续页使用一致的卡片样式。
     private val nativeReviewSettings = NativeReviewCardSettings.current()
     private val reviewCharWidth by lazy { contentPaint.measureText(srcReplaceStr) * 1.5556f }
 
@@ -550,7 +550,10 @@ class TextChapterLayout(
         return false
     }
 
-    /** 卡片按阅读字体测量；保留原 src 和 SVG 文件供点击、预览及导出使用。 */
+    /**
+     * 按本次排版捕获的卡片字体与模板测量块级原生卡片，无法容纳或元数据无效时返回 null。
+     * 保留原 src 供点击与预览使用；有 SVG 载体时缓存原图，纯原生来源则由图片提供器按需生成导出图。
+     */
     private suspend fun resolveNativeReviewCard(rawSrc: String): ResolvedImage? {
         if (!NativeReviewCard.hasMetadata(rawSrc)) return null
         // 先完成有界解析，不能在超大或损坏 options 上调用普通图片的宽松解析。
@@ -574,14 +577,14 @@ class TextChapterLayout(
         val textColor = ReadBookConfig.textColor
         val bgColor = ReadBookConfig.bgMeanColor
         val night = AppConfig.isNightTheme
-        // Reject cards that cannot fit before optional network work; preserve one theme/font snapshot.
+        // 先拒绝版面容不下的卡片，再按需联网加载头像；两次测量沿用同一主题与字体快照。
         val geometry = NativeReviewCardRenderer.prepare(
             rawSrc, width, height, paint, textColor, bgColor, template, isNightTheme = night,
             typography = nativeReviewSettings.typography,
             scaledDensity = appCtx.resources.displayMetrics.scaledDensity,
             density = appCtx.resources.displayMetrics.density,
         ) ?: return null
-        val avatarUrls = if (template.showAvatar) {
+        val avatarUrls = if (template.avatarVisibleFor(card.kind)) {
             when (card) {
                 is NativeReviewCard.AuthorSay -> listOf(card.avatarUrl)
                 is NativeReviewCard.ChapterSay -> card.reviews.map { it.avatarUrl }
@@ -595,7 +598,7 @@ class TextChapterLayout(
             scaledDensity = appCtx.resources.displayMetrics.scaledDensity,
             density = appCtx.resources.displayMetrics.density,
         ) ?: return null
-        // Native-only metadata has no backing SVG; export is rendered lazily by ImageProvider.
+        // 纯原生元数据没有 SVG 载体，导出时由 ImageProvider 延迟渲染；仅为有载体的来源缓存原图。
         if (!NativeReviewCard.isNativeSource(rawSrc)) {
             ImageProvider.cacheImage(book, rawSrc, ReadBook.bookSource)
         }
@@ -1450,7 +1453,7 @@ class TextChapterLayout(
                 spanFont = font
             }
         }
-        // 邻字外推：把多占的宽度挂到邻字第身上，StaticLayout 断行与两端对齐才会按真实宽度计算
+        // 邻字外推：把多占的宽度挂到邻字身上，StaticLayout 断行与两端对齐才会按真实宽度计算
         if (widthAdd != null) {
             for (i in widthAdd.indices) {
                 if (widthAdd[i] > 0f) {

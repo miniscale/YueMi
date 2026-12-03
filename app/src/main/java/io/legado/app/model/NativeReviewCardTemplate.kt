@@ -17,6 +17,36 @@ object NativeReviewCardTemplate {
     private const val MAX_RAW_LENGTH = 32_768
     private const val MAX_TEMPLATE_LENGTH = 512
     private val placeholder = Regex("\\$\\{([^{}]*)\\}")
+    private val cardKinds = listOf("godReview", "authorReview", "authorSay", "chapterSay")
+    private val colorKeys = NativeReviewCardTypography.Item.values().map { it.jsonKey }.toSet()
+    private val hexColor = Regex("#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
+
+    /** Optional day/night overrides. Null or blank means retain the renderer's existing color. */
+    data class ThemeColor(val day: String? = null, val night: String? = null) {
+        init {
+            listOfNotNull(day, night).forEach { require(it.isBlank() || hexColor.matches(it)) }
+        }
+
+        internal fun resolve(isNight: Boolean, fallback: Int): Int {
+            val value = (if (isNight) night else day)?.takeIf(String::isNotBlank) ?: return fallback
+            val bits = value.substring(1).toLong(16)
+            return (if (value.length == 7) bits or 0xFF000000L else bits).toInt()
+        }
+    }
+
+    /** Optional separator geometry; null dimensions preserve the historical renderer defaults. */
+    data class Divider(
+        val lengthRatio: Float? = null,
+        val thicknessDp: Float? = null,
+        val verticalSpacingDp: Float? = null,
+        val color: ThemeColor = ThemeColor(),
+    ) {
+        init {
+            require(lengthRatio == null || lengthRatio.isFinite() && lengthRatio in 0f..1f)
+            require(thicknessDp == null || thicknessDp.isFinite() && thicknessDp in 0f..16f)
+            require(verticalSpacingDp == null || verticalSpacingDp.isFinite() && verticalSpacingDp in 0f..96f)
+        }
+    }
 
     /**
      * 不可变绘制配置。Em 数值相对缩放后的正文字号，范围为 0..4；正文缩放相对阅读字号，
@@ -35,6 +65,11 @@ object NativeReviewCardTemplate {
         val titleTextScale: Float = 1f,
         val detailTextScale: Float = 0.85f,
         val showAvatar: Boolean = true,
+        val showAuthorAvatar: Boolean? = null,
+        val showChapterAvatar: Boolean? = null,
+        val textColors: Map<String, ThemeColor> = emptyMap(),
+        val cardBackground: Map<String, ThemeColor> = emptyMap(),
+        val divider: Divider = Divider(),
         val godReviewTitle: String = "神评",
         val authorReviewTitle: String = "作家评论",
         val authorSayTitle: String = "\${authorName}",
@@ -51,6 +86,8 @@ object NativeReviewCardTemplate {
             for (value in listOf(bodyTextScale, titleTextScale, detailTextScale)) {
                 require(value.isFinite() && value in 0.5f..2f)
             }
+            require(textColors.keys.all { it in colorKeys })
+            require(cardBackground.keys.all { it in cardKinds })
             validateTemplate(godReviewTitle, emptySet())
             validateTemplate(authorReviewTitle, emptySet())
             validateTemplate(authorSayTitle, setOf("authorName"))
@@ -59,6 +96,12 @@ object NativeReviewCardTemplate {
             validateTemplate(groupNumber, setOf("number"))
             validateTemplate(reviewDetails, setOf("time", "agreeAmount"))
             validateTemplate(reviewDetailsNoTime, setOf("agreeAmount"))
+        }
+
+        fun avatarVisibleFor(kind: String): Boolean = when (kind) {
+            "authorSay" -> showAuthorAvatar ?: showAvatar
+            "chapterSay" -> showChapterAvatar ?: showAvatar
+            else -> showAvatar
         }
 
         /** Complete, deterministic v1 JSON, including fields unused by a particular card kind. */
@@ -71,6 +114,16 @@ object NativeReviewCardTemplate {
             addProperty("titleTextScale", titleTextScale)
             addProperty("detailTextScale", detailTextScale)
             addProperty("showAvatar", showAvatar)
+            showAuthorAvatar?.let { addProperty("showAuthorAvatar", it) }
+            showChapterAvatar?.let { addProperty("showChapterAvatar", it) }
+            addColors("textColors", colorKeys.sorted(), textColors)
+            addColors("cardBackground", cardKinds, cardBackground)
+            add("divider", JsonObject().apply {
+                divider.lengthRatio?.let { addProperty("lengthRatio", it) }
+                divider.thicknessDp?.let { addProperty("thicknessDp", it) }
+                divider.verticalSpacingDp?.let { addProperty("verticalSpacingDp", it) }
+                add("color", divider.color.toJson())
+            })
             addProperty("godReviewTitle", godReviewTitle)
             addProperty("authorReviewTitle", authorReviewTitle)
             addProperty("authorSayTitle", authorSayTitle)
@@ -80,6 +133,13 @@ object NativeReviewCardTemplate {
             addProperty("reviewDetails", reviewDetails)
             addProperty("reviewDetailsNoTime", reviewDetailsNoTime)
         }.toString()
+
+        private fun JsonObject.addColors(name: String, keys: List<String>, values: Map<String, ThemeColor>) {
+            if (values.isEmpty()) return
+            add(name, JsonObject().apply {
+                keys.filter { it in values }.forEach { key -> add(key, values.getValue(key).toJson()) }
+            })
+        }
     }
 
     /** Editable JSON for the existing default appearance; no global configuration is consulted. */
@@ -113,10 +173,12 @@ object NativeReviewCardTemplate {
                         "bodyTextScale" -> config.copy(bodyTextScale = readNumber(reader, 0.5f, 2f))
                         "titleTextScale" -> config.copy(titleTextScale = readNumber(reader, 0.5f, 2f))
                         "detailTextScale" -> config.copy(detailTextScale = readNumber(reader, 0.5f, 2f))
-                        "showAvatar" -> {
-                            require(reader.peek() == JsonToken.BOOLEAN)
-                            config.copy(showAvatar = reader.nextBoolean())
-                        }
+                        "showAvatar" -> config.copy(showAvatar = readBoolean(reader))
+                        "showAuthorAvatar" -> config.copy(showAuthorAvatar = readNullableBoolean(reader))
+                        "showChapterAvatar" -> config.copy(showChapterAvatar = readNullableBoolean(reader))
+                        "textColors" -> config.copy(textColors = readColorMap(reader, colorKeys))
+                        "cardBackground" -> config.copy(cardBackground = readColorMap(reader, cardKinds.toSet()))
+                        "divider" -> config.copy(divider = readDivider(reader))
                         "godReviewTitle" -> config.copy(godReviewTitle = readString(reader))
                         "authorReviewTitle" -> config.copy(authorReviewTitle = readString(reader))
                         "authorSayTitle" -> config.copy(authorSayTitle = readString(reader))
@@ -140,6 +202,79 @@ object NativeReviewCardTemplate {
     // Only template tokens are scanned; substituted source text is never interpreted as a template.
     internal fun format(template: String, values: Map<String, String>): String = placeholder.replace(template) {
         requireNotNull(values[it.groupValues[1]])
+    }
+
+    private fun ThemeColor.toJson() = JsonObject().apply {
+        day?.let { addProperty("day", it) }
+        night?.let { addProperty("night", it) }
+    }
+
+    private fun readNullableBoolean(reader: JsonReader): Boolean? {
+        if (reader.peek() == JsonToken.NULL) {
+            reader.nextNull()
+            return null
+        }
+        return readBoolean(reader)
+    }
+
+    private fun readBoolean(reader: JsonReader): Boolean {
+        require(reader.peek() == JsonToken.BOOLEAN)
+        return reader.nextBoolean()
+    }
+
+    private fun readColorMap(reader: JsonReader, allowed: Set<String>): Map<String, ThemeColor> {
+        require(reader.peek() == JsonToken.BEGIN_OBJECT)
+        reader.beginObject()
+        val result = linkedMapOf<String, ThemeColor>()
+        while (reader.hasNext()) {
+            val key = reader.nextName()
+            require(key in allowed && key !in result)
+            result[key] = readThemeColor(reader)
+        }
+        reader.endObject()
+        return result
+    }
+
+    private fun readThemeColor(reader: JsonReader): ThemeColor {
+        require(reader.peek() == JsonToken.BEGIN_OBJECT)
+        reader.beginObject()
+        val names = hashSetOf<String>()
+        var day: String? = null
+        var night: String? = null
+        while (reader.hasNext()) {
+            val name = reader.nextName()
+            require(names.add(name))
+            when (name) {
+                "day" -> day = readString(reader)
+                "night" -> night = readString(reader)
+                else -> error("Unknown theme color field")
+            }
+        }
+        reader.endObject()
+        return ThemeColor(day, night)
+    }
+
+    private fun readDivider(reader: JsonReader): Divider {
+        require(reader.peek() == JsonToken.BEGIN_OBJECT)
+        reader.beginObject()
+        val names = hashSetOf<String>()
+        var length: Float? = null
+        var thickness: Float? = null
+        var spacing: Float? = null
+        var color = ThemeColor()
+        while (reader.hasNext()) {
+            val name = reader.nextName()
+            require(names.add(name))
+            when (name) {
+                "lengthRatio" -> length = readNumber(reader, 0f, 1f)
+                "thicknessDp" -> thickness = readNumber(reader, 0f, 16f)
+                "verticalSpacingDp" -> spacing = readNumber(reader, 0f, 96f)
+                "color" -> color = readThemeColor(reader)
+                else -> error("Unknown divider field")
+            }
+        }
+        reader.endObject()
+        return Divider(length, thickness, spacing, color)
     }
 
     private fun readString(reader: JsonReader): String {

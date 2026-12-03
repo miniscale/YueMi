@@ -30,6 +30,78 @@ class NativeReviewCardRendererTest {
     ) = NativeReviewCardRenderer.prepare(src(json), width, maxHeight, paint(), Color.BLACK, Color.WHITE, template)
 
     @Test
+    fun everyTypographyColorKeyReachesCanvasIncludingInlineRuns() {
+        val cards = mapOf(
+            "godReview" to """{"v":1,"kind":"godReview","text":"正文","paragraphId":"1"}""",
+            "authorReview" to """{"v":1,"kind":"authorReview","text":"正文","paragraphId":"1"}""",
+            "authorSay" to """{"v":1,"kind":"authorSay","authorName":"作者","avatarUrl":"","text":"正文","groups":[{"name":"书友群","tips":"群说明","number":"00123","actionUrl":""}],"replyCount":3,"footer":"页尾"}""",
+            "chapterSay" to """{"v":1,"kind":"chapterSay","totalCount":1,"reviews":[{"userName":"读者","text":"正文","createTime":"今天","agreeAmount":2}]}""",
+        )
+        NativeReviewCardTypography.Item.values().forEach { item ->
+            val template = NativeReviewCardTemplate.Config(textColors = mapOf(item.jsonKey to NativeReviewCardTemplate.ThemeColor(day = "#FF00FF")))
+            val bitmap = prepare(cards.getValue(item.kind), template = template)!!.render()!!
+            try {
+                var found = false
+                for (y in 0 until bitmap.height) for (x in 0 until bitmap.width) {
+                    if (bitmap.getPixel(x, y) == Color.MAGENTA) found = true
+                }
+                assertTrue("Missing Canvas color for ${item.jsonKey}", found)
+            } finally { bitmap.recycle() }
+        }
+    }
+
+    @Test
+    fun thicknessOnlyPreservesUnspecifiedLegacyDividerSpacing() {
+        val json = """{"v":1,"kind":"chapterSay","totalCount":2,"reviews":[{"userName":"甲","text":"正文","createTime":"今天","agreeAmount":2},{"userName":"乙","text":"正文","createTime":"今天","agreeAmount":3}]}"""
+        for (density in listOf(1f, 2f)) {
+            for (typography in listOf(null, NativeReviewCardTypography.Config())) {
+                fun plan(thickness: Float?) = NativeReviewCardRenderer.prepare(
+                    src(json), 400, 2000, paint(), Color.BLACK, Color.WHITE,
+                    NativeReviewCardTemplate.Config(divider = NativeReviewCardTemplate.Divider(thicknessDp = thickness)),
+                    typography = typography, density = density)!!
+                val legacy = plan(null).render()!!
+                val sameThickness = plan(1f / density).render()!!
+                try {
+                    assertEquals(legacy.height, sameThickness.height)
+                    assertTrue("Explicit one-pixel thickness must retain legacy spacing", legacy.sameAs(sameThickness))
+                    assertEquals(3, plan(4f / density).size.height - plan(null).size.height)
+                } finally { legacy.recycle(); sameThickness.recycle() }
+            }
+        }
+    }
+
+    @Test
+    fun optionalThemeStylesChangeCanvasPixelsAndDividerGeometry() {
+        val json = """{"v":1,"kind":"chapterSay","totalCount":2,"reviews":[{"userName":"甲","text":"正文","createTime":"今天","agreeAmount":2},{"userName":"乙","text":"正文","createTime":"今天","agreeAmount":3}]}"""
+        val template = NativeReviewCardTemplate.Config(
+            showChapterAvatar = false,
+            cardBackground = mapOf("chapterSay" to NativeReviewCardTemplate.ThemeColor("#112233", "#223344")),
+            textColors = NativeReviewCardTypography.Item.values().associate { it.jsonKey to NativeReviewCardTemplate.ThemeColor("#FF0000", "#00FF00") },
+            divider = NativeReviewCardTemplate.Divider(0.5f, 4f, 6f, NativeReviewCardTemplate.ThemeColor("#0000FF", "#FFFF00")),
+        )
+        fun plan(night: Boolean, style: NativeReviewCardTemplate.Config = template) = NativeReviewCardRenderer.prepare(
+            src(json), 400, 2000, paint(), Color.BLACK, Color.WHITE, style,
+            isNightTheme = night, typography = NativeReviewCardTypography.Config(), density = 2f)!!
+        val day = plan(false).render()!!
+        val night = plan(true).render()!!
+        try {
+            assertEquals(Color.parseColor("#112233"), day.getPixel(200, day.height - 5))
+            assertEquals(Color.parseColor("#223344"), night.getPixel(200, night.height - 5))
+            fun count(bitmap: Bitmap, color: Int): Int {
+                var count = 0
+                for (y in 0 until bitmap.height) for (x in 0 until bitmap.width) if (bitmap.getPixel(x, y) == color) count++
+                return count
+            }
+            assertTrue(count(day, Color.RED) > 0)
+            assertTrue(count(night, Color.GREEN) > 0)
+            assertTrue(count(day, Color.BLUE) > 500)
+            assertTrue(count(night, Color.YELLOW) > 500)
+            assertEquals(24, plan(false).size.height - plan(false, template.copy(divider = template.divider.copy(verticalSpacingDp = 0f))).size.height)
+            assertNotEquals(plan(false).cacheKey, plan(true).cacheKey)
+        } finally { day.recycle(); night.recycle() }
+    }
+
+    @Test
     fun directDrawingMatchesExportPixelsAndRestoresCanvasAtTranslatedOrigin() {
         val cards = listOf(
             """{"v":1,"kind":"godReview","text":"神评😀","paragraphId":"1"}""",

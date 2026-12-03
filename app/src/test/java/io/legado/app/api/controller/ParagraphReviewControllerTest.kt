@@ -79,6 +79,14 @@ class ParagraphReviewControllerTest {
     }
 
     @Test
+    fun `title sentinel remains distinct from chapter summary in native requests`() = runTest {
+        val api = api()
+        assertTrue(api.load(body(paragraphId = "-1")).isSuccess)
+        assertTrue(api.load(body(paragraphId = "0")).isSuccess)
+        assertFalse(api.load(body(paragraphId = "-2")).isSuccess)
+    }
+
+    @Test
     fun `legacy token cannot cross accounts and invalidated token cannot revive`() = runTest {
         var account = "A"
         val api = api(identity = { account }, native = { false }, capture = { _, _, _, _ ->
