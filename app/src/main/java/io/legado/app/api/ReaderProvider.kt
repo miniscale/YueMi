@@ -19,12 +19,12 @@ import io.legado.app.api.controller.RssSourceController
 import kotlinx.coroutines.runBlocking
 
 /**
- * Export book data to other app.
+ * 通过 ContentProvider 向其他应用提供书籍、书源和简易信息聚合（RSS）源等数据的读写入口。
  */
 class ReaderProvider : ContentProvider() {
     private fun enforceProviderPermission() {
         val currentContext = context ?: throw SecurityException("Provider context unavailable")
-        // Local resolver calls have no remote caller for checkCallingPermission to authorize.
+        // 本应用内调用方与当前进程具有相同的用户标识符（UID），无需按跨应用权限进行校验。
         if (Binder.getCallingUid() == Process.myUid()) return
         val permission = "${currentContext.applicationInfo.packageName}.permission.READ_WRITE"
         if (currentContext.checkCallingPermission(permission) !=
@@ -167,9 +167,9 @@ class ReaderProvider : ContentProvider() {
 
 
     /**
-     * Simple inner class to deliver json callback data.
+     * 将返回数据序列化为 JavaScript 对象表示法（JSON）文本，并通过名为 `result` 的单列游标提供给调用方。
      *
-     * Only getString() makes sense.
+     * 调用方应使用 `getString()` 读取该列中的序列化字符串。
      */
     private class SimpleCursor(data: ReturnData?) : MatrixCursor(arrayOf("result"), 1) {
 

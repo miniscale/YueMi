@@ -110,11 +110,15 @@ class ImageTagEditorDocument(source: String) {
     }
 
     /**
-     * Maps a rendered page's first text back to source, ignoring HTML, image payloads and whitespace.
+     * 将渲染页开头的文本映射回源正文；比较时忽略 HTML、图片载荷和空白字符。
      *
-     * [fallback] is a UTF-16 position in decoded text with whitespace retained, never a source offset.
-     * Whole-page context disambiguates repeated paragraphs; their proximity is compared in that same
-     * coordinate space. Empty or unmatched pages map the hint through the same source projection.
+     * [fallback] 是解码后、保留空白的可见文本中的 UTF-16 偏移，不是源正文偏移；负值按 0 处理，超过正文末尾时映射到末尾。
+     * 使用整页文本作为匹配上下文，以区分重复段落；候选位置与 [fallback] 的距离也在同一坐标系中比较。
+     * 空页或未匹配到时，将提示位置通过同一套可见文本到源正文的映射返回。
+     *
+     * @param pageText 渲染页的文本；匹配时会移除其中所有空白字符。
+     * @param fallback 解码后、保留空白的可见文本 UTF-16 偏移；负值会被归零，超过文本范围时映射到正文末尾。
+     * @return 匹配到的页首源偏移；无匹配时返回由 [fallback] 映射得到的源偏移。HTML 标签和可识别实体会按显示文本投影处理。
      */
     fun sourceOffsetForPage(pageText: String, fallback: Int): Int {
         val current = snapshot
@@ -155,8 +159,8 @@ class ImageTagEditorDocument(source: String) {
             var decoded = char.toString()
             var consumed = 1
             if (char == '&') {
-                // Entity candidates are at most 32 UTF-16 units; scanning the entire remainder
-                // for every bare '&' makes opening an editor on such text quadratic.
+                // 实体候选最多扫描 32 个 UTF-16 单位；若每个裸 '&' 都扫描到正文末尾，
+                // 在此类文本上打开编辑器会退化为二次复杂度。
                 val limit = minOf(index + 32, current.text.lastIndex)
                 var end = index + 1
                 while (end <= limit && current.text[end].let {
@@ -188,7 +192,7 @@ class ImageTagEditorDocument(source: String) {
         val sourceLength = current.source?.length ?: current.text.length + current.tags.sumOf { it.source.length }
         val mappedHint = hintSourceOffset ?: sourceLength
         if (query.isEmpty()) return mappedHint
-        // Only page prefixes are candidates: a longer later paragraph must never replace page start.
+        // 只尝试页面文本的前缀，避免较长的后续段落匹配成功后取代页面起点。
         val prefixes = (listOf(query.length) + listOf(64, 32, 16, 8).filter { it < query.length }).distinct()
         for (length in prefixes) {
             val prefix = query.take(length)

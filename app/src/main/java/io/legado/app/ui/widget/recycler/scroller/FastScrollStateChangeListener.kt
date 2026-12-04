@@ -3,12 +3,12 @@ package io.legado.app.ui.widget.recycler.scroller
 interface FastScrollStateChangeListener {
 
     /**
-     * Called when fast scrolling begins
+     * 开始快速滚动时调用
      */
     fun onFastScrollStart(fastScroller: FastScroller)
 
     /**
-     * Called when fast scrolling ends
+     * 结束快速滚动时调用
      */
     fun onFastScrollStop(fastScroller: FastScroller)
 }

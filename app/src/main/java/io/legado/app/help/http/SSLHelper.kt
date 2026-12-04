@@ -16,13 +16,15 @@ import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import javax.net.ssl.*
 
+/**
+ * 构造 TLS 客户端密钥管理器、服务端信任管理器及套接字工厂。
+ * unsafe 成员显式跳过证书或主机名校验；常规工厂按传入的信任策略或证书集合配置。
+ */
 @Suppress("unused")
 object SSLHelper {
 
     /**
-     * 为了解决客户端不信任服务器数字证书的问题，
-     * 网络上大部分的解决方案都是让客户端不对证书做任何检查，
-     * 这是一种有很大安全漏洞的办法
+     * 不检查证书链的信任管理器，会接受任意客户端与服务端证书，不能提供证书身份校验。
      */
     val unsafeTrustManager: X509TrustManager =
         @SuppressLint("CustomX509TrustManager")
@@ -30,15 +32,16 @@ object SSLHelper {
             @SuppressLint("TrustAllX509TrustManager")
             @Throws(CertificateException::class)
             override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {
-                //do nothing，接受任意客户端证书
+                // 不校验证书链，接受任意客户端证书
             }
 
             @SuppressLint("TrustAllX509TrustManager")
             @Throws(CertificateException::class)
             override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
-                //do nothing，接受任意客户端证书
+                // 不校验证书链，接受任意服务端证书
             }
 
+            /** 供带主机名的检查入口使用，直接返回原始证书链，不校验证书或主机名。 */
             fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, host: String): List<X509Certificate> {
                 return chain.toList()
             }
@@ -52,6 +55,7 @@ object SSLHelper {
         X509TrustManagerExtensions(unsafeTrustManager)
     }
 
+    /** 使用不校验证书链的信任管理器创建套接字工厂。 */
     val unsafeSSLSocketFactory: SSLSocketFactory by lazy {
         try {
             val sslContext = SSLContext.getInstance("SSL")
@@ -63,37 +67,36 @@ object SSLHelper {
     }
 
     /**
-     * 此类是用于主机名验证的基接口。 在握手期间，如果 URL 的主机名和服务器的标识主机名不匹配，
-     * 则验证机制可以回调此接口的实现程序来确定是否应该允许此连接。策略可以是基于证书的或依赖于其他验证方案。
-     * 当验证 URL 主机名使用的默认规则失败时使用这些回调。如果主机名是可接受的，则返回 true
+     * 始终返回 true 的主机名验证器，不检查 URL 主机名是否与证书中的服务端身份匹配。
      */
     val unsafeHostnameVerifier: HostnameVerifier = HostnameVerifier { _, _ -> true }
 
+    /** 配套返回套接字工厂和用于初始化它的 X.509 信任管理器。 */
     class SSLParams {
         lateinit var sSLSocketFactory: SSLSocketFactory
         lateinit var trustManager: X509TrustManager
     }
 
     /**
-     * https单向认证
-     * 可以额外配置信任服务端的证书策略，否则默认是按CA证书去验证的，若不是CA可信任的证书，则无法通过验证
+     * 使用调用方提供的服务端信任策略构造 HTTPS 单向认证参数。
+     * 不配置客户端密钥；算法或密钥管理初始化失败时返回 null。
      */
     fun getSslSocketFactory(trustManager: X509TrustManager): SSLParams? {
         return getSslSocketFactoryBase(trustManager, null, null)
     }
 
     /**
-     * https单向认证
-     * 用含有服务端公钥的证书校验服务端证书
+     * 将提供的 X.509 证书加入独立信任库，构造 HTTPS 单向认证参数。
+     * 不自动合并系统信任库；证书导入后尝试关闭对应输入流，关闭失败仅记录调试信息。
      */
     fun getSslSocketFactory(vararg certificates: InputStream): SSLParams? {
         return getSslSocketFactoryBase(null, null, null, *certificates)
     }
 
     /**
-     * https双向认证
-     * bksFile 和 password -> 客户端使用bks证书校验服务端证书
-     * certificates -> 用含有服务端公钥的证书校验服务端证书
+     * 使用 BKS 客户端密钥库配置 HTTPS 双向认证参数。
+     * [bksFile] 和 [password] 用于读取客户端私钥及证书链，供服务端验证客户端身份；
+     * [certificates] 单独构建服务端信任库，不自动合并系统信任库。
      */
     fun getSslSocketFactory(
         bksFile: InputStream,
@@ -104,9 +107,8 @@ object SSLHelper {
     }
 
     /**
-     * https双向认证
-     * bksFile 和 password -> 客户端使用bks证书校验服务端证书
-     * X509TrustManager -> 如果需要自己校验，那么可以自己实现相关校验，如果不需要自己校验，那么传null即可
+     * 使用 BKS 客户端密钥库和自定义服务端信任策略配置 HTTPS 双向认证参数。
+     * [bksFile] 与 [password] 提供客户端私钥及证书链；[trustManager] 负责服务端证书校验，不能为空。
      */
     fun getSslSocketFactory(
         bksFile: InputStream,
@@ -127,10 +129,9 @@ object SSLHelper {
             val keyManagers = prepareKeyManager(bksFile, password)
             val trustManagers = prepareTrustManager(*certificates)
             val manager: X509TrustManager = trustManager ?: chooseTrustManager(trustManagers)
-            // 创建TLS类型的SSLContext对象， that uses our TrustManager
+            // 创建 TLS 上下文，使用选定的服务端信任策略
             val sslContext = SSLContext.getInstance("TLS")
-            // 用上面得到的trustManagers初始化SSLContext，这样sslContext就会信任keyStore中的证书
-            // 第一个参数是授权的密钥管理器，用来授权验证，比如授权自签名的证书验证。第二个是被授权的证书管理器，用来验证服务器端的证书
+            // keyManagers 提供客户端身份材料；manager 决定是否信任服务端证书链
             sslContext.init(keyManagers, arrayOf<TrustManager>(manager), null)
             // 通过sslContext获取SSLSocketFactory对象
             sslParams.sSLSocketFactory = sslContext.socketFactory
@@ -144,6 +145,7 @@ object SSLHelper {
         return null
     }
 
+    /** 从 BKS 密钥库读取客户端身份材料；参数缺失或加载失败时返回 null，不在此关闭输入流。 */
     private fun prepareKeyManager(bksFile: InputStream?, password: String?): Array<KeyManager>? {
         try {
             if (bksFile == null || password == null) return null
@@ -158,6 +160,7 @@ object SSLHelper {
         return null
     }
 
+    /** 将显式传入的证书装入独立信任库；不以系统信任库作为默认后备。 */
     private fun prepareTrustManager(vararg certificates: InputStream): Array<TrustManager> {
         val certificateFactory = CertificateFactory.getInstance("X.509")
         // 创建一个默认类型的KeyStore，存储我们信任的证书

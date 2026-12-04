@@ -48,6 +48,10 @@ val Book.isImage: Boolean
 val Book.isMedia: Boolean
     get() = isAudio || isVideo
 
+/**
+ * 判断本地书籍，同时兼容尚未迁移类型位的旧记录。
+ * 旧记录 type 为 0 时按 origin 的本地或 WebDAV 标记识别。
+ */
 val Book.isLocal: Boolean
     get() {
         if (type == 0) {
@@ -94,11 +98,14 @@ val Book.isNotShelf: Boolean
 val Book.archiveName: String
     get() {
         if (!isArchive) throw NoStackTraceException("Book is not deCompressed from archive")
-        // local_book::archive.rar
-        // webDav::https://...../archive.rar
+        // origin 可为 local_book::archive.rar 或 webDav::远程压缩包地址。
+        // 先去掉来源前缀，再取路径末尾的压缩包名。
         return origin.substringAfter("::").substringAfterLast("/")
     }
 
+/**
+ * 按原始大小写匹配书名、作者、来源、分类和简介；空关键字匹配所有书。
+ */
 fun Book.contains(word: String?): Boolean {
     if (word.isNullOrEmpty()) {
         return true
@@ -115,6 +122,13 @@ private val localUriCache by lazy {
     ConcurrentHashMap<String, Uri>()
 }
 
+/**
+ * 定位本地书籍的可访问地址。
+ * 先复用内存地址，再尝试原地址；原地址打不开时按文件名搜索配置的保存目录和导入目录。
+ * 找回文件会修改 bookUrl 并保存书籍；全部查找失败仍返回原地址，由读取方处理失效。
+ *
+ * @throws NoStackTraceException 当前书籍不是本地书籍
+ */
 fun Book.getLocalUri(): Uri {
     if (!isLocal) {
         throw NoStackTraceException("不是本地书籍")
@@ -177,6 +191,9 @@ fun Book.getLocalUri(): Uri {
     return uri
 }
 
+/**
+ * 在配置的书籍保存目录中寻找原压缩包；非压缩包书籍或未配置目录时返回 null。
+ */
 fun Book.getArchiveUri(): Uri? {
     val defaultBookDir = AppConfig.defaultBookTreeUri
     return if (isArchive && !defaultBookDir.isNullOrBlank()) {
@@ -195,6 +212,9 @@ fun Book.removeLocalUriCache() {
     localUriCache.remove(bookUrl)
 }
 
+/**
+ * 提取 WebDAV 来源前缀后的远程地址；其他来源返回 null。
+ */
 fun Book.getRemoteUrl(): String? {
     if (origin.startsWith(BookType.webDavTag)) {
         return origin.substring(BookType.webDavTag.length)
@@ -202,6 +222,9 @@ fun Book.getRemoteUrl(): String? {
     return null
 }
 
+/**
+ * 清空全部类型位后设置给定类型；与仅追加标记的 addType 不同。
+ */
 fun Book.setType(@BookType.Type vararg types: Int) {
     type = 0
     addType(*types)
@@ -229,6 +252,9 @@ fun Book.clearType() {
 
 fun Book.isType(@BookType.Type bookType: Int): Boolean = type and bookType > 0
 
+/**
+ * 将旧书源类型数值迁移为书籍类型位，并从来源补充本地标记；只处理 type 小于 4 的记录。
+ */
 fun Book.upType() {
     if (type < 4) {
         type = when (type) {
@@ -243,6 +269,10 @@ fun Book.upType() {
     }
 }
 
+/**
+ * 从数据库中 oldBook 对应的最新记录同步进度和阅读配置到当前对象。
+ * 要求旧书仍在数据库；章节索引变化时，使用当前书的章节与替换规则重算显示标题。
+ */
 fun Book.sync(oldBook: Book) {
     val curBook = appDb.bookDao.getBook(oldBook.bookUrl)!!
     durChapterTime = curBook.durChapterTime
@@ -268,6 +298,10 @@ fun Book.update() {
 
 fun Book.primaryStr(): String = origin + bookUrl
 
+/**
+ * 将当前书的进度、自定义信息和阅读配置复制到目标书并返回目标对象。
+ * 变量只补充目标尚未拥有的键，已有目标变量优先；此处不负责写入数据库。
+ */
 fun Book.updateTo(newBook: Book): Book {
     newBook.durChapterIndex = durChapterIndex
     newBook.durChapterTitle = durChapterTitle
@@ -291,6 +325,9 @@ fun Book.updateTo(newBook: Book): Book {
 
 fun Book.hasVariable(key: String): Boolean = variableMap.contains(key) || RuleBigDataHelp.hasBookVariable(bookUrl, key)
 
+/**
+ * 生成未经过目录名缓存的名称：清理后的书名前最多 9 个字符，加书籍地址的 16 位摘要。
+ */
 fun Book.getFolderNameNoCache(): String = name.replace(AppPattern.fileNameRegex, "").let {
     it.substring(0, min(9, it.length)) + MD5Utils.md5Encode16(bookUrl)
 }
@@ -338,7 +375,8 @@ fun Book.getExportFileName(suffix: String): String {
 }
 
 /**
- * 获取分割文件后的文件名
+ * 生成分卷导出文件名；JS 规则可读取书名、真实作者和 epubIndex。
+ * 规则为空或执行失败时使用默认名称，最终统一转换为安全文件名。
  */
 fun Book.getExportFileName(
     suffix: String,
@@ -362,7 +400,10 @@ fun Book.getExportFileName(
     }.getOrDefault(default).toSafeFileName()
 }
 
-// 根据当前日期计算章节总数
+/**
+ * 计算模拟连载模式下可见的章节数，否则返回实际总数。
+ * 日期增量沿用 Period.days（年月日差中的天字段）并包含起始日，不代表跨月累计天数。
+ */
 fun Book.simulatedTotalChapterNum(): Int = if (readSimulating()) {
     val currentDate = LocalDate.now()
     val daysPassed = between(config.startDate, currentDate).days + 1
@@ -377,7 +418,7 @@ fun Book.simulatedTotalChapterNum(): Int = if (readSimulating()) {
 fun Book.readSimulating(): Boolean = config.readSimulating
 
 /**
- * 阅读进度 0..1；null = 未读（从未打开）。
+ * 阅读进度 0..1；章节索引与章内位置均为 0 时返回 null，作为未读状态。
  * 单章书（总章 <= 1）已读即 1f（无章内位置信息时的兜底）；
  * 多章书按章节索引占比计算。供书架"显示阅读进度"使用。
  */
@@ -387,6 +428,9 @@ fun Book.readProgress(): Float? {
     return (durChapterIndex.toFloat() / (totalChapterNum - 1)).coerceIn(0f, 1f)
 }
 
+/**
+ * 用示例书名、作者和分卷号执行导出名称规则；执行成功即返回 true，不校验输出文件名。
+ */
 fun tryParesExportFileName(jsStr: String): Boolean {
     val bindings = buildScriptBindings { bindings ->
         bindings["name"] = "name"

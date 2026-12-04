@@ -21,7 +21,7 @@ import io.legado.app.model.NativeReviewCardTypography
 import io.legado.app.ui.widget.number.InputNumberDialog
 import java.math.BigDecimal
 
-/** Owns Preference construction and listener wiring; editor transactions remain in Fragment. */
+/** 负责构建偏好设置项并绑定监听器；编辑事务仍由 Fragment 管理。 */
 internal class NativeReviewCardPreferences(
     private val context: Context,
     private val intent: Intent,
@@ -219,7 +219,7 @@ internal class NativeReviewCardPreferences(
     }
 }
 
-/** UI field metadata keeps all 19 items on the same dialog and changes only one style member. */
+/** 字段元数据统一各排版项的数值编辑入口，每次只更新一个样式字段。 */
 internal enum class ReviewCardNumberField(
     val key: String, val titleRes: Int, val unitRes: Int,
     val minimum: Float, val maximum: Float, val step: Float,
@@ -244,7 +244,7 @@ internal enum class ReviewCardNumberField(
     }
 }
 
-/** Preserve legacy fractional sizes instead of rounding merely because an editor was opened. */
+/** 保留已有数值的小数精度，避免仅因打开编辑器就发生舍入。 */
 internal fun reviewCardDecimalPlaces(value: Float): Int = if (value.isFinite()) {
     maxOf(2, BigDecimal(value.toString()).stripTrailingZeros().scale())
 } else 2

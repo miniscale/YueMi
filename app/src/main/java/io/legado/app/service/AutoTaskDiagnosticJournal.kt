@@ -7,7 +7,7 @@ import java.time.format.DateTimeFormatter
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.atomic.AtomicLong
 
-/** Pure JVM, bounded journal. Its callers must only pass safe diagnostic metadata. */
+/** 纯 JVM 实现的限长日志。调用方只能传入可安全记录的诊断元数据。 */
 internal class AutoTaskDiagnosticJournal(
     private val directory: File,
     private val maxFileBytes: Long = 512 * 1024L,
@@ -16,7 +16,7 @@ internal class AutoTaskDiagnosticJournal(
         require(maxFileBytes >= MAX_LINE_BYTES)
     }
 
-    /** Synchronous on the dedicated writer thread, closed after every line (no buffered tail). */
+    /** 由专用写入线程同步调用，每写一行即关闭文件流，不在应用缓冲区留存尾部数据。 */
     @Synchronized
     fun append(line: String): Boolean = runCatching {
         check(directory.isDirectory || directory.mkdirs()) { "Diagnostic directory unavailable" }
@@ -24,7 +24,7 @@ internal class AutoTaskDiagnosticJournal(
         val previous = File(directory, PREVIOUS_FILE)
         val bytes = (singleLine(line, MAX_LINE_BYTES / 4) + "\n").toByteArray(Charsets.UTF_8)
         if (current.length() + bytes.size > maxFileBytes) {
-            // Fixed children only: never use caller-supplied names for rotation/deletion.
+            // 仅使用固定子文件名：轮转或删除时不得采用调用方传入的名称。
             check(!previous.exists() || previous.delete()) { "Cannot rotate previous diagnostic" }
             check(!current.exists() || current.renameTo(previous)) { "Cannot rotate diagnostic" }
         }
@@ -52,7 +52,7 @@ internal class AutoTaskDiagnosticJournal(
     }
 }
 
-/** Bounded pending work; drops oldest on overload, and reports that loss in the next written line. */
+/** 待写队列容量有限；满载时丢弃最早的记录，并在下次取出的记录中附上丢失计数。 */
 internal class AutoTaskDiagnosticQueue(capacity: Int = 256) {
     private val queue = ArrayBlockingQueue<String>(capacity)
     private val dropped = AtomicLong()

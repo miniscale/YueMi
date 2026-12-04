@@ -1,6 +1,6 @@
 package io.legado.app.ui.widget.components.image
 
-/** Serializes native decoder initialization/use against terminal dialog disposal. */
+/** 将原生解码器的初始化、使用与对话框的最终释放串行化。 */
 internal class AppImageLifetime {
     private var released = false
 

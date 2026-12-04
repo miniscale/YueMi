@@ -1,11 +1,11 @@
 package io.legado.app.service
 
-/** Persistent continuation metadata, deliberately excluding scripts, names, headers and credentials. */
+/** 持久化的续执行元数据，刻意排除脚本、名称、请求头和凭据。 */
 @androidx.annotation.Keep
 internal data class AutoTaskPendingAttempt(val lastRunAt: Long, val attemptedAt: Long = 0, val retryAfter: Long = 0)
 
 internal object AutoTaskContinuationPolicy {
-    /** Drop deleted/disabled tasks and tasks already completed by another execution entry. */
+    /** 移除已删除、已禁用或已由其他执行入口完成的任务。 */
     fun reconcile(
         pending: Map<String, AutoTaskPendingAttempt>,
         enabledLastRuns: Map<String, Long>,
@@ -19,12 +19,12 @@ internal object AutoTaskContinuationPolicy {
         }
     }
 
-    /** Unstarted tasks come first, then the oldest interrupted attempt: slow scripts cannot starve the tail. */
+    /** 优先执行尚未开始的任务，再按中断尝试由早到晚排序，避免慢脚本让队尾任务长期得不到执行。 */
     fun orderedIds(pending: Map<String, AutoTaskPendingAttempt>): List<String> =
         pending.entries.sortedWith(compareBy({ it.value.attemptedAt }, { it.key })).map { it.key }
 }
 
-/** These limits do not reset when onStartCommand is delivered again to the same short service. */
+/** 同一个短生命周期服务再次收到 onStartCommand 时，这些限制不会重置。 */
 internal object AutoTaskExecutionBudget {
     const val TASK_TIMEOUT_MS = 90_000L
     const val BATCH_BUDGET_MS = 120_000L

@@ -113,7 +113,7 @@
 import jump from '@/plugins/jump'
 import { readingOuterWidth } from '@/utils/readingConfig'
 import ParagraphReviewPanel from '@/components/ParagraphReviewPanel.vue'
-import settings from '@/config/themeConfig'
+import settings, { resolveReadingTheme, readingThemeVariables } from '@/config/themeConfig'
 import API from '@api'
 import { useLoading } from '@/hooks/loading'
 import { useThrottleFn } from '@vueuse/shared'
@@ -123,7 +123,7 @@ import { isServiceNavigationPending } from '@/utils/serviceNavigation'
 const content = ref()
 const activeReview = ref<{ chapterIndex: number; paragraphId: string } | null>(null)
 const onOpenReview = (index: number, paragraphId: string) => { activeReview.value = { chapterIndex: index, paragraphId } }
-// loading spinner
+// 章节请求期间的加载提示
 const { isLoading, loadingWrapper } = useLoading(content, '正在获取信息')
 const store = useBookStore()
 
@@ -134,7 +134,6 @@ const {
   miniInterface,
   showContent,
   bookProgress,
-  theme,
   isNight,
 } = storeToRefs(store)
 
@@ -207,23 +206,26 @@ const fontSize = computed(() => {
 })
 
 // 主题部分
-const bodyColor = computed(() => settings.themes[theme.value].body)
-const chapterColor = computed(() => settings.themes[theme.value].content)
-const popupColor = computed(() => settings.themes[theme.value].popup)
+const readingTheme = computed(() => resolveReadingTheme(store.config))
+const bodyColor = computed(() => readingTheme.value.body)
+const chapterColor = computed(() => readingTheme.value.content)
+const popupColor = computed(() => readingTheme.value.popup)
 
 const viewportWidth = ref(window.innerWidth)
-const actualReadWidth = computed(() => readingOuterWidth(store.config.readWidth, viewportWidth.value, !!activeReview.value))
+const actualReadWidth = computed(() => readingOuterWidth(store.config.readWidth, viewportWidth.value))
 const readWidth = computed(() => (miniInterface.value ? viewportWidth.value : actualReadWidth.value - 130) + 'px')
 const popupWidth = computed(() => Math.min(640, viewportWidth.value - 32))
 const settingsWidth = computed(() => Math.min(520, viewportWidth.value - 32))
 const bodyTheme = computed(() => {
   return {
     background: bodyColor.value,
+    ...readingThemeVariables(readingTheme.value),
   }
 })
 const chapterTheme = computed(() => {
   return {
     background: chapterColor.value,
+    color: readingTheme.value.text,
     width: readWidth.value,
   }
 })
@@ -247,7 +249,7 @@ const rightBarTheme = computed(() => {
   }
 })
 
-// Keep the saved width preference independent from the current viewport.
+// 视口变化只更新布局，不覆盖用户保存的阅读宽度偏好。
 const onResize = () => {
   viewportWidth.value = window.innerWidth
   store.setMiniInterface(window.innerWidth < 776)
@@ -281,11 +283,11 @@ const getContent = (index: number, reloadChapter = true, chapterPos = 0) => {
   if (reloadChapter) {
     ++contentGeneration
     activeReview.value = null
-    //展示进度条
+    // 切章时先隐藏旧正文，加载提示由请求包装器控制。
     store.setShowContent(false)
-    //强制滚回顶层
+    // 切章时立即滚回顶部。
     jump(top.value, { duration: 0 })
-    //从目录，按钮切换章节时保存进度 预加载时不保存
+    // 主动切章时更新本地阅读位置，预加载不改变当前阅读进度。
     saveReadingBookProgressToBrowser(index, chapterPos)
     chapterData.value = []
   }
@@ -338,7 +340,7 @@ const toChapterPos = (pos: number) => {
   })
 }
 
-// 60秒保存一次进度
+// 阅读位置变化时触发进度同步，并以 60 秒为间隔节流。
 const saveBookProgressThrottle = useThrottleFn(
   () => store.saveBookProgress(),
   60000,
@@ -354,7 +356,7 @@ watchEffect(() => {
   document.title = catalog.value[chapterIndex.value]?.title || document.title
 })
 
-// 阅读记录保存浏览器
+// 更新阅读状态，再由 readingBook 监听器持久化到浏览器。
 const saveReadingBookProgressToBrowser = (index: number, pos: number) => {
   // 保存pinia
   chapterIndex.value = index
@@ -362,12 +364,12 @@ const saveReadingBookProgressToBrowser = (index: number, pos: number) => {
 }
 
 // 进度同步
-// 返回导航变化 同步请求会在获取书架前完成
+// 返回书架后由书架加载流程等待进度保存请求结束，再获取书架。
 
 /**
- * VisibilityChange https://developer.mozilla.org/zh-CN/docs/Web/API/Document/visibilitychange_event
- * 监听关闭页面 切换tab 返回桌面 等操作
- * 注意不用监听点击链接导航变化 不对Safari<14.5兼容处理
+ * 可见性变化事件：https://developer.mozilla.org/zh-CN/docs/Web/API/Document/visibilitychange_event
+ * 文档进入隐藏状态时尝试保存进度，例如切换标签页或返回桌面。
+ * 此回调不等待请求完成，也不提供旧版 Safari 的额外兼容处理。
  **/
 const onVisibilityChange = () => {
   const _bookProgress = bookProgress.value
@@ -375,7 +377,7 @@ const onVisibilityChange = () => {
     store.saveBookProgress()
   }
 }
-// 定时同步
+// 可见性变化之外，阅读位置变化也会触发上面的节流同步。
 
 // 章节切换
 const toNextChapter = () => {
@@ -496,9 +498,9 @@ onMounted(async () => {
     return
   }
   const book: typeof store.readingBook = {
-    // @ts-expect-error: bookUrl name author is NON_Blank string here
+    // @ts-expect-error: 前置检查已在运行时排除空值，但 isNullOrBlank 不提供类型收窄
     bookUrl,
-    // @ts-expect-error: bookUrl name author is NON_Blank string here
+    // @ts-expect-error: 前置检查已在运行时排除空值，但 isNullOrBlank 不提供类型收窄
     name,
     author,
     chapterIndex,
@@ -522,7 +524,7 @@ onMounted(async () => {
       getContent(validIndex, true, book.chapterPos)
       window.addEventListener('keyup', handleKeyPress)
       window.addEventListener('keydown', ignoreKeyPress)
-      // 兼容Safari < 14
+      // 页面转入隐藏状态时尝试同步进度。
       document.addEventListener('visibilitychange', onVisibilityChange)
       //监听底部加载
       scrollObserver = new IntersectionObserver(onReachBottom, {
@@ -544,7 +546,7 @@ onUnmounted(() => {
   window.removeEventListener('keyup', handleKeyPress)
   window.removeEventListener('keydown', ignoreKeyPress)
   window.removeEventListener('resize', onResize)
-  // 兼容Safari < 14
+  // 卸载时移除页面可见性监听。
   document.removeEventListener('visibilitychange', onVisibilityChange)
   readSettingsVisible.value = false
   popCataVisible.value = false
@@ -554,25 +556,24 @@ onUnmounted(() => {
 
 const addToBookShelfConfirm = async () => {
   const book = store.readingBook
-  // 阅读的是搜索的书籍 并未在书架
+  // 搜索结果在进入阅读前已临时保存，离开时询问是否保留在书架。
   if (book.isSeachBook === true) {
     await ElMessageBox.confirm(`是否将《${book.name}》放入书架？`, '放入书架', {
       confirmButtonText: '确认',
       cancelButtonText: '否',
       type: 'info',
       /*
-        ElMessageBox.confirm默认在触发hashChange事件时自动关闭
-        按下物理返回键时触发hashChange事件
-        使用router.push("/")则不会触发hashChange事件
+        禁用 hashchange 引起的自动关闭，避免浏览器返回时将导航误作取消选择。
+        路由离开守卫等待用户处理弹窗后再继续导航。
         */
       closeOnHashChange: false,
     })
       .then(() => {
-        //选择是，无动作
+        // 确认保留已临时保存的书籍，并清除搜索试读标记。
         isSeachBook.value = false
       })
       .catch(async () => {
-        //选择否，删除书籍
+        // 取消或关闭弹窗时，删除此前临时保存的书籍。
         await API.deleteBook(book)
       })
       .finally(() => sessionStorage.removeItem('isSeachBook'))
@@ -589,14 +590,7 @@ onBeforeRouteLeave(async (to, from, next) => {
 
 <style lang="scss" scoped>
 .review-panel { position: fixed; right: 0; top: 0; width: min(440px, 100vw); height: 100dvh; z-index: 2100; }
-@media (min-width: 1200px) {
-  .chapter-wrapper:has(.review-panel) {
-    padding-right: 440px;
-    // Match the chapter center: the panel replaces the wrapper's 4% right padding.
-    .tool-bar { left: calc(52% - 220px); }
-    .read-bar { right: calc(48% + 220px); }
-  }
-}
+// 段评作为浮层显示，开关时保持正文宽度与滚动位置不变。
 
 
 

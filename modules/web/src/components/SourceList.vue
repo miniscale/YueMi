@@ -139,7 +139,7 @@ const outExport = () => {
   })
   exportFile.href = window.URL.createObjectURL(myBlob)
   exportFile.click()
-  window.URL.revokeObjectURL(exportFile.href) //avoid memory leak
+  window.URL.revokeObjectURL(exportFile.href) // 下载触发后撤销临时对象地址，释放浏览器对 Blob 的引用。
 }
 </script>
 

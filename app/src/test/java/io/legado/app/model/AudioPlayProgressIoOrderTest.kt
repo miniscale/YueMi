@@ -19,7 +19,7 @@ import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/** Executes real AudioPlay + Repository + coroutine queue on the real shared IO executor. */
+/** 在实际共享 IO 执行器上执行 AudioPlay、Repository 及协程队列的生产逻辑。 */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AudioPlayProgressIoOrderTest {
     @get:Rule val main = MainDispatcherRule(StandardTestDispatcher())
@@ -60,7 +60,7 @@ class AudioPlayProgressIoOrderTest {
             assertEquals(listOf(10000, 20000), writes.toList())
         } finally {
             release.countDown()
-            // Drain the same executor before replacing the globals used by the test fixture.
+            // 先等待同一执行器中已排队的工作完成，再替换测试夹具使用的全局变量。
             AudioPlay.executor.submit {}.get(5, TimeUnit.SECONDS)
             AudioPlay.book = oldBook
             AudioPlay.durChapterIndex = oldIndex

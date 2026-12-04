@@ -31,7 +31,7 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.util.UUID
 
-/** Runs the real chapter editor, including its text watcher and Android IME connection. */
+/** 运行真实章节编辑器，涵盖文本监听器和 Android IME 连接。 */
 @RunWith(AndroidJUnit4::class)
 class ContentEditDialogAndroidTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -190,7 +190,7 @@ class ContentEditDialogAndroidTest {
                 AppConfig.contentEditHideImages = previousHide
             }
             appDb.bookDao.delete(book)
-            // The UUID book owns this directory exclusively; never remove another book's cache.
+            // 带 UUID 的书籍独占此目录；切勿删除其他书籍的缓存。
             BookHelp.getCacheDir(book).deleteRecursively()
         }
     }

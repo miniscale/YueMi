@@ -40,9 +40,9 @@ object NativeReviewCardRenderer {
     private const val MAX_WIDTH = 8_192
     private const val MAX_HEIGHT = 32_768
     private const val MAX_PIXELS = 8_388_608L
-    private const val RENDER_VERSION = "native-review-card/13"
+    private const val RENDER_VERSION = "native-review-card/15"
 
-    /** Measured draw plan. Its paint/layout snapshots are independent of subsequent reader changes. */
+    /** 已完成测量的绘制计划；其中的画笔和布局快照不受后续阅读设置变化影响。 */
     class Prepared internal constructor(
         val size: Size,
         val cacheKey: String,
@@ -50,7 +50,7 @@ object NativeReviewCardRenderer {
         private val allocateBitmap: (Int, Int) -> Bitmap = { width, height ->
             Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         },
-        /** Reuses this plan's layouts and font snapshots with initial-letter avatars. */
+        /** 使用同一测量结果和字体快照，仅把头像替换为首字占位图的备用计划。 */
         val placeholderFallback: Prepared? = null,
         private val acquireDraw: (() -> ((Canvas) -> Unit)?)? = null,
         private val draw: (Canvas) -> Unit
@@ -65,10 +65,9 @@ object NativeReviewCardRenderer {
         }
 
         /**
-         * Draws the measured plan without a full-card bitmap. False means nothing was drawn and the
-         * caller may use the original SVG. Only native sources should allow the measured placeholder.
-         * Avatar references are pinned and validated before touching the canvas. Drawing failures
-         * propagate after restoring canvas state; a partially drawn destination cannot be retried.
+         * 按测量计划直接绘制到目标区域，不预先生成整卡位图。返回 false 表示未绘制，调用者可回退原 SVG；
+         * 只有 native 载体允许使用首字头像备用计划。头像引用在访问画布前固定并校验，绘制异常会在恢复
+         * 画布状态后继续抛出；目标画布一旦部分绘制就不能安全重试。
          */
         @Synchronized
         fun drawTo(canvas: Canvas, destination: RectF, allowPlaceholder: Boolean): Boolean {
@@ -90,7 +89,7 @@ object NativeReviewCardRenderer {
             return true
         }
 
-        /** Creates a fresh exact-size bitmap; expired avatar snapshots return before allocation. */
+        /** 创建精确尺寸的新位图；头像快照失效时在分配位图前返回 null。 */
         @Synchronized
         fun render(): Bitmap? {
             if (invalidated) return null
@@ -105,7 +104,7 @@ object NativeReviewCardRenderer {
                 bitmap?.recycle()
                 null
             } catch (_: OutOfMemoryError) {
-                // Bitmap allocation is optional; do not keep a half-rendered image in the cache.
+                // 位图分配只是可选优化；失败后回收半成品，不能把不完整图片放入缓存。
                 bitmap?.recycle()
                 null
             }
@@ -113,12 +112,10 @@ object NativeReviewCardRenderer {
     }
 
     /**
-     * Returns null for bad metadata/geometry or any full-text clipping risk. [maxHeight] is a hard
-     * bound, not a crop target. The supplied paint is never modified and no bitmap is allocated here.
-     * [template] controls geometry and labels; full body/group/footer text is always preserved.
-     * A null [typography] retains legacy paint/scale behavior. Otherwise all item sizes are absolute
-     * sp converted using the caller's actual [scaledDensity]; template font scales are not reapplied.
-     * Extra paragraph spacing uses [density], independently of the reader's font scaling.
+     * 元数据、几何尺寸无效或全文存在裁切风险时返回 null。[maxHeight] 是硬上限，不是裁切目标。
+     * 不修改传入画笔，也不在此阶段分配位图。[template] 控制几何与标签；正文、群文案和页尾始终完整保留。
+     * [typography] 为 null 时沿用旧画笔和缩放行为；否则按调用者的 [scaledDensity] 将各项绝对 sp 转成像素，
+     * 不再叠加模板字号缩放。额外段落间距使用 [density]，与阅读字号缩放相互独立。
      */
     fun prepare(
         rawSrc: String,
@@ -155,13 +152,14 @@ object NativeReviewCardRenderer {
 
     private data class TextBlock(val layout: StaticLayout, val x: Float, val y: Float)
 
-    // Identity is intentional: this snapshot owns weak references and must not be copied/equality-compared.
+    // 这里刻意保持引用身份：快照持有弱引用，不应被复制或按值比较。
     private class Avatar(
         val initial: String,
         val bitmap: WeakReference<Bitmap>?,
         val centerX: Float,
         val centerY: Float,
         val radius: Float,
+        val cornerRadius: Float,
         val generationId: Int?
     )
 
@@ -249,9 +247,10 @@ object NativeReviewCardRenderer {
             NativeReviewCardRenderer.layout(text, paint, available, singleLine,
                 paintItems[paint]?.let(::itemSpacing) ?: 1f,
                 paintItems[paint]?.let(::itemParagraphGap) ?: 0)
-        val padding = ceil(bodyPaint.textSize * template.paddingEm).toInt()
-        // Template gaps still define horizontal controls and the compatibility-only path.
-        val gap = ceil(bodyPaint.textSize * template.gapEm).toInt()
+        val appearance = template.appearanceFor(card.kind)
+        val padding = ceil(bodyPaint.textSize * appearance.paddingEm).toInt()
+        // 模板间距仍控制横向布局；未提供独立排版配置时也由它维持兼容路径。
+        val gap = ceil(bodyPaint.textSize * appearance.gapEm).toInt()
         fun blockGap(paint: TextPaint): Int = if (typography == null) gap else
             paintItems[paint]?.let(::itemParagraphGap) ?: 0
         fun rowGap(parts: List<Pair<String, NativeReviewCardTypography.Item>>): Int =
@@ -263,10 +262,10 @@ object NativeReviewCardRenderer {
         val avatars = ArrayList<Avatar>()
         val rules = ArrayList<Float>()
         val decorations = ArrayList<Pair<Path, Paint>>()
-        // The reference summary bubble reserves its top 20/1000 width for the upward pointer.
+        // 摘要气泡的参考 SVG 在顶部预留宽度的 20/1000 作为向上指针区域。
         val pointerHeight = if (card is NativeReviewCard.Review) width * 0.02f else 0f
-        // Explicit item sizes are real SP, including the decorative label. Grow its band instead
-        // of fitting text back to the old fixed band; an over-wide label rejects the whole plan.
+        // 显式项字号按真实 SP 处理，装饰标签也一样；扩大标签带而不是压回旧固定高度，
+        // 标签过宽时拒绝整张计划，避免后续绘制越界。
         val badgePaint = if (author && typography != null) {
             itemPaint(NativeReviewCardTypography.Item.AUTHOR_SAY_RIBBON_BADGE,
                 snapshot(titlePaint, Color.WHITE))
@@ -332,15 +331,14 @@ object NativeReviewCardRenderer {
         fun addText(text: CharSequence, paint: TextPaint = bodyPaint, singleLine: Boolean = false,
             paragraphAfter: Int = blockGap(paint)) {
             val content = trimBlankOuterLines(text)
-            // Empty metadata is not a paragraph; keep deliberate blank lines inside real content.
+            // 空元数据不算段落；真实内容内部有意保留的空行不能被这里清掉。
             if (content.isBlank()) return
             val layout = layout(content, paint, contentWidth, singleLine)
             blocks.add(TextBlock(layout, padding.toFloat(), y))
             advance(layout.height, paragraphAfter)
         }
 
-        // A single layout preserves the old inline geometry. Runs own float-sized font snapshots;
-        // a wrapped line uses the largest requested line height among the items present on that line.
+        // 单个布局保留旧的行内几何。每个片段携带独立字号快照；换行行高取该行所有片段的最大请求值。
         fun richText(parts: List<Pair<String, NativeReviewCardTypography.Item>>, legacy: TextPaint): CharSequence {
             val joined = parts.joinToString("") { it.first }
             if (parts.all { (_, item) -> itemSize(item, legacy.textSize) == legacy.textSize &&
@@ -373,11 +371,15 @@ object NativeReviewCardRenderer {
                 advance(title.height, blockGap(paint))
                 return
             }
-            val diameter = ceil(bodyPaint.textSize * 2f).toInt()
-            val headerWidth = available - diameter - gap
+            val style = template.avatars[card.kind]
+            val diameter = style?.sizeDp?.times(density) ?: ceil(bodyPaint.textSize * 2f)
+            val avatarGap = style?.gapDp?.times(density) ?: gap.toFloat()
+            val cornerRadius = (style?.cornerRadiusDp?.times(density) ?: (diameter / 2f))
+                .coerceAtMost(diameter / 2f)
+            val headerWidth = available - ceil(diameter + avatarGap).toInt()
             require(headerWidth > 0)
             val layout = layout(label, paint, headerWidth, false)
-            val rowHeight = max(diameter, layout.height)
+            val rowHeight = max(ceil(diameter).toInt(), layout.height)
             val initial = if (name.isEmpty()) "评" else name.substring(0, name.offsetByCodePoints(0, 1))
             val avatarBitmap = avatarBitmaps[avatarUrl]?.takeUnless(Bitmap::isRecycled)
             avatars.add(
@@ -388,9 +390,10 @@ object NativeReviewCardRenderer {
                     centerX = padding + diameter / 2f,
                     centerY = y + rowHeight / 2f,
                     radius = diameter / 2f,
+                    cornerRadius = cornerRadius,
                 )
             )
-            blocks.add(TextBlock(layout, (padding + diameter + gap).toFloat(), y + (rowHeight - layout.height) / 2f))
+            blocks.add(TextBlock(layout, padding + diameter + avatarGap, y + (rowHeight - layout.height) / 2f))
             advance(rowHeight, blockGap(paint))
         }
 
@@ -398,11 +401,11 @@ object NativeReviewCardRenderer {
         val dividerSpacing = template.divider.verticalSpacingDp?.times(density)
         fun divider() {
             if (dividerSpacing != null) {
-                // Explicit spacing belongs to each side of the rule, in real display dp.
+                // 显式间距分别应用在分隔线两侧，单位是实际显示 dp。
                 rules.add(y + dividerSpacing + dividerThickness / 2f)
                 y += dividerSpacing * 2f + dividerThickness
             } else if (typography == null) {
-                // Thickness alone must not replace the compatibility path's historical gap.
+                // 仅设置线宽不能替代兼容路径原有的历史间距。
                 val extraThickness = (dividerThickness - 1f).coerceAtLeast(0f)
                 rules.add(y + extraThickness / 2f)
                 y += gap + extraThickness
@@ -483,7 +486,7 @@ object NativeReviewCardRenderer {
                             itemPaint(NativeReviewCardTypography.Item.CHAPTER_SAY_TIME, detailPaint),
                             itemPaint(NativeReviewCardTypography.Item.CHAPTER_SAY_LIKES, likesPaint), thumb = true)
                     } else {
-                        // Custom template labels remain literal and complete, including their placeholders.
+                        // 自定义详情模板的固定文字和占位符均按原样完整保留，随后只替换允许的占位符值。
                         val parts = ArrayList<Pair<String, NativeReviewCardTypography.Item>>()
                         val token = Regex("\\$\\{(time|agreeAmount)\\}")
                         var offset = 0
@@ -511,7 +514,7 @@ object NativeReviewCardRenderer {
             fun ribbonY(fraction: Float) = if (scaleY == 1f) w * fraction else w * fraction * scaleY
             val ribbon = Path().apply {
                 moveTo(ribbonX(0.767528f), 0f)
-                // Preserve the original shape and shared corner clip at its natural size.
+                // 按原始尺寸保留飘带形状及其与卡片共用的圆角裁剪关系。
                 lineTo(w, 0f)
                 lineTo(w, ribbonY(0.057683f))
                 lineTo(ribbonX(0.815652f), ribbonY(0.057827f))
@@ -527,7 +530,7 @@ object NativeReviewCardRenderer {
                 snapshot(titlePaint, Color.WHITE)).apply { textSize *= 0.8f }
             val ribbonWidth = ceil(w * 0.20f * scaleX).toInt().coerceAtLeast(1)
             if (badgePaint == null) {
-                // Compatibility-only callers retain the previous fitted decorative label.
+                // 仅走兼容参数的调用者继续使用旧的装饰标签自适应逻辑。
                 val metrics = ribbonPaint.fontMetrics
                 ribbonPaint.textSize *= minOf(
                     1f,
@@ -565,7 +568,7 @@ object NativeReviewCardRenderer {
         val initialPaint = snapshot(bodyPaint, titleColor).apply { textAlign = Paint.Align.CENTER }
         val initialMetrics = initialPaint.fontMetrics
         val initialBaselineOffset = -(initialMetrics.ascent + initialMetrics.descent) / 2f
-        val radius = bodyPaint.textSize * template.cornerRadiusEm
+        val radius = bodyPaint.textSize * appearance.cornerRadiusEm
         val bounds = RectF(0.5f, pointerHeight + 0.5f, width - 0.5f, height - 0.5f)
         val cardClip = Path().apply {
             addRoundRect(RectF(0f, pointerHeight, width.toFloat(), height.toFloat()),
@@ -594,14 +597,13 @@ object NativeReviewCardRenderer {
             avatars.forEach { avatar ->
                 val bitmap = avatar.bitmap?.get()?.takeUnless(Bitmap::isRecycled)
                 append('|').append(bitmap?.let(System::identityHashCode) ?: 0)
-                // Bitmap identity alone is insufficient: an in-place pixel update must invalidate
-                // the full-card cache entry even when the avatar object is reused.
+                // 仅比较位图身份不够：即使复用了同一头像对象，原地更新像素也必须使整卡缓存失效。
                 append(':').append(avatar.generationId ?: 0)
             }
-            // Formatted dates depend on the current year/timezone, not only the source payload.
+            // 格式化日期还依赖当前年份和时区，不能只用源数据作为缓存键。
             blocks.forEach { append('|').append(it.layout.text.toString().encodeUtf8().sha256().hex()) }
         }.encodeUtf8().sha256().hex()
-        // Both variants share layouts and mutable drawing scratch objects, so serialize drawing.
+        // 两种计划共享布局和可变绘制临时对象，因此绘制过程必须串行化。
         val drawLock = Any()
         fun drawCard(canvas: Canvas, pinnedAvatars: List<Bitmap?>) = synchronized(drawLock) {
             pointer?.let { canvas.drawPath(it, surfacePaint) }
@@ -616,35 +618,43 @@ object NativeReviewCardRenderer {
             decorations.forEach { (path, paint) -> canvas.drawPath(path, paint) }
             canvas.restoreToCount(decorationSaved)
             avatars.forEachIndexed { index, avatar ->
-                // All references were pinned before the first canvas command. Cache eviction does
-                // not recycle shared bitmaps, so a later weak-reference lookup is unnecessary.
+                // 第一条画布指令前已固定全部头像引用。缓存淘汰不会回收共享位图，因此后续无需再次读取弱引用。
                 val bitmap = pinnedAvatars[index]
+                avatarDestination.set(
+                    avatar.centerX - avatar.radius,
+                    avatar.centerY - avatar.radius,
+                    avatar.centerX + avatar.radius,
+                    avatar.centerY + avatar.radius,
+                )
+                avatarClip.reset()
+                if (avatar.cornerRadius == avatar.radius) {
+                    avatarClip.addCircle(avatar.centerX, avatar.centerY, avatar.radius, Path.Direction.CW)
+                } else {
+                    avatarClip.addRoundRect(avatarDestination, avatar.cornerRadius, avatar.cornerRadius, Path.Direction.CW)
+                }
+                val saved = canvas.save()
+                // 图片与首字占位共享裁剪，小头像也不能让占位文字溢出。
+                canvas.clipPath(avatarClip)
                 if (bitmap == null) {
-                    canvas.drawCircle(avatar.centerX, avatar.centerY, avatar.radius, avatarPaint)
+                    if (avatar.cornerRadius == avatar.radius) {
+                        canvas.drawCircle(avatar.centerX, avatar.centerY, avatar.radius, avatarPaint)
+                    } else {
+                        canvas.drawRoundRect(avatarDestination, avatar.cornerRadius, avatar.cornerRadius, avatarPaint)
+                    }
                     val baseline = avatar.centerY + initialBaselineOffset
                     canvas.drawText(avatar.initial, avatar.centerX, baseline, initialPaint)
                 } else {
-                    val saved = canvas.save()
-                    avatarClip.reset()
-                    avatarClip.addCircle(avatar.centerX, avatar.centerY, avatar.radius, Path.Direction.CW)
-                    canvas.clipPath(avatarClip)
                     val side = minOf(bitmap.width, bitmap.height)
                     val left = (bitmap.width - side) / 2
                     val top = (bitmap.height - side) / 2
                     avatarSource.set(left, top, left + side, top + side)
-                    avatarDestination.set(
-                        avatar.centerX - avatar.radius,
-                        avatar.centerY - avatar.radius,
-                        avatar.centerX + avatar.radius,
-                        avatar.centerY + avatar.radius,
-                    )
                     canvas.drawBitmap(bitmap, avatarSource, avatarDestination, avatarImagePaint)
-                    canvas.restoreToCount(saved)
                 }
+                canvas.restoreToCount(saved)
             }
             blocks.forEach { block ->
                 val saved = canvas.save()
-                // The author ribbon label is appended last; body text must never be corner-clipped.
+                // 作者飘带标签最后追加；正文必须始终避免被卡片圆角裁掉。
                 if (author && block === blocks.last()) canvas.clipPath(cardClip)
                 canvas.translate(block.x, block.y)
                 block.layout.draw(canvas)
@@ -657,7 +667,7 @@ object NativeReviewCardRenderer {
         } else null
         return Prepared(size, "$RENDER_VERSION:$key", placeholderFallback = placeholder,
             acquireDraw = {
-                // Keep every bitmap alive for the entire draw, including later avatars in a card.
+                // 整个绘制期间都保持所有位图存活，包括卡片中尚未绘制的后续头像。
                 val pinned = avatars.map { it.bitmap?.get() }
                 if (avatars.indices.all { index ->
                     val avatar = avatars[index]
@@ -678,8 +688,8 @@ object NativeReviewCardRenderer {
         override fun updateMeasureState(paint: TextPaint) { paint.textSize = this.paint.textSize }
     }
 
-    // StaticLayout measures this span before the ordinary full-height and fallback checks. A line
-    // shared by several items takes their maximum requested height; the final line keeps glyph pad.
+    // StaticLayout 会在常规高度和回退检查前测量此 span。同一行包含多个项时取最大请求行高，
+    // 最后一行保留字形留白，避免下行部位被截掉。
     private class InlineSpacingSpan : LineHeightSpan {
         override fun chooseHeight(text: CharSequence, start: Int, end: Int,
             spanstartv: Int, v: Int, fm: Paint.FontMetricsInt) {
@@ -688,8 +698,8 @@ object NativeReviewCardRenderer {
                 text.getSpanStart(it) < end && text.getSpanEnd(it) > start
             }
             if (present.isEmpty() || present.all { it.spacing == 1f }) return
-            // Like StaticLayout's multiplier, compact spacing may overlap neighboring line
-            // boxes. Keep the last line unchanged above so its descenders still fit the card.
+            // 与 StaticLayout 的倍数规则相同，紧凑行距可能让相邻行框重叠；最后一行保持原高度，
+            // 确保下伸部仍能放进卡片。
             val currentHeight = fm.descent - fm.ascent
             val requested = present.maxOf { run ->
                 val metrics = run.paint.fontMetricsInt
@@ -703,10 +713,9 @@ object NativeReviewCardRenderer {
     private class ParagraphGap(val pixels: Int)
 
     /**
-     * Replays measured baselines, adding space only after a real paragraph boundary. Reusing the
-     * original line metrics avoids multiplying dp gaps by line spacing or adding font padding for
-     * every paragraph. Zero internal spacing keeps the original text layout; spacing between
-     * content blocks is handled separately by the explicit item after-gap policy.
+     * 重放已测量的基线，只在真实段落边界后增加间距。复用原行指标，避免把 dp 间距再乘行距，
+     * 也避免为每段重复增加字体留白。内部间距为零时保持原文本布局；内容块之间的间距由各项的显式
+     * after-gap 策略单独处理。
      */
     private fun withParagraphSpacing(original: StaticLayout, defaultGap: Int): StaticLayout {
         val text = original.text
@@ -723,15 +732,14 @@ object NativeReviewCardRenderer {
         }
         if (gaps.all { it == 0 }) return original
         val content = SpannableStringBuilder(text)
-        // Their effects are already captured in original's line metrics; do not apply them twice.
+        // 这些 span 的效果已经写入原布局行指标，重建时不能再次应用。
         content.getSpans(0, content.length, LineHeightSpan::class.java).forEach(content::removeSpan)
         content.setSpan(ParagraphLineHeightSpan(original, gaps), 0, content.length,
             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         return StaticLayout.Builder.obtain(content, 0, content.length, original.paint, original.width)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-            // StaticLayout does not call LineHeightSpan for its synthetic trailing empty line.
-            // Keep that line's original font padding; replayed lines already have top == ascent
-            // and bottom == descent, so includePad adds nothing to their captured metrics.
+            // StaticLayout 不会为合成的末尾空行调用 LineHeightSpan。
+            // 保留该行原有字体留白；重放行的 top == ascent、bottom == descent，includePad 不会重复加高。
             .setIncludePad(true)
             .setLineSpacing(0f, 1f)
             .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
@@ -769,7 +777,7 @@ object NativeReviewCardRenderer {
         while (last > first && text[last].isWhitespace()) last--
         var end = last + 1
         while (end < text.length && text[end] != '\r' && text[end] != '\n') end++
-        // Preserve indentation, trailing spaces and internal line separators byte for byte.
+        // 保留缩进、行尾空格及内部换行符，不改动内容字节顺序。
         return if (start == 0 && end == text.length) text else text.subSequence(start, end)
     }
 
@@ -784,7 +792,7 @@ object NativeReviewCardRenderer {
         xfermode = null
         baselineShift = 0
         bgColor = Color.TRANSPARENT
-        // Normalize the locale snapshot to the primary locale supported on API 23.
+        // 固化调用方的 locale 快照，兼容 API 23 支持的主要语言环境。
         textLocale = source.textLocale
         clearShadowLayer()
         isAntiAlias = true
@@ -803,14 +811,14 @@ object NativeReviewCardRenderer {
             .build()
         require(result.lineCount > 0 && result.getLineEnd(result.lineCount - 1) == content.length)
         if (singleLine) require(result.lineCount == 1)
-        // Unbreakable glyphs and skewed/negative-advance paints can overrun narrow card bounds.
+        // 不可断开的字形及带倾斜或负字宽的画笔可能越过窄卡片边界，需逐行拒绝。
         for (line in 0 until result.lineCount) {
             require(result.getLineLeft(line) >= 0f && result.getLineRight(line) <= width + 0.5f)
         }
         return if (singleLine) result else withParagraphSpacing(result, paragraphGap)
     }
 
-    /** Mirrors the SVG millisecond-date convention; nonnumeric display strings are already text. */
+    /** 对齐 SVG 的毫秒时间约定；非数字显示串已是原文，直接返回，不再解析。 */
     internal fun displayTime(
         value: String,
         now: Date = Date(),
@@ -818,7 +826,7 @@ object NativeReviewCardRenderer {
     ): String {
         if (!value.matches(Regex("[+-]?[0-9]+"))) return value
         val millis = value.toLong()
-        // JavaScript Date's representable range; unsupported dates must use the original SVG.
+        // 遵守 JavaScript Date 可表示范围；不支持的日期应回退原 SVG。
         require(millis in -8_640_000_000_000_000L..8_640_000_000_000_000L)
         val date = Date(millis)
         val calendar = Calendar.getInstance(zone)

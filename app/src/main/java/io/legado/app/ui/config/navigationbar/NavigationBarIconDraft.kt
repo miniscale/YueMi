@@ -14,11 +14,17 @@ internal class NavigationBarIconDraft(private val discard: (File) -> Unit = { it
         private set
     private val files = mutableSetOf<File>()
 
+    /** 开始新选图会话；先丢弃上次会话中尚未提交的文件，再生成供异步回调用的令牌。 */
     fun begin(): String {
         finish()
         return UUID.randomUUID().toString().also { session = it }
     }
 
+    /**
+     * 接收选图异步结果。仅接受与当前会话令牌相同的文件；过期或取消后返回的文件立即交给丢弃回调。
+     *
+     * @return 文件归当前草稿所有时为 `true`；令牌不匹配、已调用丢弃回调时为 `false`。
+     */
     fun accept(requestSession: String, file: File): Boolean {
         if (requestSession != session) {
             discard(file)
@@ -64,7 +70,11 @@ internal class NavigationBarIconDraft(private val discard: (File) -> Unit = { it
         private enum class State { PENDING, WRITING, FINISHED }
         private var state = State.PENDING
 
-        /** 在 IO 线程执行同步落盘；成功才提交文件所有权，抛异常（含取消）则清理。 */
+        /**
+         * 在 IO 线程执行同步落盘。仅 PENDING 状态能执行 [write]；重复执行或已取消时返回 `false`。
+         * 成功后仅保留绝对路径在 retainedPaths 中的文件；写入抛异常（含取消）则清理全部文件，异常继续传播。
+         * 已开始写入后不能提前取消清理，必须等真实写入结果确定文件所有权。
+         */
         fun persist(write: () -> Unit): Boolean {
             synchronized(this) {
                 if (state != State.PENDING) return false
@@ -101,7 +111,11 @@ internal class NavigationBarIconDraft(private val discard: (File) -> Unit = { it
     }
 }
 
-/** 使用独立文件名，不截断正式资产；复制失败时移除半写文件。调用方在 IO 线程执行。 */
+/**
+ * 在 [directory] 中创建独立临时文件并复制选中图标，不覆盖或截断正式资产。
+ * 扩展名仅接受 1–10 位 ASCII 字母或数字，否则回退为 `png`；打开或复制失败时尝试删除半写文件，再重新抛出异常。
+ * 调用方须在 IO 线程执行。
+ */
 internal fun copyNavigationBarIcon(
     directory: File,
     extension: String,

@@ -21,6 +21,11 @@
             ><em v-else class="moon-icon">{{ moonIcon }}</em></span
           >
         </li>
+        <li class="custom-theme">
+          <button type="button" :aria-pressed="theme === 7" @click="setTheme(7)">自定义主题</button>
+          <label>背景颜色 <input type="color" v-model="store.config.customTheme.background" aria-label="自定义背景颜色" @input="setTheme(7)" /></label>
+          <label>文字颜色 <input type="color" v-model="store.config.customTheme.text" aria-label="自定义文字颜色" @input="setTheme(7)" /></label>
+        </li>
         <li class="font-list">
           <i>正文字体</i>
           <span
@@ -179,7 +184,7 @@
 <script setup lang="ts">
 import '../assets/fonts/popfont.css'
 import '../assets/fonts/iconfont.css'
-import settings from '../config/themeConfig'
+import { resolveReadingTheme, readingThemeVariables } from '../config/themeConfig'
 import API from '@api'
 import { useDebounceFn } from '@vueuse/shared'
 import { normalizeReadingConfig, readingLimits } from '@/utils/readingConfig'
@@ -243,8 +248,11 @@ const themeColors = [
   },
 ]
 const popupTheme = computed(() => {
+  const resolved = resolveReadingTheme(store.config)
   return {
-    background: settings.themes[theme.value].popup,
+    background: resolved.popup,
+    color: resolved.text,
+    ...readingThemeVariables(resolved),
   }
 })
 const setTheme = (theme: number) => {
@@ -376,6 +384,12 @@ const setInfiniteLoading = (loading: boolean) => {
 </script>
 
 <style lang="scss" scoped>
+.custom-theme { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 16px; }
+.custom-theme label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.custom-theme input { width: 42px; height: 36px; cursor: pointer; }
+.custom-theme button { min-height: 36px; cursor: pointer; }
+.custom-theme button[aria-pressed='true'] { outline: 2px solid var(--el-color-primary); }
+
 :deep(.iconfont) {
   font-family: iconfont;
   font-style: normal;

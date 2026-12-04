@@ -20,7 +20,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.Assert.*
 
-/** Exercises the production setters and repository with delayed IO. */
+/** 延后 IO 执行，测试生产代码中的 setter 和 Repository 调用。 */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AudioPlayConfigurationRegressionTest {
     @get:Rule val main = MainDispatcherRule(StandardTestDispatcher())
@@ -41,7 +41,7 @@ class AudioPlayConfigurationRegressionTest {
         every { dao.saveAudioReadConfig(any(), any()) } answers {
             writes += arg<String>(0) to Book.Converters().stringToReadConfig(arg(1))!!
         }
-        // Keep exercising the production service command without invoking Android's JVM stubs.
+        // 继续测试生产代码中的服务命令，同时避免调用 Android 的 JVM 桩。
         mockkConstructor(Intent::class)
         every { anyConstructed<Intent>().setAction(any()) } answers { self as Intent }
         every { anyConstructed<Intent>().putExtra(any<String>(), any<Float>()) } answers { self as Intent }
@@ -71,7 +71,7 @@ class AudioPlayConfigurationRegressionTest {
         AudioPlay.changePlayMode()
         AudioPlay.setSpeed(1.5f)
         AudioPlay.changePlayMode()
-        // Mutating the same config and replacing selection before IO must not alter queued values.
+        // IO 执行前修改同一配置并切换选择，不应改变已排队的值。
         book.setPlaySpeed(2f)
         AudioPlay.book = Book(bookUrl = "config-B")
         assertTrue(writes.isEmpty())

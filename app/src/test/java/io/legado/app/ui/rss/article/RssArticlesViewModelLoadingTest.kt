@@ -26,7 +26,7 @@ class RssArticlesViewModelLoadingTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule(StandardTestDispatcher())
 
-    // JVM-only LiveData fixture; the delegate is always restored after each test.
+    // 仅供 JVM 使用的 LiveData 夹具；每个测试结束后都会恢复委托。
     @SuppressLint("RestrictedApi")
     @org.junit.Before
     fun runLiveDataSynchronously() {

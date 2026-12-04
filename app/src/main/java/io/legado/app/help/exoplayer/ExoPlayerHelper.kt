@@ -103,6 +103,10 @@ internal fun mediaExtensionOfUrl(url: String): String? = when (mediaMimeTypeOfUr
     else -> null
 }
 
+/**
+ * 统一创建媒体播放器、带请求头的媒体源及音视频离线缓存。
+ * 全局播放缓存与按书籍划分的离线缓存分别管理；同一目录复用缓存实例，删除目录前应先释放。
+ */
 @Suppress("unused")
 @SuppressLint("UnsafeOptInUsageError")
 object ExoPlayerHelper {
@@ -137,6 +141,7 @@ object ExoPlayerHelper {
         object : TypeToken<Map<String, String>>() {}.type
     }
 
+    /** 将请求头编码进内部 URI，供 resolvingDataSource 在实际请求前还原地址与请求头。 */
     fun createMediaItem(url: String, headers: Map<String, String>): MediaItem {
         val formatUrl = url + SPLIT_TAG + GSON.toJson(headers, mapType)
         val mediaItemBuilder = MediaItem.Builder().setUri(formatUrl)
@@ -160,6 +165,7 @@ object ExoPlayerHelper {
         DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true),
     ).setDataSourceFactory(dataSourceFactory).setLiveTargetOffsetMs(5000)
 
+    /** 创建使用全局播放缓存和地址解析数据源的播放器，并缩短首次及再次缓冲的启动阈值。 */
     fun createHttpExoPlayer(context: Context): ExoPlayer = ExoPlayer.Builder(context).setLoadControl(
         DefaultLoadControl.Builder().setBufferDurationsMs(
             DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
@@ -193,7 +199,7 @@ object ExoPlayerHelper {
      */
     val cacheDataSourceFactory by lazy {
         val playbackCache = simpleCache(legacyCacheDir, PLAYBACK_CACHE_MAX_BYTES)
-        // 使用自定义的CacheDataSource以支持设置UA
+        // 缓存未命中时通过可设置请求头的 OkHttp 数据源读取
         CacheDataSource.Factory()
             .setCache(playbackCache)
             .setUpstreamDataSourceFactory(okhttpDataFactory)
@@ -206,7 +212,7 @@ object ExoPlayerHelper {
     }
 
     /**
-     * Okhttp DataSource.Factory
+     * 基于 OkHttp 的网络数据源工厂，取消整次调用的总超时以支持持续媒体传输。
      */
     private val okhttpDataFactory by lazy {
         val client = okHttpClient.newBuilder()
@@ -273,6 +279,7 @@ object ExoPlayerHelper {
         }
     }
 
+    /** 释放该书的音频和视频缓存实例以解除目录锁，不删除磁盘文件。 */
     fun releaseBookCaches(book: Book) {
         releaseCache(videoBookCacheDir(book))
         releaseCache(audioBookCacheDir(book))
@@ -287,6 +294,7 @@ object ExoPlayerHelper {
         releaseCache(File(bookCacheDir, AUDIO_BOOK_CACHE_DIR))
     }
 
+    /** 释放路径不以全局播放缓存目录开头的缓存实例，保留全局播放缓存。 */
     fun releaseAllBookCaches() {
         synchronized(cacheLock) {
             val iterator = cacheMap.entries.iterator()
@@ -372,7 +380,7 @@ object ExoPlayerHelper {
      * 视频播放用的 MediaSource
      *
      * 读取 cacheDir 指向的书级缓存目录：已离线缓存的章节直接走本地文件，
-     * 未缓存的章节边播边写入同一个目录
+     * [writable] 为 true 时显式配置写入工厂；为 false 且进入缓存工厂时仍沿用 Media3 默认写入行为
      * @param cacheDir 为空时使用全局播放缓存目录
      */
     fun createVideoMediaSource(
@@ -548,9 +556,9 @@ object ExoPlayerHelper {
     }
 
     /**
-     * 媒体播放数据源：始终优先读缓存目录（离线缓存的章节才能离线播放），
-     * [writable] 为 false 时不写缓存，此时若缓存目录都还不存在就直接走网络，
-     * 避免"只是播放"也在书籍缓存目录里凭空建出空目录
+     * 媒体播放数据源：优先读取指定目录中的缓存。
+     * [writable] 为 false、目录不存在且地址为 HTTP(S) 时直接走网络，避免创建空缓存目录；
+     * 其他情况进入缓存工厂，当前实现仍可能使用 Media3 默认写入器。
      */
     private fun mediaPlaybackDataSourceFactory(
         url: String,
@@ -559,7 +567,7 @@ object ExoPlayerHelper {
         writable: Boolean = true,
     ): DataSource.Factory {
         val targetCacheDir = cacheDir ?: legacyCacheDir
-        // 不写缓存、缓存目录还不存在（也没缓存可读）且是网络地址时直接走网络，
+        // writable 为 false、缓存目录不存在且是网络地址时直接走网络，
         // 避免"只是播放"在书籍缓存目录里凭空建出空目录；
         // 本地文件/内容 URI 不短路，仍走下面的缓存数据源（读侧 FileDataSource、未命中由上游的数据源按 scheme 读）
         if (!writable && !targetCacheDir.exists() && isHttpUrl(url)) {
@@ -569,7 +577,8 @@ object ExoPlayerHelper {
     }
 
     /**
-     * 走缓存目录的数据源，[writable] 为 false 时是只读缓存
+     * 走缓存目录的数据源；[writable] 为 true 时显式配置写入器，false 时保留工厂默认行为。
+     * 当前未显式关闭写入器，因此 false 并不保证只读缓存。
      *
      * 上游用按 scheme 分发的 [DefaultDataSource]：媒体地址不都是网络地址——书源正文直接返回 mpd 文本时，
      * 播放的是刚落盘的本地临时文件（file://），OkHttp 只认 http/https，读 file:// 会抛
@@ -726,6 +735,7 @@ object ExoPlayerHelper {
 
     private fun isAdaptiveMediaUrl(url: String): Boolean = mediaMimeTypeOfUrl(url) != null
 
+    /** 解析后的媒体地址及请求头；地址也可为多段媒体地址的 JSON 数组。 */
     data class MediaRequest(
         val url: String,
         val headers: Map<String, String> = emptyMap(),
@@ -733,7 +743,7 @@ object ExoPlayerHelper {
 
     /**
      * 音频播放用的媒体源：优先读该书的音频离线缓存目录（已缓存的章节离线可播），
-     * [writable] 为 true 时未缓存的章节边播边缓存
+     * [writable] 为 true 时显式配置边播边缓存；false 时仅在目录不存在且为网络地址时绕过缓存
      *
      * 兼容书源返回 JSON 数组（多段媒体拼接播放）与单个地址两种形态
      * @param book 为空时使用全局播放缓存目录

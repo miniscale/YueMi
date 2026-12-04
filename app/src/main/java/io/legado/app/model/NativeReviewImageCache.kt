@@ -5,14 +5,20 @@ import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 /**
- * Keeps one complete PNG and one render fingerprint per native source, regardless of style changes.
+ * 每个原生来源只保留一份完整 PNG 和对应的渲染指纹，样式变化时复用同一缓存位置。
  *
- * Call on IO. A temporary image is published only after rendering succeeds; stale/missing keys force
- * regeneration. Serialization prevents concurrent previews from pairing pixels with another key.
+ * 应在 IO 线程调用。仅在渲染成功后发布临时图片；指纹过期或缺失时重新生成。
+ * 串行化发布过程，避免并发预览将图片与其他渲染指纹错误配对。
  */
 internal object NativeReviewImageCache {
     private val lock = Mutex()
 
+    /**
+     * 在锁内校验缓存指纹，必要时渲染并发布 PNG。
+     *
+     * [render] 将临时文件作为参数，只有成功生成非空文件后才会替换缓存；渲染或发布失败会向上传递，
+     * 且临时文件会在结束时清理。调用方应在 IO 线程执行。
+     */
     suspend fun write(file: File, renderKey: String, render: (File) -> Unit): File = lock.withLock {
         val keyFile = File(file.path + ".native-key")
         require(renderKey.length in 1..256)
@@ -24,11 +30,11 @@ internal object NativeReviewImageCache {
         try {
             render(staging)
             check(staging.length() > 0)
-            // Invalidate first: an interrupted publish can never leave new pixels under an old key.
+            // 先使旧指纹失效，确保发布中断时不会把新图片误认为旧指纹对应的有效缓存。
             check(!keyFile.exists() || keyFile.delete())
             if (!staging.renameTo(file)) {
-                // Some filesystems cannot replace an existing target. The missing key forces retry
-                // if publication fails after removal; partial pixels are never treated as a hit.
+                // 部分文件系统不能直接替换已有目标；删除旧文件后若发布失败，缺失的指纹会触发重试，
+                // 不完整的图片不会被当作缓存命中。
                 check(!file.exists() || file.delete())
                 check(staging.renameTo(file))
             }

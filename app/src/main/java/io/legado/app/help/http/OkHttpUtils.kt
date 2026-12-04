@@ -30,7 +30,11 @@ suspend fun OkHttpClient.newCallResponse(
     builder: Request.Builder.() -> Unit
 ): Response = newCallResponse(retry, onCallCreated = {}, builder = builder)
 
-/** Reports each actual call before execution, including explicit retries and redirects. */
+/**
+ * 每次实际执行前通过 onCallCreated 报告 Call，包含显式重试及 307/308 跳转产生的调用。
+ * 非成功响应最多重试 retry 次，每轮额外处理一次带 Location 的 307/308；IO 异常直接传播。
+ * 最终响应由调用方关闭，retry 应为非负数。
+ */
 suspend fun OkHttpClient.newCallResponse(
     retry: Int = 0,
     onCallCreated: (Call) -> Unit,
@@ -98,7 +102,7 @@ suspend fun Call.await(): Response = suspendCancellableCoroutine { block ->
         }
 
         override fun onResponse(call: Call, response: Response) {
-            // A response rejected during dispatch has no reader to close it.
+            // 协程取消导致响应未能交付时没有接收方负责关闭，需在取消回调中释放响应。
             block.resume(response) { _, unclaimedResponse, _ ->
                 unclaimedResponse.close()
             }
@@ -107,6 +111,7 @@ suspend fun Call.await(): Response = suspendCancellableCoroutine { block ->
 
 }
 
+/** 一次性读取并关闭正文、移除 UTF-8 BOM，按显式编码、响应头、内容探测的顺序解码。 */
 fun ResponseBody.text(encode: String? = null): String {
     val responseBytes = Utf8BomUtils.removeUTF8BOM(bytes())
     var charsetName: String? = encode
@@ -125,6 +130,7 @@ fun ResponseBody.text(encode: String? = null): String {
     return String(responseBytes, Charset.forName(charsetName))
 }
 
+/** 仅将类型精确为 application/zip 的正文转为首个 ZIP 条目的流；打开条目失败时关闭流并抛出异常。 */
 fun ResponseBody.decompressed(): ResponseBody {
     val contentType = contentType()?.toString()
     if (contentType != "application/zip") {

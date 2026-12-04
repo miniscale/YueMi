@@ -17,8 +17,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * Configures local-file tiling and fit bounds. SSIV owns all touch handling and decoding;
- * readiness, viewport changes and the reset button restore the initial framing.
+ * 配置本地文件分块解码和适配边界。触摸处理与解码均由 SSIV 负责；就绪、视口变化或点击重置按钮时，
+ * 都会恢复初始显示位置和缩放。
  */
 internal class AppTiledImageView(context: Context) : SubsamplingScaleImageView(context) {
     private val ownedDecoder = AppImageRegionDecoder()
@@ -36,7 +36,7 @@ internal class AppTiledImageView(context: Context) : SubsamplingScaleImageView(c
         setMinimumScaleType(SCALE_TYPE_CUSTOM)
         setPanLimit(PAN_LIMIT_INSIDE)
         setOrientation(ORIENTATION_USE_EXIF)
-        // Also prevents SSIV's whole-image fallback for originals larger than this tile bound.
+        // 同时避免 SSIV 对尺寸超过分块上限的原图退化为整图解码。
         setMaxTileSize(1024)
         setDoubleTapZoomDuration(300)
         setQuickScaleEnabled(false)
@@ -45,7 +45,7 @@ internal class AppTiledImageView(context: Context) : SubsamplingScaleImageView(c
 
     @SuppressLint("ClickableViewAccessibility")
     private fun configureBlankClicks() {
-        // Observe UP only: a later DOWN must not replace the tap awaiting confirmation.
+        // 只记录 UP：后续 DOWN 不能覆盖正在等待单击确认的位置。
         setOnTouchListener { _, event ->
             if (event.actionMasked == MotionEvent.ACTION_UP) {
                 tapPosition = PointF(event.x, event.y)
@@ -83,22 +83,22 @@ internal class AppTiledImageView(context: Context) : SubsamplingScaleImageView(c
         if (isReady && (w != oldw || h != oldh)) fitImage()
     }
 
-    /** Enlarge around the current viewport center using SSIV's native bounds and animation. */
+    /** 以当前视口中心为基准，使用 SSIV 的原生边界和动画放大。 */
     fun zoomIn() {
         zoomTo(scale * 1.5f)
     }
 
-    /** Reduce around the current viewport center; SSIV retains its configured minimum. */
+    /** 以当前视口中心为基准缩小；SSIV 会遵守已配置的最小缩放值。 */
     fun zoomOut() {
         zoomTo(scale / 1.5f)
     }
 
-    /** Display one source image pixel per screen pixel, including EXIF-rotated originals. */
+    /** 按一个原图像素对应一个屏幕像素显示，并考虑 EXIF 旋转。 */
     fun actualSize() {
         zoomTo(1f)
     }
 
-    /** Restore the initial fit (or readable top position for a long strip). */
+    /** 恢复初始适配状态；长条图则回到便于阅读的顶部位置。 */
     fun resetZoom() {
         if (isReady) fitImage()
     }
@@ -120,7 +120,7 @@ internal class AppTiledImageView(context: Context) : SubsamplingScaleImageView(c
         setScaleAndCenter(zoom.initialScale, PointF(sourceWidth / 2f, zoom.initialCenterY))
     }
 
-    /** Main-only detach, also safe from AndroidView.onRelease while a tile is still decoding. */
+    /** 仅在 Main 线程分离；即使 AndroidView.onRelease 发生时分块仍在解码，也可安全调用。 */
     fun releaseImage() {
         if (released) return
         released = true
@@ -133,15 +133,14 @@ internal class AppTiledImageView(context: Context) : SubsamplingScaleImageView(c
         setOnImageEventListener(null)
     }
 
-    /** The file lease must enclose this call; SSIV View state is recycled only on Main. */
+    /** 调用期间必须保持文件租约有效；SSIV View 状态只能在 Main 线程回收。 */
     suspend fun drainAndRecycle() = releaseLock.withLock {
         withContext(Dispatchers.Main.immediate) { releaseImage() }
         if (!recycled) {
-            // Waiting only for our decoder would leave SSIV readers holding its outer lock.
+            // 只等待自有解码器结束不够：SSIV 的读取器可能仍持有它外层的锁。
             tasks.awaitDrained()
-            // AsyncTask posts its result before the worker returns. A synchronous Handler fence
-            // also waits for those callbacks when a frame barrier delays them; Dispatchers.Main
-            // uses async messages and could otherwise recycle before a late decoder/bitmap result.
+            // AsyncTask 会先投递结果，再结束工作线程。同步 Handler 屏障也会等到这些回调完成，
+            // 包括帧屏障延迟投递的回调；Dispatchers.Main 使用异步消息，否则可能在解码器或 bitmap 的迟到结果到达前就回收。
             suspendCoroutine<Unit> { continuation ->
                 Handler(Looper.getMainLooper()).post { continuation.resume(Unit) }
             }

@@ -14,7 +14,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Preview controls must stay local to the editor and reuse actual card measurement. */
+/** 预览控制必须仅作用于编辑器，并复用实际卡片测量。 */
 class NativeReviewCardPreviewViewTest {
     @Test
     fun nightPreviewIsReversibleWithoutChangingDraftOrApplicationTheme() = onMain {
@@ -133,9 +133,9 @@ class NativeReviewCardPreviewViewTest {
                 try {
                     assertEquals(foreground.width, hosted.width)
                     assertEquals(foreground.height, hosted.height)
-                    // Compare the same drawing operation on the same opaque surface. An AA edge
-                    // rounded to alpha=0 on a transparent bitmap can still blend one RGB level.
-                    // Read only the existing plan: no fixture duplication or production test API.
+                    // 在相同的不透明表面上比较同一绘制操作。抗锯齿边缘在透明位图上
+                    // 舍入为 alpha=0 时，仍可能在混合后造成一级 RGB 差异。
+                    // 只读取现有绘制计划：不复制测试数据，也不新增生产代码测试 API。
                     val field = NativeReviewCardPreviewView::class.java.getDeclaredField("prepared")
                     field.isAccessible = true
                     val plan = checkNotNull(field.get(preview) as?

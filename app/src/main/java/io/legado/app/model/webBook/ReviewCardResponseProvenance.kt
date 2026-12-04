@@ -3,7 +3,7 @@ package io.legado.app.model.webBook
 import java.lang.ref.WeakReference
 import java.security.MessageDigest
 
-/** Bounded proof that the same book/raw HTML was fetched under a known immutable account. */
+/** 以有界记录关联同一书籍对象、原始 HTML 摘要及请求时捕获的账号指纹，供复用时核对。 */
 internal class ReviewCardResponseProvenance(private val maxEntries: Int = 16) {
     private data class Entry(val owner: WeakReference<Any>, val context: String,
         val fingerprint: String, val rawHash: String, val responseBase: String)
@@ -25,7 +25,7 @@ internal class ReviewCardResponseProvenance(private val maxEntries: Int = 16) {
         return entry.responseBase.takeIf { entry.rawHash == hash(raw) }
     }
 
-    // Hash UTF-16 code units directly, avoiding an additional raw-response byte allocation.
+    // 直接对 UTF-16 代码单元计算摘要，避免为原始响应额外分配完整字节数组。
     private fun hash(raw: String): String {
         val digest = MessageDigest.getInstance("SHA-256")
         raw.forEach { digest.update((it.code shr 8).toByte()); digest.update(it.code.toByte()) }

@@ -14,7 +14,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-/** Exercises the production cache without compiling large scripts just to measure retention. */
+/** 直接测试生产缓存，避免仅为测量缓存保留量而编译大型脚本。 */
 class RhinoSourceCacheTest {
     private val register = RhinoScriptEngine::class.java.getDeclaredMethod("registerSource", String::class.java)
         .apply { isAccessible = true }

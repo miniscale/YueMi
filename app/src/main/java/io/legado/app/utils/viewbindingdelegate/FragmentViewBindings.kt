@@ -9,6 +9,7 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.LifecycleOwner
 import androidx.viewbinding.ViewBinding
 
+/** 通过 Fragment 的视图生命周期管理绑定；视图不存在时禁止访问。 */
 private class FragmentViewBindingProperty<F : Fragment, T : ViewBinding>(
     viewBinder: (F) -> T
 ) : ViewBindingProperty<F, T>(viewBinder) {
@@ -26,7 +27,10 @@ private class FragmentViewBindingProperty<F : Fragment, T : ViewBinding>(
 }
 
 /**
- * Create new [ViewBinding] associated with the [Fragment]
+ * 为 [Fragment] 创建以视图生命周期为边界的绑定属性委托。
+ *
+ * 仅在 Fragment 视图存在时访问；视图生命周期清理规则由 ViewBindingProperty 实现。
+ * @param viewBinder 从当前 Fragment 获取或创建绑定的函数
  */
 @JvmName("viewBindingFragment")
 public fun <F : Fragment, T : ViewBinding> Fragment.viewBinding(viewBinder: (F) -> T): ViewBindingProperty<F, T> {
@@ -34,10 +38,10 @@ public fun <F : Fragment, T : ViewBinding> Fragment.viewBinding(viewBinder: (F) 
 }
 
 /**
- * Create new [ViewBinding] associated with the [Fragment]
+ * 为 [Fragment] 现有视图创建绑定属性委托；不负责加载布局或创建 Fragment 视图。
  *
- * @param vbFactory Function that create new instance of [ViewBinding]. `MyViewBinding::bind` can be used
- * @param viewProvider Provide a [View] from the Fragment. By default call [Fragment.requireView]
+ * @param vbFactory 将视图绑定为 [ViewBinding] 的函数，例如 `MyViewBinding::bind`
+ * @param viewProvider 获取待绑定视图的函数，默认调用 [Fragment.requireView]
  */
 @JvmName("viewBindingFragment")
 public inline fun <F : Fragment, T : ViewBinding> Fragment.viewBinding(
@@ -48,10 +52,10 @@ public inline fun <F : Fragment, T : ViewBinding> Fragment.viewBinding(
 }
 
 /**
- * Create new [ViewBinding] associated with the [Fragment]
+ * 为 [Fragment] 现有视图创建绑定属性委托；不负责加载布局或创建 Fragment 视图。
  *
- * @param vbFactory Function that create new instance of [ViewBinding]. `MyViewBinding::bind` can be used
- * @param viewBindingRootId Root view's id that will be used as root for the view binding
+ * @param vbFactory 将视图绑定为 [ViewBinding] 的函数，例如 `MyViewBinding::bind`
+ * @param viewBindingRootId 在 Fragment.requireView() 中查找的绑定根视图 ID；必须存在
  */
 @JvmName("viewBindingFragment")
 public inline fun <T : ViewBinding> Fragment.viewBinding(

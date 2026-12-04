@@ -12,9 +12,9 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Future
 
 /**
- * Streams each upload attempt through its own bounded pipe. Rewind cancels the old pipe and
- * producer; a producer lock prevents replay from calling writeTo while the old call unwinds.
- * Cronet serializes provider calls; the producer only touches its captured attempt.
+ * 每次上传尝试都通过各自的有界管道流式传输。回退会取消旧管道和生产任务；
+ * 生产任务锁可防止重放在旧的 writeTo 调用退出前再次调用 writeTo。
+ * Cronet 串行调用提供器；生产任务只访问其捕获的上传尝试。
  */
 @Keep
 class LargeBodyUploadProvider(
@@ -30,7 +30,7 @@ class LargeBodyUploadProvider(
 
         fun cancel() {
             cancelled = true
-            // Wake a writer blocked by pipe backpressure before interrupting its task.
+            // 在中断写入任务前，先唤醒因管道背压而阻塞的写入者。
             pipe.cancel()
             producer?.cancel(true)
             source.close()
@@ -48,8 +48,8 @@ class LargeBodyUploadProvider(
         attempt = current
         current.producer = executorService.submit {
             synchronized(producerLock) {
-                // Waiting for a monitor is not interruptible: a cancelled queued attempt must
-                // not call writeTo after the previous producer releases the lock.
+                // 等待监视器锁的过程不可中断：已取消的排队上传尝试
+                // 不得在前一个生产任务释放锁后调用 writeTo。
                 if (current.cancelled) return@submit
                 try {
                     current.pipe.sink.buffer().use { sink ->
@@ -91,7 +91,7 @@ class LargeBodyUploadProvider(
             check(!body.isOneShot()) { "OkHttp RequestBody is oneShot" }
             attempt?.cancel()
             attempt = null
-            // Start lazily on read: no writer can fill the new pipe before Cronet is ready.
+            // 延迟到读取时再启动，避免写入者在 Cronet 就绪前填满新管道。
         } catch (e: Exception) {
             uploadDataSink.onRewindError(e)
             return

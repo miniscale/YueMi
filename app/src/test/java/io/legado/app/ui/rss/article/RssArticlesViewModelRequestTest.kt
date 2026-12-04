@@ -386,7 +386,7 @@ class RssArticlesViewModelRequestTest {
             isAccessible = true
         }
 
-    // Deliver callbacks even after cancel, so the tests exercise generation checks as well.
+    // 取消后仍交付回调，使测试也能覆盖代次检查。
     private class PendingRequest {
         val coroutine = mockk<Coroutine<Pair<MutableList<RssArticle>, String?>>>(relaxed = true)
         private lateinit var success: suspend CoroutineScope.(Pair<MutableList<RssArticle>, String?>) -> Unit

@@ -22,8 +22,8 @@ inline fun <T> suspendContinuation(crossinline block: suspend CoroutineScope.() 
     contract {
         callsInPlace(block, InvocationKind.EXACTLY_ONCE)
     }
-    // HtmlUnit 5.3 continuations retain interpreter state tied to one Context;
-    // crossing coroutine dispatchers with that state can leave the script suspended.
+    // HtmlUnit 5.3 的 continuation 持有与特定 Context 关联的解释器状态；
+    // 携带该状态跨协程调度器切换可能导致脚本一直挂起。
     return runBlocking { block() }
 }
 

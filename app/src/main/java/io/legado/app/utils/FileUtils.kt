@@ -10,6 +10,11 @@ import java.text.SimpleDateFormat
 import java.util.*
 import java.util.regex.Pattern
 
+/**
+ * 传统文件路径的创建、列举、读写和排序工具，不处理 SAF 文档 Uri。
+ *
+ * 各重载的失败返回值和筛选方式存在差异，调用方应按具体方法约定处理。
+ */
 @Suppress("unused", "MemberVisibilityCanBePrivate")
 object FileUtils {
 
@@ -117,7 +122,8 @@ object FileUtils {
     annotation class SortType
 
     /**
-     * 将目录分隔符统一为平台默认的分隔符，并为目录结尾添加分隔符
+     * 将连续两个反斜杠替换为平台分隔符，并在末尾缺少分隔符时补上。
+     * 不会统一单个反斜杠或其他路径分隔符。
      */
     fun separator(path: String): String {
         var path1 = path
@@ -141,7 +147,9 @@ object FileUtils {
     }
 
     /**
-     * 列出指定目录下的所有子目录
+     * 列出指定目录的直接子目录，不递归。
+     * [excludeDirs] 转成整体字符串后检查是否包含目录名，并非逐项精确匹配。
+     * 排序遵循对应比较器；时间的 ASC 分支实际为最近修改优先。
      */
     @JvmOverloads
     fun listDirs(
@@ -195,7 +203,7 @@ object FileUtils {
     }
 
     /**
-     * 列出指定目录下的所有子目录及所有文件
+     * 列出直接子目录后拼接扩展名筛选结果；后者也可能包含目录，因此结果可能重复。
      */
     @JvmOverloads
     fun listDirsAndFiles(
@@ -216,7 +224,8 @@ object FileUtils {
     }
 
     /**
-     * 列出指定目录下的所有文件
+     * 列出指定目录的直接非目录条目，并用 [filterPattern] 对文件名执行 find 匹配。
+     * 目录无效或无法列举时返回空数组；时间的 ASC 分支实际为最近修改优先。
      */
     @JvmOverloads
     fun listFiles(
@@ -268,7 +277,9 @@ object FileUtils {
     }
 
     /**
-     * 列出指定目录下的所有文件
+     * 按名称扩展名筛选直接子条目，不排除目录，也不排序。
+     * 筛选使用扩展名数组整体字符串的 contains 匹配；null 表示不筛选。
+     * 无法列举时返回 null。
      */
     fun listFiles(startDirPath: String, allowExtensions: Array<String>?): Array<File>? {
         val file = File(startDirPath)
@@ -281,7 +292,8 @@ object FileUtils {
     }
 
     /**
-     * 列出指定目录下的所有文件
+     * 将非空扩展名委托给数组重载。
+     * 注意：传 null 会再次调用本重载，递归而不终止，调用方应避免。
      */
     fun listFiles(startDirPath: String, allowExtension: String?): Array<File>? {
         return if (allowExtension == null)
@@ -299,7 +311,8 @@ object FileUtils {
     }
 
     /**
-     * 删除文件或目录
+     * 递归尝试删除内容；[deleteRootDir] 为 true 时还尝试删除传入的根目录。
+     * 返回最后一次删除尝试的结果，并非所有条目均删除成功的汇总。
      */
     @JvmOverloads
     fun delete(file: File, deleteRootDir: Boolean = false): Boolean {
@@ -326,11 +339,11 @@ object FileUtils {
     }
 
     /**
-     * bug: open failed: EBUSY (Device or resource busy)
-     * fix: http://stackoverflow.com/questions/11539657/open-failed-ebusy-device-or-resource-busy
+     * 通过先重命名再删除，规避 open failed: EBUSY (Device or resource busy)。
+     * 参考： http://stackoverflow.com/questions/11539657/open-failed-ebusy-device-or-resource-busy
      */
     private fun deleteResolveEBUSY(file: File): Boolean {
-        // Before you delete a Directory or File: rename it!
+        // 先重命名，再删除重命名后的路径。
         val to = File(file.absolutePath + System.currentTimeMillis())
 
         file.renameTo(to)
@@ -358,7 +371,8 @@ object FileUtils {
     }
 
     /**
-     * 复制文件或目录
+     * 复制文件内容，或递归复制目录；文件目标的父目录需由调用方准备。
+     * 返回值只反映本层是否抛出异常，不汇总递归调用的失败；源不存在时也可能返回 true。
      */
     fun copy(src: File, tar: File): Boolean {
         try {
@@ -385,14 +399,14 @@ object FileUtils {
     }
 
     /**
-     * 移动文件或目录
+     * 直接调用 renameTo 移动文件或目录；不提供跨文件系统复制回退。
      */
     fun move(src: String, tar: String): Boolean {
         return move(File(src), File(tar))
     }
 
     /**
-     * 移动文件或目录
+     * 直接调用 renameTo 移动文件或目录；不提供跨文件系统复制回退。
      */
     fun move(src: File, tar: File): Boolean {
         return rename(src, tar)
@@ -413,7 +427,8 @@ object FileUtils {
     }
 
     /**
-     * 读取文本文件, 失败将返回空串
+     * 读取并解码文件内容，移除首尾字符值不大于空格的字符。
+     * 文件读取失败返回空串；字符集相关的未捕获异常仍可能向调用方传播。
      */
     @JvmOverloads
     fun readText(filepath: String, charset: String = "utf-8"): String {
@@ -429,7 +444,7 @@ object FileUtils {
     }
 
     /**
-     * 读取文件内容, 失败将返回空串
+     * 读取完整文件内容；发生 IOException 时返回 null。
      */
     fun readBytes(filepath: String): ByteArray? {
         var fis: FileInputStream? = null
@@ -490,7 +505,8 @@ object FileUtils {
     }
 
     /**
-     * 保存文件内容
+     * 覆盖写入输入流内容，并在 data.use 作用域退出时关闭输入流。
+     * 创建目标文件失败且尚未进入 use 时，不负责关闭输入流；IOException 返回 false。
      */
     fun writeInputStream(filepath: String, data: InputStream): Boolean {
         val file = File(filepath)
@@ -498,7 +514,8 @@ object FileUtils {
     }
 
     /**
-     * 保存文件内容
+     * 覆盖写入输入流内容，并在 data.use 作用域退出时关闭输入流。
+     * 创建目标文件失败且尚未进入 use 时，不负责关闭输入流；IOException 返回 false。
      */
     fun writeInputStream(file: File, data: InputStream): Boolean {
         return try {
@@ -549,7 +566,7 @@ object FileUtils {
     }
 
     /**
-     * 获取文件或网址的名称（包括后缀）
+     * 取最后一个平台路径分隔符后的内容（包括后缀）；不解析 URL，null 返回空串。
      */
     fun getName(path: String?): String {
         if (path == null) {
@@ -589,7 +606,7 @@ object FileUtils {
     }
 
     /**
-     * 获取文件后缀,不包括“.”
+     * 返回最后一个点之后的内容；没有点时返回 ext，不解析 URL 查询参数。
      */
     fun getExtension(pathOrUrl: String): String {
         val dotPos = pathOrUrl.lastIndexOf('.')
@@ -610,7 +627,7 @@ object FileUtils {
     }
 
     /**
-     * 获取格式化后的文件/目录创建或最后修改时间
+     * 按指定格式和 Locale.PRC 格式化文件或目录的最后修改时间。
      */
     @JvmOverloads
     fun getDateTime(path: String, format: String = "yyyy年MM月dd日HH:mm"): String {
@@ -619,7 +636,7 @@ object FileUtils {
     }
 
     /**
-     * 获取格式化后的文件/目录创建或最后修改时间
+     * 按指定格式和 Locale.PRC 格式化文件或目录的最后修改时间。
      */
     fun getDateTime(file: File, format: String): String {
         val cal = Calendar.getInstance()
@@ -654,6 +671,7 @@ object FileUtils {
         return file.mkdirs()
     }
 
+    /** 目录优先，再按完整文件名忽略大小写比较；实际不提取扩展名。 */
     class SortByExtension : Comparator<File> {
 
         override fun compare(f1: File?, f2: File?): Int {
@@ -672,6 +690,7 @@ object FileUtils {
 
     }
 
+    /** 目录优先；默认忽略大小写，caseSensitive 为 true 时使用 cnCompare。 */
     class SortByName : Comparator<File> {
         private var caseSensitive: Boolean = false
 
@@ -709,6 +728,7 @@ object FileUtils {
 
     }
 
+    /** 目录优先，再按 length 升序；大小相等时当前实现仍返回 1。 */
     class SortBySize : Comparator<File> {
 
         override fun compare(f1: File?, f2: File?): Int {
@@ -735,6 +755,7 @@ object FileUtils {
 
     }
 
+    /** 目录优先，再按最后修改时间降序；时间相等时当前实现仍返回 1。 */
     class SortByTime : Comparator<File> {
 
         override fun compare(f1: File?, f2: File?): Int {

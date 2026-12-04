@@ -33,9 +33,9 @@ import io.legado.app.help.config.AppConfig
 import splitties.init.appCtx
 
 /**
- * Runs the real private pause body against a mocked ExoPlayer and real AudioPlay.saveRead.
- * A constructorless spy avoids creating a real Android service/context in JVM tests.
- * The completion assertion prevents swallowed fixture exceptions from looking like RED.
+ * 使用模拟的 ExoPlayer 和实际的 AudioPlay.saveRead 执行真正的私有 pause 方法体。
+ * 使用不经构造的 spy，避免在 JVM 测试中创建实际的 Android 服务或 Context。
+ * 完成情况断言可防止被吞掉的夹具异常被误当作预期的回归失败。
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AudioPlayPauseRegressionTest {
@@ -87,7 +87,7 @@ class AudioPlayPauseRegressionTest {
         AudioPlayService::class.java.getDeclaredField("exoPlayer${'$'}delegate").apply {
             isAccessible = true
         }.set(service, lazyOf(player))
-        // pause() calls this before its try block; do not touch uninitialized lazy lock fields.
+        // pause() 会在 try 块前调用此方法；避免访问未经初始化的 lazy 锁字段。
         every { service["releaseWakeLocks"]() } returns Unit
         every { service["upMediaSessionPlaybackState"](any<Int>()) } returns Unit
         every { service["upAudioPlayNotification"]() } returns Unit
@@ -124,14 +124,14 @@ class AudioPlayPauseRegressionTest {
     }
 
     @Test fun `pause persists exact player position even inside throttle interval`() = runTest(main.dispatcher) {
-        // false avoids a real audio focus request; body remains the real private pause.
+        // false 避免实际请求音频焦点；执行的仍是真正的私有 pause 方法体。
         AudioPlayService::class.java.getDeclaredMethod("pause", Boolean::class.javaPrimitiveType).apply {
             isAccessible = true
         }.invoke(service, false)
         advanceUntilIdle()
         verify(exactly = 1) { player.pause() }
         verify(exactly = 1) { service["upAudioPlayNotification"]() }
-        // A completed pause plus missing DAO write is the desired semantic RED.
+        // pause 已完成但缺少 DAO 写入，才是此处要捕获的语义回归。
         assertEquals(listOf("audio-test-A" to 120480), writes)
         assertEquals(120480, AudioPlay.durChapterPos)
     }
@@ -181,8 +181,8 @@ class AudioPlayPauseRegressionTest {
         val oldUrl = AudioPlayService.url
         val registry = LifecycleRegistry.createUnsafe(service)
         val media = mockk<MediaSource>()
-        // AppConfig eagerly reads appCtx preferences; provide only that JVM fixture boundary
-        // before object mocking so Android's ActivityThread is never touched.
+        // AppConfig 会立即读取 appCtx 偏好设置；在模拟对象前仅提供这一 JVM 夹具边界，
+        // 避免触及 Android 的 ActivityThread。
         val context = mockk<Context>(relaxed = true)
         val preferences = mockk<SharedPreferences>(relaxed = true)
         mockkStatic("splitties.init.AppCtxKt")
@@ -206,7 +206,7 @@ class AudioPlayPauseRegressionTest {
             AudioPlayService::class.java.getDeclaredField("mediaBound").apply { isAccessible = true }.setBoolean(service, false)
             setPause(false)
             invokePrivate("play")
-            // Before its lazy IO work runs, the user submits a seek in the same chapter.
+            // 在其惰性 IO 工作运行前，用户在同一章节内提交跳转。
             AudioPlay.adjustProgress(30000)
             invokePrivate("adjustProgress", 30000)
             advanceUntilIdle()

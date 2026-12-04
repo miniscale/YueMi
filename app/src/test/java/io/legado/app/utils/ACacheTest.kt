@@ -131,7 +131,7 @@ class ACacheTest {
         assertNull(cache.file("directory"))
         cache.put("actual", "value")
 
-        // Disk observations alone cannot detect a silently growing in-memory index.
+        // 仅观察磁盘无法发现内存索引在悄然增长。
         assertEquals(setOf(cacheFile(dir, "actual")), cacheEntries(cache).keys)
     }
 
@@ -394,7 +394,7 @@ class ACacheTest {
     fun `expiration headers count toward the exact byte limit`() {
         val dir = folder.newFolder()
         val payload = byteArrayOf(0, -1, 32)
-        // 13 timestamp bytes, '-', ten duration digits and a space precede the payload.
+        // 载荷前依次是 13 字节时间戳、'-'、十位时长数字和一个空格。
         val cache = newCache(dir, maxSize = 28)
         cache.put("exact", payload, Int.MAX_VALUE)
         assertEquals(28L, cacheFile(dir, "exact").length())
@@ -470,7 +470,7 @@ class ACacheTest {
             .apply { isAccessible = true }.get(manager) as Map<*, *>
     }
 
-    // Exercise the real disk paths without calling Android's Process.myPid in the factory.
+    // 验证实际磁盘路径，同时避开工厂中对 Android Process.myPid 的调用。
     private fun newCache(
         dir: File,
         maxSize: Long = Long.MAX_VALUE,

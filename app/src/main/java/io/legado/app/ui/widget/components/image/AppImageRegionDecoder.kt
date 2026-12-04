@@ -9,9 +9,9 @@ import com.davemorrissey.labs.subscaleview.decoder.ImageRegionDecoder
 import com.davemorrissey.labs.subscaleview.decoder.SkiaImageRegionDecoder
 
 /**
- * Owns SSIV's decoder across its asynchronous init callback. SSIV 3.10 can deliver init after
- * View.recycle(); this terminal guard prevents a late init from reopening a disposed original.
- * All raster decoding still belongs to the library's Skia decoder.
+ * 管理 SSIV 3.10 异步初始化期间的解码器生命周期，将初始化、区域解码与回收串行化。
+ * 回收后拒绝迟到的 init，避免在 View.recycle() 后重新打开原图；已开始的操作会在回收前完成。
+ * 实际像素解码仍委托给库中的 SkiaImageRegionDecoder。
  */
 internal class AppImageRegionDecoder : ImageRegionDecoder {
     private val lifetime = AppImageLifetime()

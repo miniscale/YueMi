@@ -9,12 +9,19 @@ const bounded = (value: unknown, fallback: number, min: number, max: number) =>
   typeof value === 'number' && Number.isFinite(value)
     ? Math.min(max, Math.max(min, value)) : fallback
 
-/** Merge legacy partial configs and reject malformed values before they reach CSS. */
+const readingColor = (value: unknown, fallback: string) =>
+  typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback
+
+/** 合并旧版不完整配置，避免非法值进入 CSS。 */
 export const normalizeReadingConfig = (input?: unknown): webReadConfig => {
   const raw = input && typeof input === 'object' ? input as Record<string, unknown> : {}
   const spacing = raw.spacing && typeof raw.spacing === 'object' ? raw.spacing as Record<string, unknown> : {}
   return {
-    theme: Math.round(bounded(raw.theme, 0, 0, 6)),
+    theme: Math.round(bounded(raw.theme, 0, 0, 7)),
+    customTheme: {
+      background: readingColor((raw.customTheme as Record<string, unknown> | undefined)?.background, '#faf5eb'),
+      text: readingColor((raw.customTheme as Record<string, unknown> | undefined)?.text, '#262626'),
+    },
     font: typeof raw.font === 'number' && [-1, 0, 1, 2].includes(raw.font) ? raw.font : 0,
     fontSize: bounded(raw.fontSize, 18, ...readingLimits.fontSize),
     reviewFontSize: bounded(raw.reviewFontSize, 16, ...readingLimits.reviewFontSize),
@@ -30,9 +37,8 @@ export const normalizeReadingConfig = (input?: unknown): webReadConfig => {
   }
 }
 
-/** Width includes chapter padding; viewport constraints never overwrite the preference. */
-export const readingOuterWidth = (preferred: number, viewport: number, panel: boolean): number => {
+/** 宽度包含正文内边距；段评浮层不挤压正文，避免重排改变阅读进度。 */
+export const readingOuterWidth = (preferred: number, viewport: number): number => {
   if (viewport < 776) return viewport
-  const reserve = panel && viewport >= 1200 ? 440 : 0
-  return Math.max(0, Math.min(Math.max(640, preferred), viewport * 0.92 - reserve - 136))
+  return Math.max(0, Math.min(Math.max(640, preferred), viewport * 0.92 - 136))
 }

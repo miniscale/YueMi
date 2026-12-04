@@ -10,13 +10,17 @@ const report = [], pending = [], requests = []
 API.getParagraphReviews = input => { requests.push(input); return new Promise(resolve => pending.push({ input, resolve })) }
 const item = (id, extra = {}) => ({ id, userId:id, userName:id, content:id, likes:3, replyCount:0, createdAt:'今天', location:'北京', badges:[], badgeDetails:[], replies:[], audioSeconds:0, isGod:false, authorLiked:false, authorName:'', replyToName:'', replyToId:'', ...extra })
 const page = (items, extra = {}) => ({ mode:'native', sessionId:'fixture-session', items, page:0, hasMore:false, pageKey:'', quote:'原文', ...extra })
-const deliver = (request, data) => request.resolve({ data:{ isSuccess:true, data } })
+const deliver = (request, data) => {
+  // 长正文先固定场景高度，避免折叠后的自动分页抢走手动分页用例的请求。
+  if (!request.input.rootId) app.classList.toggle('fixed-cards', Boolean(data.items?.some(item => item.content?.includes('\n'))))
+  request.resolve({ data:{ isSuccess:true, data } })
+}
 const flush = async () => { await Promise.resolve(); await nextTick(); await new Promise(resolve => setTimeout(resolve, 30)) }
 const check = (value, label) => { if (!value) throw Error(label); report.push('PASS '+label); document.getElementById('result').textContent = report.join('\n') }
 const app = document.getElementById('app')
 const click = label => { const button = [...app.querySelectorAll('button')].find(node => node.textContent.trim() === label); if (!button) throw Error('找不到 '+label); button.click() }
 const props = reactive({ bookUrl:'fixture-book', chapterIndex:2, paragraphId:'7', fontFamily:'serif', fontSize:16 })
-createApp({ render:() => h(Panel, { ...props, style:'height:700px;width:min(440px,100%)' }) }).mount(app)
+createApp({ render:() => h(Panel, { ...props, style:'height:700px;width:min(440px,100%);position:relative;z-index:2100' }) }).mount(app)
 try {
   await flush()
   check(pending.length === 1, '首次加载')
@@ -30,6 +34,7 @@ try {
   click('全部'); await flush()
   deliver(pending.shift(), page([item('root', { content:'内容\n'.repeat(50), replyCount:5, replies:[item('inline')] })], { hasMore:true, pageKey:'root0' })); await flush()
   click('展开 4 条回复'); await flush()
+  check(app.querySelector('.more[aria-busy="true"]')?.textContent.includes('正在加载回复') && !app.textContent.includes('收起回复'), '首次回复加载显示忙碌状态而非收起')
   check(pending[0].input.rootId === 'root' && pending[0].input.page === 0 && pending[0].input.sessionId === 'fixture-session', '回复首屏续传会话')
   deliver(pending.shift(), page([item('inline'), item('reply0')], { hasMore:true, pageKey:'reply0' })); await flush()
   check(app.textContent.includes('reply0') && app.querySelectorAll('article').length === 3, '回复合并并按ID去重')
@@ -81,7 +86,7 @@ try {
   const quote = '原文内容'.repeat(100)
   deliver(pending.shift(), page([item('badged', { badges:['书友'], content:'完整评论' })], { quote, hasMore:true, total:1 })); await flush()
   check(app.querySelector('.quote p')?.textContent === quote && getComputedStyle(app.querySelector('.quote p')).webkitLineClamp === '2', '原文默认直接显示两行')
-  click('展开全部'); await flush()
+  app.querySelector('.quote p').click(); await flush()
   check(app.querySelector('.quote button').getAttribute('aria-expanded') === 'true' && getComputedStyle(app.querySelector('.quote p')).webkitLineClamp === 'none', '原文可访问展开全部')
   click('收起'); await flush()
   check(app.querySelector('.quote button').getAttribute('aria-expanded') === 'false', '原文可收起')
@@ -147,10 +152,38 @@ try {
   click('图片'); await flush()
   deliver(pending.shift(), page([item('image-total')], {hasMore:true,total:1})); await flush()
   check(!pending.length && app.textContent.includes('已经到底了'), '筛选页仅提供分类total也能正确到底')
+  props.paragraphId = '20'; await flush()
+  deliver(pending.shift(), page([item('interactive', {content:'长评论内容'.repeat(300), imageUrl:new URL('/src/assets/imgs/themes/content_1.png',location.href).href, badgeDetails:[{name:'勋章',imageUrl:new URL('/src/assets/imgs/themes/content_1.png',location.href).href,description:'连续阅读获得'}]})], {quote:'短引用'})); await flush()
+  check(!app.querySelector('.quote button'), '短引用没有展开按钮')
+  const card = app.querySelector('.review-card'), body = card.querySelector('.review-content')
+  check(!body.classList.contains('expanded'), '长评论默认折叠')
+  card.querySelector('header').click(); await flush()
+  check(body.classList.contains('expanded'), '点击评论卡头部展开全文')
+  card.querySelector('.review-image').click(); await flush()
+  check(document.querySelector('.el-image-viewer__wrapper') && body.classList.contains('expanded') && !card.querySelector('a[target="_blank"]'), '图片在同窗口预览且不触发卡片折叠')
+  const close = document.querySelector('.el-image-viewer__close'), box = close.getBoundingClientRect()
+  check(close.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)), '图片关闭按钮实际可点击且高于段评面板')
+  close.click(); await flush()
+  card.querySelector('header').click(); await flush()
+  check(!body.classList.contains('expanded'), '再次点击评论卡收起全文')
+  const imageBadge = card.querySelector('.badge')
+  check(getComputedStyle(imageBadge).borderTopWidth === '0px' && !imageBadge.hasAttribute('title'), '图片勋章无边框且使用美化提示')
+  imageBadge.scrollIntoView({block:'center'}); imageBadge.dispatchEvent(new MouseEvent('mouseenter')); await new Promise(resolve => setTimeout(resolve, 450)); await flush()
+  const tip = document.querySelector('.paragraph-review-badge-tooltip'), tipBox = tip?.getBoundingClientRect()
+  check(tip?.textContent.includes('连续阅读获得') && Number(getComputedStyle(tip).zIndex) > 2100 && tip.contains(document.elementFromPoint(tipBox.x+tipBox.width/2,tipBox.y+tipBox.height/2)), '勋章获取途径提示可见且高于段评面板')
+  imageBadge.dispatchEvent(new MouseEvent('mouseleave'))
+  props.paragraphId = '21'; await flush()
+  deliver(pending.shift(), page([item('retry-root',{replyCount:1})])); await flush()
+  click('展开 1 条回复'); await flush()
+  pending.shift().resolve({data:{isSuccess:false,errorMsg:'可重试回复错误'}}); await flush()
+  click('重试'); await flush()
+  check(app.querySelector('.more[aria-busy="true"]')?.textContent.includes('正在加载回复'), '回复失败可重试并恢复加载态')
+  deliver(pending.shift(),page([item('retry-success')])); await flush()
+  check(app.textContent.includes('retry-success'), '回复重试成功可见')
   document.getElementById('result').textContent = report.join('\n')+'\nALL PASSED: '+report.length
 } catch (error) {
   document.getElementById('result').textContent = report.join('\n')+'\nFAIL '+error.message
   console.error(error)
 }
 </script>
-<style>body{font-family:system-ui;margin:16px}h1{font-size:18px}#app{max-width:100%}#result{white-space:pre-wrap;font-size:12px}</style></html>
+<style>body{font-family:system-ui;margin:16px}h1{font-size:18px}#app{max-width:100%}/* 长正文用固定卡高隔离主评与回复分页场景，折叠交互另测。 */#app.fixed-cards > .panel .review-content{display:block;-webkit-line-clamp:unset}#result{white-space:pre-wrap;font-size:12px}</style></html>

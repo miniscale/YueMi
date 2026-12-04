@@ -73,6 +73,8 @@
 - CookieJar
 
 > 启用后会自动保存每次返回头中的Set-Cookie中的值，适用于验证码图片一类需要session的网站
+>
+> URL 规则解析时不会预先把已保存的 Cookie 合并到请求头，自动 Cookie 由网络请求阶段处理。`java.getHeaderMap()` 或图片链接的请求头中未出现 `Cookie`，不代表实际请求一定不携带 Cookie。
 
 - 登录URL
 

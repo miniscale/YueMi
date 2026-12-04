@@ -29,7 +29,7 @@ class NativeReviewViewModelTest {
             assertNotNull(first.card)
             assertEquals(1, cache.references)
 
-            // A configuration change reuses the store with a new provider, even if the LRU evicted the raw source.
+            // 即使原始源已被 LRU 淘汰，配置变更后仍通过新的 provider 复用同一个 store。
             cache.source = null
             val recreated = viewModel(store, cache)
             assertSame(first, recreated)
@@ -126,7 +126,7 @@ class NativeReviewViewModelTest {
         },
     )[NativeReviewViewModel::class.java]
 
-    // Mirrors NativeReviewPage's reference-counted retain/release contract; no Android cache runtime is needed.
+    // 模拟 NativeReviewPage 的引用计数 retain/release 契约；无需 Android 缓存运行环境。
     private class SourceCache(var source: String?) {
         var references = 0
         var retains = 0

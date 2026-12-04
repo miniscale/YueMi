@@ -9,7 +9,7 @@ export function templateKeysForKind(kind) {
   return Object.prototype.hasOwnProperty.call(templateKeys, kind) ? [...templateKeys[kind]] : []
 }
 
-// Keep references into the full draft so switching types never discards edits.
+// 保留样式对象在完整草稿中的引用，切换类型时不丢失已有编辑。
 export function typographyForKind(items, kind) {
   if (!Object.prototype.hasOwnProperty.call(templateKeys, kind)) return []
   return Object.entries(items)

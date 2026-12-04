@@ -1,11 +1,11 @@
 package io.legado.app.ui.debug
 
 /**
- * A linear, best-effort guard for common nested unbounded quantifiers such as (a+)+.
+ * 对常见的嵌套无界量词（如 `(a+)+`）进行线性时间的尽力检查。
  *
- * This is deliberately not a regex safety validator: ambiguous alternations, backreferences and
- * other expensive patterns remain possible. It only asks for an explicit test instead of running
- * these common hazards on every edit. The full regex language remains available in manual mode.
+ * 这不是正则表达式安全校验器：有歧义的分支、反向引用及其他高开销模式仍可能通过。
+ * 该检查只用于拦截每次编辑时自动执行的常见风险模式，要求改为显式测试；手动测试仍可使用完整正则语法。
+ * 模式超过 [MAX_DEBUG_REGEX_PATTERN] 时也要求显式测试。词法扫描并不解析完整正则语法，不能据其返回 `false` 推断模式安全。
  */
 internal fun requiresExplicitRegexTest(pattern: String): Boolean {
     if (pattern.length > MAX_DEBUG_REGEX_PATTERN) return true
@@ -79,7 +79,7 @@ internal fun requiresExplicitRegexTest(pattern: String): Boolean {
                 }
                 lastAtomRepeated = false
                 index = end + 1
-                // Reluctant/possessive suffixes are modifiers, not nested quantifiers.
+                // 懒惰/占有式后缀是量词修饰符，不是额外的嵌套量词。
                 if (pattern.getOrNull(index) == '?' || pattern.getOrNull(index) == '+') index++
                 continue
             }

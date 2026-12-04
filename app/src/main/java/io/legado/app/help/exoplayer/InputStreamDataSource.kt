@@ -11,6 +11,10 @@ import java.io.InputStream
 import kotlin.math.min
 
 
+/**
+ * 将调用方提供的输入流适配为本地媒体数据源，按 DataSpec 的长度限制读取。
+ * 输入流在首次使用时创建并复用，关闭后不会自动重新调用 supplier。
+ */
 @SuppressLint("UnsafeOptInUsageError")
 class InputStreamDataSource(private val supplier: () -> InputStream) : BaseDataSource(false) {
     private var dataSpec: DataSpec? = null
@@ -20,6 +24,7 @@ class InputStreamDataSource(private val supplier: () -> InputStream) : BaseDataS
         supplier.invoke()
     }
 
+    /** 对输入流执行一次位置跳过并开始传输，返回请求长度；未知长度保留为 LENGTH_UNSET。 */
     @Throws(IOException::class)
     override fun open(dataSpec: DataSpec): Long {
         this.dataSpec = dataSpec
@@ -36,6 +41,7 @@ class InputStreamDataSource(private val supplier: () -> InputStream) : BaseDataS
 
     override fun getUri(): Uri? = dataSpec?.uri
 
+    /** 最多读取请求范围内的剩余字节；已知长度尚未读满就到达流末尾时抛出 EOFException。 */
     @Throws(IOException::class)
     override fun read(buffer: ByteArray, offset: Int, readLength: Int): Int {
         if (readLength == 0) {
@@ -52,7 +58,7 @@ class InputStreamDataSource(private val supplier: () -> InputStream) : BaseDataS
 
         if (bytesRead == -1) {
             if (bytesRemaining != C.LENGTH_UNSET.toLong()) {
-                // End of stream reached having not read sufficient data.
+                // 请求指定的字节尚未读满，输入流就已结束
                 throw EOFException()
             }
             return C.RESULT_END_OF_INPUT
@@ -66,6 +72,7 @@ class InputStreamDataSource(private val supplier: () -> InputStream) : BaseDataS
         return bytesRead
     }
 
+    /** 已打开时关闭输入流，并在关闭抛出异常时仍通知传输结束。 */
     @Throws(IOException::class)
     override fun close() {
         if (!opened) {

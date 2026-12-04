@@ -75,7 +75,7 @@ class UrlRecordInterceptorTest {
     fun debugCollectionRunsWhenDownstreamShortCircuits() {
         val chain = mockk<Interceptor.Chain>()
         every { chain.request() } returns request
-        // A Cronet-like downstream interceptor returns directly without another proceed call.
+        // 模拟类似 Cronet 的下游拦截器直接返回，不再调用 proceed。
         every { chain.proceed(request) } returns Response.Builder()
             .request(request)
             .protocol(Protocol.HTTP_1_1)
@@ -265,7 +265,7 @@ class UrlRecordInterceptorTest {
             every { chain.proceed(request) } answers {
                 if (disable) every { AppConfig.debugLogFloatingBall } returns false
                 DebugEventCenter.clearSync()
-                // Re-enable before this old request returns: the generation must still reject it.
+                // 在这个旧请求返回前重新启用：仍须通过 generation 拒绝它。
                 every { AppConfig.debugLogFloatingBall } returns true
                 Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
                     .code(200).message("OK").body(body).build()

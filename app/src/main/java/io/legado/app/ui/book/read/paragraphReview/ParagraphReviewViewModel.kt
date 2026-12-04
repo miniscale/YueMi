@@ -89,7 +89,7 @@ internal class ParagraphReviewViewModel(
         loadMore()
     }
 
-    /** Local resume validation excludes display settings. Unchanged identity preserves the entire UI state. */
+    /** 页面恢复时在本地校验数据身份，不包含显示设置；身份未变化时保留完整界面状态。 */
     fun revalidateDataIdentity(identity: String?) {
         if (!dataIdentityInitialized && identity != null) {
             dataIdentityInitialized = true
@@ -149,8 +149,8 @@ internal class ParagraphReviewViewModel(
                         ?: current.imageCount,
                 )
             } catch (error: CancellationException) {
-                // A source may cancel only its child request while this screen remains active.
-                // Keep that page retryable without treating lifecycle cancellation as a failure.
+                // 数据源可能只取消子请求，而当前页面仍处于活动状态。
+                // 保持该页可重试，不要把生命周期取消误判为加载失败。
                 if (generation == requestGeneration && currentCoroutineContext().isActive) {
                     mutableState.value = mutableState.value.copy(loading = false, error = ParagraphReviewError.LOAD_FAILED)
                 }

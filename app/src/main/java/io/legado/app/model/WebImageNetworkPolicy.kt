@@ -4,21 +4,21 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import java.net.InetAddress
 
-/** Public-only avatar requests. Check literals before OkHttp bypasses its DNS hook. */
+/** 为头像请求限制目标地址为公网地址；对 IP 字面量预检，避免其绕过 OkHttp 的 DNS 校验钩子。 */
 internal object WebImageNetworkPolicy {
-    /** Parses through OkHttp first, so the policy and the eventual socket use the same host. */
+    /** 先用 OkHttp 解析 URL，确保策略检查与最终请求使用相同的主机名。 */
     fun request(raw: String): Request {
         require(WebSvgImage.isRemoteImageUrl(raw)) { "Invalid avatar URL" }
         val url = requireNotNull(raw.toHttpUrlOrNull()) { "Invalid avatar URL" }
         val host = url.host
         if (host.contains(':') || host.all { it in '0'..'9' || it == '.' }) {
-            // This branch is numeric only: InetAddress cannot initiate a hostname DNS lookup here.
+            // 此处只处理数字形式的 IP 地址，不会通过 InetAddress 发起主机名 DNS 查询。
             require(isPublicAddress(InetAddress.getByName(host))) { "Non-public avatar address" }
         }
         return Request.Builder().url(url).build()
     }
 
-    /** Shared by literal preflight and DNS answers, including metadata and reserved networks. */
+    /** 供 IP 字面量预检和 DNS 解析结果共用，拒绝本机地址及特殊用途、文档等非公网网段。 */
     fun isPublicAddress(address: InetAddress): Boolean {
         if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress ||
             address.isSiteLocalAddress || address.isMulticastAddress) return false
@@ -32,7 +32,7 @@ internal object WebImageNetworkPolicy {
                 a == 172 && b in 16..31 || a == 192 && (b == 168 || b == 0 && c in listOf(0, 2)) ||
                 a == 198 && (b in 18..19 || b == 51 && c == 100) || a == 203 && b == 0 && c == 113)
         }
-        // Only globally routed unicast IPv6; excludes ULA, NAT64 and IPv4 transition tunnels.
+        // 仅接受 2000::/3 全球单播范围，再排除 2002::/16、2001:0000::/23 和 2001:db8::/32。
         return bytes.size == 16 && bytes[0] and 0xe0 == 0x20 &&
             !(bytes[0] == 0x20 && bytes[1] == 0x02) &&
             !(bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] <= 1) &&

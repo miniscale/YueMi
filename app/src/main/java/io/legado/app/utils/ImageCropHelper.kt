@@ -10,7 +10,7 @@ import kotlin.math.abs
  * 图片裁剪辅助工具。
  *
  * 封装裁剪请求的构建逻辑，包括宽高比约简、输出路径生成。
- * 宽高比会通过 GCD 约简为最简整数比，确保裁剪框比例精确。
+ * 宽高比分量先取绝对值并至少设为 1，再通过 GCD 约简为最简整数比。
  */
 object ImageCropHelper {
 
@@ -23,7 +23,17 @@ object ImageCropHelper {
 
     /**
      * 构建裁剪请求。
-     * 自动约简宽高比、生成带时间戳的唯一输出文件名。
+     * 宽高比分量归一化后约简，输出路径位于应用外部文件目录的 [dirName] 子目录。
+     * 文件名为 prefix_毫秒时间戳.jpg；同毫秒同前缀的调用可能得到相同路径，且此处不创建图片。
+     *
+     * @param sourceUri 待裁剪图片的 Uri
+     * @param requestCode 随请求返回的请求码
+     * @param aspectWidth 宽高比的宽分量；取绝对值后至少为 1（Int.MIN_VALUE 最终也为 1）
+     * @param aspectHeight 宽高比的高分量，处理方式同 [aspectWidth]
+     * @param dirName 外部文件目录下的输出子目录名
+     * @param prefix 输出文件名前缀
+     * @param targetWidth 原样传给裁剪页面的目标宽度，此处不校验
+     * @return 包含输出路径及裁剪参数的请求
      */
     fun buildRequest(
         context: Context,

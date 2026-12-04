@@ -50,9 +50,9 @@ object BookTagManagement {
     /**
      * 书架标签栏的标签显示文案：`标签名·命中数量`。
      *
-     * 空字符串代表"全部"标签，文案由 [allText] 提供，数量为分组内书籍总数。
+     * 空白标签名使用 [allText]；调用方应为此项传入分组内书籍总数。
      *
-     * @param tag 标签名，空字符串表示"全部"
+     * @param tag 标签名，空白表示"全部"
      * @param allText "全部"标签的显示文案（本地化字符串，由调用方传入）
      * @param count 该标签命中的书籍数量
      */
@@ -77,7 +77,7 @@ object BookTagManagement {
      * 标签改名必须**跨分组**生效：只改当前分组会让其他分组留下同名的空标签，
      * 看起来就像"重命名时新建了一个标签、旧标签没删掉"。
      *
-     * @return 有改动时返回新 map，没有任何分组含旧标签时原样返回
+     * @return 命中旧标签时返回新映射，即使新旧名称相同；未命中时原样返回
      */
     fun renameInGroups(
         groups: Map<Long, List<String>>,
@@ -99,7 +99,7 @@ object BookTagManagement {
     }
 
     /**
-     * 把隐藏标签配置里所有分组的 [oldTag] 改名为 [newTag]，口径同 [renameInGroups]。
+     * 在命中 [oldTag] 的分组中移除所有忽略大小写匹配的隐藏标签，再加入 [newTag]。
      */
     fun renameInHiddenGroups(
         groups: Map<Long, Set<String>>,

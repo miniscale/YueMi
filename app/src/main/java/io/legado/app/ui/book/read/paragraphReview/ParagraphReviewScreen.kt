@@ -36,7 +36,7 @@ import io.legado.app.ui.book.read.paragraphReview.components.ParagraphReviewList
 import io.legado.app.ui.theme.AppDimens
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.theme.composePanelShape
-
+/** 组织段评筛选、列表及预览浮层；右滑关闭仅在完整手势结束且达到阈值时触发。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ParagraphReviewScreen(
@@ -58,7 +58,7 @@ internal fun ParagraphReviewScreen(
     CompositionLocalProvider(LocalRippleConfiguration provides null) {
         Surface(
             modifier = modifier.fillMaxSize().pointerInput(swipeDismiss) {
-                // Descendant audio seek/badge/tab scroll consumes first; a cancelled drag never closes the panel.
+                // 子组件的音频定位、徽章与标签滚动优先消费手势；取消拖动时不关闭面板。
                 detectHorizontalDragGestures(
                     onDragStart = { swipeDismiss.reset() },
                     onHorizontalDrag = { change, amount ->

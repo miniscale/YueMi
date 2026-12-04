@@ -42,6 +42,7 @@ import io.legado.app.utils.list
 import io.legado.app.utils.mapAsync
 import io.legado.app.utils.mapAsyncIndexed
 import io.legado.app.utils.toSafeFileName
+import io.legado.app.utils.openInputStream
 import io.legado.app.utils.openOutputStream
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.servicePendingIntent
@@ -402,20 +403,27 @@ class ExportBookService : BaseService() {
 
         val epubBook = EpubBook()
         epubBook.version = "2.0"
-        // set metadata
+        // 设置元数据
         setEpubMetadata(book, epubBook)
-        // set cover
+        // 设置封面
         setCover(book, epubBook)
-        // set css
+        // 设置样式及正文模板等资源
         val contentModel = setAssets(fileDoc, book, epubBook)
 
         // 设置正文
         setEpubContent(contentModel, book, epubBook)
 
         val bookDoc = fileDoc.createFileIfNotExist(filename)
-        bookDoc.openOutputStream().getOrThrow().buffered().use { bookOs ->
-            EpubWriter().write(epubBook, bookOs)
-        }
+        val exportContext = currentCoroutineContext()
+        EpubExportResources.write(
+            epubBook,
+            openOutput = { bookDoc.openOutputStream().getOrThrow() },
+            deleteOutput = {
+                bookDoc.asFile()?.let { !it.exists() || it.delete() }
+                    ?: bookDoc.asDocumentFile()?.delete() ?: false
+            },
+            checkActive = { exportContext.ensureActive() },
+        )
 
         if (AppConfig.exportToWebDav) {
             // 导出到webdav
@@ -468,10 +476,9 @@ class ExportBookService : BaseService() {
                         // 其他格式文件当做资源文件
                         else -> {
                             epubBook.resources.add(
-                                Resource(
-                                    file.readBytes(),
-                                    "${folder.name}/${file.name}",
-                                ),
+                                EpubExportResources.lazyResource("${folder.name}/${file.name}") {
+                                    file.openInputStream().getOrThrow()
+                                },
                             )
                         }
                     }
@@ -483,18 +490,16 @@ class ExportBookService : BaseService() {
                         return@loop2
                     }
                     epubBook.resources.add(
-                        Resource(
-                            it.readBytes(),
-                            "${folder.name}/${it.name}",
-                        ),
+                        EpubExportResources.lazyResource("${folder.name}/${it.name}") {
+                            it.openInputStream().getOrThrow()
+                        },
                     )
                 }
             } else { // Asset下面的资源文件
                 epubBook.resources.add(
-                    Resource(
-                        folder.readBytes(),
-                        folder.name,
-                    ),
+                    EpubExportResources.lazyResource(folder.name) {
+                        folder.openInputStream().getOrThrow()
+                    },
                 )
             }
         }
@@ -692,18 +697,18 @@ class ExportBookService : BaseService() {
         metadata.authors.add(Author(book.getRealAuthor())) // 书籍的作者
         metadata.language = "zh" // 数据的语言
         metadata.dates.add(Date()) // 数据的创建日期
-        metadata.publishers.add("Legado") // 数据的创建者
+        metadata.publishers.add("Legado") // 书籍的出版者
         metadata.descriptions.add(book.getDisplayIntro()) // 书籍的简介
         // metadata.subjects.add("")//书籍的主题，在静读天下里面有使用这个分类书籍
         epubBook.metadata = metadata
     }
 
-    // ////end of EPUB
+    // ////EPUB 导出结束
 
-    // ////start of custom exporter
+    // ////自定义导出器开始
     /**
-     * 自定义Exporter
-     * @param scope 导出范围
+     * 自定义导出器
+     * @param scopeStr 导出范围字符串
      * @param size epub 文件包含最大章节数
      */
     inner class CustomExporter(scopeStr: String, private val size: Int) {
@@ -842,7 +847,7 @@ class ExportBookService : BaseService() {
          * @param book 书籍
          * @param fileDoc 导出文件夹文档
          *
-         * @return <内容模板字符串, <epub文件名, epub对象>>
+         * @return 正文模板字符串与 EPUB 文件名、对象配对列表
          */
         private fun createEpubs(
             book: Book,
@@ -857,14 +862,14 @@ class ExportBookService : BaseService() {
 
                 val epubBook = EpubBook()
                 epubBook.version = "2.0"
-                // set metadata
+                // 设置元数据
                 setEpubMetadata(book, epubBook)
-                // set cover
+                // 设置封面
                 setCover(book, epubBook)
-                // set css
+                // 设置样式及正文模板等资源
                 contentModel = setAssets(fileDoc, book, epubBook)
 
-                // add epubBook
+                // 添加 EPUB 对象
                 result.add(Pair(filename, epubBook))
             }
             return Pair(contentModel, result)
@@ -880,15 +885,21 @@ class ExportBookService : BaseService() {
             callback: (total: Int, progress: Int) -> Unit,
         ) {
             val bookDoc = fileDoc.createFileIfNotExist(filename)
-            bookDoc.openOutputStream().getOrThrow().buffered().use { bookOs ->
-                EpubWriter()
-                    .setCallback(object : EpubWriterProcessor.Callback {
-                        override fun onProgressing(total: Int, progress: Int) {
-                            callback(total, progress)
-                        }
-                    })
-                    .write(epubBook, bookOs)
-            }
+            val exportContext = currentCoroutineContext()
+            EpubExportResources.write(
+                epubBook,
+                writer = EpubWriter().setCallback(object : EpubWriterProcessor.Callback {
+                    override fun onProgressing(total: Int, progress: Int) {
+                        callback(total, progress)
+                    }
+                }),
+                openOutput = { bookDoc.openOutputStream().getOrThrow() },
+                deleteOutput = {
+                    bookDoc.asFile()?.let { !it.exists() || it.delete() }
+                        ?: bookDoc.asDocumentFile()?.delete() ?: false
+                },
+                checkActive = { exportContext.ensureActive() },
+            )
 
             if (AppConfig.exportToWebDav) {
                 // 导出到webdav

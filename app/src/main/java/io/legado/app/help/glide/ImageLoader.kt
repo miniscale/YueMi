@@ -16,13 +16,16 @@ import io.legado.app.utils.lifecycle
 import java.io.File
 import androidx.core.net.toUri
 
-//https://bumptech.github.io/glide/doc/generatedapi.html
-//Instead of GlideApp, use com.bumptech.Glide
+/**
+ * 按路径形态构建 Glide 请求，统一网络地址、data: 地址、内容 URI 与本地文件的入口。
+ * 直接使用 Glide，不依赖生成的 GlideApp；请求仍由调用方配置并提交。
+ * 参考：https://bumptech.github.io/glide/doc/generatedapi.html
+ */
 @Suppress("unused")
 object ImageLoader {
 
     /**
-     * 自动判断path类型
+     * 按 [path] 类型构建 Drawable 请求；本地文件请求构建异常时回退到原始字符串模型。
      */
     fun load(context: Context, path: String?): RequestBuilder<Drawable> {
         return when {
@@ -38,6 +41,7 @@ object ImageLoader {
         }
     }
 
+    /** 使用 Fragment 的请求管理器，附加指定生命周期的恢复与暂停通知，再按路径类型构建请求。 */
     fun load(fragment: Fragment, lifecycle: Lifecycle, path: String?): RequestBuilder<Drawable> {
         val requestManager = Glide.with(fragment).lifecycle(lifecycle)
         return when {
@@ -54,6 +58,7 @@ object ImageLoader {
         }
     }
 
+    /** 按路径类型构建 Bitmap 请求，支持 data: 地址与内容 URI。 */
     fun loadBitmap(context: Context, path: String?): RequestBuilder<Bitmap> {
         val requestManager = Glide.with(context).`as`(Bitmap::class.java)
         return when {
@@ -69,6 +74,7 @@ object ImageLoader {
         }
     }
 
+    /** 构建文件请求；网络地址与内容 URI 单独处理，其余非空路径先作为本地文件。 */
     fun loadFile(context: Context, path: String?): RequestBuilder<File> {
         return when {
             path.isNullOrEmpty() -> Glide.with(context).asFile().load(path)

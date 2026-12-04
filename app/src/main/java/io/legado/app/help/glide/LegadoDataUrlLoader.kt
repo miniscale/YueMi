@@ -16,8 +16,10 @@ import com.script.rhino.runScriptWithContext
 import kotlinx.coroutines.Job
 import java.io.InputStream
 
+/** 将漫画 data: 地址交给书源规则解析和图片解密，再向 Glide 提供输入流。 */
 class LegadoDataUrlLoader : ModelLoader<String, InputStream> {
 
+    /** 仅在未显式关闭漫画选项时建立请求，以原始地址作为缓存键。 */
     override fun buildLoadData(
         model: String,
         width: Int,
@@ -34,10 +36,12 @@ class LegadoDataUrlLoader : ModelLoader<String, InputStream> {
         return model.startsWith("data:")
     }
 
+    /** 持有独立取消任务，使用当前漫画书源获取字节并执行图片解密规则。 */
     class LegadoDataUrlFetcher(private val model: String) : DataFetcher<InputStream> {
 
         private val coroutineContext = Job()
 
+        /** 返回解密后的流；规则解码为空或执行失败时通过失败回调报告。 */
         override fun loadData(
             priority: Priority,
             callback: DataFetcher.DataCallback<in InputStream>
@@ -62,7 +66,7 @@ class LegadoDataUrlLoader : ModelLoader<String, InputStream> {
         }
 
         override fun cleanup() {
-            // do nothing
+            // 当前未附加清理逻辑
         }
 
         override fun cancel() {
@@ -79,13 +83,14 @@ class LegadoDataUrlLoader : ModelLoader<String, InputStream> {
 
     }
 
+    /** 为字符串模型创建漫画 data: 地址加载器。 */
     class Factory : ModelLoaderFactory<String, InputStream> {
         override fun build(multiFactory: MultiModelLoaderFactory): ModelLoader<String, InputStream> {
             return LegadoDataUrlLoader()
         }
 
         override fun teardown() {
-            // do nothing
+            // 当前未附加清理逻辑
         }
     }
 

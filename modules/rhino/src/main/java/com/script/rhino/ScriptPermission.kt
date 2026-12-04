@@ -1,6 +1,6 @@
 package com.script.rhino
 
-/** Script-visible host capabilities controlled by the application. */
+/** 由应用策略控制的脚本宿主能力分类；实际检查由各调用边界执行，不代表 Android 系统授权。 */
 enum class ScriptPermission {
     COOKIE_READ,
     COOKIE_WRITE,
@@ -18,7 +18,7 @@ enum class ScriptPermission {
     LONG_TOAST,
 }
 
-/** Dynamic policy hook so already-created Rhino scopes observe preference changes. */
+/** 每次检查均查询当前策略，使已创建的 Rhino 作用域也能感知偏好变更；未安装策略时默认允许。 */
 object ScriptPermissionPolicy {
     @Volatile
     var isAllowed: (ScriptPermission) -> Boolean = { true }

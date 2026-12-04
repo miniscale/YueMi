@@ -124,7 +124,7 @@
 
     <color name="book_ant_10">#141414</color>
 
-    <!-- Regex Test Dialog Colors -->
+    <!-- 正则测试对话框颜色 -->
     <color name="regex_match_count_bg">#E3F2FD</color>
     <color name="regex_match_count_text">#1565C0</color>
     <color name="regex_live_indicator">#4CAF50</color>

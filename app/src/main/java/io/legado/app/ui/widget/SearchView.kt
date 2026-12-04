@@ -63,8 +63,8 @@ class SearchView @JvmOverloads constructor(
     }
 
     private fun getDecoratedHint(hintText: CharSequence): CharSequence {
-        // If the field is always expanded or we don't have a search hint icon,
-        // then don't add the search icon to the hint.
+        // 没有搜索提示图标时，直接使用提示文字，
+        // 不再为提示添加搜索图标。
         val icon = mSearchHintIcon ?: return hintText
         val textSize = textView!!.textSize.toInt()
         icon.setBounds(0, 0, textSize, textSize)
@@ -144,9 +144,9 @@ class SearchView @JvmOverloads constructor(
             start: Int, end: Int, x: Float,
             top: Int, y: Int, bottom: Int, paint: Paint
         ) {
-            // image to draw
+            // 要绘制的图像
             val b = drawable
-            // font metrics of text to be replaced
+            // 被替换文字的字体度量
             val fm = paint.fontMetricsInt
             val transY = ((y + fm.descent + y + fm.ascent) / 2
                     - b.bounds.bottom / 2)

@@ -10,7 +10,7 @@ plugins {
     alias libs.plugins.kotlin.compose
     alias libs.plugins.room
     alias libs.plugins.ksp
-    id 'com.google.dagger.hilt.android'
+    alias libs.plugins.hilt
 
 }
 apply from: 'download.gradle'
@@ -311,6 +311,8 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
     testImplementation(libs.mockk)
+    // EPUB JVM 回归使用真实 XML 序列化，避免 Android 桩方法遮蔽导出行为。
+    testImplementation(libs.kxml2)
     androidTestImplementation(libs.bundles.androidTest)
     
     //Compose

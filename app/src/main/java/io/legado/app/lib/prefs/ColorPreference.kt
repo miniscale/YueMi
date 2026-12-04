@@ -149,13 +149,13 @@ class ColorPreference(context: Context, attrs: AttributeSet) : Preference(contex
     }
 
     override fun onDialogDismissed(dialogId: Int) {
-        // no-op
+        // 无需处理
     }
 
     /**
-     * Set the new color
+     * 设置新颜色
      *
-     * @param color The newly selected color
+     * @param color 新选中的颜色
      */
     fun saveValue(@ColorInt color: Int) {
         mColor = if (showAlphaSlider) color else ColorUtils.withAlpha(color, 1f)
@@ -165,38 +165,38 @@ class ColorPreference(context: Context, attrs: AttributeSet) : Preference(contex
     }
 
     /**
-     * Get the colors that will be shown in the [ColorPickerDialog].
+     * 获取将在 [ColorPickerDialog] 中显示的颜色。
      *
-     * @return An array of color ints
+     * @return 颜色整数值数组
      */
     fun getPresets(): IntArray? {
         return presets
     }
 
     /**
-     * Set the colors shown in the [ColorPickerDialog].
+     * 设置 [ColorPickerDialog] 中显示的颜色。
      *
-     * @param presets An array of color ints
+     * @param presets 颜色整数值数组
      */
     fun setPresets(presets: IntArray) {
         this.presets = presets
     }
 
     /**
-     * The listener used for showing the [ColorPickerDialog].
-     * Call [.saveValue] after the user chooses a color.
-     * If this is set then it is up to you to show the dialog.
+     * 用于显示 [ColorPickerDialog] 的监听器。
+     * 用户选定颜色后调用 [.saveValue]。
+     * 设置此监听器后，由调用方负责显示对话框。
      *
-     * @param listener The listener to show the dialog
+     * @param listener 负责显示对话框的监听器
      */
     fun setOnShowDialogListener(listener: OnShowDialogListener) {
         onShowDialogListener = listener
     }
 
     /**
-     * The tag used for the [ColorPickerDialog].
+     * [ColorPickerDialog] 使用的标签。
      *
-     * @return The tag
+     * @return 对话框标签
      */
     fun getFragmentTag(): String {
         return "color_$key"
@@ -269,10 +269,10 @@ class ColorPreference(context: Context, attrs: AttributeSet) : Preference(contex
             internal var colorShape = ColorShape.CIRCLE
 
             /**
-             * Set the dialog title string resource id
+             * 设置对话框标题的字符串资源 ID
              *
-             * @param dialogTitle The string resource used for the dialog title
-             * @return This builder object for chaining method calls
+             * @param dialogTitle 对话框标题使用的字符串资源
+             * @return 当前构建器，便于链式调用
              */
             fun setDialogTitle(@StringRes dialogTitle: Int): Builder {
                 this.dialogTitle = dialogTitle
@@ -280,10 +280,10 @@ class ColorPreference(context: Context, attrs: AttributeSet) : Preference(contex
             }
 
             /**
-             * Set the selected button text string resource id
+             * 设置确认选择按钮文字的字符串资源 ID
              *
-             * @param selectedButtonText The string resource used for the selected button text
-             * @return This builder object for chaining method calls
+             * @param selectedButtonText 确认选择按钮文字使用的字符串资源
+             * @return 当前构建器，便于链式调用
              */
             fun setSelectedButtonText(@StringRes selectedButtonText: Int): Builder {
                 this.selectedButtonText = selectedButtonText
@@ -291,10 +291,10 @@ class ColorPreference(context: Context, attrs: AttributeSet) : Preference(contex
             }
 
             /**
-             * Set the presets button text string resource id
+             * 设置预设颜色按钮文字的字符串资源 ID
              *
-             * @param presetsButtonText The string resource used for the presets button text
-             * @return This builder object for chaining method calls
+             * @param presetsButtonText 预设颜色按钮文字使用的字符串资源
+             * @return 当前构建器，便于链式调用
              */
             fun setPresetsButtonText(@StringRes presetsButtonText: Int): Builder {
                 this.presetsButtonText = presetsButtonText
@@ -302,10 +302,10 @@ class ColorPreference(context: Context, attrs: AttributeSet) : Preference(contex
             }
 
             /**
-             * Set the custom button text string resource id
+             * 设置自定义颜色按钮文字的字符串资源 ID
              *
-             * @param customButtonText The string resource used for the custom button text
-             * @return This builder object for chaining method calls
+             * @param customButtonText 自定义颜色按钮文字使用的字符串资源
+             * @return 当前构建器，便于链式调用
              */
             fun setCustomButtonText(@StringRes customButtonText: Int): Builder {
                 this.customButtonText = customButtonText
@@ -313,10 +313,10 @@ class ColorPreference(context: Context, attrs: AttributeSet) : Preference(contex
             }
 
             /**
-             * Set which dialog view to show.
+             * 设置要显示的对话框视图。
              *
-             * @param dialogType Either [ColorPickerDialog.TYPE_CUSTOM] or [ColorPickerDialog.TYPE_PRESETS].
-             * @return This builder object for chaining method calls
+             * @param dialogType [ColorPickerDialog.TYPE_CUSTOM] 或 [ColorPickerDialog.TYPE_PRESETS]。
+             * @return 当前构建器，便于链式调用
              */
             fun setDialogType(@DialogType dialogType: Int): Builder {
                 this.dialogType = dialogType
@@ -324,10 +324,10 @@ class ColorPreference(context: Context, attrs: AttributeSet) : Preference(contex
             }
 
             /**
-             * Set the colors used for the presets
+             * 设置预设颜色
              *
-             * @param presets An array of color ints.
-             * @return This builder object for chaining method calls
+             * @param presets 颜色整数值数组。
+             * @return 当前构建器，便于链式调用
              */
             fun setPresets(presets: IntArray): Builder {
                 this.presets = presets
@@ -335,10 +335,10 @@ class ColorPreference(context: Context, attrs: AttributeSet) : Preference(contex
             }
 
             /**
-             * Set the original color
+             * 设置初始颜色
              *
-             * @param color The default color for the color picker
-             * @return This builder object for chaining method calls
+             * @param color 颜色选择器的默认颜色
+             * @return 当前构建器，便于链式调用
              */
             fun setColor(color: Int): Builder {
                 this.color = color
@@ -346,10 +346,10 @@ class ColorPreference(context: Context, attrs: AttributeSet) : Preference(contex
             }
 
             /**
-             * Set the dialog id used for callbacks
+             * 设置回调使用的对话框 ID
              *
-             * @param dialogId The id that is sent back to the [ColorPickerDialogListener].
-             * @return This builder object for chaining method calls
+             * @param dialogId 回传给 [ColorPickerDialogListener] 的 ID。
+             * @return 当前构建器，便于链式调用
              */
             fun setDialogId(dialogId: Int): Builder {
                 this.dialogId = dialogId
@@ -357,10 +357,10 @@ class ColorPreference(context: Context, attrs: AttributeSet) : Preference(contex
             }
 
             /**
-             * Show the alpha slider
+             * 显示透明度滑块
              *
-             * @param showAlphaSlider `true` to show the alpha slider. Currently only supported with the [ ].
-             * @return This builder object for chaining method calls
+             * @param showAlphaSlider `true` 表示显示透明度滑块。
+             * @return 当前构建器，便于链式调用
              */
             fun setShowAlphaSlider(showAlphaSlider: Boolean): Builder {
                 this.showAlphaSlider = showAlphaSlider
@@ -368,10 +368,10 @@ class ColorPreference(context: Context, attrs: AttributeSet) : Preference(contex
             }
 
             /**
-             * Show/Hide a neutral button to select preset colors.
+             * 显示或隐藏用于选择预设颜色的中立按钮。
              *
-             * @param allowPresets `false` to disable showing the presets button.
-             * @return This builder object for chaining method calls
+             * @param allowPresets `false` 表示不显示预设颜色按钮。
+             * @return 当前构建器，便于链式调用
              */
             fun setAllowPresets(allowPresets: Boolean): Builder {
                 this.allowPresets = allowPresets
@@ -379,10 +379,10 @@ class ColorPreference(context: Context, attrs: AttributeSet) : Preference(contex
             }
 
             /**
-             * Show/Hide the neutral button to select a custom color.
+             * 显示或隐藏用于选择自定义颜色的中立按钮。
              *
-             * @param allowCustom `false` to disable showing the custom button.
-             * @return This builder object for chaining method calls
+             * @param allowCustom `false` 表示不显示自定义颜色按钮。
+             * @return 当前构建器，便于链式调用
              */
             fun setAllowCustom(allowCustom: Boolean): Builder {
                 this.allowCustom = allowCustom
@@ -390,10 +390,10 @@ class ColorPreference(context: Context, attrs: AttributeSet) : Preference(contex
             }
 
             /**
-             * Show/Hide the color shades in the presets picker
+             * 显示或隐藏预设颜色选择器中的深浅色阶
              *
-             * @param showColorShades `false` to hide the color shades.
-             * @return This builder object for chaining method calls
+             * @param showColorShades `false` 表示隐藏深浅色阶。
+             * @return 当前构建器，便于链式调用
              */
             fun setShowColorShades(showColorShades: Boolean): Builder {
                 this.showColorShades = showColorShades
@@ -401,10 +401,10 @@ class ColorPreference(context: Context, attrs: AttributeSet) : Preference(contex
             }
 
             /**
-             * Set the shape of the color panel view.
+             * 设置颜色面板视图的形状。
              *
-             * @param colorShape Either [ColorShape.CIRCLE] or [ColorShape.SQUARE].
-             * @return This builder object for chaining method calls
+             * @param colorShape [ColorShape.CIRCLE] 或 [ColorShape.SQUARE]。
+             * @return 当前构建器，便于链式调用
              */
             fun setColorShape(colorShape: Int): Builder {
                 this.colorShape = colorShape
@@ -412,9 +412,9 @@ class ColorPreference(context: Context, attrs: AttributeSet) : Preference(contex
             }
 
             /**
-             * Create the [ColorPickerDialog] instance.
+             * 创建 [ColorPickerDialog] 实例。
              *
-             * @return A new [ColorPickerDialog].
+             * @return 新的 [ColorPickerDialog]。
              * @see .show
              */
             fun create(): ColorPickerDialog {

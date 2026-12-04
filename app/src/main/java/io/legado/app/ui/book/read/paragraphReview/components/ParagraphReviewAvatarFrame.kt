@@ -28,10 +28,10 @@ import com.bumptech.glide.request.transition.Transition
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.glide.ImageLoader
 
-/** Each list row can supply a derived state combining scroll idleness and key visibility. */
+/** 各列表行可提供派生状态，综合判断滚动是否空闲及对应 key 是否可见。 */
 internal val LocalParagraphReviewFrameMotion = compositionLocalOf<State<Boolean>?> { null }
 
-/** Native Drawable rendering is deliberately limited to the decorative avatar frame. */
+/** 原生 Drawable 渲染仅用于装饰性头像框。 */
 @Composable
 internal fun ParagraphReviewAvatarFrame(
     modifier: Modifier = Modifier,
@@ -41,7 +41,7 @@ internal fun ParagraphReviewAvatarFrame(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val sizePx = with(LocalDensity.current) { size.roundToPx().coerceAtLeast(1) }
     val rowMotion = LocalParagraphReviewFrameMotion.current
-    // Compose 1.12 exposes the observed system scale in the effect context, not a Local.
+    // Compose 1.12 将观测到的系统动效比例放在 effect context 中，而非 Local。
     val motionScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]
     AndroidView(
         modifier = modifier.size(size),
@@ -67,9 +67,9 @@ private val FRAME_DRAWABLE_INSTANCE = Option.memory<Any>(
 )
 
 /**
- * Optional fitting preserves platform animated Drawables that cannot become Bitmaps. The
- * memory-only key isolates mutable animation/callback state between Views without changing
- * disk cache keys; the token must not retain a View or its Context.
+ * optionalFitCenter 会保留无法转换为 Bitmap 的平台动画 Drawable。
+ * 仅用于内存缓存的 key 隔离不同 View 的可变动画和回调状态，不改变磁盘缓存 key；
+ * 该 key 不得持有 View 或其 Context。
  */
 internal fun paragraphReviewFrameRequestOptions(sizePx: Int, instanceKey: Any): RequestOptions =
     RequestOptions()
@@ -77,7 +77,7 @@ internal fun paragraphReviewFrameRequestOptions(sizePx: Int, instanceKey: Any): 
         .optionalFitCenter()
         .set(FRAME_DRAWABLE_INSTANCE, instanceKey)
 
-/** Retains request identity while a new decorative frame waits for an idle, visible row. */
+/** 在新的装饰性头像框等待列表行空闲且可见期间，保留请求身份。 */
 internal class ParagraphReviewFrameRequestState {
     private var model: String? = null
     private var sizePx = 0
@@ -105,8 +105,8 @@ internal class ParagraphReviewFrameRequestState {
 }
 
 /**
- * Reapplies our gate after Glide's automatic Animatable.start calls. Stopping leaves the
- * Drawable installed and visible, so scrolling and backgrounding retain the current frame.
+ * Glide 自动调用 Animatable.start 后重新应用本组件的播放门控。
+ * 停止动画不会移除已安装且可见的 Drawable，因此滚动或切到后台时仍保留当前帧。
  */
 internal class ParagraphReviewFrameTarget(view: ImageView) : DrawableImageViewTarget(view) {
     private var resource: Drawable? = null
@@ -120,7 +120,7 @@ internal class ParagraphReviewFrameTarget(view: ImageView) : DrawableImageViewTa
     override fun onResourceReady(resource: Drawable, transition: Transition<in Drawable>?) {
         this.resource = resource
         super.onResourceReady(resource, transition)
-        // setResource alone is too early: ImageViewTarget starts animations afterwards.
+        // 仅调用 setResource 时机过早：ImageViewTarget 随后还会启动动画。
         applyPlayback()
     }
 
@@ -158,7 +158,7 @@ internal class ParagraphReviewFrameTarget(view: ImageView) : DrawableImageViewTa
     }
 }
 
-/** Owns only this frame's request and removes its lifecycle observer on reset/release. */
+/** 仅管理当前头像框的请求，并在重置或释放时移除生命周期观察者。 */
 private class ParagraphReviewFrameView(context: Context) : AppCompatImageView(context) {
     private val target = ParagraphReviewFrameTarget(this)
     private val requestState = ParagraphReviewFrameRequestState()
@@ -199,12 +199,12 @@ private class ParagraphReviewFrameView(context: Context) : AppCompatImageView(co
             return
         }
         updateActivity()
-        // Playback preferences (e-ink/reduced motion) must still permit a static frame.
-        // Scrolling only defers new requests; an already decoded frame stays installed.
+        // 电子墨水或减弱动效设置仍应允许显示静态头像框。
+        // 滚动只会延迟新请求；已经解码的帧仍保留在 View 中。
         if (requestState.takePendingRequest(loadAllowed)) {
             requestPaused = false
-            // This View owns the application-scoped request so its explicit lifecycle and
-            // playback gates retain completed frames and cancel only inactive in-flight work.
+            // 此 View 管理使用应用级 Context 创建的请求；显式生命周期和播放控制保留已完成的帧，
+            // 非活跃时仅暂停仍在执行的请求，恢复活跃后继续。
             val imageContext = context.applicationContext
             requestManager = Glide.with(imageContext)
             ImageLoader.load(imageContext, model)
@@ -232,14 +232,14 @@ private class ParagraphReviewFrameView(context: Context) : AppCompatImageView(co
     }
 
     override fun onDetachedFromWindow() {
-        // isAttachedToWindow remains true during this callback on some Android versions.
+        // 某些 Android 版本在此回调期间仍会将 isAttachedToWindow 保持为 true。
         updateActivity(attached = false)
         super.onDetachedFromWindow()
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        // View's constructor can dispatch this before our fields have been initialized.
+        // View 构造函数可能在本类字段初始化完成前分发此回调。
         if (lifecycle != null) updateActivity()
     }
 

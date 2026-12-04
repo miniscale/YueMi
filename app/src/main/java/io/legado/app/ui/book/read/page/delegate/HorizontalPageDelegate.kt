@@ -64,7 +64,7 @@ abstract class HorizontalPageDelegate(readView: ReadView) : PageDelegate(readVie
         val pointerUp =
             action and MotionEvent.ACTION_MASK == MotionEvent.ACTION_POINTER_UP
         val skipIndex = if (pointerUp) event.actionIndex else -1
-        // Determine focal point
+        // 排除本次抬起的触点，计算其余触点的平均位置，用于判断移动距离。
         var sumX = 0f
         var sumY = 0f
         val count: Int = event.pointerCount

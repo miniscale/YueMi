@@ -33,10 +33,10 @@ import io.legado.app.R
 import io.legado.app.lib.theme.eInkGrayscale
 
 /**
- * Opens the shared transparent image preview in its own Compose window.
+ * 在独立的 Compose 窗口中打开共享的透明图片预览。
  *
- * Existing Fragment dialogs must host [AppImagePreviewContent] in their own window instead.
- * [source] adapts original files or cache snapshots without coupling the engine to a feature.
+ * 现有 Fragment 对话框应在各自窗口内承载 [AppImagePreviewContent]。
+ * [source] 适配原始文件或缓存快照，避免图像引擎依赖具体功能模块。
  */
 @Composable
 internal fun AppImagePreviewDialog(
@@ -57,9 +57,9 @@ internal fun AppImagePreviewDialog(
 }
 
 /**
- * Shared image surface with tiled originals, bounded animations and the seven preview controls.
+ * 共享图片显示区域，支持原图分块解码、有界动图和七个预览控件。
  *
- * The host owns dismissal and its window; lifecycle stops release native readers before file leases.
+ * 宿主负责关闭操作和窗口；生命周期停止时，必须先释放原生读取器，再释放文件租约。
  */
 @Composable
 internal fun AppImagePreviewContent(
@@ -73,7 +73,7 @@ internal fun AppImagePreviewContent(
     val image = state.image
     BackHandler(onBack = onDismiss)
     Box(modifier = modifier.fillMaxSize().eInkGrayscale()) {
-        // A sibling behind the controls/viewers cannot intercept their native gestures.
+        // 背景点击层作为同级元素置于控件和图片视图之后，不会拦截它们的原生手势。
         Box(
             Modifier.fillMaxSize().combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -105,7 +105,7 @@ internal fun AppImagePreviewContent(
     }
 }
 
-/** Applies the same edge-to-edge transparent window policy to Compose and Fragment hosts. */
+/** 为 Compose 和 Fragment 宿主应用相同的透明沉浸式窗口策略。 */
 internal fun configureAppImagePreviewWindow(window: Window) {
     val attributes = window.context.obtainStyledAttributes(
         intArrayOf(android.R.attr.backgroundDimAmount),

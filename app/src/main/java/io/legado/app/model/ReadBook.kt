@@ -36,6 +36,8 @@ import io.legado.app.model.webBook.WebBook
 import io.legado.app.service.BaseReadAloudService
 import io.legado.app.service.CacheBookService
 import io.legado.app.ui.book.read.page.entities.TextChapter
+import io.legado.app.help.book.getBookSource
+import io.legado.app.ui.book.read.page.provider.LayoutContext
 import io.legado.app.ui.book.read.page.provider.ChapterProvider
 import io.legado.app.ui.book.read.page.provider.LayoutProgressListener
 import io.legado.app.utils.postEvent
@@ -936,7 +938,7 @@ object ReadBook : CoroutineScope by MainScope() {
         loadingChapters.remove(index)
     }
 
-    /** A new snapshot invalidates all older results for this chapter, including await/lazy loads. */
+    /** 新快照使本章的所有旧结果失效，包括 await 和懒加载路径的结果。 */
     private fun beginReviewCardLayout(chapter: BookChapter): Any = Any().also {
         reviewCardLayouts[chapter.index] = it
     }
@@ -949,7 +951,7 @@ object ReadBook : CoroutineScope by MainScope() {
         }
     }
 
-    /** Enrich the in-memory layout snapshot after cache read; never rewrite cached chapter/source. */
+    /** 读取缓存后补充内存中的排版快照，不回写缓存章节或书源。 */
     private suspend fun loadReviewCards(
         book: Book,
         chapter: BookChapter,
@@ -1032,7 +1034,8 @@ object ReadBook : CoroutineScope by MainScope() {
             val reviewCards = loadReviewCards(book, chapter, content, contents, reviewTicket)
             checkReviewCardLayout(reviewTicket, book, chapter)
             val textChapter = ChapterProvider.getTextChapterAsync(
-                this, book, chapter, displayTitle, reviewCards, simulatedChapterSize
+                this, book, chapter, displayTitle, reviewCards, simulatedChapterSize,
+                LayoutContext.capture(book, book.getBookSource(), book.getPageAnim()),
             )
             when (val offset = chapter.index - durChapterIndex) {
                 0 -> curChapterLoadingLock.withLock {
@@ -1126,7 +1129,8 @@ object ReadBook : CoroutineScope by MainScope() {
             val reviewCards = loadReviewCards(book, chapter, content, contents, reviewTicket)
             checkReviewCardLayout(reviewTicket, book, chapter)
             val textChapter = ChapterProvider.getTextChapterAsync(
-                this@ReadBook, book, chapter, displayTitle, reviewCards, simulatedChapterSize
+                this@ReadBook, book, chapter, displayTitle, reviewCards, simulatedChapterSize,
+                LayoutContext.capture(book, book.getBookSource(), book.getPageAnim()),
             )
             when (val offset = chapter.index - durChapterIndex) {
                 0 -> {
@@ -1215,7 +1219,8 @@ object ReadBook : CoroutineScope by MainScope() {
             val reviewCards = loadReviewCards(book, chapter, content, contents, reviewTicket)
             checkReviewCardLayout(reviewTicket, book, chapter)
             val textChapter = ChapterProvider.getTextChapterAsync(
-                this, book, chapter, displayTitle, reviewCards, simulatedChapterSize
+                this, book, chapter, displayTitle, reviewCards, simulatedChapterSize,
+                LayoutContext.capture(book, book.getBookSource(), book.getPageAnim()),
             )
             if (lazyContent != null) {
                 textChapter.lazyContent = lazyContent
@@ -1308,6 +1313,13 @@ object ReadBook : CoroutineScope by MainScope() {
                 nextTextChapter ?: loadContent(durChapterIndex + 1)
             }
         }
+    }
+
+    /** 尺寸更新后的会话缓存与重排通知统一由阅读协调层负责。 */
+    fun upViewSize(width: Int, height: Int) {
+        if (!ChapterProvider.upViewSize(width, height, pageAnim())) return
+        clearAdjacentTextChapters()
+        postEvent(EventBus.UP_CONFIG, arrayListOf(5))
     }
 
     fun pageAnim(): Int {

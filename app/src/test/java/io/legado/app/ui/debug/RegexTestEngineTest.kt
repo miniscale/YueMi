@@ -95,7 +95,7 @@ class RegexTestEngineTest {
             block()
             fail("Expected a bounded-input or bounded-output error")
         } catch (_: IllegalArgumentException) {
-            // Never return a partial successful result.
+            // 不应将不完整的结果作为成功结果返回。
         }
     }
 }

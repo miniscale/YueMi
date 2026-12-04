@@ -36,7 +36,7 @@ object DirectLinkUpload {
     /**
      * 上传文件并返回下载链接和文件大小
      * 
-     * @return Pair<下载链接, 文件大小>
+     * @return 下载链接与上传内容的字节数；启用压缩时按压缩后的大小计算
      */
     @Throws(NoStackTraceException::class)
     suspend fun upLoadWithSize(
@@ -137,11 +137,11 @@ object DirectLinkUpload {
 
     @Keep
     data class Rule(
-        var uploadUrl: String, //创建分享链接
-        var downloadUrlRule: String, //下载链接规则
-        var summary: String, //注释
-        var compress: Boolean = false, //是否压缩
-        var expiryDate: Int = 0, //有效期/天
+        var uploadUrl: String, // 上传请求地址，可包含请求规则
+        var downloadUrlRule: String, // 从上传响应中提取下载链接的规则
+        var summary: String, // 供用户选择方案时显示的说明
+        var compress: Boolean = false, // 已是 application/zip 的内容不再压缩
+        var expiryDate: Int = 0, // 链接有效期，单位为天
     ) {
 
         override fun toString(): String {

@@ -31,7 +31,7 @@ import java.security.MessageDigest
 class ParagraphReviewAvatarFrameTest {
     @Before
     fun setUp() {
-        // Glide validates option keys through TextUtils even in local JVM tests.
+        // 为本地 JVM 测试中 Glide 选项键校验所用的 TextUtils 提供替身。
         mockkStatic(TextUtils::class)
         every { TextUtils.isEmpty(any()) } answers { firstArg<CharSequence?>().isNullOrEmpty() }
     }
@@ -47,7 +47,7 @@ class ParagraphReviewAvatarFrameTest {
         val first = paragraphReviewFrameRequestOptions(96, firstInstance)
         val sameInstance = paragraphReviewFrameRequestOptions(96, firstInstance)
         val second = paragraphReviewFrameRequestOptions(96, Any())
-        // EngineKey includes Options equality for both active resources and in-flight jobs.
+        // 此处检查 Options 的相等性差异及磁盘缓存键是否一致。
         assertEquals(first.options, sameInstance.options)
         assertNotEquals(first.options, second.options)
         val firstDigest = MessageDigest.getInstance("SHA-256")

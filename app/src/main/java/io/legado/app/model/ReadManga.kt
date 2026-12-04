@@ -41,7 +41,10 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlin.math.min
-//漫画阅读模型
+/**
+ * 漫画阅读共享状态：保留当前章及相邻章节页面，协调内容下载、进度和阅读会话。
+ * 远端预下载范围由配置控制，与供界面拼接的三章窗口分开维护。
+ */
 @Suppress("MemberVisibilityCanBePrivate")
 object ReadManga : CoroutineScope by MainScope() {
     var inBookshelf = false
@@ -120,7 +123,7 @@ object ReadManga : CoroutineScope by MainScope() {
             bookSource = null
         }
     }
-    //清除当前章节内容
+    // 清空供界面拼接的前一章、当前章和后一章，不删除磁盘缓存。
     fun clearMangaChapter() {
         prevMangaChapter = null
         curMangaChapter = null
@@ -182,7 +185,7 @@ object ReadManga : CoroutineScope by MainScope() {
     fun removeLoading(index: Int) {
         loadingChapters.remove(index)
     }
-    //加载当前章节前后2章
+    // 加载当前章及前后各一章，组成连续翻阅窗口。
     fun loadContent() {
         clearMangaChapter()
         loadContent(durChapterIndex)
@@ -224,7 +227,7 @@ object ReadManga : CoroutineScope by MainScope() {
     }
 
     /**
-     * 内容加载完成
+     * 释放加载标记后，仅接收当前章及相邻章的结果；取消或已远离阅读位置的结果不刷新界面。
      */
     suspend fun contentLoadFinish(
         chapter: BookChapter,
@@ -273,7 +276,7 @@ object ReadManga : CoroutineScope by MainScope() {
             }
         }
     }
-    //构建漫画内容
+    // 拼接三章页面，并把章内图片位置换算为列表位置；标题页会额外占一个位置。
     private fun buildMangaContent(): MangaContent {
         val items = arrayListOf<BaseMangaPage>()
         var pos = 0
@@ -411,7 +414,7 @@ object ReadManga : CoroutineScope by MainScope() {
             cancel.invoke()
         }.start()
     }
-    //预下载当前章节前后2章，避免用户切换章节时，需要等待下载完成
+    // 按前后预下载配置缓存窗口以外的章节；前后各一章由相邻章节加载负责。
     private fun preDownload() {
         if (book?.isLocal == true) return
         executor.execute {
@@ -421,7 +424,7 @@ object ReadManga : CoroutineScope by MainScope() {
             }
             preDownloadTask?.cancel()
             preDownloadTask = launch(IO) {
-                //预下载当前章节前后2章，避免用户切换章节时，需要等待下载完成
+                // 从前后第二章起扫描；已缓存或失败次数达上限的章节不再发起下载。
                 launch {
                     val maxChapterIndex =
                         min(durChapterIndex + AppConfig.preDownloadNum, chapterSize)
@@ -534,8 +537,8 @@ object ReadManga : CoroutineScope by MainScope() {
     }
 
     /**
-     * 同步阅读进度
-     * 如果当前进度快于服务器进度或者没有进度进行上传，如果慢与服务器进度则执行传入动作
+     * 同步阅读进度。
+     * 服务器无进度或落后时上传；服务器领先时交给回调处理；完全相同则触发同步成功回调。
      */
     fun syncProgress(
         newProgressAction: ((progress: BookProgress) -> Unit)? = null,
@@ -619,7 +622,7 @@ object ReadManga : CoroutineScope by MainScope() {
     }
 
     /**
-     * 取消注册回调
+     * 仅清除同一实例的界面回调，但无论是否匹配，都会取消预下载和当前作用域的子任务。
      */
     fun unregister(cb: Callback) {
         if (mCallback === cb) {

@@ -126,12 +126,12 @@ class AutoTaskService : BaseService() {
     private val cycleSequence = AtomicInteger()
     private val pendingCycles = AtomicInteger()
     private val latestStartId = AtomicInteger()
-    // Main-thread registration includes jobs which have not reached the IO dispatcher yet.
+    // 在主线程登记任务，包含尚未切换到 IO 调度器的任务。
     private val alarmJobs = mutableMapOf<Int, Job>()
     @Volatile private var activeBatch: AutoTaskBatchTrace? = null
     @Volatile private var schedulerPhase = "created"
     @Volatile private var lastStopRequest = "none"
-    // Observed in this service instance only; unknown does not mean the OS has no alarm.
+    // 仅记录当前服务实例观测到的状态；unknown 不代表系统中没有闹钟。
     @Volatile private var nextAlarmDescription = "unknown"
 
     private val notificationBuilder by lazy {
@@ -156,7 +156,7 @@ class AutoTaskService : BaseService() {
             "mode=${if (useAlarmFgsMode()) "alarm_short_service" else "data_sync_loop"}")
         super.onCreate()
         diagnostic("service.environment", permissionState())
-        // A sibling of the executing batch: it must not keep awaitAll/coroutineScope alive.
+        // 心跳协程与执行批次同属生命周期作用域，避免阻碍批次的 awaitAll/coroutineScope 结束。
         diagnosticHeartbeat = lifecycleScope.launch {
             while (isActive) {
                 delay(DIAGNOSTIC_HEARTBEAT_MS)
@@ -245,7 +245,7 @@ class AutoTaskService : BaseService() {
     }
 
     override fun onDestroy() {
-        // Snapshot before cancellation: otherwise an unfinished batch may already look empty.
+        // 取消前先记录快照，否则未完成的批次可能已被清理，看起来为空。
         diagnostic("service.destroy", "lastStopRequest=$lastStopRequest ${runtimeSnapshot()}")
         hasLiveInstance = false
         serviceDeadline?.cancel(false)
@@ -313,7 +313,7 @@ class AutoTaskService : BaseService() {
             if (!taskLock.tryLock()) {
                 outcome = "busy"
                 diagnostic("execution.busy", "owner=${AutoTaskExecutionGuard.owner} ${runtimeSnapshot()}")
-                // Never forcibly release the old script's lock: side effects could otherwise overlap.
+                // 禁止强制释放旧脚本持有的锁，否则可能并发执行产生副作用的操作。
                 AutoTaskScheduler.requestContinuation(this, "execution_busy", System.currentTimeMillis() + 5 * 60_000L)
                 return
             }
@@ -333,7 +333,7 @@ class AutoTaskService : BaseService() {
                     }
                     if (scheduleAlarm) {
                         schedulerPhase = "scheduling"
-                        // Preserve pre-scheduling: timeout must not prevent the next cron alarm.
+                        // 先安排下一次 cron 闹钟，避免当前批次超时后无法调度下次执行。
                         scheduleNextRunFromRules()
                     }
                     schedulerPhase = "scanning"
@@ -437,7 +437,7 @@ class AutoTaskService : BaseService() {
             "threads=${AppConfig.threadCount} recordLog=${AppConfig.recordLog}"
     }.getOrDefault("environment=unavailable")
 
-    // Do not copy script exceptions' messages/URLs/response bodies into the always-on journal.
+    // 禁止将脚本异常中的消息、URL 或响应正文写入始终记录的诊断日志。
     private fun errorTypes(error: Throwable?): String = generateSequence(error) { it.cause }
         .take(8).joinToString("->") { it.javaClass.simpleName }.ifBlank { "none" }
 
@@ -498,7 +498,7 @@ class AutoTaskService : BaseService() {
             return
         }
 
-        // Reuse the user's update/search thread limit for scheduled tasks as well.
+        // 定时任务也复用用户配置的更新/搜索线程数上限。
         val maxConcurrency = AppConfig.threadCount.coerceIn(1, 16)
         val trace = AutoTaskBatchTrace(cycle, resumable.size, maxConcurrency, SystemClock::elapsedRealtime)
         activeBatch = trace
@@ -513,7 +513,7 @@ class AutoTaskService : BaseService() {
                 AutoTaskBatchRunner.run(resumable, maxConcurrency) { scheduled ->
                     currentCoroutineContext().ensureActive()
                     if (!getPrefBoolean(PreferKey.autoTaskService) || budgetExpired.get()) return@run
-                    // Re-read before execution: edits/deletions/manual completion can occur while queued.
+                    // 执行前重新读取：排队期间任务可能被编辑、删除或手动执行完毕。
                     val task = appDb.autoTaskRuleDao.getById(scheduled.id)
                     if (task == null || !task.enable || task.lastRunAt != scheduled.lastRunAt ||
                         task.script != scheduled.script || task.cron != scheduled.cron) {
@@ -648,19 +648,19 @@ class AutoTaskService : BaseService() {
                 R.string.auto_task_last_run,
                 formatTime(lastRun)
             )
-            // Completed means the attempt returned, not that every refreshToc action succeeded.
+            // 完成仅表示本次执行已返回，不代表每个 refreshToc 操作都成功。
             outcome = AutoTaskBatchTrace.Outcome.COMPLETED
             AppLog.put(msg)
         } catch (error: Throwable) {
             if (AutoTaskBatchPolicy.isCancellation(error)) {
-                // Covers inner task timeout AND outer slice/service cancellation. Delay reattempts
-                // instead of replaying an ambiguous side effect every minute.
+                // 同时涵盖任务内部超时与外层时间片或服务取消；延后重试，
+                // 避免每分钟重复执行结果尚不明确、可能已产生副作用的操作。
                 continuation.defer(task.id, task.lastRunAt, System.currentTimeMillis() + 5 * 60_000L)
                 diagnostic("task.interrupted", "batch=${trace.id} ${trace.taskSummary(task.id)} " +
                     "scopeActive=${currentCoroutineContext().isActive} error=${errorTypes(error)} completionRecorded=false")
                 AppLog.put("AutoTask[${task.id}] ${task.name} interrupted; completion not recorded")
-                // Re-throw service-scope cancellation, but treat a script-local cancellation as
-                // an interrupted task so this worker can continue with other due tasks.
+                // 若服务作用域已取消则继续抛出；若仅脚本局部取消，则记为任务中断，
+                // 让当前工作协程继续处理其他到期任务。
                 currentCoroutineContext().ensureActive()
                 return
             }

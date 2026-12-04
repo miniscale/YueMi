@@ -19,10 +19,18 @@ import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
+/**
+ * ZIP 文件、条目和字节数组的压缩及解压工具，并提供 GZIP 字节流辅助方法。
+ * 路径集合的 suspend 重载切换到 Dispatchers.IO，其他重载在调用线程执行。
+ */
 @SuppressLint("ObsoleteSdkInt")
 @Suppress("unused", "MemberVisibilityCanBePrivate")
 object ZipUtils {
 
+    /**
+     * 将数据写入 GZIP 流后返回当时的输出字节快照。
+     * 快照发生在流关闭之前，此时尚未显式完成 GZIP 尾部，调用方不能假定结果为完整归档。
+     */
     fun gzipByteArray(byteArray: ByteArray): ByteArray {
         val byteOut = ByteArrayOutputStream()
         val zip = GZIPOutputStream(byteOut)
@@ -34,6 +42,7 @@ object ZipUtils {
         }
     }
 
+    /** 创建只含一个 [fileName] 条目的完整 ZIP 字节数组。 */
     fun zipByteArray(byteArray: ByteArray, fileName: String): ByteArray {
         val byteOut = ByteArrayOutputStream()
         val zipOutputStream = ZipOutputStream(byteOut)
@@ -49,12 +58,12 @@ object ZipUtils {
     }
 
     /**
-     * Zip the files.
+     * 将多个源文件或目录压缩为 ZIP；不存在的源会被跳过。
      *
-     * @param srcFiles    The source of files.
-     * @param zipFilePath The path of ZIP file.
-     * @return `true`: success<br></br>`false`: fail
-     * @throws IOException if an I/O error has occurred
+     * @param srcFiles    源文件或目录集合。
+     * @param zipFilePath ZIP 文件路径。
+     * @return 压缩流程的布尔结果；true 不保证每个源都存在，异常仍可能向外传播
+     * @throws IOException 发生 I/O 错误时向调用方传播
      */
     suspend fun zipFiles(
         srcFiles: Collection<String>,
@@ -64,13 +73,13 @@ object ZipUtils {
     }
 
     /**
-     * Zip the files.
+     * 将多个源文件或目录压缩为 ZIP；不存在的源会被跳过。
      *
-     * @param srcFilePaths The paths of source files.
-     * @param zipFilePath  The path of ZIP file.
-     * @param comment      The comment.
-     * @return `true`: success<br></br>`false`: fail
-     * @throws IOException if an I/O error has occurred
+     * @param srcFilePaths 源文件或目录的路径集合。
+     * @param zipFilePath  ZIP 文件路径。
+     * @param comment      写入各条目的注释。
+     * @return 压缩流程的布尔结果；true 不保证每个源都存在，异常仍可能向外传播
+     * @throws IOException 发生 I/O 错误时向调用方传播
      */
     suspend fun zipFiles(
         srcFilePaths: Collection<String>?,
@@ -88,13 +97,13 @@ object ZipUtils {
     }
 
     /**
-     * Zip the files.
+     * 将多个源文件或目录压缩为 ZIP；不存在的源会被跳过。
      *
-     * @param srcFiles The source of files.
-     * @param zipFile  The ZIP file.
-     * @param comment  The comment.
-     * @return `true`: success<br></br>`false`: fail
-     * @throws IOException if an I/O error has occurred
+     * @param srcFiles 源文件或目录集合。
+     * @param zipFile  ZIP 文件。
+     * @param comment  写入各条目的注释。
+     * @return 压缩流程的布尔结果；true 不保证每个源都存在，异常仍可能向外传播
+     * @throws IOException 发生 I/O 错误时向调用方传播
      */
     @Throws(IOException::class)
     @JvmOverloads
@@ -113,12 +122,12 @@ object ZipUtils {
     }
 
     /**
-     * Zip the file.
+     * 将源文件或目录压缩为 ZIP；不存在的源会被跳过。
      *
-     * @param srcFilePath The path of source file.
-     * @param zipFilePath The path of ZIP file.
-     * @return `true`: success<br></br>`false`: fail
-     * @throws IOException if an I/O error has occurred
+     * @param srcFilePath 源文件或目录路径。
+     * @param zipFilePath ZIP 文件路径。
+     * @return 压缩流程的布尔结果；true 不保证每个源都存在，异常仍可能向外传播
+     * @throws IOException 发生 I/O 错误时向调用方传播
      */
     @Throws(IOException::class)
     fun zipFile(
@@ -129,13 +138,13 @@ object ZipUtils {
     }
 
     /**
-     * Zip the file.
+     * 将源文件或目录压缩为 ZIP；不存在的源会被跳过。
      *
-     * @param srcFilePath The path of source file.
-     * @param zipFilePath The path of ZIP file.
-     * @param comment     The comment.
-     * @return `true`: success<br></br>`false`: fail
-     * @throws IOException if an I/O error has occurred
+     * @param srcFilePath 源文件或目录路径。
+     * @param zipFilePath ZIP 文件路径。
+     * @param comment     写入各条目的注释。
+     * @return 压缩流程的布尔结果；true 不保证每个源都存在，异常仍可能向外传播
+     * @throws IOException 发生 I/O 错误时向调用方传播
      */
     @Throws(IOException::class)
     fun zipFile(
@@ -147,13 +156,13 @@ object ZipUtils {
     }
 
     /**
-     * Zip the file.
+     * 将源文件或目录压缩为 ZIP；不存在的源会被跳过。
      *
-     * @param srcFile The source of file.
-     * @param zipFile The ZIP file.
-     * @param comment The comment.
-     * @return `true`: success<br></br>`false`: fail
-     * @throws IOException if an I/O error has occurred
+     * @param srcFile 源文件或目录。
+     * @param zipFile ZIP 文件。
+     * @param comment 写入各条目的注释。
+     * @return 压缩流程的布尔结果；true 不保证每个源都存在，异常仍可能向外传播
+     * @throws IOException 发生 I/O 错误时向调用方传播
      */
     @Throws(IOException::class)
     @JvmOverloads
@@ -202,6 +211,7 @@ object ZipUtils {
         return true
     }
 
+    /** 解压文件到 [path]；筛选、返回值和路径校验语义同输入流重载。 */
     @Throws(SecurityException::class)
     fun unZipToPath(file: File, path: String, filter: ((String) -> Boolean)? = null): List<File> {
         return FileInputStream(file).use {
@@ -209,6 +219,7 @@ object ZipUtils {
         }
     }
 
+    /** 解压文件到 [dir]；筛选、返回值和路径校验语义同输入流重载。 */
     @Throws(SecurityException::class)
     fun unZipToPath(file: File, dir: File, filter: ((String) -> Boolean)? = null): List<File> {
         return FileInputStream(file).use {
@@ -216,6 +227,7 @@ object ZipUtils {
         }
     }
 
+    /** 解压到 [path]，并关闭传入的输入流；详细约束见 File 目标目录重载。 */
     @Throws(SecurityException::class)
     fun unZipToPath(
         inputStream: InputStream,
@@ -227,6 +239,12 @@ object ZipUtils {
         }
     }
 
+    /**
+     * 解压 ZIP 并关闭 [inputStream]，覆盖已存在的同名文件。
+     * [filter] 仅筛选非目录条目，null 表示全部接受；目录仍可能被创建。
+     * @return 实际写入的文件列表，不包含目录
+     * @throws SecurityException 条目的规范路径越出目标目录；此前解压的文件不会回滚
+     */
     @Throws(SecurityException::class)
     fun unZipToPath(
         inputStream: InputStream,
@@ -280,7 +298,10 @@ object ZipUtils {
         return files
     }
 
-    /* 遍历目录获取所有文件名 */
+    /**
+     * 遍历 ZIP 中的非目录条目并关闭输入流，不写入磁盘。
+     * 仅当 [filter] 非空且返回 true 时收集名称；filter 为 null 时返回空列表。
+     */
     @Throws(SecurityException::class)
     fun getFilesName(
         inputStream: InputStream,
@@ -310,11 +331,11 @@ object ZipUtils {
     }
 
     /**
-     * Return the files' path in ZIP file.
+     * 列举 ZIP 内所有条目名称（包括目录）；含 ../ 的名称仅记录日志，仍会返回。
      *
-     * @param zipFilePath The path of ZIP file.
-     * @return the files' path in ZIP file
-     * @throws IOException if an I/O error has occurred
+     * @param zipFilePath ZIP 文件路径。
+     * @return 条目名称列表；[zipFilePath] 为空白时返回 null
+     * @throws IOException 发生 I/O 错误时向调用方传播
      */
     @Throws(IOException::class)
     fun getFilesPath(zipFilePath: String): List<String>? {
@@ -322,11 +343,11 @@ object ZipUtils {
     }
 
     /**
-     * Return the files' path in ZIP file.
+     * 列举 ZIP 内所有条目名称（包括目录）；含 ../ 的名称仅记录日志，仍会返回。
      *
-     * @param zipFile The ZIP file.
-     * @return the files' path in ZIP file
-     * @throws IOException if an I/O error has occurred
+     * @param zipFile ZIP 文件。
+     * @return 条目名称列表；[zipFile] 为 null 时返回 null
+     * @throws IOException 发生 I/O 错误时向调用方传播
      */
     @Throws(IOException::class)
     fun getFilesPath(zipFile: File?): List<String>? {
@@ -348,11 +369,11 @@ object ZipUtils {
     }
 
     /**
-     * Return the files' comment in ZIP file.
+     * 按 ZIP 条目顺序读取各条目的注释，不读取归档整体注释。
      *
-     * @param zipFilePath The path of ZIP file.
-     * @return the files' comment in ZIP file
-     * @throws IOException if an I/O error has occurred
+     * @param zipFilePath ZIP 文件路径。
+     * @return 各条目的注释列表；[zipFilePath] 为空白时返回 null
+     * @throws IOException 发生 I/O 错误时向调用方传播
      */
     @Throws(IOException::class)
     fun getComments(zipFilePath: String): List<String>? {
@@ -360,11 +381,11 @@ object ZipUtils {
     }
 
     /**
-     * Return the files' comment in ZIP file.
+     * 按 ZIP 条目顺序读取各条目的注释，不读取归档整体注释。
      *
-     * @param zipFile The ZIP file.
-     * @return the files' comment in ZIP file
-     * @throws IOException if an I/O error has occurred
+     * @param zipFile ZIP 文件。
+     * @return 各条目的注释列表；[zipFile] 为 null 时返回 null
+     * @throws IOException 发生 I/O 错误时向调用方传播
      */
     @Throws(IOException::class)
     fun getComments(zipFile: File?): List<String>? {

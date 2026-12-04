@@ -20,7 +20,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
 
-/** Exercises real provider routing with disposable sources, preserving existing device data. */
+/** 使用临时源验证真实的 Provider 路由，同时保留设备上的现有数据。 */
 @RunWith(AndroidJUnit4::class)
 class ReaderProviderRoutingTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -32,7 +32,7 @@ class ReaderProviderRoutingTest {
 
     @Before
     fun setUp() {
-        // Roll back nested deletion/recycle-bin transactions too, including expiry cleanup.
+        // 同时回滚嵌套的删除及回收站事务，包括过期清理。
         appDb.beginTransaction()
         appDb.bookSourceDao.insert(BookSource(bookSourceUrl = url, bookSourceName = bookName))
         appDb.rssSourceDao.insert(RssSource(sourceUrl = url, sourceName = rssName))
@@ -118,7 +118,7 @@ class ReaderProviderRoutingTest {
 
     @Test
     fun unprivilegedShellCannotReadOrWriteProvider() {
-        // Unknown paths avoid touching real data even if authorization regresses.
+        // 使用未知路径，确保即使鉴权出现回归也不会触及真实数据。
         val target = "content://${context.packageName}.readerProvider/unknown"
         val commands = listOf(
             "content query --uri $target",
@@ -170,7 +170,7 @@ class ReaderProviderRoutingTest {
         "content://${context.applicationInfo.packageName}.readerProvider/$path"
     ).buildUpon().appendQueryParameter("url", url).build()
 
-    // Both schemas deliberately share a key: misrouting must visibly damage the opposite sentinel.
+    // 两种结构故意共用同一个键：路由错误必须明显破坏另一类源的哨兵数据。
     private fun payload() = JSONObject().apply {
         put("sourceUrl", url)
         put("sourceName", updatedName)

@@ -111,7 +111,7 @@ class NativeReviewCardTypographyRendererTest {
         assertTrue(full.size.height > original.size.height)
         assertNotNull(prepare(card, changed, maxHeight = full.size.height))
         assertNull(prepare(card, changed, maxHeight = full.size.height - 1))
-        // An absent group cannot change unrelated author title/body measurement or pixels.
+        // 群组缺失时，群组样式不能改变作者标题和正文的测量结果或像素。
         val noGroups = card.replace("[{\"name\":\"读者群\",\"tips\":\"群说明\\n群说明第二行\",\"number\":\"123456\",\"actionUrl\":\"\"}]", "[]")
         val group = NativeReviewCardTypography.Item.AUTHOR_SAY_GROUP_NAME
         val before = prepare(noGroups)!!.render()!!
@@ -222,7 +222,7 @@ class NativeReviewCardTypographyRendererTest {
             val actual = prepare(card, withSpacing)!!
             assertEquals("$text/$lineSpacing", plain.size.height + gaps * 12, actual.size.height)
         }
-        // This existing card is deliberately a single-line summary, even with newlines in its data.
+        // 这类现有卡片刻意采用单行摘要，即使数据中含有换行符。
         val summary = cards[0].replace("神评正文保持原标签与上尖角", "第一段\\n第二段")
         val summaryStyle = defaults.withStyle(NativeReviewCardTypography.Item.GOD_REVIEW_BODY,
             defaults[NativeReviewCardTypography.Item.GOD_REVIEW_BODY].copy(paragraphSpacingDp = 96f))
@@ -283,7 +283,7 @@ class NativeReviewCardTypographyRendererTest {
     @Test
     fun allNineteenItemsUseExactZeroTwoAndTwelveDpWithoutLegacyVerticalGaps() {
         assertEquals(19, defaults.styles.size)
-        // Seven author blocks plus three internal LF; four chapter blocks plus one internal LF.
+        // 作者卡片有七个块、三个块内 LF；章节卡片有四个块、一个块内 LF。
         val boundaries = listOf(0, 1, 9, 4)
         for ((index, card) in cards.withIndex()) for (density in listOf(1f, 1.25f, 2f)) {
             val zero = prepare(card, allParagraphSpacing(0f), paragraphDensity = density)!!
@@ -316,7 +316,7 @@ class NativeReviewCardTypographyRendererTest {
         )
         for (item in NativeReviewCardTypography.Item.values()) {
             val index = listOf("godReview", "authorReview", "authorSay", "chapterSay").indexOf(item.kind)
-            // Metadata is final in a single review, so give it a following review to expose its after-gap.
+            // 单条评论的元数据位于末尾，追加一条评论以显现其后间距。
             val card = if (item == NativeReviewCardTypography.Item.CHAPTER_SAY_TIME ||
                 item == NativeReviewCardTypography.Item.CHAPTER_SAY_LIKES) twoReviews else shortCards[index]
             val original = prepare(card)!!
@@ -374,7 +374,7 @@ class NativeReviewCardTypographyRendererTest {
         val template = NativeReviewCardTemplate.Config(reviewDetailsNoTime = " ${'$'}{agreeAmount}")
         val item = NativeReviewCardTypography.Item.CHAPTER_SAY_TIME
         val changed = defaults.withStyle(item, defaults[item].copy(paragraphSpacingDp = 96f))
-        // Keep the literal leading space in both sources: it is content, not an after-gap owner.
+        // 两份来源都保留字面量中的前导空格：它是内容，不应决定后间距。
         val original = prepare(card, template = template)!!
         val actual = prepare(card, changed, template = template)!!
         assertEquals("Whitespace TIME prefix must not push the following review down", original.size, actual.size)
@@ -428,7 +428,7 @@ class NativeReviewCardTypographyRendererTest {
         assertEquals(noGap.size, zero.size)
         for (dp in listOf(2f, 12f)) assertEquals(zero.size.height + 6 * dp.toInt(),
             prepare(card, allParagraphSpacing(dp), template = template)!!.size.height)
-        // Sum the seven short single-line blocks independently; only the divider contributes 1px.
+        // 分别累加七个短单行块的高度；只有分隔线额外贡献 1px。
         val font = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply { textSize = 20f; isFakeBoldText = true }
         val titleHeight = android.text.StaticLayout.Builder.obtain("读者", 0, 2, font, 500)
             .setIncludePad(true).build().height

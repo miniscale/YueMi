@@ -320,12 +320,12 @@ class BookSourceActivity :
         binding.recyclerView.setFastScrollEnabled(true)
         binding.recyclerView.isVerticalScrollBarEnabled = false
         binding.recyclerView.recycledViewPool.setMaxRecycledViews(0, 15)
-        // When this page is opened, it is in selection mode
+        // 页面打开时处于选择模式。
         val dragSelectTouchHelper =
             DragSelectTouchHelper(adapter.dragSelectCallback).setSlideArea(16, 50)
         dragSelectTouchHelper.attachToRecyclerView(binding.recyclerView)
         dragSelectTouchHelper.activeSlideSelect()
-        // Note: need judge selection first, so add ItemTouchHelper after it.
+        // 先处理滑动选择，再添加 ItemTouchHelper，避免拖动处理抢先消费手势。
         ItemTouchHelper(itemTouchCallback).attachToRecyclerView(binding.recyclerView)
     }
 
@@ -335,6 +335,13 @@ class BookSourceActivity :
         searchView.setOnQueryTextListener(this)
     }
 
+    /**
+     * 按查询条件订阅书源数据，并在每次新查询时取消上一条 Flow 收集任务。
+     *
+     * [searchKey] 为空时加载全部书源；等于界面中的启用、禁用、登录、未分组或发现规则状态文字时按状态筛选；
+     * `group:` 前缀后跟分组名时按组筛选，其余内容交由 DAO 模糊搜索。收集结果按当前分组/排序设置整理后更新列表；
+     * Flow 受页面生命周期及书源表变化约束，使用 conflate 合并尚未处理的中间更新。
+     */
     private fun upBookSource(searchKey: String? = null) {
         sourceFlowJob?.cancel()
         sourceFlowJob = lifecycleScope.launch {
@@ -444,6 +451,11 @@ class BookSourceActivity :
         }
     }
 
+    /**
+     * 在当前结果集中按 URL 优先、名称兜底查找待定位书源，并在列表布局后滚动选中。
+     *
+     * 若筛选结果中没有目标，保留定位请求供后续数据更新重试；找到后先清除请求，避免重复定位。
+     */
     private fun tryLocateSource(data: List<BookSourcePart>) {
         val urlToLocate = locateSourceUrl ?: return
         val nameToLocate = locateSourceName

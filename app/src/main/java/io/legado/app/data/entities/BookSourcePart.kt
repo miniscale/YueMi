@@ -30,7 +30,7 @@ data class BookSourcePart(
     var enabled: Boolean = true,
     // 是否启用发现
     var enabledExplore: Boolean = true,
-    // 是否有登录地址
+    // 登录入口标记：由登录地址、v2 登录界面标记或主脚本中的登录界面与动作标识推断
     var hasLoginUrl: Boolean = false,
     // 最后更新时间，用于排序
     var lastUpdateTime: Long = 0,
@@ -55,16 +55,15 @@ data class BookSourcePart(
     }
 
     /**
-     * RecyclerView item identity.
-     * Only checks whether two rows point to the same source URL.
+     * 判断列表条目是否属于同一书源，仅比较书源 URL。
      */
     fun isSameSource(other: BookSourcePart): Boolean {
         return bookSourceUrl == other.bookSourceUrl
     }
 
     /**
-     * Fields that affect the Explore page list content or ordering.
-     * Keep this separate from equals(); equals only models source identity.
+     * 比较影响发现页列表内容或排序的字段。
+     * 与仅判断书源身份的 [equals] 分开，避免同一书源的内容变更被忽略。
      */
     fun hasSameExploreListContent(other: BookSourcePart): Boolean {
         return bookSourceName == other.bookSourceName

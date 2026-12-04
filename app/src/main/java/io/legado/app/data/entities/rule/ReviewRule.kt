@@ -14,14 +14,14 @@ data class ReviewRule(
     var postTimeRule: String? = null,       // 段评发布时间
     var reviewQuoteUrl: String? = null,     // 获取段评回复URL
 
-    // 这些功能将在以上功能完成以后实现
+    // 预留的段评交互规则字段。
     var voteUpUrl: String? = null,          // 点赞URL
     var voteDownUrl: String? = null,        // 点踩URL
     var postReviewUrl: String? = null,      // 发送回复URL
     var postQuoteUrl: String? = null,       // 发送回复段评URL
     var deleteUrl: String? = null,          // 删除段评URL
 
-    /** Selectors for the native review-card protocol remain alongside the legacy fields. */
+    /** 原生评论卡片协议的提取规则，与旧版段评字段并存。 */
     var cardRules: ReviewCardRule? = null,
 ) : Parcelable {
 

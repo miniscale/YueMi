@@ -117,7 +117,7 @@ class RuleReviewCardRepositoryTest {
         val failure = runCatching { repo.load(request(url = "one")) }.exceptionOrNull()
         assertTrue(failure is kotlinx.coroutines.CancellationException)
         assertEquals(cancelled.message, failure?.message)
-        // Debug stacktrace recovery may copy an exception across the timeout coroutine boundary.
+        // 调试堆栈恢复可能在跨越超时协程边界时复制异常。
         assertTrue(generateSequence(failure) { it.cause }.any { it === cancelled })
     }
 

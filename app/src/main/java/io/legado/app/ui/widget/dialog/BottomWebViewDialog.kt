@@ -424,8 +424,8 @@ class BottomWebViewDialog() :
             binding.tvTitle.visible()
         }
         binding.webViewContainer.addView(currentWebView)
-        // IO may finish after the view is destroyed. Publish only through cancellable Main
-        // dispatches, so it cannot restore cleared fields or touch a returned pooled WebView.
+        // IO 操作可能在视图销毁后才完成；仅通过可取消的主线程上下文更新状态，
+        // 避免重新写入已清理的字段或访问已归还池中的 WebView。
         viewLifecycleOwner.lifecycleScope.launch(IO) {
             val args = arguments
             if (args == null) {

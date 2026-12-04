@@ -1,6 +1,6 @@
 package io.legado.app.service
 
-/** Persistent wake intent, not proof that Android will deliver an alarm. */
+/** 持久化的唤醒计划，不保证 Android 一定会投递闹钟。 */
 internal data class AutoTaskWakeState(
     val generation: Long = 0,
     val primaryAt: Long = 0,
@@ -11,9 +11,9 @@ internal data class AutoTaskWakeState(
 )
 
 /**
- * Platform-free wake orchestration. All entry points share one lock, so a late alarm, an off/on
- * toggle and a foreground repair cannot overwrite each other's generation or dispatch twice.
- * No DB, script evaluation or batch execution belongs inside this lock.
+ * 不依赖平台的唤醒调度。所有入口共用一把锁，防止延迟到达的闹钟、开关切换
+ * 与前台恢复并发覆盖调度代次，并配合代次校验和前台节流抑制重复派发。
+ * 此锁内不得执行数据库操作、脚本求值或批次任务。
  */
 internal class AutoTaskWakeController(
     private val enabled: () -> Boolean,
@@ -31,8 +31,8 @@ internal class AutoTaskWakeController(
     private var lastDispatchAt: Long? = null
 
     /**
-     * Repair bookkeeping only. Deliberately separate from [lastDispatchAt] so a repair backoff can
-     * never throttle (or be throttled by) a foreground dispatch.
+     * 仅记录修复尝试时间，刻意与 [lastDispatchAt] 分开，
+     * 避免修复退避与前台派发的节流相互影响。
      */
     private var lastRepairAt: Long? = null
 
@@ -63,9 +63,9 @@ internal class AutoTaskWakeController(
         val generation = old.generation + 1
         val state = AutoTaskWakeState(generation, primaryAt, primaryAt + RECOVERY_DELAY_MS,
             old.lastReceivedAt, needsRecovery = true, installing = true)
-        // Old deliveries can repair this preparing state if the process dies before installation.
+        // 若进程在安装闹钟前退出，旧闹钟的投递可触发修复此准备状态。
         if (!save(state)) {
-            save(old) // SharedPreferences.commit(false) can still change its in-memory map.
+            save(old) // SharedPreferences 的 commit 返回 false 时，内存中的映射仍可能已改变。
             log("alarm.state_persist_failed", "generation=$generation phase=prepare")
             return false
         }
@@ -98,7 +98,7 @@ internal class AutoTaskWakeController(
     @Synchronized
     fun cancel(reason: String) {
         val old = load()
-        // Invalidate even already-queued deliveries; cancelling a PendingIntent alone is insufficient.
+        // 递增代次使已排队的投递也失效；仅取消 PendingIntent 并不足够。
         save(AutoTaskWakeState(generation = old.generation + 1, lastReceivedAt = old.lastReceivedAt))
         lastDispatchAt = null
         try {
@@ -137,7 +137,7 @@ internal class AutoTaskWakeController(
         }
         save(state.copy(lastReceivedAt = receivedAt))
         log("alarm.received", "generation=$generation scheduledAt=$scheduledAt lagMs=${receivedAt - scheduledAt} recovery=$recovery")
-        // Rearm WITHOUT waiting for a service, DB read, permission promotion or long-running task.
+        // 先重新安排兜底闹钟，无需等待服务启动、数据库读取、前台服务提升或耗时任务。
         return dispatchWithFallback(if (recovery) "recovery_alarm" else "primary_alarm", start)
     }
 
@@ -151,7 +151,7 @@ internal class AutoTaskWakeController(
     fun recoverForeground(force: Boolean, serviceAlive: () -> Boolean, start: () -> Unit): Boolean {
         if (!enabled() || serviceAlive()) return false
         val time = now()
-        // onResume can happen repeatedly before onCreate of the requested service is dispatched.
+        // 请求启动的服务尚未收到 onCreate 时，onResume 可能已重复触发。
         if (lastDispatchAt?.let { time - it in 0 until FOREGROUND_THROTTLE_MS } == true) return false
         val state = load()
         if (!force && !state.needsRecovery && state.primaryAt > 0 && time < state.primaryAt + MISSED_GRACE_MS) {
@@ -167,14 +167,14 @@ internal class AutoTaskWakeController(
     }
 
     /**
-     * Background restore path: only re-installs alarms, never starts a service, worker or script.
+     * 后台恢复路径：仅重新安装闹钟，不启动服务、工作任务或脚本。
      *
-     * A plan the platform may still deliver is never postponed, so repeated calls from several
-     * entry points (boot, package replace, time change) converge instead of walking the plan
-     * forward. Repair attempts are rate limited by [lastRepairAt] alone, which keeps the
-     * foreground throttle ([lastDispatchAt]) untouched.
+     * 不推迟平台仍可能投递的计划，让多个入口（开机、应用更新、时间变化）
+     * 的重复调用收敛，避免不断延后唤醒时间。
+     * 修复尝试仅根据 [lastRepairAt] 限流，
+     * 不影响前台派发的节流状态（[lastDispatchAt]）。
      *
-     * @return true only when a new plan was installed by this call.
+     * @return 仅当此次调用成功安装了新计划中的至少一个闹钟时返回 true。
      */
     @Synchronized
     fun reconcileBackground(reason: String, serviceAlive: () -> Boolean): Boolean {
@@ -188,12 +188,12 @@ internal class AutoTaskWakeController(
         }
         val time = now()
         val state = load()
-        // Replacing a pending alarm with a later one only loses a wake-up, so nothing is ever
-        // moved forward: any still-future time wins, whatever the reason we were called for.
-        // That covers a healthy plan, a late primary with a working backup, and the surviving
-        // backup after a partial install (needsRecovery must not walk it backwards).
-        // `installing` is the single exception: those times may be intent that never reached the
-        // platform, so they are re-armed instead of trusted.
+        // 将待投递闹钟替换为更晚的闹钟会错失原定唤醒，因此无论调用原因是什么，
+        // 只要计划中仍有未来时间，就保留现有计划，不推迟唤醒。
+        // 这涵盖正常计划、主闹钟延迟但备用闹钟仍有效，以及部分安装成功后
+        // 留存的备用闹钟（不能因 needsRecovery 而改动该计划）。
+        // 唯一例外是 `installing`：这些时间可能仅已保存为计划，尚未提交给平台，
+        // 因此需要重新安装，不能直接信任。
         val pendingFuture = listOf(state.primaryAt, state.recoveryAt).any { it > time }
         if (pendingFuture && !state.installing) {
             log("alarm.repair_skipped", "reason=$reason why=plan_pending primaryAt=${state.primaryAt} " +
@@ -203,8 +203,8 @@ internal class AutoTaskWakeController(
         val latest = maxOf(state.primaryAt, state.recoveryAt)
         val absent = latest <= 0L
         val expired = !absent && time > latest + MISSED_GRACE_MS
-        // Repair only when nothing deliverable is armed: unknown plan, failed install, or a plan
-        // whose grace window has fully passed. Times still inside the window may yet fire.
+        // 仅在没有可依赖的闹钟时修复：计划未知、安装失败，或计划已完全超出宽限期。
+        // 仍处于宽限期内的闹钟可能尚会投递。
         if (!absent && !expired && !state.needsRecovery && !state.installing) {
             log("alarm.repair_skipped", "reason=$reason why=within_grace latest=$latest")
             return false
@@ -220,9 +220,9 @@ internal class AutoTaskWakeController(
     }
 
     /**
-     * Continuation for a service whose execution budget ran out: brings the next wake forward to
-     * now + [RESTORE_DELAY_MS] but never past an already planned earlier alarm, and never starts
-     * the service itself. The generation counter still invalidates older producers.
+     * 为执行预算耗尽的服务安排续跑：候选唤醒时间取当前时间加 [RESTORE_DELAY_MS]
+     * 与 notBefore 的较晚者；保留已有的更早闹钟，不直接启动服务。
+     * 新计划仍通过递增代次使旧计划发布者失效。
      */
     @Synchronized
     fun requestContinuation(reason: String, notBefore: Long = 0): Boolean {
@@ -244,7 +244,7 @@ internal class AutoTaskWakeController(
     }
 
     private fun dispatchWithFallback(reason: String, start: () -> Unit): Boolean {
-        // A five-minute retry is bounded and also covers failures before service.onStartCommand.
+        // 预先安排五分钟内的兜底闹钟，覆盖服务收到 onStartCommand 前的失败。
         val time = now()
         val pending = load().primaryAt.takeIf { it > time }
         schedule(minOf(pending ?: Long.MAX_VALUE, time + RETRY_DELAY_MS), "${reason}_fallback")

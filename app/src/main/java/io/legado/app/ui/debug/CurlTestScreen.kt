@@ -49,6 +49,7 @@ fun CurlTestScreen(
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
+    // 任务随组合离开而取消；清空或重新发起请求时，由会话先使旧任务失去界面更新资格。
     val coroutineScope = rememberCoroutineScope()
     val client = remember { createDebugHttpClient() }
     val requestSession = remember { PingTaskSession() }
@@ -610,7 +611,8 @@ internal fun parseCurlCommand(curl: String): ParsedCurl {
                 }
             }
             token == "--compressed" -> {
-                // Let OkHttp negotiate and transparently decode gzip; explicit -H stays authoritative.
+                // 交由 OkHttp 默认协商并透明解压 gzip；显式 -H 请求头仍优先生效。
+                // 此选项不强行覆盖 Accept-Encoding，显式指定该头时不能依赖默认透明解压。
             }
             token.startsWith("-") -> {
                 // 未知选项的参数个数不明确，不能猜测并吞掉后续 URL。

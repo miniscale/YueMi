@@ -160,7 +160,7 @@ npm run commit
 .husky/
 ├── commit-msg    # npx --no -- commitlint --edit "$1"（校验提交消息）
 ├── pre-commit    # npx lint-staged + node scripts/help-doc-sync.mjs（两步）
-└── pre-push      # 拦截 main/master 目标和 non-fast-forward 推送
+└── pre-push      # 允许直推 main/master；拦截删除远端 main/master 与 non-fast-forward 推送
 ```
 
 ### 触发流程

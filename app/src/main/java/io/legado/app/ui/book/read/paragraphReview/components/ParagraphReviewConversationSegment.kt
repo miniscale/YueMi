@@ -25,7 +25,7 @@ import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewCardSegment
 import io.legado.app.ui.theme.AppDimens
 import io.legado.app.ui.theme.composePanelShape
 
-/** Adjacent lazy rows share one continuous outline, without composing an entire reply thread. */
+/** 按分段位置衔接相邻惰性列表项的外框，避免为绘制完整会话而一次组合整串回复。 */
 @Composable
 internal fun ParagraphReviewConversationSegment(
     modifier: Modifier = Modifier,

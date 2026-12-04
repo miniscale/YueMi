@@ -6,12 +6,15 @@ import org.apache.commons.text.StringEscapeUtils
 import java.net.URL
 
 /**
- * Mirrors BookContent's single-page preparation before ContentProcessor counts ordinary paragraphs.
- * Unescaping before HTML formatting would turn literal markup into tags and lose lazy image carriers.
- * This deliberately neither follows next-page rules nor writes chapter caches.
+ * 在 ContentProcessor 统计普通段落之前，对齐 BookContent 的单页正文预处理顺序。
+ * 必须先整理 HTML 再解码实体，否则字面标签可能被当成真实标签处理，懒加载图片载体也可能丢失。
+ * 这里只准备当前响应，不追踪正文下一页规则，也不写章节缓存。
  */
 internal object ReviewCardChapterNormalizer {
-    /** [extract] receives the same unescape flag as AnalyzeRule.getString. */
+    /**
+     * 通过 [extract] 提取正文，参数语义与 AnalyzeRule.getString 的 unescape 一致，此处固定传 false。
+     * 非文本内容直接返回；文本内容按 [redirectUrl] 补全图片地址，并遵循空行与特殊样式开关。
+     */
     fun normalize(
         redirectUrl: URL?,
         isText: Boolean,
@@ -22,6 +25,7 @@ internal object ReviewCardChapterNormalizer {
         var content = extract(false)
         if (!isText) return content
         val useHtmlMap = mutableMapOf<String, String>()
+        // 特殊 HTML 片段先占位，避免格式化与实体解码破坏其原始标记；最后再原样还原。
         if (adaptSpecialStyle) {
             content = AppPattern.useHtmlRegex.replace(content) { match ->
                 val placeholder = "{usehtml_${useHtmlMap.size}}"

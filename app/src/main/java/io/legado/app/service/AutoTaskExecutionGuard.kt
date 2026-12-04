@@ -6,7 +6,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.sync.Mutex
 
-/** Shared across service recreation: a cancelled but non-cooperative script cannot overlap a new batch. */
+/** 服务重建前后共享执行保护，防止已取消但不响应取消的脚本与新批次重叠执行。 */
 internal object AutoTaskExecutionGuard {
     val mutex = Mutex()
     @Volatile var owner: String? = null
@@ -15,7 +15,7 @@ internal object AutoTaskExecutionGuard {
     }
 }
 
-/** A bounded execution lease; not a permanent background keep-alive. */
+/** 有时限的执行租约，不用于永久后台保活。 */
 internal class AutoTaskWakeLease(context: Context, private val serviceId: String) : AutoCloseable {
     private val lock = context.getSystemService(PowerManager::class.java)
         ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "legado:AutoTaskExecution")

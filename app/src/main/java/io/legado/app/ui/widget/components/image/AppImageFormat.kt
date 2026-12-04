@@ -1,10 +1,10 @@
 package io.legado.app.ui.widget.components.image
 
-/** BMP has no region decoder; preserve Glide support through the bounded drawable surface. */
+/** BMP 与检测到的动图走受尺寸限制的 Drawable 路径，以保留 Glide 的格式支持。 */
 internal fun paragraphImageNeedsDrawable(header: ByteArray): Boolean =
     paragraphImageIsAnimated(header) || (header.size >= 2 && header[0] == 0x42.toByte() && header[1] == 0x4d.toByte())
 
-/** GIF lacks region decoding; extended WebP marks animation in its first VP8X chunk. */
+/** 将 GIF 统一按动图处理；WebP 仅在首个 VP8X 块含动画标志时识别为动图。 */
 internal fun paragraphImageIsAnimated(header: ByteArray): Boolean {
     fun matches(offset: Int, text: String): Boolean =
         header.size >= offset + text.length && text.indices.all { header[offset + it].toInt() == text[it].code }
@@ -14,8 +14,8 @@ internal fun paragraphImageIsAnimated(header: ByteArray): Boolean {
 }
 
 /**
- * Glide's GIF decoder retains source-sized frame arrays even with a small target. Bound both
- * that allocation and the retained encoded buffer before starting any animated decoder.
+ * 在启动 Glide 动图解码前校验预算：宽高为正，原图不超过 4 × 1024 × 1024 像素，
+ * 编码数据为 1 字节至 16 MiB，避免仅缩小目标尺寸仍保留过大的帧数组与编码缓冲区。
  */
 internal fun paragraphAnimationWithinBudget(width: Int, height: Int, encodedBytes: Long): Boolean =
     width > 0 && height > 0 && width.toLong() * height <= 4L * 1024 * 1024 &&

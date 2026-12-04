@@ -4,7 +4,7 @@ import org.htmlunit.corejs.javascript.Wrapper
 import java.lang.ref.ReferenceQueue
 import java.lang.ref.WeakReference
 
-/** Dynamic checks at the Java boundary, including aliases of Book-owned mutable objects. */
+/** 在脚本访问 Java 的边界动态校验权限，并按对象身份追踪书籍派生对象的别名。 */
 object ScriptPermissionAccess {
     private val packages = mapOf(
         "java.lang" to ScriptPermission.JAVA_LANG,
@@ -23,7 +23,7 @@ object ScriptPermissionAccess {
     private val bookObjects = HashSet<IdentityReference>()
     private val callOwner = ThreadLocal<Any?>()
 
-    /** Callback arguments are wrapped before the outer Java call returns. Restore nested context. */
+    /** Java 调用返回前包装的回调参数也须继承书籍归属；嵌套调用结束后恢复线程原有上下文。 */
     fun <T> withCallOwner(owner: Any, actual: Any?, block: () -> T): T {
         val previous = callOwner.get()
         val source = actual?.takeIf(::isBookOwned) ?: owner.takeIf(::isBookOwned)
@@ -35,7 +35,7 @@ object ScriptPermissionAccess {
 
     fun inheritCallOwner(value: Any) { callOwner.get()?.let { inherit(it, value) } }
 
-    /** Equality must never call a mutable map/entry's equals or hashCode. */
+    /** 使用对象身份比较与哈希，避免调用可变映射或条目的 equals、hashCode。 */
     private class IdentityReference(value: Any, queue: ReferenceQueue<Any>? = null) :
         WeakReference<Any>(value, queue) {
         private val hash = System.identityHashCode(value)
@@ -49,7 +49,7 @@ object ScriptPermissionAccess {
 
     fun checkClass(name: String) { classPermission(name)?.let(::requireAllowed) }
 
-    /** Run before getters: Book.config can initialize state even on a read. */
+    /** 在读取属性前校验：Book.config 的 getter 即使只读也可能初始化状态；方法权限留待调用时检查。 */
     fun checkGet(receiver: Any, name: String) {
         checkClass(receiver.javaClass.name)
         if (!isBookOwned(receiver) || ScriptPermissionPolicy.check(ScriptPermission.BOOK_READ)) return
@@ -95,7 +95,7 @@ object ScriptPermissionAccess {
         }
     }
 
-    /** Propagate ownership after every property/method result, preserving the live Java value. */
+    /** 将书籍归属传播到符合条件的属性或方法返回对象，仍返回原 Java 值，不创建快照或替代对象。 */
     fun inherit(owner: Any, result: Any?): Any? {
         if (isBookOwned(owner)) {
             val value = if (result is Wrapper) result.unwrap() else result

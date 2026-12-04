@@ -110,11 +110,11 @@ abstract class PageDelegate(protected val readView: ReadView) {
 
     abstract fun abortAnim()
 
-    abstract fun onAnimStart(animationSpeed: Int) //scroller start
+    abstract fun onAnimStart(animationSpeed: Int) // 开始滚动动画
 
     abstract fun onDraw(canvas: Canvas) //绘制
 
-    abstract fun onAnimStop() //scroller finish
+    abstract fun onAnimStop() // 滚动动画结束
 
     abstract fun nextPageByAnim(animationSpeed: Int)
 
@@ -151,13 +151,13 @@ abstract class PageDelegate(protected val readView: ReadView) {
     fun onDown() {
         //是否移动
         isMoved = false
-        //是否存在下一章
+        // 是否缺少目标页
         noNext = false
         //是否正在执行动画
         isRunning = false
         //取消
         isCancel = false
-        //是下一章还是前一章
+        // 翻向下一页还是上一页
         setDirection(PageDirection.NONE)
     }
 
@@ -209,7 +209,7 @@ abstract class PageDelegate(protected val readView: ReadView) {
     }
 
     open fun onDestroy() {
-        // run on destroy
+        // 销毁时调用
     }
 
 }

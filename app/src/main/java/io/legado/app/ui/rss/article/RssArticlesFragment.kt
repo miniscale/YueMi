@@ -316,7 +316,7 @@ class RssArticlesFragment() : VMBaseFragment<RssArticlesViewModel>(R.layout.frag
             blockedCount = rawArticles.size - filtered.size
             adapter.setItems(filtered)
         } catch (_: Exception) {
-            // fragment detached during execution, ignore
+            // 忽略重新过滤时的异常，包括执行过程中 Fragment 脱离导致的异常
         }
     }
 

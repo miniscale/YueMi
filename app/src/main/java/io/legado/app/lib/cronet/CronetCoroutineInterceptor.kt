@@ -27,23 +27,19 @@ class CronetCoroutineInterceptor(private val cookieJar: CookieJar) : Interceptor
             throw IOException("Canceled")
         }
         val original: Request = chain.request()
-        //Cronet未初始化
+        // Cronet 未能安装或引擎尚未就绪时，沿用 OkHttp 请求链。
         return if (!CronetLoader.install() || cronetEngine == null) {
             chain.proceed(original)
         } else try {
             val builder: Request.Builder = original.newBuilder()
-            //移除Keep-Alive,手动设置会导致400 BadRequest
+            // 移除可能触发 400 的 Keep-Alive，并交由 Cronet 管理压缩协商。
             builder.removeHeader("Keep-Alive")
             builder.removeHeader("Accept-Encoding")
-            if (cookieJar != CookieJar.NO_COOKIES) {
-                val cookieStr = getCookie(original.url)
-                //设置Cookie
-                if (cookieStr.length > 3) {
-                    builder.addHeader("Cookie", cookieStr)
-                }
+            val newReq = builder.build().let {
+                if (io.legado.app.help.http.CookieManager.isEnabled(it)) {
+                    io.legado.app.help.http.CookieManager.loadRequest(it)
+                } else it
             }
-
-            val newReq = builder.build()
             val timeout = chain.call().timeout().timeoutNanos() / 1000000
             runBlocking() {
                 if (timeout > 0) {
@@ -60,8 +56,8 @@ class CronetCoroutineInterceptor(private val cookieJar: CookieJar) : Interceptor
             }
 
         } catch (e: Exception) {
-            //不能抛出错误,抛出错误会导致应用崩溃
-            //遇到Cronet处理有问题时的情况，如证书过期等等，回退到okhttp处理
+            // Cronet 路径失败时改用原始请求回退，OkHttp 回退异常仍会向上传递。
+            // 证书和 SSL 错误同样回退，只是不额外打印调试堆栈。
             if (!e.message.toString().contains("ERR_CERT_", true)
                 && !e.message.toString().contains("ERR_SSL_", true)
             ) {
@@ -110,7 +106,7 @@ class CronetCoroutineInterceptor(private val cookieJar: CookieJar) : Interceptor
         }
 
 
-    /** Returns a 'Cookie' HTTP request header with all cookies, like `a=b; c=d`. */
+    /** 将 CookieJar 为该地址选出的 Cookie 拼为请求头值，如 `a=b; c=d`，不包含响应属性。 */
     private fun getCookie(url: HttpUrl): String = buildString {
         val cookies = cookieJar.loadForRequest(url)
         cookies.forEachIndexed { index, cookie ->

@@ -179,7 +179,7 @@ class DebugResponseStoreTest {
             repeat(8) { assertEquals(8192L, body.source().read(Buffer(), 8192)) }
             assertFalse(DebugResponseStore.snapshot("id")!!.truncated)
             assertFalse(DebugResponseStore.snapshot("id")!!.complete)
-            // The first byte beyond the limit must publish truncated before taking the fast path.
+            // 首次读到超出上限的字节时，必须先发布 truncated 状态，再走快速路径。
             assertEquals(8192L, body.source().read(Buffer(), 8192))
             assertTrue(DebugResponseStore.snapshot("id")!!.truncated)
             assertReadWithoutStoreMonitor(body)
@@ -211,7 +211,7 @@ class DebugResponseStoreTest {
         }
     }
 
-    /** Hold the exact production monitor while another thread performs a non-EOF read. */
+    /** 持有生产代码实际使用的监视器锁，同时让另一线程执行一次非 EOF 读取。 */
     private fun assertReadWithoutStoreMonitor(body: ResponseBody) {
         val field = DebugResponseStore::class.java.getDeclaredField("entries")
         field.isAccessible = true

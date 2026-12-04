@@ -2,7 +2,10 @@ package io.legado.app.utils
 
 
 /**
- * 排序比较
+ * 按连续数字段和非数字段比较字符串的自然排序比较器。
+ *
+ * 仅将 ASCII 数字 0–9 视为数字；数字段先比较长度，再逐字符比较，不解析数值。
+ * 因此前导零参与排序（例如 02 排在 2 后）；非数字段区分大小写。
  */
 object AlphanumComparator : Comparator<String> {
 
@@ -20,13 +23,13 @@ object AlphanumComparator : Comparator<String> {
             val thatChunk = getChunk(s2, s2Length, thatMarker)
             thatMarker += thatChunk.length
 
-            // If both chunks contain numeric characters, sort them numerically.
+            // 两段都由 ASCII 数字组成时，先比较位数，再比较同位数字。
             var result: Int
             if (isDigit(thisChunk[0]) && isDigit(thatChunk[0])) {
-                // Simple chunk comparison by length.
+                // 不解析整数，避免长数字段溢出；前导零也计入长度。
                 val thisChunkLength = thisChunk.length
                 result = thisChunkLength - thatChunk.length
-                // If equal, the first different number counts.
+                // 位数相同时，由第一个不同的数字字符决定顺序。
                 if (result == 0) {
                     for (i in 0 until thisChunkLength) {
                         result = thisChunk[i] - thatChunk[i]

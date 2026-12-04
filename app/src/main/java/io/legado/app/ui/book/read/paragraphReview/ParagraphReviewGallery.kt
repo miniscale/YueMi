@@ -1,6 +1,6 @@
 package io.legado.app.ui.book.read.paragraphReview
 
-/** Uses the same displayed conversation projection as the list, without hidden loaded replies. */
+/** 按列表实际展示的会话顺序收集图片并去重，不纳入已加载但隐藏的回复。 */
 internal fun paragraphReviewGallery(state: ParagraphReviewUiState): List<String> {
     val urls = LinkedHashSet<String>()
     paragraphReviewListEntries(state).forEach { entry ->

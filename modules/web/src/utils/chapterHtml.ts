@@ -1,7 +1,7 @@
 import DOMPurify from 'dompurify'
 import { renderChapterImages } from './paragraphReview.js'
 
-/** Keep source formatting inert; only the image renderer may create review actions. */
+/** 清理源内容中的可执行行为，段评入口由图片渲染逻辑生成。 */
 export function renderChapterHtml(content: string, proxy: (source: string, full: boolean) => string): string {
   const container = document.createElement('div')
   if (!DOMPurify.isSupported) {
@@ -17,7 +17,7 @@ export function renderChapterHtml(content: string, proxy: (source: string, full:
     FORBID_ATTR: ['style'],
     RETURN_DOM_FRAGMENT: true,
   })
-  // Source CSS is forbidden. Restore only the Android-owned, bounded font-relative bubble size.
+  // 禁止源内容自带 CSS，仅按 Android 端提供的比例恢复限定范围内的气泡高度（em）。
   for (const image of fragment.querySelectorAll<HTMLImageElement>('img[data-web-bubble-scale]')) {
     const scale = Number(image.getAttribute('data-web-bubble-scale'))
     if (Number.isFinite(scale) && scale >= 0.5 && scale <= 1.5) image.style.height = `${scale}em`

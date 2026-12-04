@@ -6,6 +6,11 @@ import androidx.room.PrimaryKey
 import com.google.gson.annotations.SerializedName
 import java.util.UUID
 
+/**
+ * 自动任务的数据库记录与序列化模型，配置、最近运行结果和排序信息保存在同一条记录中。
+ *
+ * [id] 是稳定主键；[sortOrder] 与执行时间、调度表达式独立，仅表示列表顺序。
+ */
 @Entity(tableName = "auto_task_rules")
 data class AutoTaskRule(
     @PrimaryKey

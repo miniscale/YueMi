@@ -27,6 +27,7 @@ object NativeReviewCardTemplateImportRequests {
     /** 最多消费一次；未知、超时或进程重建后的请求返回 null，由调用方提示重新打开旧包。 */
     fun consume(token: String?): Request? = store.consume(token)
 
+    /** 请求最多保留 10 分钟、共 8 条；新增时超出容量会淘汰最早加入的请求。 */
     internal class Store(private val nowNanos: () -> Long = System::nanoTime) {
         private data class Entry(val request: Request, val createdAt: Long)
         private val entries = LinkedHashMap<String, Entry>()

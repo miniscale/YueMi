@@ -25,9 +25,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Session-only gallery state. A URL change replaces [image], so a cancelled loader can only
- * release its own native viewers and file, never a newer image selected in the meantime.
- * The caller recreates this holder when the externally requested image URL changes.
+ * 仅在会话内有效的图库状态。URL 变化时替换 [image]，因此已取消的加载器只能释放自己持有的
+ * 原生查看器和文件，不能误释放之后选中的新图片。外部请求的图片 URL 变化时，调用方应重新创建此状态持有者。
  */
 internal class AppImagePreviewState(imageUrl: String, imageUrls: List<String>) {
     private var gallery by mutableStateOf(imageUrls)
@@ -91,7 +90,7 @@ internal class AppImagePreviewState(imageUrl: String, imageUrls: List<String>) {
     }
 }
 
-/** Native resources belong to one displayed URL and are released before its owned file is deleted. */
+/** 原生资源归当前显示的 URL 所有；删除其持有的文件前必须先释放这些资源。 */
 internal class AppPreviewImageState {
     var session by mutableStateOf<AppImagePreviewSession?>(null)
         private set
@@ -108,7 +107,7 @@ internal class AppPreviewImageState {
         if (session === expected) fail()
     }
 
-    /** Runs on Main; the file lease encloses every native reader until cancellation or failure. */
+    /** 在 Main 上运行；取消或失败前，文件租约始终覆盖所有原生读取器的使用期。 */
     suspend fun load(context: Context, imageUrl: String, source: AppImagePreviewSource? = null) {
         failed = false
         var loadingSession: AppImagePreviewSession? = null

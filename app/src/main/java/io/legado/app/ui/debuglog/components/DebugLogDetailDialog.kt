@@ -175,14 +175,14 @@ fun DebugLogDetailDialog(
                             ),
                             keyboardActions = KeyboardActions(
                                 onSearch = {
-                                    // 搜索功能已通过 searchQuery 状态自动实现
+                                    // searchQuery 状态变化会更新匹配文本的高亮，无需额外处理搜索按键。
                                 }
                             )
                         )
                     }
                 }
 
-                // 内容区域：可滚动 Column + 可拖拽滚动条，替代原来的 verticalScroll 修饰符
+                // 内容区域：Column 的纵向滚动与可拖拽滚动条共用同一个 scrollState。
                 Box(modifier = Modifier.weight(1f)) {
                     val scrollState = rememberScrollState()
                     Column(
@@ -420,7 +420,7 @@ private fun NetworkResponseCopySection(eventId: String, searchQuery: String) {
                     resultMessage = null
                     scope.launch {
                         try {
-                            // Decode only on demand; never retain response text in composition state.
+                            // 仅在复制时按需解码，不在组合状态中保存响应正文。
                             val result: Pair<AnnotatedString?, Int> = withContext(Dispatchers.Default) {
                                 val snapshot = DebugResponseStore.snapshot(eventId)
                                 when {

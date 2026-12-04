@@ -199,7 +199,7 @@ private fun BlockRuleConfigContent(
     }
     val groups = BlockRuleGroupStore.load(context)
 
-    // Delete confirm dialog
+    // 删除确认弹窗
     deletingRule?.let { rule ->
         AlertDialog(
             modifier = Modifier.eInkGrayscale(),
@@ -217,7 +217,7 @@ private fun BlockRuleConfigContent(
         )
     }
 
-    // Edit dialog
+    // 规则编辑弹窗
     editingRule?.let { rule ->
         BlockRuleEditContent(
             sourceRule = rule,
@@ -236,7 +236,7 @@ private fun BlockRuleConfigContent(
         )
     }
 
-    // Group manage dialog
+    // 分组管理弹窗
     if (showGroupManage) {
         val allGroupsForManage = remember(groups) {
             BlockRuleGroupStore.RESERVED_GROUPS.toList() + groups.filter { it !in BlockRuleGroupStore.RESERVED_GROUPS }
@@ -293,7 +293,7 @@ private fun BlockRuleConfigContent(
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 32.dp),
         ) {
-            // Top bar
+            // 顶部栏
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -350,7 +350,7 @@ private fun BlockRuleConfigContent(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Group filter chips（含保留分组：书源、订阅源）
+            // 分组筛选标签（含保留分组：书源、订阅源）
             val allFilterGroups = remember(groups, rules) {
                 val result = mutableListOf<String>()
                 // 保留分组
@@ -454,7 +454,7 @@ private fun BlockRuleConfigContent(
 
             HorizontalDivider()
 
-            // Rule list
+            // 规则列表
             if (filteredRules.isEmpty()) {
                 Text(
                     text = stringResource(R.string.explore_block_rule_empty),
@@ -807,7 +807,7 @@ private fun BlockRuleEditContent(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Rule name
+                // 规则名称
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -817,7 +817,7 @@ private fun BlockRuleEditContent(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                // Pattern + regex toggle
+                // 匹配模式与正则表达式开关
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -862,7 +862,7 @@ private fun BlockRuleEditContent(
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
 
-                // Group selection
+                // 分组选择
                 var groupExpanded by remember { mutableStateOf(false) }
                 ExposedDropdownMenuBox(
                     expanded = groupExpanded,
@@ -1054,7 +1054,7 @@ private fun BlockRuleEditContent(
                     }
                 }
 
-                // Enabled
+                // 规则启用开关
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1172,7 +1172,7 @@ private fun BlockRuleGroupManageContent(
     var inputDialog by remember { mutableStateOf<GroupInput?>(null) }
     var deleteDialog by remember { mutableStateOf<String?>(null) }
 
-    // Input dialog for add/rename
+    // 新增或重命名分组的输入弹窗
     inputDialog?.let { dialog ->
         var inputName by remember { mutableStateOf(dialog.initialName) }
         AlertDialog(
@@ -1202,7 +1202,7 @@ private fun BlockRuleGroupManageContent(
         )
     }
 
-    // Delete confirm dialog
+    // 删除确认弹窗
     deleteDialog?.let { groupName ->
         AppConfirmDialog(
             title = stringResource(R.string.explore_block_rule_group_manage),

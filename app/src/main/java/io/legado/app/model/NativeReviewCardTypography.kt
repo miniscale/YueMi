@@ -8,7 +8,7 @@ import java.io.StringReader
 import java.math.BigDecimal
 import java.util.Collections
 
-/** Versioned, immutable typography for each independently configurable review-card text item. */
+/** 按版本管理的不可变排版配置；每个评论卡片文字项都可独立设置。 */
 object NativeReviewCardTypography {
     private const val MIN_SIZE_SP = 1f
     private const val MAX_SIZE_SP = 160f
@@ -40,6 +40,7 @@ object NativeReviewCardTypography {
         CHAPTER_SAY_LIKES("chapterSay", "likes");
 
         val jsonKey: String get() = "$kind.$key"
+        /** 将旧版统一字号及模板缩放展开为该项的实际字号，供兼容迁移一次性物化。 */
         internal fun legacySize(baseSizeSp: Float, template: NativeReviewCardTemplate.Config): Float {
             val body = baseSizeSp * template.bodyTextScale
             return when (this) {
@@ -65,7 +66,7 @@ object NativeReviewCardTypography {
         }
     }
 
-    /** All 19 known items are required so snapshots cannot silently inherit an unrelated style. */
+    /** 必须提供全部 19 个已知项，避免快照静默继承无关的排版样式。 */
     class Config(styles: Map<Item, Style> = defaultStyles()) {
         val styles: Map<Item, Style> = Collections.unmodifiableMap(styles.toMap())
 
@@ -79,7 +80,7 @@ object NativeReviewCardTypography {
         override fun hashCode(): Int = styles.hashCode()
         override fun toString(): String = "Config(styles=$styles)"
 
-        /** Deterministic strict v2 JSON used for persistence and cache snapshots. */
+        /** 输出用于持久化和缓存快照的确定性严格 v2 JSON。 */
         fun toJson(): String = JsonObject().apply {
             addProperty("v", 2)
             add("items", JsonObject().apply {
@@ -95,13 +96,13 @@ object NativeReviewCardTypography {
         }.toString()
     }
 
-    /** Materializes legacy effective sizes once; new styles no longer share a scale. */
+    /** 一次性展开旧版有效字号；新配置中的各项不再共享同一缩放比例。 */
     fun fromLegacy(sizeSp: Float, template: NativeReviewCardTemplate.Config): Config {
         require(sizeSp.isFinite() && sizeSp in 10f..40f)
         return Config(Item.values().associateWith { item -> Style(item.legacySize(sizeSp, template)) })
     }
 
-    /** Null/blank selects defaults; malformed, incomplete, duplicate, unknown or unsupported JSON rejects. */
+    /** null 或空白选择默认值；损坏、不完整、重复、未知或不支持的 JSON 返回 null。 */
     fun parse(raw: String?): Config? {
         if (raw.isNullOrBlank()) return Config()
         if (raw.length > MAX_JSON_LENGTH) return null

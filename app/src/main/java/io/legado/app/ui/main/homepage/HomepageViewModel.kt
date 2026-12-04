@@ -269,7 +269,7 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
         }
     }
 
-    // ==================== Management Flows ====================
+    // ==================== 管理界面数据流 ====================
 
     private val hiddenSetUrls: Set<String>
         get() {
@@ -392,7 +392,7 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomepageUiState())
 
     init {
-        // Parse and cache module layoutConfig
+        // 解析并缓存模块的 layoutConfig，供界面复用
         viewModelScope.launch {
             localModulesFlow.collect { modules ->
                 val cache = mutableMapOf<String, Map<String, String>>()
@@ -429,7 +429,7 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
             }
         }
 
-        // Auto-load modules when they appear in Loading state
+        // 模块进入 Loading 状态时，按预加载范围自动加载
         // 根据预加载设置过滤要加载的模块
         // 将 _currentSets 和 _currentTabIndex 纳入 combine，确保Tab切换时触发重新加载
         viewModelScope.launch {
@@ -921,7 +921,7 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
                 _refreshingModuleIds.value = uiState.value.modules.map { it.globalId }.toSet()
                 _moduleContentStates.value = emptyMap()
             }
-            // isRefreshing 由 auto-load collector 在所有模块加载完成后自动置为 false
+            // _isRefreshing 由模块状态监听协程在目标模块加载结束后置为 false
         }
     }
 
@@ -1048,7 +1048,7 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
         }.map { it.globalId }.toSet()
     }
 
-    // ==================== Management Methods ====================
+    // ==================== 管理操作 ====================
 
     fun toggleManageMode() {
         _isManageMode.value = !_isManageMode.value
@@ -1484,7 +1484,7 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
         viewModelScope.launch {
             val existing = gateway.getById(globalId) ?: return@launch
             val targetSetId = existing.customSetId ?: "src_${existing.sourceUrl}"
-            // Check infinite module constraint
+            // 确保目标集中最多只有一个无限流模块
             if (isInfinite(def.type, def.layoutConfig)) {
                 val hasOther = allModulesCache.value.any {
                     it.customSetId == targetSetId &&
@@ -1527,7 +1527,7 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
                 if (isSourceModule) {
                     // 从源集删除：删除所有相同 (sourceUrl, moduleKey) 的模块（含源集和所有副本）
                     gateway.deleteBySourceAndKey(module.sourceUrl, module.moduleKey)
-                    // 清除所有被删模块的 content state
+                    // 清除所有被删模块的内容状态
                     val deletedIds = allModulesCache.value
                         .filter { it.sourceUrl == module.sourceUrl && it.moduleKey == module.moduleKey }
                         .map { it.id }
@@ -1566,7 +1566,7 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
                 customSetIdFromUrl(url) to index
             }.toMap()
             gateway.batchSetCustomSetSortOrders(orders)
-            // notifyConfigChanged 触发 customSetsForLayout 重新从数据库读取最新排序
+            // notifyConfigChanged 触发 customSetsSync 重新从数据库读取最新排序
             notifyConfigChanged()
         }
     }

@@ -2,7 +2,7 @@ package io.legado.app.ui.config.theme.application.components
 
 import io.legado.app.help.config.ApplicationThemeManager
 
-/** 缺失和未选均 Keep；只有应用确认页的明确操作才能 Reset。 */
+/** 阅读组件的应用意图：KEEP 保持现状，SET 使用所选组件，RESET 显式恢复内置样式。 */
 enum class ThemeReaderAction { KEEP, SET, RESET }
 
 /** 导入与应用共用组件选择；字号、行距、显示种类和 SVG 转换从不属于主题组件。 */
@@ -18,7 +18,10 @@ data class ThemeComponentSelection(
     val bubble: ThemeReaderAction = ThemeReaderAction.SET,
     val cardStyle: ThemeReaderAction = ThemeReaderAction.SET,
 ) {
-    /** 草稿冲突仅针对确实会写入的卡片组件，旧主题缺失卡片时不打断应用。 */
+    /**
+     * 判断是否需要卡片草稿冲突检查：KEEP 不写入，SET 仅在组件存在时写入，RESET 始终需要。
+     * 因而旧主题缺少卡片组件且选择 SET 时，不会触发草稿冲突检查。
+     */
     fun requestsCardStyle(hasComponent: Boolean): Boolean = when (cardStyle) {
         ThemeReaderAction.KEEP -> false
         ThemeReaderAction.SET -> hasComponent
@@ -36,6 +39,7 @@ data class ThemeComponentSelection(
     }
 }
 
+/** 仅将 SET 映射为导入选中；RESET 由应用流程另传显式重置标志。 */
 internal fun ThemeComponentSelection.toImportOptions() = ApplicationThemeManager.ImportOptions(
     importDayTheme = dayTheme,
     importNightTheme = nightTheme,

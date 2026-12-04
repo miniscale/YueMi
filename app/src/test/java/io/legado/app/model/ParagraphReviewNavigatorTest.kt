@@ -94,7 +94,7 @@ class ParagraphReviewNavigatorTest {
         assertNull(ParagraphReviewNavigator.matchingClick(title, "showBrowser(0)"))
         assertNull(ParagraphReviewNavigator.matchingClick(title, "showBrowser(-1);evil()"))
         assertNull(ParagraphReviewNavigator.matchingClick(title.replace("https://example.org/title.png", "javascript:evil()")))
-        // JSON-looking text inside a click must not be mistaken for another marker suffix.
+        // click 中看似 JSON 的文本不能被误判为另一个标记后缀。
         assertNull(ParagraphReviewNavigator.matchingClick(title.replace("showBrowser(-1)", "showBrowser(-1);/*,{\"ignored\":1}*/")))
     }
 

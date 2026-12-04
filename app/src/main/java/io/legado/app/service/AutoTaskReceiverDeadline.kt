@@ -5,7 +5,7 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Finishes a goAsync broadcast even if its worker is stuck in non-cancellable storage/Binder IO. */
+/** 即使广播处理任务卡在不可取消的存储或 Binder IO 中，也通过独立定时器尝试结束 goAsync 广播。 */
 internal class AutoTaskReceiverDeadline(
     finish: () -> Unit,
     onTimeout: () -> Unit,

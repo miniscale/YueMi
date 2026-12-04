@@ -35,6 +35,12 @@ import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 
 
+/**
+ * 将书源解析后的图片请求接入 Glide；漫画和封面使用各自的客户端及解密路径。
+ * HTTP 非成功或解密无结果时，仅封面地址加入进程内失败集合；请求回调 onFailure 收到的 IO 异常
+ * 原样交给 Glide，解密阶段的读取或脚本异常则按解密失败处理。
+ * 流与响应体在 [cleanup] 中关闭，取消请求同时取消关联的解密协程。
+ */
 class OkHttpStreamFetcher(
     private val url: GlideUrl,
     private val options: Options,
@@ -54,7 +60,7 @@ class OkHttpStreamFetcher(
 
     companion object {
         /**
-         * 明确失败过的图片地址：命中即跳过，避免反复请求必然失败的图片。
+         * 曾遇到 HTTP 非成功或解密无结果的封面地址：本进程内再次命中时跳过加载。
          *
          * 必须线程安全：Glide 在多个工作线程上并发跑请求，非线程安全的 HashSet 并发写入
          * 可能把桶链写坏，之后的 contains 会一直循环（加载线程被卡死、图片再也加载不出来）。

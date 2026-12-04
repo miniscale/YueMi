@@ -202,7 +202,7 @@ class OtherConfigFragment : PreferenceFragment(),
             }
 
             PreferKey.webServiceAuthEnabled -> {
-                // Preference XML defaults are not a user choice; this marker is written only here.
+                // 偏好 XML 的默认值不代表用户主动选择；此处记录用户是否显式关闭鉴权。
                 val enabled = getPrefBoolean(PreferKey.webServiceAuthEnabled, true)
                 putPrefBoolean(WebServiceAuth.EXPLICITLY_DISABLED_KEY, !enabled)
                 restartWebServiceIfRunning()
@@ -302,7 +302,7 @@ class OtherConfigFragment : PreferenceFragment(),
 
             else -> if (preference is ListPreference) {
                 val index = preference.findIndexOfValue(value)
-                // Set the summary to reflect the new value.
+                // 摘要展示所选项的说明；未匹配到选项时清空，避免残留旧值。
                 preference.summary = if (index >= 0) preference.entries[index] else null
             } else {
                 preference.summary = value

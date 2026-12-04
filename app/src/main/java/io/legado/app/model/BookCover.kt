@@ -44,21 +44,9 @@ import java.io.File
 import androidx.core.graphics.drawable.toDrawable
 
 /**
- * 书籍封面管理类
- * 
- * 负责封面的加载、显示、搜索等功能：
- * - 默认封面管理（支持日间/夜间主题）
- * - 封面图片加载（使用 Glide）
- * - 漫画图片加载
- * - 模糊封面加载
- * - 封面规则配置与自动搜索
- */
-/**
- * 书籍封面管理器。
+ * 统一普通封面、漫画图片和模糊背景的加载配置，并管理封面规则与默认封面。
  *
- * 管理封面规则配置、默认封面绘制，以及封面图集的默认封面查找。
- * 封面图集功能允许用户为书籍指定自定义封面图片，
- * 通过 [CoverGalleryRepository] 查询匹配的图集封面。
+ * 展示封面先通过 [CoverGalleryRepository] 查找图集；图片请求在调用方提交后才执行。
  */
 @Keep
 @Suppress("ConstPropertyName")
@@ -110,8 +98,8 @@ object BookCover {
     /**
      * 更新默认封面
      * 
-     * 根据当前主题（日间/夜间）加载对应的默认封面图片，
-     * 并更新是否在封面上绘制书名和作者的设置
+     * 根据当前主题（日间/夜间）选择图集或配置路径，解码失败时使用内置封面，
+     * 并更新是否在封面上绘制书名和作者的设置。
      */
     @SuppressLint("UseCompatLoadingForDrawables")
     fun upDefaultCover() {
@@ -140,7 +128,7 @@ object BookCover {
      * @param path 封面图片路径或URL
      * @param loadOnlyWifi 是否仅在WiFi下加载
      * @param sourceOrigin 书源来源标识
-     * @param onLoadFinish 加载完成回调（成功或失败都会触发）
+     * @param onLoadFinish 普通路径请求成功或失败时回调；强制默认封面的分支不注册此回调
      * @return Glide请求构建器
      */
     fun load(
@@ -193,9 +181,9 @@ object BookCover {
      * 加载漫画图片
      * 
      * 与普通封面加载不同，漫画图片：
-     * - 宽度适配屏幕，高度保持原始比例
-     * - 启用磁盘缓存
-     * - 跳过内存缓存以节省空间
+     * - 请求宽度使用传入上下文的屏幕像素宽度，高度使用 SIZE_ORIGINAL
+     * - 同时缓存原始数据和变换后资源
+     * - 跳过内存缓存；最终显示比例由变换和显示控件决定
      * 
      * @param context 上下文
      * @param path 图片路径或URL
@@ -236,11 +224,11 @@ object BookCover {
      * 将漫画图片下载到磁盘缓存，不进行解码显示，
      * 用于提前加载后续页面以提升阅读体验
      * 
-     * @param context 上下文
-     * @param path 图片路径或URL
-     * @param loadOnlyWifi 是否仅在WiFi下加载
-     * @param sourceOrigin 源来源标识
-     * @return Glide请求构建器，返回缓存文件
+     * @param context 保留的调用参数；请求使用应用上下文，不绑定该参数的生命周期
+     * @param path 图片路径或 URL
+     * @param loadOnlyWifi 是否仅在无线局域网连接下加载
+     * @param sourceOrigin 书源标识，供图片加载器使用对应配置
+     * @return 下载请求构建器，提交执行后获得缓存文件
      */
     fun preloadManga(
         context: Context,
@@ -264,7 +252,7 @@ object BookCover {
      * 加载模糊封面
      * 
      * 用于书籍详情页背景等场景，对封面进行高斯模糊处理，
-     * 并带有1.5秒的淡入动画效果
+     * 普通路径请求配置 1.5 秒淡入；强制默认封面的分支直接返回模糊默认图请求。
      * 
      * @param context 上下文
      * @param path 封面图片路径或URL
@@ -304,7 +292,7 @@ object BookCover {
 
     /**
      * 获取配置
-     * @return 封面规则配置，若不存在则返回null
+     * @return 封面规则配置，若不存在或解析失败则返回 null
      */
     fun getConfig(): CoverRule? {
         return GSON.fromJsonObject<CoverRule>(CacheManager.get(coverRuleConfigKey))
@@ -317,7 +305,8 @@ object BookCover {
      * 根据配置的封面规则，通过书名在网络搜索并提取封面URL
      * 
      * @param book 书籍信息
-     * @return 封面URL，若搜索失败或规则未启用则返回null
+     * @return 规则未启用或缺少搜索、提取规则时返回 null，否则返回规则提取结果
+     * @throws Exception 网络请求或规则解析异常向调用方传播，本方法不统一转换为 null
      */
     suspend fun searchCover(book: Book): String? {
         val config = getCoverRule()
@@ -366,7 +355,7 @@ object BookCover {
     /**
      * 渲染HTML模板
      * 
-     * 将模板中的变量替换为实际值
+     * 按顺序直接替换书名、作者占位符，不执行 HTML 转义或模板语法解析。
      * 
      * @param template HTML模板
      * @param bookName 书名

@@ -110,17 +110,17 @@ class VerticalSeekBar @JvmOverloads constructor(context: Context, attrs: Attribu
                     onStopTrackingTouch()
                     isPressed = false
                 } else {
-                    // Touch up when we never crossed the touch slop threshold
-                    // should
-                    // be interpreted as a tap-seek to that location.
+                    // 若尚未进入拖动状态便抬起手指，
+                    // 则将此次操作视为点击，
+                    // 把进度跳转到点击位置。
                     onStartTrackingTouch()
                     trackTouchEvent(event)
                     onStopTrackingTouch()
                     attemptClaimDrag(false)
                 }
-                // ProgressBar doesn't know to repaint the thumb drawable
-                // in its inactive state when the touch stops (because the
-                // value has not apparently changed)
+                // 触摸结束时进度值可能没有变化，
+                // ProgressBar 不会主动将滑块重绘为非按下状态，
+                // 因此需要主动触发重绘。
                 invalidate()
             }
 
@@ -129,7 +129,7 @@ class VerticalSeekBar @JvmOverloads constructor(context: Context, attrs: Attribu
                     onStopTrackingTouch()
                     isPressed = false
                 }
-                invalidate() // see above explanation
+                invalidate() // 原因见上方说明
             }
         }
         return true
@@ -180,8 +180,8 @@ class VerticalSeekBar @JvmOverloads constructor(context: Context, attrs: Attribu
     }
 
     /**
-     * Tries to claim the user's drag motion, and requests disallowing any
-     * ancestors from stealing events in the drag.
+     * 根据 active 请求父视图是否禁止拦截触摸事件，
+     * 以控制拖动事件是否由此控件处理。
      */
     private fun attemptClaimDrag(active: Boolean) {
         val parent = parent
@@ -189,15 +189,15 @@ class VerticalSeekBar @JvmOverloads constructor(context: Context, attrs: Attribu
     }
 
     /**
-     * This is called when the user has started touching this widget.
+     * 用户开始触摸此控件时调用。
      */
     private fun onStartTrackingTouch() {
         mIsDragging = true
     }
 
     /**
-     * This is called when the user either releases his touch or the touch is
-     * canceled.
+     * 用户抬起手指或触摸被
+     * 取消时调用。
      */
     private fun onStopTrackingTouch() {
         mIsDragging = false
@@ -220,7 +220,7 @@ class VerticalSeekBar @JvmOverloads constructor(context: Context, attrs: Attribu
                 }
 
                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT ->
-                    // move view focus to previous/next view
+                    // 交由外层将焦点移到上一个或下一个视图
                     return false
 
                 else -> handled = false
@@ -325,7 +325,7 @@ class VerticalSeekBar @JvmOverloads constructor(context: Context, attrs: Attribu
         super.onDraw(canvas)
     }
 
-    // refresh thumb position
+    // 刷新滑块位置
     private fun refreshThumb() {
         onSizeChanged(super.getWidth(), super.getHeight(), 0, 0)
     }

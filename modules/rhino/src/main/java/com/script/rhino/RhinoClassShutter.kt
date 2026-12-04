@@ -38,9 +38,9 @@ import java.nio.file.Path
 import java.util.Collections
 
 /**
- * This class prevents script access to certain sensitive classes.
- * Note that this class checks over and above SecurityManager. i.e., although
- * a SecurityManager would pass, class shutter may still prevent access.
+ * 限制脚本访问特定敏感类。
+ * 类可见性检查独立于 SecurityManager：即使 SecurityManager 允许访问，
+ * ClassShutter 仍可拒绝访问。
  *
  * @author A. Sundararajan
  * @since 1.6
@@ -140,7 +140,7 @@ object RhinoClassShutter : ClassShutter {
             "cn.hutool.core.lang.reflect",
             // QuickJS 只能经宿主注入的隔离进程窄门面调用，禁止 Rhino 直接构造运行时。
             "com.dokar.quickjs",
-            // System JS execution is available only through the bounded host facade.
+            // 系统 JS 只能通过宿主提供的受限门面执行。
             "androidx.javascriptengine",
             "org.chromium.android_webview.js_sandbox",
             "dalvik.system",

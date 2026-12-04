@@ -87,10 +87,10 @@ import io.legado.app.model.debug.ToastRuleType
 import io.legado.app.model.debug.ToastSourceType
 
 /**
- * js扩展类, 在js中通过java变量调用
- * 添加方法，请更新文档/legado/app/src/main/assets/help/JsHelp.md
- * 所有对于文件的读写删操作都是相对路径,只能操作阅读缓存内的文件
- * /android/data/{package}/cache/...
+ * 供书源等规则脚本通过 `java` 变量调用的公共扩展接口。
+ * 新增接口时需同步维护 app/src/main/assets/web/help/md/jsHelp.md。
+ * 文件接口以应用外部缓存目录为相对路径基准，具体路径检查见 [getFile]；
+ * 网络、浏览器及提示接口还会使用当前源和脚本执行上下文。
  */
 @Keep
 @Suppress("unused")
@@ -103,12 +103,18 @@ interface JsExtensions : JsEncodeUtils {
         get() = rhinoContextOrNull?.coroutineContext ?: EmptyCoroutineContext
 
     /**
-     * 访问网络,返回String
+     * 按当前源的 URL 规则请求内容，返回响应正文；请求执行异常记录日志并返回堆栈文本。
+     * URL 解析器构造异常及脚本取消检查抛出的异常仍向上传递。
      */
     fun ajax(url: Any): String? {
         return ajax(url, null)
     }
 
+    /**
+     * 支持指定请求超时的正文请求；列表参数仅取第一项并转换为 URL 字符串。
+     * @param callTimeout 请求总超时，单位毫秒；null 使用请求层默认设置。
+     * @return 正文或失败堆栈文本；错误文本不是成功响应。
+     */
     fun ajax(url: Any, callTimeout: Long?): String? {
         val urlStr = if (url is List<*>) {
             url.firstOrNull().toString()
@@ -127,11 +133,15 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * 并发访问网络
+     * 按应用配置的并发数请求多个 URL，阻塞等待全部响应；默认仍受源限流约束。
      */
     fun ajaxAll(urlList: Array<String>): Array<StrResponse> {
         return ajaxAll(urlList, false)
     }
+    /**
+     * 并发请求并收集响应；单个请求的异常可中断本次调用。
+     * @param skipRateLimit 是否跳过 AnalyzeUrl 的源限流包装；不改变应用配置的并发数。
+     */
     fun ajaxAll(urlList: Array<String>, skipRateLimit: Boolean): Array<StrResponse> {
         return runBlocking(context) {
             urlList.asFlow().mapAsync(AppConfig.threadCount) { url ->
@@ -146,11 +156,15 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * 并发测试网络
+     * 以测试模式并发请求多个 URL，阻塞等待响应；timeout 的单位为毫秒。
      */
     fun ajaxTestAll(urlList: Array<String>, timeout: Int): Array<StrResponse> {
         return ajaxTestAll(urlList, timeout, false)
     }
+    /**
+     * 以测试模式请求 URL 列表，并将 timeout 作为各请求的总超时（毫秒）。
+     * @param skipRateLimit 是否跳过 AnalyzeUrl 的源限流包装。
+     */
     fun ajaxTestAll(urlList: Array<String>, timeout: Int, skipRateLimit: Boolean): Array<StrResponse> {
         return runBlocking(context) {
             urlList.asFlow().mapAsync(AppConfig.threadCount) { url ->
@@ -167,7 +181,8 @@ interface JsExtensions : JsEncodeUtils {
 
 
     /**
-     * 访问网络,返回Response<String>
+     * 按当前源规则请求并返回 [StrResponse]；捕获的请求执行异常以堆栈文本作为响应正文。
+     * URL 解析器构造异常及脚本取消检查抛出的异常仍向上传递。
      */
     fun connect(urlStr: String): StrResponse {
         val analyzeUrl = AnalyzeUrl(
@@ -189,6 +204,12 @@ interface JsExtensions : JsEncodeUtils {
         return connect(urlStr, header, null)
     }
 
+    /**
+     * 携带 JSON 请求头调用当前源的请求解析器；请求头解析失败时使用 null。
+     * @param header 请求头对象的 JSON 文本，例如键和值均为字符串的对象。
+     * @param callTimeout 请求总超时，单位毫秒；null 使用请求层默认设置。
+     * @return 响应对象；捕获的请求执行异常以堆栈文本作为正文，解析器构造和取消检查异常仍向上传递。
+     */
     fun connect(urlStr: String, header: String?, callTimeout: Long?): StrResponse {
         val headerMap = GSON.fromJsonObject<Map<String, String>>(header).getOrNull()
         val analyzeUrl = AnalyzeUrl(
@@ -213,12 +234,12 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * 使用webView访问网络
-     * @param html 直接用webView载入的html, 如果html为空直接访问url
-     * @param url html内如果有相对路径的资源不传入url访问不了
-     * @param js 用来取返回值的js语句, 没有就返回整个源代码
-     * @param cacheFirst 优先使用缓存,为true能提高访问速度
-     * @return 返回js获取的内容
+     * 在后台线程阻塞等待 WebView 页面结果；主线程调用会抛出异常。
+     * @param html 直接载入的 HTML；为 null 或空字符串时访问 url。
+     * @param url 页面地址，载入 HTML 时也用作解析相对资源的基准地址。
+     * @param js 获取返回值的 JavaScript；为 null 或空字符串时使用默认页面源码脚本。
+     * @param cacheFirst 为 true 时优先使用缓存，没有缓存再访问网络。
+     * @return JavaScript 执行结果对应的响应正文。
      */
     fun webView(html: String?, url: String?, js: String?, cacheFirst: Boolean): String? {
         if (isMainThread) {
@@ -244,7 +265,10 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * 使用webView获取资源url
+     * 在后台线程阻塞等待 WebView 加载的资源 URL。
+     * @param sourceRegex 对资源 URL 进行完整匹配的正则表达式。
+     * @param delayTime 页面加载完成后执行 js 的附加延迟，单位毫秒。
+     * @return 捕获结果的响应正文；资源匹配成功时为对应 URL。
      */
     fun webViewGetSource(
         html: String?,
@@ -279,7 +303,10 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * 使用webView获取跳转url
+     * 在后台线程阻塞等待 WebView 的跳转 URL。
+     * @param overrideUrlRegex 对跳转 URL 进行完整匹配的正则表达式。
+     * @param delayTime 页面加载完成后执行 js 的附加延迟，单位毫秒。
+     * @return 捕获结果的响应正文；跳转匹配成功时为对应 URL。
      */
     fun webViewGetOverrideUrl(
         html: String?,
@@ -331,6 +358,9 @@ interface JsExtensions : JsEncodeUtils {
         return startBrowser(url, title, null)
     }
 
+    /**
+     * 打开当前源的内置验证浏览器，可传入 HTML；本方法不等待验证结果。
+     */
     fun startBrowser(url: String, title: String, html: String?) {
         rhinoContext.ensureActive()
         SourceVerificationHelp.startBrowser(getSource(), url, title, html=html)
@@ -347,6 +377,12 @@ interface JsExtensions : JsEncodeUtils {
         return startBrowserAwait(url, title, refetchAfterSuccess, null)
     }
 
+    /**
+     * 打开当前源的验证浏览器并阻塞等待结果，必须在后台线程调用且当前源不能为空。
+     * @param refetchAfterSuccess 传给验证浏览器的验证成功后重新获取页面开关。
+     * @param html 可选的待加载 HTML。
+     * @return 验证返回的地址和正文；返回地址为空时沿用传入 url。
+     */
     fun startBrowserAwait(url: String, title: String, refetchAfterSuccess: Boolean, html: String?): StrResponse {
         rhinoContext.ensureActive()
         val pair = SourceVerificationHelp.getVerificationResult(
@@ -357,7 +393,7 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * 打开图片验证码对话框，等待返回验证结果
+     * 打开图片验证码对话框并阻塞等待输入结果；必须在后台线程调用且当前源不能为空。
      */
     fun getVerificationCode(imageUrl: String): String {
         rhinoContext.ensureActive()
@@ -365,7 +401,8 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * 可从网络，本地文件(阅读私有数据目录相对路径)导入JavaScript脚本
+     * 从网络缓存或本地相对路径读取 JavaScript 文本，本方法只返回文本，不执行脚本。
+     * 以 http 开头的 path 交给 [cacheFile]，其余交给 [readTxtFile]；内容为空白时抛出异常。
      */
     @JavascriptInterface
     fun importScript(path: String): String {
@@ -389,7 +426,8 @@ interface JsExtensions : JsEncodeUtils {
 
     /**
      * 缓存以文本方式保存的文件 如.js .txt等
-     * @param saveTime 缓存时间，单位：秒
+     * 缓存键由 URL 的 MD5 生成，缓存值记录下载文件路径；文件不存在时重新下载。
+     * @param saveTime 缓存路径记录的有效期，单位秒；0 表示不设置过期时间。
      */
     @JavascriptInterface
     fun cacheFile(urlStr: String, saveTime: Int): String {
@@ -409,13 +447,17 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     *js实现读取cookie
+     * 读取指定标识对应的完整 Cookie；需要 COOKIE_READ 脚本权限。
      */
     @JavascriptInterface
     fun getCookie(tag: String): String {
         return getCookie(tag, null)
     }
 
+    /**
+     * 通过脚本 Cookie 存储读取 Cookie；缺少 COOKIE_READ 权限时抛出安全异常。
+     * @param key 非 null 时读取单项，null 时读取完整 Cookie。
+     */
     @JavascriptInterface
     fun getCookie(tag: String, key: String?): String {
         if (!ScriptPermissionPolicy.check(ScriptPermission.COOKIE_READ)) {
@@ -429,7 +471,8 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * 下载文件
+     * 下载文件到外部缓存目录；文件名由 URL 的 MD5 和文件类型组成。
+     * 同路径文件会先删除，写入失败时删除本次文件并继续抛出异常。
      * @param url 下载地址:可带参数type
      * @return 下载的文件相对路径
      */
@@ -460,7 +503,8 @@ interface JsExtensions : JsEncodeUtils {
 
 
     /**
-     * 实现16进制字符串转文件
+     * 已弃用的十六进制内容落盘入口，不会根据 URL 下载内容。
+     * 仅从 URL 规则中提取 type；缺少 type 时返回空字符串。
      * @param content 需要转成文件的16进制字符串
      * @param url 通过url里的参数来判断文件类型
      * @return 相对路径
@@ -489,12 +533,16 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * js实现重定向拦截,网络访问get
+     * 发起 GET 请求并禁止自动跟随重定向，供脚本检查原始响应。
      */
     fun get(urlStr: String, headers: Map<String, String>): Connection.Response {
         return get(urlStr, headers, null)
     }
 
+    /**
+     * 请求受当前源的并发限流约束，执行前检查脚本是否仍有效；请求异常向上传递。
+     * @param timeout 请求超时，单位毫秒；null 时使用 30000。
+     */
     fun get(urlStr: String, headers: Map<String, String>, timeout: Int?): Connection.Response {
         val requestHeaders = if (getSource()?.enabledCookieJar == true) {
             headers.toMutableMap().apply { put(cookieJarHeader, "1") }
@@ -515,12 +563,16 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * js实现重定向拦截,网络访问head,不返回Response Body更省流量
+     * 发起 HEAD 请求并禁止自动跟随重定向，用于只获取响应头。
      */
     fun head(urlStr: String, headers: Map<String, String>): Connection.Response {
         return head(urlStr, headers, null)
     }
 
+    /**
+     * 请求受当前源的并发限流约束，执行前检查脚本是否仍有效；请求异常向上传递。
+     * @param timeout 请求超时，单位毫秒；null 时使用 30000。
+     */
     fun head(urlStr: String, headers: Map<String, String>, timeout: Int?): Connection.Response {
         val requestHeaders = if (getSource()?.enabledCookieJar == true) {
             headers.toMutableMap().apply { put(cookieJarHeader, "1") }
@@ -541,12 +593,16 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * 网络访问post
+     * 以原始字符串作为请求体发起 POST 请求，并禁止自动跟随重定向。
      */
     fun post(urlStr: String, body: String, headers: Map<String, String>): Connection.Response {
         return post(urlStr, body, headers, null)
     }
 
+    /**
+     * 请求受当前源的并发限流约束，执行前检查脚本是否仍有效；请求异常向上传递。
+     * @param timeout 请求超时，单位毫秒；null 时使用 30000。
+     */
     fun post(urlStr: String, body: String, headers: Map<String, String>, timeout: Int?): Connection.Response {
         val requestHeaders = if (getSource()?.enabledCookieJar == true) {
             headers.toMutableMap().apply { put(cookieJarHeader, "1") }
@@ -567,42 +623,59 @@ interface JsExtensions : JsEncodeUtils {
         return response
     }
 
-    /* Str转ByteArray */
+    /** 按 UTF-8 将字符串编码为字节数组。 */
     fun strToBytes(str: String): ByteArray {
         return str.toByteArray(charset("UTF-8"))
     }
 
+    /**
+     * 按指定字符集编码文本；字符集名称无效时抛出异常。
+     */
     fun strToBytes(str: String, charset: String): ByteArray {
         return str.toByteArray(charset(charset))
     }
 
-    /* ByteArray转Str */
+    /** 按 UTF-8 将字节数组解码为字符串。 */
     fun bytesToStr(bytes: ByteArray): String {
         return String(bytes, charset("UTF-8"))
     }
 
+    /**
+     * 按指定字符集解码字节；字符集名称无效时抛出异常。
+     */
     fun bytesToStr(bytes: ByteArray, charset: String): String {
         return String(bytes, charset(charset))
     }
 
     /**
-     * js实现base64解码,不能删
+     * 为脚本提供 Base64 文本解码接口；此重载委托 Hutool 的默认字符集解码。
+     * 保留此重载以兼容既有脚本调用。
      */
     @JavascriptInterface
     fun base64Decode(str: String?): String {
         return Base64.decodeStr(str)
     }
 
+    /**
+     * 使用 Hutool 解码 Base64，并按 charset 指定的字符集转换为文本。
+     */
     @JavascriptInterface
     fun base64Decode(str: String?, charset: String): String {
         return Base64.decodeStr(str, charset(charset))
     }
 
+    /**
+     * 委托 EncoderUtils 解码 Base64 文本；flags 直接传给 Android Base64 解码器。
+     */
     @JavascriptInterface
     fun base64Decode(str: String, flags: Int): String {
         return EncoderUtils.base64Decode(str, flags)
     }
 
+    /**
+     * 将 Base64 解码为字节数组，使用 Android Base64 的默认标志 0。
+     * 输入为 null、空字符串或纯空白时返回 null。
+     */
     fun base64DecodeToByteArray(str: String?): ByteArray? {
         if (str.isNullOrBlank()) {
             return null
@@ -610,6 +683,9 @@ interface JsExtensions : JsEncodeUtils {
         return EncoderUtils.base64DecodeToByteArray(str, 0)
     }
 
+    /**
+     * 按 Android Base64 标志解码字节数组；空白输入返回 null，解码异常向上传递。
+     */
     fun base64DecodeToByteArray(str: String?, flags: Int): ByteArray? {
         if (str.isNullOrBlank()) {
             return null
@@ -617,35 +693,43 @@ interface JsExtensions : JsEncodeUtils {
         return EncoderUtils.base64DecodeToByteArray(str, flags)
     }
 
+    /**
+     * 编码为 Base64 文本，使用 Android Base64 的 NO_WRAP 标志 2，不插入换行。
+     */
     @JavascriptInterface
     fun base64Encode(str: String): String? {
         return EncoderUtils.base64Encode(str, 2)
     }
 
+    /**
+     * 编码为 Base64 文本；flags 原样交给 EncoderUtils，再传给 Android Base64。
+     */
     @JavascriptInterface
     fun base64Encode(str: String, flags: Int): String? {
         return EncoderUtils.base64Encode(str, flags)
     }
 
-    /* HexString 解码为字节数组 */
+    /** 将十六进制字符串解码为字节数组。 */
     fun hexDecodeToByteArray(hex: String): ByteArray? {
         return HexUtil.decodeHex(hex)
     }
 
-    /* hexString 解码为utf8String*/
+    /** 将十六进制字符串解码为 UTF-8 文本。 */
     @JavascriptInterface
     fun hexDecodeToString(hex: String): String? {
         return HexUtil.decodeHexStr(hex)
     }
 
-    /* utf8 编码为hexString */
+    /** 将文本按 UTF-8 编码为十六进制字符串。 */
     @JavascriptInterface
     fun hexEncodeToString(utf8: String): String? {
         return HexUtil.encodeHexStr(utf8)
     }
 
     /**
-     * 格式化时间
+     * 按指定格式和固定时区偏移格式化时间；使用系统默认区域设置。
+     * @param time 自 Unix 纪元起的毫秒数。
+     * @param sh 相对 UTC 的偏移毫秒数，直接传给 SimpleTimeZone，并非小时数。
      */
     @JavascriptInterface
     fun timeFormatUTC(time: Long, format: String, sh: Int): String? {
@@ -657,13 +741,17 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * 时间格式化
+     * 使用应用共享的 dateFormat 格式化 Unix 毫秒时间戳。
      */
     @JavascriptInterface
     fun timeFormat(time: Long): String {
         return dateFormat.format(Date(time))
     }
 
+    /**
+     * 按 UTF-8 进行表单 URL 编码，异常时返回空字符串；空格编码为加号。
+     * 此接口委托 URLEncoder，编码规则与 JavaScript 原生 encodeURI 不同。
+     */
     @JavascriptInterface
     fun encodeURI(str: String): String {
         return try {
@@ -673,6 +761,9 @@ interface JsExtensions : JsEncodeUtils {
         }
     }
 
+    /**
+     * 按指定字符集进行表单 URL 编码，异常时返回空字符串。
+     */
     @JavascriptInterface
     fun encodeURI(str: String, enc: String): String {
         return try {
@@ -682,21 +773,33 @@ interface JsExtensions : JsEncodeUtils {
         }
     }
 
+    /**
+     * 格式化 HTML 文本并保留图片，具体转换规则由 HtmlFormatter.formatKeepImg 决定。
+     */
     @JavascriptInterface
     fun htmlFormat(str: String): String {
         return HtmlFormatter.formatKeepImg(str)
     }
 
+    /**
+     * 将繁体文本转换为简体文本。
+     */
     @JavascriptInterface
     fun t2s(text: String): String {
         return ChineseUtils.t2s(text)
     }
 
+    /**
+     * 将简体文本转换为繁体文本。
+     */
     @JavascriptInterface
     fun s2t(text: String): String {
         return ChineseUtils.s2t(text)
     }
 
+    /**
+     * 获取系统 WebView 的默认 User-Agent。
+     */
     @JavascriptInterface
     fun getWebViewUA(): String {
         return WebSettings.getDefaultUserAgent(appCtx)
@@ -705,9 +808,12 @@ interface JsExtensions : JsEncodeUtils {
 //****************文件操作******************//
 
     /**
-     * 获取本地文件
-     * @param path 相对路径
-     * @return File
+     * 以外部缓存目录为基准构造文件对象，不创建文件。
+     * 开头的分隔符仍拼接在缓存目录之后，不按绝对路径处理。
+     * 当前安全检查仅要求 canonicalPath 以外部缓存父目录字符串开头，
+     * 不能将其理解为严格限制在缓存目录内。
+     * @param path 供文件接口使用的相对路径。
+     * @return 通过上述路径检查的 File 对象。
      */
     fun getFile(path: String): File {
         val cachePath = appCtx.externalCache.absolutePath
@@ -724,6 +830,9 @@ interface JsExtensions : JsEncodeUtils {
         return file
     }
 
+    /**
+     * 读取相对路径的文件字节；文件不存在时返回 null，其他读取异常向上传递。
+     */
     fun readFile(path: String): ByteArray? {
         val file = getFile(path)
         if (file.exists()) {
@@ -732,6 +841,9 @@ interface JsExtensions : JsEncodeUtils {
         return null
     }
 
+    /**
+     * 检测文件字符集后读取文本；文件不存在时返回空字符串。
+     */
     @JavascriptInterface
     fun readTxtFile(path: String): String {
         val file = getFile(path)
@@ -742,6 +854,9 @@ interface JsExtensions : JsEncodeUtils {
         return ""
     }
 
+    /**
+     * 按指定字符集读取文本；文件不存在时返回空字符串。
+     */
     @JavascriptInterface
     fun readTxtFile(path: String, charsetName: String): String {
         val file = getFile(path)
@@ -752,7 +867,7 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * 删除本地文件
+     * 按 [getFile] 解析相对路径后删除文件或目录，并返回 FileUtils.delete 的结果。
      */
     @JavascriptInterface
     fun deleteFile(path: String): Boolean {
@@ -761,7 +876,7 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * js实现Zip压缩文件解压
+     * 解压 ZIP 文件；作为兼容入口委托统一的 [unArchiveFile]。
      * @param zipPath 相对路径
      * @return 相对路径
      */
@@ -771,7 +886,7 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * js实现7Zip压缩文件解压
+     * 解压 7z 文件；作为兼容入口委托统一的 [unArchiveFile]。
      * @param zipPath 相对路径
      * @return 相对路径
      */
@@ -781,7 +896,7 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * js实现Rar压缩文件解压
+     * 解压 RAR 文件；作为兼容入口委托统一的 [unArchiveFile]。
      * @param zipPath 相对路径
      * @return 相对路径
      */
@@ -791,7 +906,7 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * js实现压缩文件解压
+     * 解压本地压缩文件，返回临时解压目录的相对路径；空路径直接返回空字符串。
      * @param zipPath 相对路径
      * @return 相对路径
      */
@@ -805,7 +920,9 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * js实现文件夹内所有文本文件读取
+     * 按 listFiles 返回顺序逐项检测编码并读取文本，以换行连接，随后删除整个目录。
+     * 不递归遍历，也不筛选文件类型；调用者应提供非空且只包含可读文本文件的目录。
+     * 空目录会在移除末尾换行时抛出异常；读取异常也会直接向上传递。
      * @param path 文件夹相对路径
      * @return 所有文件字符串换行连接
      */
@@ -829,7 +946,7 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * 获取网络zip文件里面的数据
+     * 从 ZIP 地址或十六进制归档数据读取指定条目。
      * @param url zip文件的链接或十六进制字符串
      * @param path 所需获取文件在zip内的路径
      * @return zip指定文件的数据
@@ -841,6 +958,9 @@ interface JsExtensions : JsEncodeUtils {
         return String(byteArray, Charset.forName(charsetName))
     }
 
+    /**
+     * 读取 ZIP 指定条目并按 charsetName 解码；未取得条目字节时返回空字符串。
+     */
     @JavascriptInterface
     fun getZipStringContent(url: String, path: String, charsetName: String): String {
         val byteArray = getZipByteArrayContent(url, path) ?: return ""
@@ -848,10 +968,10 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * 获取网络zip文件里面的数据
-     * @param url zip文件的链接或十六进制字符串
-     * @param path 所需获取文件在zip内的路径
-     * @return zip指定文件的数据
+     * 从 RAR 地址或十六进制归档数据读取指定条目，并检测字符集解码。
+     * @param url RAR 文件的链接或十六进制字符串。
+     * @param path 归档内的条目路径。
+     * @return 条目文本；未取得条目字节时返回空字符串。
      */
     @JavascriptInterface
     fun getRarStringContent(url: String, path: String): String {
@@ -860,6 +980,9 @@ interface JsExtensions : JsEncodeUtils {
         return String(byteArray, Charset.forName(charsetName))
     }
 
+    /**
+     * 读取 RAR 指定条目并按 charsetName 解码；未取得条目字节时返回空字符串。
+     */
     @JavascriptInterface
     fun getRarStringContent(url: String, path: String, charsetName: String): String {
         val byteArray = getRarByteArrayContent(url, path) ?: return ""
@@ -867,10 +990,10 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * 获取网络7zip文件里面的数据
+     * 从 7z 地址或十六进制归档数据读取指定条目。
      * @param url 7zip文件的链接或十六进制字符串
      * @param path 所需获取文件在7zip内的路径
-     * @return zip指定文件的数据
+     * @return 7z 指定条目的文本；未取得条目字节时返回空字符串。
      */
     @JavascriptInterface
     fun get7zStringContent(url: String, path: String): String {
@@ -879,6 +1002,9 @@ interface JsExtensions : JsEncodeUtils {
         return String(byteArray, Charset.forName(charsetName))
     }
 
+    /**
+     * 读取 7z 指定条目并按 charsetName 解码；未取得条目字节时返回空字符串。
+     */
     @JavascriptInterface
     fun get7zStringContent(url: String, path: String, charsetName: String): String {
         val byteArray = get7zByteArrayContent(url, path) ?: return ""
@@ -886,7 +1012,7 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * 获取网络zip文件里面的数据
+     * 从 ZIP 地址或十六进制归档数据读取指定条目。
      * @param url zip文件的链接或十六进制字符串
      * @param path 所需获取文件在zip内的路径
      * @return zip指定文件的数据
@@ -914,7 +1040,7 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * 获取网络Rar文件里面的数据
+     * 从 RAR 地址或十六进制归档数据读取指定条目。
      * @param url Rar文件的链接或十六进制字符串
      * @param path 所需获取文件在Rar内的路径
      * @return Rar指定文件的数据
@@ -932,7 +1058,7 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * 获取网络7zip文件里面的数据
+     * 从 7z 地址或十六进制归档数据读取指定条目。
      * @param url 7zip文件的链接或十六进制字符串
      * @param path 所需获取文件在7zip内的路径
      * @return 7zip指定文件的数据
@@ -953,7 +1079,7 @@ interface JsExtensions : JsEncodeUtils {
 //******************文件操作************************//
 
     /**
-     * 解析字体Base64数据,返回字体解析类
+     * 已弃用的字体解析兼容入口，实际委托 [queryTTF]，输入约束与其一致。
      */
     @Deprecated(
         "Deprecated",
@@ -966,8 +1092,12 @@ interface JsExtensions : JsEncodeUtils {
 
     /**
      * 返回字体解析类
-     * @param data 支持url,本地文件,base64,ByteArray,自动判断,自动缓存
-     * @param useCache 可选开关缓存,不传入该值默认开启缓存
+     * 字符串以 http:// 或 https:// 开头（忽略大小写）时下载字体，否则按 Base64 解码；也接受 ByteArray。
+     * 当前实现没有直接读取本地文件路径的分支；其他类型或解码结果为 null 时返回 null。
+     * 字符串按原字符串的 SHA-256、字节数组按内容的 SHA-256 作为缓存键。
+     * 解析异常记录日志后重新抛出。
+     * @param data 字体 URL、Base64 文本或字体字节数组。
+     * @param useCache 是否缓存解析结果；单参数重载默认开启。
      */
     @OptIn(ExperimentalStdlibApi::class)
     fun queryTTF(data: Any?, useCache: Boolean): QueryTTF? {
@@ -1014,15 +1144,19 @@ interface JsExtensions : JsEncodeUtils {
         }
     }
 
+    /**
+     * 使用缓存解析字体；输入判断和异常约定见双参数 [queryTTF]。
+     */
     fun queryTTF(data: Any?): QueryTTF? {
         return queryTTF(data, true)
     }
 
     /**
+     * 按字形轮廓映射修复字体混淆文本；任一字体解析器为空时原样返回。
      * @param text 包含错误字体的内容
      * @param errorQueryTTF 错误的字体
      * @param correctQueryTTF 正确的字体
-     * @param filter 删除 errorQueryTTF 中不存在的字符
+     * @param filter 是否删除错误字体中缺失轮廓或字形索引为 0 的字符；isBlankUnicode 列出的字符保留。
      */
     fun replaceFont(
         text: String,
@@ -1031,7 +1165,7 @@ interface JsExtensions : JsEncodeUtils {
         filter: Boolean
     ): String {
         if (errorQueryTTF == null || correctQueryTTF == null) return text
-        val contentArray = text.toStringArray() //这里不能用toCharArray,因为有些文字占多个字节
+        val contentArray = text.toStringArray() // 按 Unicode 码点拆分，避免 toCharArray 将补充平面字符的 UTF-16 代理对拆开
         val intArray = IntArray(1)
         contentArray.forEachIndexed { index, s ->
             val oldCode = s.codePointAt(0)
@@ -1039,8 +1173,8 @@ interface JsExtensions : JsEncodeUtils {
             if (errorQueryTTF.isBlankUnicode(oldCode)) {
                 return@forEachIndexed
             }
-            // 删除轮廓数据不存在的字符
-            var glyf = errorQueryTTF.getGlyfByUnicode(oldCode)  // 轮廓数据不存在
+            // 仅在 filter 开启时删除没有有效轮廓的字符
+            var glyf = errorQueryTTF.getGlyfByUnicode(oldCode)  // 查询当前码点的轮廓数据
             if (errorQueryTTF.getGlyfIdByUnicode(oldCode) == 0) glyf = null // 轮廓数据指向保留索引0
             if (filter && (glyf == null)) {
                 contentArray[index] = ""
@@ -1057,6 +1191,7 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
+     * 按字形轮廓映射修复字体混淆文本；任一字体解析器为空时原样返回。
      * @param text 包含错误字体的内容
      * @param errorQueryTTF 错误的字体
      * @param correctQueryTTF 正确的字体
@@ -1071,7 +1206,8 @@ interface JsExtensions : JsEncodeUtils {
 
 
     /**
-     * 章节数转数字
+     * 将匹配到的章节标题数字转换为阿拉伯数字，并拼接匹配的前后部分。
+     * 输入为 null 时返回 null；未匹配章节数字模式时原样返回。
      */
     @JavascriptInterface
     fun toNumChapter(s: String?): String? {
@@ -1085,16 +1221,22 @@ interface JsExtensions : JsEncodeUtils {
     }
 
 
+    /**
+     * 将 URL 字符串包装为脚本可用的 JsURL 对象。
+     */
     fun toURL(urlStr: String): JsURL {
         return JsURL(urlStr)
     }
 
+    /**
+     * 根据可选基准地址构造 JsURL，具体解析交给 JsURL。
+     */
     fun toURL(url: String, baseUrl: String? = null): JsURL {
         return JsURL(url, baseUrl)
     }
 
     /**
-     * 弹窗提示
+     * 显示带源标识和规则位置的短时提示；缺少 TOAST 权限时直接返回。
      */
     fun toast(msg: Any?) {
         if (!ScriptPermissionPolicy.check(ScriptPermission.TOAST)) return
@@ -1115,7 +1257,7 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * 弹窗提示 停留时间较长
+     * 显示较长时间的提示；缺少 TOAST 权限时不显示，缺少 LONG_TOAST 时降级为短提示。
      */
     fun longToast(msg: Any?) {
         if (!ScriptPermissionPolicy.check(ScriptPermission.TOAST)) return
@@ -1176,7 +1318,7 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * 输出调试日志
+     * 输出源调试日志和应用调试日志，并原样返回 msg，便于脚本链式调试。
      */
     fun log(msg: Any?): Any? {
         rhinoContextOrNull?.ensureActive()
@@ -1217,8 +1359,9 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * 打开应用跳转或者网页
-     * @param mimeType 指定应用类型
+     * 打开应用跳转或网页；URL 的 String.length 必须小于 65536。
+     * legado:// 和 yuedu:// 直接进入在线导入，其余地址进入确认页且要求当前源非空。
+     * @param mimeType 传给确认页的可选 MIME 类型。
      */
     @JavascriptInterface
     fun openUrl(url: String, mimeType: String? = null) {
@@ -1241,19 +1384,22 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * 获取阅读配置
+     * 将当前阅读配置序列化为 JSON 文本。
      */
     @JavascriptInterface
     fun getReadBookConfig(): String {
         return GSON.toJson(ReadBookConfig.durConfig)
     }
 
+    /**
+     * 将当前阅读配置转换为供脚本访问的映射。
+     */
     fun getReadBookConfigMap(): Map<String, Any> {
         return ReadBookConfig.durConfig.toMap()
     }
 
     /**
-     * 获取主题模式
+     * 返回配置中的主题模式字符串；未设置时返回 "0"。
      */
     @JavascriptInterface
     fun getThemeMode(): String {
@@ -1261,7 +1407,7 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     /**
-     * 获取主题配置
+     * 将当前主题配置序列化为 JSON 文本。
      */
     @JavascriptInterface
     fun getThemeConfig(): String {
@@ -1269,6 +1415,9 @@ interface JsExtensions : JsEncodeUtils {
         return GSON.toJson(themeConfig)
     }
 
+    /**
+     * 将当前主题配置转换为映射，保留可为空的配置值。
+     */
     fun getThemeConfigMap(): Map<String, Any?> {
         return ThemeConfig.getDurConfig(appCtx).toMap()
     }

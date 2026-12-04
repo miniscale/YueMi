@@ -8,10 +8,10 @@ object RuleComplete {
         """(?<!(@|/|^|[|%&]{2})(attr|text|ownText|textNodes|href|content|html|alt|all|value|src)(\(\))?)(?<seq>\&{2}|%%|\|{2}|$)"""
     )
 
-    // 不能补全 存在js/json/{{xx}}的复杂情况
+    // 脚本、JSON、模板及独立正则规则不适用简单选择器的补全方式。
     private val notComplete = Regex("""^:|^##|\{\{|@js:|<js>|@Json:|\$\.""")
 
-    // 修正从图片获取信息
+    // 读取图片文字时改取 alt 属性，避免对 img 使用没有文本内容的 text。
     private val fixImgInfo =
         Regex("""(?<=(^|tag\.|[\+/@>~| &]))img(?<at>(\[@?.+\]|\.[-\w]+)?)[@/]+text(\(\))?(?<seq>\&{2}|%%|\|{2}|$)""")
 
@@ -38,7 +38,7 @@ object RuleComplete {
             return rules
         }
 
-        /** 尾部##分割的正则或由,分割的参数 */
+        /** 保留首个 ## 或 ,{ 起始的尾部，避免补全改写正则替换或请求参数。 */
         val tailStr: String
 
         /** 分割字符 */

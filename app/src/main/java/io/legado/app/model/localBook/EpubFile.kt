@@ -10,6 +10,7 @@ import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.config.AppConfig
+import io.legado.app.model.ReaderVideoParser
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.HtmlFormatter
 import io.legado.app.utils.encodeURI
@@ -184,7 +185,7 @@ class EpubFile(var book: Book) {
         }
         val tag = Book.rubyTag
         if (book.getDelTag(tag)) {
-              // merge ruby node with adjacent textNodes to avoid unwanted whitespace
+              // 将 ruby 转为文本节点并与相邻文本合并，避免额外空白。
             elements.select("ruby").forEach { ruby ->
                 ruby.select("rp, rt").remove()
                 val textNode = TextNode(ruby.text())
@@ -278,6 +279,19 @@ class EpubFile(var book: Book) {
             val href = res.href.encodeURI()
             val resolvedHref = URLDecoder.decode(URI(href).resolve(src).toString(), "UTF-8")
             it.attr("src", resolvedHref)
+        }
+        // 一章可能合并多个 XHTML，必须在资源基址丢失前解析视频及封面路径。
+        bodyElement.select("video").forEach { video ->
+            listOf("src", "poster").forEach { attribute ->
+                ReaderVideoParser.resolveUrl(video.attr(attribute), res.href)?.let { resolved ->
+                    video.attr(attribute, resolved)
+                }
+            }
+            video.select("source[src]").forEach { source ->
+                ReaderVideoParser.resolveUrl(source.attr("src"), res.href)?.let { resolved ->
+                    source.attr("src", resolved)
+                }
+            }
         }
         return bodyElement
     }
@@ -410,7 +424,7 @@ class EpubFile(var book: Book) {
             /**
              * 检索到第一章href停止
              * completeHref可能有fragment(#id) 必须去除
-             * fix https://github.com/gedoor/legado/issues/1932
+             * 修复 https://github.com/gedoor/legado/issues/1932
              */
             if (firstRef.completeHref.substringBeforeLast("#") == content.href) break
             val chapter = BookChapter()

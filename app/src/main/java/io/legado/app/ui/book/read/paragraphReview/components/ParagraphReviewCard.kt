@@ -39,7 +39,7 @@ import io.legado.app.ui.book.read.paragraphReview.paragraphMetadata
 import io.legado.app.ui.theme.AppDimens
 import io.legado.app.ui.theme.composeActionShape
 
-/** Each root/reply is independently lazy; adjacent segments retain one shared conversation outline. */
+/** 主评论与各回复分别作为惰性列表项展示，相邻分段在视觉上共享同一会话外框。 */
 @Composable
 internal fun ParagraphReviewCard(
     modifier: Modifier = Modifier,
@@ -163,7 +163,7 @@ private fun ParagraphReviewFooter(reviewItem: ParagraphReviewItem) {
         Text((listOfNotNull(floor) + metadata).joinToString(" · "), Modifier.weight(1f),
             maxLines = 1, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        // Source protocol exposes a count, not a like mutation API: deliberately no click handler.
+        // 书源协议仅提供点赞数，没有点赞操作接口，因此此处不绑定点击动作。
         val likesDescription = stringResource(R.string.native_paragraph_review_likes, reviewItem.likes)
         Row(Modifier.clearAndSetSemantics { contentDescription = likesDescription },
             verticalAlignment = Alignment.CenterVertically,

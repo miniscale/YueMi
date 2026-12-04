@@ -28,9 +28,9 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.CoroutineContext
 
 /**
- * Rhino 求值引擎单例:eval/compile 唯一入口。首次触达装配全局 ContextFactory
- * (ES6/解释模式/ClassShutter/WrapFactory/指令观察);doTopCall 两个重载统一落
- * allowScriptRun 闸门与协程取消检查——脚本只能经本引擎入口运行。
+ * Rhino 求值引擎单例，提供 eval/compile 入口。首次访问时配置全局 ContextFactory
+ * （ES6、解释模式、ClassShutter、WrapFactory 和指令观察）；两个 doTopCall 重载
+ * 对 RhinoContext 统一执行 allowScriptRun 准入检查与协程取消检查。
  */
 object RhinoScriptEngine {
 
@@ -38,16 +38,16 @@ object RhinoScriptEngine {
     private val sourceId = AtomicLong()
     private const val SOURCE_CACHE_MAX_ENTRIES = 256
     private const val SOURCE_CACHE_MAX_BYTES = 2 * 1024 * 1024
-    // Guarded by the sourceCache monitor; keys share the cached strings rather than copy them.
+    // 由 sourceCache 的监视器锁保护；键复用已缓存的源码字符串，不另行复制。
     private val sourceNames = HashMap<String, String>()
     private val sourceCache = object : LruCache<String, String>(SOURCE_CACHE_MAX_BYTES) {
         override fun sizeOf(key: String, value: String): Int =
             sourceSizeBytes(key, value).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
         override fun entryRemoved(evicted: Boolean, key: String, oldValue: String, newValue: String?) {
-            // AndroidX invokes this after releasing its internal lock, avoiding lock inversion.
+            // AndroidX 释放内部锁后才调用此回调，避免与外层监视器锁形成锁顺序反转。
             synchronized(this) {
-                // A delayed removal must not erase a newer registration of the same content.
+                // 延迟执行的移除回调不能删除相同源码内容后来注册的新映射。
                 if (sourceNames[oldValue] == key) {
                     sourceNames.remove(oldValue)
                 }
@@ -55,8 +55,8 @@ object RhinoScriptEngine {
         }
     }
 
-    // Budget for UTF-16 text plus the strings and both cache/index entries; compact
-    // strings may use less. Long arithmetic avoids overflow for unusually large readers.
+    // 按 UTF-16 文本、字符串对象以及缓存和索引条目估算占用；紧凑字符串实际可能更小。
+    // 使用 Long 运算，避免读取超大源码时发生整数溢出。
     private fun sourceSizeBytes(name: String, source: String): Long =
         192L + 2L * (name.length.toLong() + source.length)
 
@@ -229,23 +229,23 @@ object RhinoScriptEngine {
     }
 
     private fun registerSource(source: String): String = synchronized(sourceCache) {
-        // Registration and index updates are atomic; content hits need no cache snapshot.
+        // 注册与索引更新在同一锁内完成；按内容命中时无需生成缓存快照。
         val existingName = sourceNames[source]
         if (existingName != null) {
-            if (sourceCache[existingName] != null) { // Refresh LRU order on a content hit.
+            if (sourceCache[existingName] != null) { // 按内容命中时更新 LRU 顺序。
                 return@synchronized existingName
             }
-            // A concurrent explicit removal may still be waiting to run entryRemoved.
+            // 缓存条目已不存在时，清理内容索引中残留的旧映射。
             sourceNames.remove(source)
         }
         val sourceName = "<script-${sourceId.incrementAndGet()}>"
-        // A single oversized source must not flush the useful recent library contexts.
-        // eval/compile already retain their own source for the exception fallback.
+        // 单份超大源码不应挤掉近期脚本库的有用源码上下文。
+        // eval/compile 已各自保留当前源码，可在异常处理时回退使用。
         if (sourceSizeBytes(sourceName, source) <= SOURCE_CACHE_MAX_BYTES) {
             if (sourceNames.size >= SOURCE_CACHE_MAX_ENTRIES) {
                 sourceCache.snapshot().keys.firstOrNull()?.let { sourceCache.remove(it) }
             }
-            // Index first so byte-budget eviction can remove this mapping in entryRemoved.
+            // 先写入索引，便于超出字节预算而驱逐条目时在 entryRemoved 中删除该映射。
             sourceNames[source] = sourceName
             sourceCache.put(sourceName, source)
         }
@@ -332,8 +332,8 @@ object RhinoScriptEngine {
     }
 
     init {
-        // Complete Context/ScriptRuntime initialization on this thread before Java wrappers
-        // can race Context.enter(). Querying does not bind a default Context to the caller.
+        // 先在当前线程完成 Context/ScriptRuntime 初始化，避免 Java 包装器并发调用
+        // Context.enter() 时发生竞争；此查询不会为调用线程绑定默认 Context。
         Context.getCurrentContext()
         ContextFactory.initGlobal(object : ContextFactory() {
 

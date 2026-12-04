@@ -2,7 +2,7 @@ package io.legado.app.domain.model
 
 import java.security.MessageDigest
 
-/** Stable database keys and the original source action; never placed in an Intent. */
+/** 稳定的数据库键与原始书源操作；绝不放入 Intent。 */
 data class ParagraphReviewLocator(
     val bookUrl: String,
     val sourceUrl: String,
@@ -13,7 +13,7 @@ data class ParagraphReviewLocator(
     val legacySrc: String = "",
     val legacyClick: String = "",
 ) {
-    /** Use a fixed operation label; URLs, login state and source scripts must never enter log context. */
+    /** 使用固定的操作标签；URL、登录状态与书源脚本绝不能进入日志上下文。 */
     fun diagnosticContext(operation: String): String =
         "operation=$operation sourceHash=${sourceUrl.diagnosticHash()} " +
             "bookHash=${bookUrl.diagnosticHash()} chapterHash=${chapterUrl.diagnosticHash()} " +

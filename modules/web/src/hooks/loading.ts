@@ -9,7 +9,7 @@ export const useLoading = (
   text: string,
   spinner = loadingSvg,
 ) => {
-  // loading spinner
+  // 加载指示器
   const isLoading = ref(false)
   let loadingInstance: ReturnType<typeof ElLoading.service> | null = null
   const closeLoading = () => (isLoading.value = false)

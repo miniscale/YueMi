@@ -685,7 +685,7 @@ object WebBook {
             return bookChapter.tag ?: ""
         }
         return if (bookChapter.url == book.bookUrl && !book.tocHtml.isNullOrEmpty()) {
-            // Reuse only a response tied to its original request identity; unknown HTML is a miss.
+            // 卡片响应缓存只复用已关联原请求身份的响应；来源不明的 HTML 按缓存未命中处理。
             val reviewResponse = ReviewCardResponseCapture.beginFromTocHtml(bookSource, book, bookChapter)
             BookContent.analyzeContent(
                 bookSource = bookSource,
@@ -771,7 +771,7 @@ object WebBook {
             return Pair(bookChapter.tag ?: "", null)
         }
         return if (bookChapter.url == book.bookUrl && !book.tocHtml.isNullOrEmpty()) {
-            // Reuse only a response tied to its original request identity; unknown HTML is a miss.
+            // 卡片响应缓存只复用已关联原请求身份的响应；来源不明的 HTML 按缓存未命中处理。
             val reviewResponse = ReviewCardResponseCapture.beginFromTocHtml(bookSource, book, bookChapter)
             BookContent.analyzeContentLazy(
                 scope = scope,

@@ -7,10 +7,9 @@ import kotlin.math.abs
 import kotlin.math.min
 
 /**
- * Pure JVM helpers for resolving and rendering paragraph bubble badges.
+ * 段落气泡角标解析与渲染所用的纯 JVM 辅助方法。
  *
- * This helper deliberately does not read Android state or application configuration, so templates
- * and their compatibility behavior can be verified with local JVM tests.
+ * 此对象不读取 Android 状态或应用配置，因此可以通过本地 JVM 测试验证模板及其兼容行为。
  */
 object ParagraphBubbleTemplate {
 
@@ -24,10 +23,9 @@ object ParagraphBubbleTemplate {
     )
 
     /**
-     * Resolves an explicit badge label, audio metadata, or the recognized legacy audio SVG.
+     * 按优先级解析显式角标文本、配音元数据或可识别的旧版配音 SVG。
      *
-     * An explicitly present `badgeText` or `badge` option takes precedence, including an empty
-     * value that intentionally suppresses the default audio marker.
+     * 只要存在 `badgeText` 或 `badge` 选项就优先采用其值；即使值为空，也表示主动隐藏默认配音标记。
      */
     fun badgeText(options: Map<String, String>, svg: String? = null): String {
         option(options, "badgeText", "badge")?.let { return it }
@@ -38,7 +36,7 @@ object ParagraphBubbleTemplate {
         return if (hasAudio || audioCount || isLegacyAudioSvg(svg)) "♪" else ""
     }
 
-    /** Resolves the reference script's SVG badge; explicit text (including empty) takes priority. */
+    /** 解析参考脚本使用的 SVG 类型角标；存在显式角标文本（包括空值）时不生成类型角标。 */
     fun badgeType(options: Map<String, String>, svg: String? = null): Int {
         if (option(options, "badgeText", "badge") != null) return 0
         option(options, "badgeType", "type")?.let { value ->
@@ -55,14 +53,13 @@ object ParagraphBubbleTemplate {
         }.getOrDefault(0)
     }
 
-    /** Returns the optional badge color from the `badgeColor` option alias. */
+    /** 从 `badgeColor` 选项读取可选的角标颜色；未配置时返回 null。 */
     fun badgeColor(options: Map<String, String>): String? = option(options, "badgeColor")
 
     /**
-     * Replaces supported text and color placeholders once, escaping replacement values as XML.
+     * 用文本和颜色替换支持的占位符，并将替换值按 XML 文本转义。
      *
-     * Templates that do not provide a badge placeholder receive a small top-right badge overlay
-     * when [badgeText] is non-empty. Color validation is the caller's responsibility.
+     * [badgeType] 为 1 或 2 时始终叠加对应的类型图标；否则仅当模板没有角标占位符且 [badgeText] 非空时才叠加文本角标。颜色是否合法由调用方负责校验。
      */
     fun render(
         template: String,
@@ -177,7 +174,7 @@ object ParagraphBubbleTemplate {
         }.getOrDefault(svg)
     }
 
-    /** Default audio marker from the reference script, independent of the bubble template. */
+    /** 与气泡模板分离的默认配音角标 SVG，供未配置自定义角标模板时回退使用。 */
     fun defaultAudioBadgeSvgTemplate(): String = """
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 330 330">
           <circle cx="165" cy="165" r="150" fill="none" stroke="${'$'}{badgeColor}" stroke-width="30"/>
@@ -210,8 +207,7 @@ object ParagraphBubbleTemplate {
             ?: defaultAudioBadgeSvgTemplate()
         val badge = parseBadge(render(source, "", color, badgeColor = color)) ?: return@runCatching svg
         val scale = min(bounds.width, bounds.height) / 1024.0
-        // Inline bubbles need a readable marker; include its stroke in the size and keep it
-        // inside the canvas. Derive the transparent gap from the same radius to avoid clipping.
+        // 内联气泡需要清晰可见的配音标记；尺寸预留描边空间并控制在画布内，留白按半径计算以免裁切。
         val badgeSize = 380.0 * scale
         val badgeRadius = badgeSize / 2.0
         val inset = badgeRadius + 16.0 * scale
@@ -301,7 +297,7 @@ object ParagraphBubbleTemplate {
     private fun String.toSvgLength(): Double? {
         val match = Regex("""([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(px|in|cm|mm|pt|pc|q)?""")
             .matchEntire(trim()) ?: return null
-        // AndroidSVG uses 96 DPI when it synthesizes a missing viewBox from absolute dimensions.
+        // 缺少 viewBox 时，按 96 DPI 将绝对尺寸换算为像素，以计算角标位置。
         val factor = when (match.groupValues[2]) {
             "", "px" -> 1.0
             "in" -> 96.0

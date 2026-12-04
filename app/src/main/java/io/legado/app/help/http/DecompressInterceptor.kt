@@ -11,6 +11,10 @@ import java.util.zip.GZIPInputStream
 import java.util.zip.Inflater
 import java.util.zip.InflaterInputStream
 
+/**
+ * 仅在请求未指定 Accept-Encoding 和 Range 时协商并透明解压 gzip、原始 deflate 响应。
+ * 解压后移除原编码和长度头，长度设为未知；解压流的创建或读取异常继续向调用方传播。
+ */
 object DecompressInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()

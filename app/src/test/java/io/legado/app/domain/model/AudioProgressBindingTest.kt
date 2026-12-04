@@ -3,7 +3,7 @@ package io.legado.app.domain.model
 import org.junit.Assert.*
 import org.junit.Test
 
-/** Tests the actual small admission helper used by AudioPlay and its player service. */
+/** 测试 AudioPlay 及其播放器服务使用的进度接纳辅助类。 */
 class AudioProgressBindingTest {
     @Test fun `old book boundary is allowed without changing new selection`() {
         val gate = AudioProgressBinding()

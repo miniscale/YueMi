@@ -12,7 +12,7 @@ import java.io.StringReader
 /**
  * RSS默认XML解析器
  *
- * 当订阅源没有定义列表规则时，使用标准XML Pull Parser解析RSS/Atom格式。
+ * 当订阅源没有定义列表规则时，使用 XML Pull Parser 解析 RSS 的 item 条目。
  * 支持解析以下字段：
  * - title: 文章标题
  * - link: 文章链接
@@ -54,15 +54,15 @@ object RssParserDefault {
         val xmlPullParser = factory.newPullParser()
         xmlPullParser.setInput(StringReader(xml))
 
-        // A flag just to be sure of the correct parsing
+        // 标记是否位于 item 内，避免将频道字段写入文章。
         var insideItem = false
 
         var eventType = xmlPullParser.eventType
 
-        // Start parsing the xml
+        // 遍历 XML 事件，直到文档结束。
         loop@ while (eventType != XmlPullParser.END_DOCUMENT) {
 
-            // Start parsing the item
+            // 根据起始标签读取文章字段。
             if (eventType == XmlPullParser.START_TAG) {
                 when {
                     xmlPullParser.name.equals(RSS_ITEM, true) ->
@@ -107,7 +107,7 @@ object RssParserDefault {
                             if (nextTokenType == XmlPullParser.TEXT) {
                                 currentArticle.pubDate = xmlPullParser.text.trim()
                             }
-                            // Skip to be able to find date inside 'tag' tag
+                            // 已调用 next() 前移解析器，直接进入下一轮，避免循环末尾再次推进。
                             continue@loop
                         }
                     xmlPullParser.name.equals(RSS_ITEM_TIME, true) ->
@@ -116,7 +116,7 @@ object RssParserDefault {
             } else if (eventType == XmlPullParser.END_TAG
                 && xmlPullParser.name.equals("item", true)
             ) {
-                // The item is correctly parsed
+                // item 结束后补充来源与分类，并保存当前文章。
                 insideItem = false
                 currentArticle.origin = sourceUrl
                 currentArticle.sort = sortName

@@ -4,7 +4,7 @@ import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 
-/** Checks aliases before opening an output stream, which would truncate the source. */
+/** 打开输出流前检查规范路径是否相同，避免同一文件因输出流截断而丢失源内容。 */
 internal fun copyExportFile(source: File, target: File, checkCancelled: () -> Unit) {
     checkCancelled()
     if (!source.isFile) throw java.io.FileNotFoundException("Export source is not a file: $source")
@@ -15,7 +15,7 @@ internal fun copyExportFile(source: File, target: File, checkCancelled: () -> Un
     }
 }
 
-/** SAF providers need not expose a filesystem identity; finish the snapshot before changing them. */
+/** SAF 提供方未必暴露文件系统标识，因此在写入目标前先完成源文件快照。 */
 internal fun <T> withExportFileSnapshot(
     source: File,
     cacheDirectory: File,
@@ -33,7 +33,7 @@ internal fun <T> withExportFileSnapshot(
     }
 }
 
-/** Owns both streams so failures and cancellation release file descriptors. */
+/** 托管输入、输出流，确保发生异常或取消时释放文件描述符。 */
 internal fun copyExportStream(input: InputStream, output: OutputStream, checkCancelled: () -> Unit) {
     input.use { source ->
         output.use { target ->

@@ -3,7 +3,10 @@ package io.legado.app.data.entities.rule
 import android.os.Parcelable
 import kotlinx.parcelize.Parcelize
 
-/** Source-owned selectors. payloadRule returns complete native-card v1 JSON, never truncated text. */
+/**
+ * 书源定义的单类原生评论卡片提取规则。
+ * [payloadRule] 应提取完整的原生卡片 v1 JSON；解析器校验完整载荷，不截断为展示文本。
+ */
 @Parcelize
 data class ReviewCardTypeRuleEntity(
     var provider: String = "body",
@@ -13,6 +16,7 @@ data class ReviewCardTypeRuleEntity(
     var siteParagraphIdRule: String = "",
 ) : Parcelable
 
+/** 章节级卡片入口及四种原生评论卡片的提取规则。 */
 @Parcelize
 data class ReviewCardRule(
     var chapterUrl: String = "",

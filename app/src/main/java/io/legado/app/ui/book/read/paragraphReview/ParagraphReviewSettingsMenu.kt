@@ -26,7 +26,7 @@ import io.legado.app.ui.config.review.resolveReviewSettingsContext
 import io.legado.app.ui.book.source.edit.BookSourceEditActivity
 import kotlinx.coroutines.launch
 
-/** Captures the retained panel identity; returning from style pages never reloads review data. */
+/** 保留面板的书籍章节身份；恢复前台及跳转前重新核验上下文，用数据指纹区分数据变化与纯样式变化。 */
 @Composable
 internal fun ParagraphReviewSettingsMenu(modifier: Modifier = Modifier, locator: ParagraphReviewLocator?, onDataIdentity: (String?) -> Unit) {
     val context = LocalContext.current

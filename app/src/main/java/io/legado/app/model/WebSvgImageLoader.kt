@@ -8,12 +8,13 @@ import okio.ByteString.Companion.decodeBase64
 import java.net.Proxy
 import java.util.concurrent.TimeUnit
 
-/** A chapter-scoped, bounded image loader. Never runs source rules, forwards credentials or redirects. */
+/** 单次章节内容处理期间使用的受限图像加载器；不执行书源规则、不转发凭据，也不跟随重定向。 */
 class WebSvgImageLoader {
     private val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8)
     private val cache = HashMap<String, String?>()
     private var totalBytes = 0
 
+    /** 读取内嵌或远程栅格图像并转为 data URL；校验失败、超限或加载失败时返回 null。 */
     fun fetch(url: String): String? {
         if (url.startsWith("data:image/", true)) return runCatching {
             require(url.length <= 1_400_000)
@@ -63,7 +64,7 @@ class WebSvgImageLoader {
     }
 
     companion object {
-        // The platform resolver can outlive OkHttp's call timeout. Limit both wait time and workers.
+        // 系统 DNS 查询可能晚于 OkHttp 请求超时结束，因此同时限制等待时长和并发工作线程数。
         private val dnsExecutor = java.util.concurrent.ThreadPoolExecutor(
             0, 2, 30, TimeUnit.SECONDS, java.util.concurrent.SynchronousQueue(),
             java.util.concurrent.ThreadFactory { task -> Thread(task, "WebSvgDns").apply { isDaemon = true } },

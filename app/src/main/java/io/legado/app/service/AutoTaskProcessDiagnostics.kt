@@ -12,7 +12,7 @@ import io.legado.app.utils.getPrefBoolean
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Captures system-reported process exits without doing preference or binder work on the caller. */
+/** 采集系统报告的进程退出信息；偏好读取和 Binder 调用均放到后台线程执行。 */
 internal object AutoTaskProcessDiagnostics {
     private const val HISTORY_LIMIT = 5
     private val submitted = AtomicBoolean()
@@ -37,7 +37,7 @@ internal object AutoTaskProcessDiagnostics {
                 }
             }
         } catch (_: Throwable) {
-            // Diagnostics are best effort and must never prevent application startup.
+            // 诊断仅尽力执行，失败不得阻止应用启动。
         }
     }
 

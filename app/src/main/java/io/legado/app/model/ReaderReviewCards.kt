@@ -4,15 +4,19 @@ import io.legado.app.constant.AppPattern
 import io.legado.app.domain.model.ReviewCardPlacement
 import io.legado.app.domain.model.ReviewCardRules
 
-/** Immutable view of the exact normalized paragraphs supplied to the reader layout. */
+/**
+ * 基于阅读排版实际使用的规范化段落，生成评论卡片快照并合并加载结果。
+ *
+ * 段落卡片按移除已有卡片后的正文段落计数定位，其他卡片追加到正文末尾；合并时保留原有空行。
+ */
 internal object ReaderReviewCards {
-    // Optional network enrichment must not spend the explicit rule tester's 30-second budget.
+    // 可选的网络补充请求不能占用规则测试器明确提供的 30 秒预算。
     const val OPTIONAL_REQUEST_TIMEOUT_MILLIS = 1_200L
 
     private data class Image(val start: Int, val end: Int, val source: String)
 
     data class Snapshot(val paragraphs: List<String>, val paragraphCount: Int, val existing: List<ReviewCardPlacement>) {
-        /** Auth failures discard every card, but may not prevent the still-current body from layout. */
+        /** 请求期间的账号或书籍上下文变化时丢弃卡片结果，但仍校验布局快照并排版当前正文。 */
         suspend fun mergeLoaded(
             visibleKinds: Set<String>,
             validateLayout: suspend () -> Unit,
@@ -21,14 +25,14 @@ internal object ReaderReviewCards {
             val cards = try {
                 load().cards
             } catch (_: io.legado.app.data.repository.ReviewCardContextChangedException) {
-                // Existing body cards may belong to the previous account as well.
+                // 正文快照中的已有卡片也可能属于切换前的账号，因此一并剔除。
                 emptyList()
             }
             validateLayout()
             return merge(cards, visibleKinds)
         }
 
-        /** Gateway results are a complete selection: empty success must remove previous cards too. */
+        /** 加载结果代表完整选择集；即使成功返回空列表，也必须移除原有卡片。 */
         fun merge(cards: List<ReviewCardPlacement>, visibleKinds: Set<String>): List<String> {
             val selected = cards.filter { it.kind in visibleKinds && NativeReviewCard.parse(it.source)?.kind == it.kind }
                 .map { if (it.kind in ReviewCardRules.paragraphKinds) it else it.copy(paragraphIndex = null) }
@@ -39,7 +43,7 @@ internal object ReaderReviewCards {
             var bodyIndex = 0
             paragraphs.forEach { paragraph ->
                 val clean = removeCards(paragraph)
-                // Preserve intentional blank rows; remove only rows made empty by card removal.
+                // 保留有意留空的行；只移除因剔除卡片而变成空白的行。
                 if (clean.isNotBlank() || clean == paragraph) {
                     result += clean
                     if (isBodyParagraph(clean)) {
@@ -53,9 +57,14 @@ internal object ReaderReviewCards {
         }
     }
 
-    /** For already-normalized plain content. Reader production code uses ContentProcessor.textList. */
+    /** 从已规范化的纯文本构造快照；阅读器正式流程使用 `ContentProcessor.textList`。 */
     fun snapshotFromContent(content: String): Snapshot = snapshot(content.split('\n').map { it.trim() })
 
+    /**
+     * 为当前规范化段落建立不可变快照，并记录已有卡片及其所在的正文段落序号。
+     *
+     * 章节标题、图片等非正文段落不计入段落卡片位置；已有卡片解析失败时不会作为有效卡片记录。
+     */
     fun snapshot(paragraphs: List<String>): Snapshot {
         var bodyIndex = 0
         val existing = mutableListOf<ReviewCardPlacement>()
@@ -93,7 +102,7 @@ internal object ReaderReviewCards {
         val result = mutableListOf<Image>()
         val matcher = AppPattern.imgPattern.matcher(value)
         while (matcher.find()) result += Image(matcher.start(), matcher.end(), matcher.group(1))
-        // Older imported chapters may use single quotes around an otherwise identical carrier.
+        // 较早导入的章节可能为相同的图片载体使用单引号。
         SINGLE_IMAGE.findAll(value).forEach { match ->
             if (result.none { match.range.first < it.end && match.range.last >= it.start }) {
                 result += Image(match.range.first, match.range.last + 1, match.groupValues[1])

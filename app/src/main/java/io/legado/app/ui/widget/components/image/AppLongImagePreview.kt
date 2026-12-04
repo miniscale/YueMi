@@ -23,7 +23,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Long-image exception: Glide supplies cached bytes; only a bounded top region is decoded on IO. */
+/** 长图预览例外路径：借用本地文件或固定 Glide 缓存文件，仅在 IO 线程解码受限的顶部区域。 */
 @Composable
 internal fun AppLongImagePreview(url: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -40,7 +40,7 @@ internal fun AppLongImagePreview(url: String, modifier: Modifier = Modifier) {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            // Unsupported region formats retain the safe full-image thumbnail below.
+            // 失败时不更新已有预览；尚无区域预览时显示下方 AppImage，取消异常已在上方继续抛出。
         }
     }
     Box(modifier.onSizeChanged { size = it }) {

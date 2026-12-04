@@ -2,7 +2,7 @@ package io.legado.app.ui.widget.components.image
 
 internal data class AppImageRegion(val right: Int, val bottom: Int, val sampleSize: Int)
 
-/** Bound both decoded edges even for enormous sources; Long/Double arithmetic avoids overflow. */
+/** 即使源图极大也限制解码后的两条边长；使用 Long/Double 运算避免溢出。 */
 internal fun paragraphImageRegion(sourceWidth: Int, sourceHeight: Int, targetWidth: Int, targetHeight: Int): AppImageRegion? {
     if (sourceWidth <= 0 || sourceHeight <= 0 || targetWidth <= 0 || targetHeight <= 0) return null
     val regionHeight = (sourceWidth.toDouble() * targetHeight / targetWidth)
@@ -28,7 +28,7 @@ internal data class AppImageZoom(
     val initialCenterY: Float,
 )
 
-/** SSIV scales are source-to-view pixels; small images stay native and long strips start readable. */
+/** SSIV 缩放值表示源图像素到视图像素的比例；小图初始不放大，长条图初始按便于阅读的比例显示。 */
 internal fun paragraphImageZoom(sourceWidth: Int, sourceHeight: Int, viewWidth: Int, viewHeight: Int): AppImageZoom? {
     if (sourceWidth <= 0 || sourceHeight <= 0 || viewWidth <= 0 || viewHeight <= 0) return null
     val widthScale = viewWidth.toFloat() / sourceWidth

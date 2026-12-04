@@ -101,7 +101,7 @@ object ParagraphBubbleRenderer {
         )
     }
 
-    /** Exports the same active template, colors and badge composition without rasterizing it. */
+    /** 使用相同的当前模板、颜色和角标组合导出 SVG，不进行栅格化。 */
     fun renderSvg(src: String): String {
         val config = BubblePackageManager.currentEntry().config
         val color = resolveColor(config, status(src), displayColor(src))

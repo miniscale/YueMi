@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Alarm delivery/recovery owns no task jobs. All rule work remains in AutoTaskService. */
+/** 闹钟投递与恢复不持有任务作业；所有规则处理仍由 AutoTaskService 执行。 */
 internal object AutoTaskScheduler {
     const val ACTION_WAKE = "io.legado.app.AUTO_TASK_WAKE"
     const val EXTRA_GENERATION = "autoTaskWakeGeneration"
@@ -127,7 +127,7 @@ internal object AutoTaskScheduler {
         )?.let { manager.cancel(it); it.cancel() }
     }
 
-    /** Capture the epoch BEFORE reading rules; cancelled/obsolete services cannot publish old plans. */
+    /** 读取规则前先记录调度代次，防止已取消或过期的服务发布旧计划。 */
     suspend fun scheduleFromRules(context: Context): Long? {
         val control = controller(context)
         val generation = control.snapshot().generation
@@ -158,11 +158,11 @@ internal object AutoTaskScheduler {
         launchSafely { controller(app).noteStartFailure() }
     }
 
-    /** Called by a short-lived receiver; no DB or JS work before the next wake is armed. */
+    /** 由短生命周期的接收器调用；安排好下一次唤醒前，不执行数据库或 JS 操作。 */
     fun receive(context: Context, intent: Intent, finished: () -> Unit) {
         val app = context.applicationContext
         val enteredAt = SystemClock.elapsedRealtime()
-        // On the receiver thread, before IO dispatch: distinguishes delivery from delayed application work.
+        // 在接收器线程切换到 IO 前记录，以区分广播投递与应用处理延迟。
         log("alarm.receiver_enter", "action=${AutoTaskBatchTrace.field(intent.action)} " +
             "generation=${intent.getLongExtra(EXTRA_GENERATION, -1)} elapsedAt=$enteredAt")
         val deadline = try {
@@ -187,9 +187,9 @@ internal object AutoTaskScheduler {
                         startForeground(app, IntentAction.refreshSchedule, at, recovery)
                     }
                 } else {
-                    // Boot/package/time/permission events repair the plan, never run user scripts here.
-                    // Boot/update can erase OS alarms while future persisted timestamps remain.
-                    // Therefore force re-arm (not a healthy-plan skip), but preserve an earlier wake.
+                    // 开机、应用包、时间或权限事件只修复调度计划，不在此处执行用户脚本。
+                    // 开机或更新可能清除系统闹钟，但持久化的未来时间戳仍会保留。
+                    // 因此必须强制重新设置闹钟，不能因计划看似正常而跳过，同时保留更早的唤醒时间。
                     val control = controller(app)
                     val now = System.currentTimeMillis()
                     val earlier = control.snapshot().primaryAt.takeIf { it > now } ?: Long.MAX_VALUE
@@ -212,7 +212,7 @@ internal object AutoTaskScheduler {
             if (foreground.get()) {
                 controller(app).requestStart(action) { startForeground(app, action) }
             } else if (app.getPrefBoolean(PreferKey.autoTaskService) && hasScheduledRules()) {
-                // Imports/MCP/script calls can change rules in the background; no FGS exemption.
+                // 导入、MCP 或脚本调用可能在后台修改规则，但不具备启动前台服务的豁免资格。
                 controller(app).requestContinuation("background_request")
             }
         }
@@ -220,7 +220,7 @@ internal object AutoTaskScheduler {
 
     private fun startForeground(context: Context, action: String, scheduledAt: Long = 0, recovery: Boolean = false) {
         ensureWebNotificationChannel(context)
-        // Unlike the old getService/startService path, explicitly request foreground execution.
+        // 此处显式请求前台执行，替代旧的 getService/startService 路径。
         ContextCompat.startForegroundService(context, Intent(context, AutoTaskService::class.java).apply {
             this.action = action
             putExtra(EXTRA_SCHEDULED_AT, scheduledAt)
@@ -245,7 +245,7 @@ internal object AutoTaskScheduler {
         manager.createNotificationChannel(channel)
     }
 
-    /** Called after normal initialization, but foreground/alarm repair never waits for it. */
+    /** 在常规初始化后调用，但前台恢复与闹钟修复不会等待此调用。 */
     fun onAppReady(context: Context) {
         val app = context.applicationContext
         launchSafely {
@@ -257,7 +257,7 @@ internal object AutoTaskScheduler {
         }
     }
 
-    /** Only signal visibility on main. Disk, alarm IPC and repair all run on the IO scope. */
+    /** 主线程只更新可见状态；磁盘操作、闹钟 IPC 与修复均在 IO 作用域中执行。 */
     fun onAppForeground(context: Context) {
         foreground.set(true)
         if (!usesAlarms()) return
@@ -278,7 +278,7 @@ internal object AutoTaskScheduler {
         }
     }
 
-    /** Background repair never claims an exemption to start a foreground service. */
+    /** 后台修复不以豁免为由启动前台服务。 */
     suspend fun reconcileFromBackground(context: Context, reason: String): Boolean = withContext(Dispatchers.IO) {
         if (!usesAlarms() || !hasScheduledRules()) return@withContext false
         val control = controller(context.applicationContext)

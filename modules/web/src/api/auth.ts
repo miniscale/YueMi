@@ -1,7 +1,7 @@
 import { authSession } from './axios'
 import { useConnectionStore } from '@/store/connectionStore'
 
-/** Surface fetch failures without retrying a potentially mutating request. */
+/** 通过连接状态提示请求失败，不自动重试可能修改服务端数据的请求。 */
 export function reportServiceFailure(message = '请求失败，请检查阅读服务连接后重试') {
   const connection = useConnectionStore()
   connection.setConnectType('danger')

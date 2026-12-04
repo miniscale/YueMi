@@ -100,7 +100,7 @@ fun buildRequest(request: Request, callback: UrlRequest.Callback): UrlRequest? {
             } else {
                 BodyUploadProvider(requestBody)
             }
-            // Cronet owns the provider until the request finishes and calls close itself.
+            // Cronet 持有提供器直到请求结束，并自行调用 close。
             setUploadDataProvider(provider, okHttpClient.dispatcher.executorService)
         }
     }?.build()

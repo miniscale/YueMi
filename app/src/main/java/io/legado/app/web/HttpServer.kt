@@ -63,7 +63,7 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
     override fun serve(session: IHTTPSession): Response {
         WebService.serve()
         var returnData: ReturnData? = null
-        //必须保留完整头（含boundary）：用contentType重写会剥掉boundary，multipart解析必然失败
+        // 必须保留完整的内容类型（Content-Type）请求头，包括多部分表单的边界参数；重写时若丢失该参数，请求体将无法解析。
         val ct = ContentType(session.headers["content-type"]).tryUTF8()
         session.headers["content-type"] = ct.contentTypeHeader
         var uri = session.uri

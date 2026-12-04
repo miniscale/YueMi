@@ -36,16 +36,18 @@ import io.legado.app.lib.prefs.fragment.PreferenceFragment
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.ui.about.AppLogDialog
 import io.legado.app.help.storage.RestorePolicy
+import io.legado.app.help.storage.RestoreResult
+import io.legado.app.help.storage.RestoreStatus
+import io.legado.app.ui.config.backup.summary
+import io.legado.app.ui.config.backup.titleResource
 import io.legado.app.ui.config.backup.RestoreFileSelectorDialogFragment
 import io.legado.app.ui.file.HandleFileContract
 import io.legado.app.ui.widget.dialog.BackupInfoDialog
 import io.legado.app.ui.widget.dialog.BackupSelectorDialog
 import io.legado.app.ui.widget.dialog.WaitDialog
 import io.legado.app.utils.FileDoc
-import io.legado.app.utils.FileUtils
 import io.legado.app.utils.applyTint
 import io.legado.app.utils.applyTopBarTint
-import io.legado.app.utils.compress.ZipUtils
 import io.legado.app.utils.checkWrite
 import io.legado.app.utils.getPrefString
 import io.legado.app.utils.isContentScheme
@@ -114,6 +116,8 @@ class BackupConfigFragment : PreferenceFragment(),
                     Restore.restore(appCtx, uri, currentRestorePolicy()) { itemName ->
                         updateWaitDialog(getString(R.string.restore), itemName)
                     }
+                }.onSuccess { result ->
+                    showRestoreResult(result)
                 }.onFinally {
                     waitDialog.dismiss()
                 }
@@ -131,6 +135,11 @@ class BackupConfigFragment : PreferenceFragment(),
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         addPreferencesFromResource(R.xml.pref_config_backup)
+        listOf("web_dav_backup", "backup_selector", "book_cache_selector", "backupEncrypt").forEach { key ->
+            findPreference<Preference>(key)?.let { preference ->
+                preference.summary = "${preference.summary ?: ""}\n${getString(R.string.backup_plaintext_risk)}"
+            }
+        }
         findPreference<EditTextPreference>(PreferKey.webDavPassword)?.let {
             it.setOnBindEditTextListener { editText ->
                 editText.inputType =
@@ -271,7 +280,7 @@ class BackupConfigFragment : PreferenceFragment(),
             else -> {
                 if (preference is ListPreference) {
                     val index = preference.findIndexOfValue(value)
-                    // Set the summary to reflect the new value.
+                    // 摘要展示所选项的说明；未匹配到选项时清空，避免残留旧值。
                     preference.summary = if (index >= 0) preference.entries[index] else null
                 } else {
                     preference.summary = value
@@ -477,6 +486,10 @@ class BackupConfigFragment : PreferenceFragment(),
                     Restore.restoreLocked(Backup.backupPath, currentRestorePolicy()) { itemName ->
                         updateWaitDialog(getString(R.string.restore), itemName)
                     }
+                }.onSuccess { result ->
+                    showRestoreResult(result)
+                }.onError { error ->
+                    AppLog.put("恢复备份出错", error, toast = true)
                 }.onFinally {
                     waitDialog.dismiss()
                 }
@@ -502,6 +515,41 @@ class BackupConfigFragment : PreferenceFragment(),
         }
     }
 
+    private fun showRestoreResult(result: RestoreResult) {
+        if (result.status == RestoreStatus.Complete || result.session == null || !isAdded) return
+        alert {
+            setTitle(result.titleResource())
+            setMessage(result.summary(requireContext()))
+            if (result.retryKeys.isNotEmpty()) {
+                positiveButton(R.string.restore_result_retry) { retryRestoreFailed(result) }
+            }
+            cancelButton()
+        }
+    }
+
+    private fun retryRestoreFailed(previous: RestoreResult) {
+        val session = previous.session ?: return
+        waitDialog.setText(R.string.fvd_restoring)
+        waitDialog.show()
+        restoreJob = lifecycleScope.launch {
+            try {
+                val result = withContext(IO) {
+                    Restore.retryFailed(session.sourcePath, previous, session.policy) { itemName ->
+                        updateWaitDialog(getString(R.string.restore), itemName)
+                    }
+                }
+                showRestoreResult(result)
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                AppLog.put("重试恢复失败", error, toast = true)
+                showRestoreResult(previous)
+            } finally {
+                waitDialog.dismiss()
+            }
+        }
+        waitDialog.setOnCancelListener { restoreJob?.cancel() }
+    }
+
     private fun currentRestorePolicy(): RestorePolicy =
         RestorePolicy.fromKey(AppConfig.restorePolicyKey)
 
@@ -515,20 +563,10 @@ class BackupConfigFragment : PreferenceFragment(),
 
         lifecycleScope.launch {
             try {
-                // 解压到临时目录
-                val tempPath = Backup.backupPath
-                FileUtils.delete(tempPath)
-
-                withContext(IO) {
-                    val contentResolver = requireContext().contentResolver
-                    val inputStream = contentResolver.openInputStream(uri)
-                    inputStream?.use {
-                        ZipUtils.unZipToPath(it, tempPath)
-                    }
-                }
-
-                showRestoreSelectorFromPath(tempPath, currentRestorePolicy())
+                withContext(IO) { Restore.prepareRestore(requireContext(), uri) }
+                showRestoreSelectorFromPath(Backup.backupPath, currentRestorePolicy())
             } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
                 waitDialog.dismiss()
                 AppLog.put("读取备份文件出错\n${e.localizedMessage}", e)
                 appCtx.toastOnUi(getString(R.string.fvd_read_backup_error, e.localizedMessage))

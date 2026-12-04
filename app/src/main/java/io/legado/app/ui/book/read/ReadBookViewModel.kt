@@ -543,7 +543,7 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
         textChapter: TextChapter,
         searchResult: SearchResult,
     ): Array<Int> {
-        // calculate search result's pageIndex
+        // 计算搜索结果所在的页索引
         val pages = textChapter.pages
         val content = textChapter.getContent()
         var queryLength = searchContentQuery.length
@@ -571,7 +571,7 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
             length += pages[pageIndex].text.length
         }
 
-        // calculate search result's lineIndex
+        // 计算搜索结果在当前页中的行索引
         val currentPage = pages[pageIndex]
         val curTextLines = currentPage.lines
         var lineIndex = 0
@@ -585,7 +585,7 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
             if (curLine.isParagraphEnd) length++
         }
 
-        // charIndex
+        // 计算搜索结果在当前行中的字符索引
         val currentLine = currentPage.lines[lineIndex]
         var curLineLength = currentLine.text.length
         if (currentLine.isParagraphEnd) curLineLength++
@@ -594,12 +594,12 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
         val charIndex = contentPosition - length
         var addLine = 0
         var charIndex2 = 0
-        // change line
+        // 搜索结果跨行时，计算下一行中的结束位置
         if ((charIndex + queryLength) > curLineLength) {
             addLine = 1
             charIndex2 = charIndex + queryLength - curLineLength - 1
         }
-        // changePage
+        // 搜索结果跨过当前页末行时，标记跨页并记录结束位置
         if ((lineIndex + addLine + 1) > currentPage.lines.size) {
             addLine = -1
             charIndex2 = charIndex + queryLength - curLineLength - 1

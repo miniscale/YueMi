@@ -59,7 +59,7 @@ internal fun ParagraphReviewQuote(
         Surface(
             modifier = Modifier.padding(AppDimens.paragraphReviewQuotePaddingVertical)
                 .semantics(mergeDescendants = true) { stateDescription = quoteState }
-                // The review surface intentionally suppresses pressed shadows; retain native click semantics.
+                // 段评界面有意关闭按压视觉反馈，同时保留原生点击语义。
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
                     onClickLabel = actionLabel, onClick = onToggle),
             shape = composeActionShape(),
@@ -97,7 +97,7 @@ internal fun ParagraphReviewBadgeDialog(
         modifier = Modifier.eInkGrayscale(),
         shape = composePanelShape(),
         onDismissRequest = onDismiss,
-        // Artwork includes its own lettering; only text-only titles need a separate heading.
+        // 图片本身包含文字；只有纯文本内容才需要单独显示标题。
         title = if (imageUrl == null) {
             { SelectionContainer {
                 Text(badge.name.ifBlank { stringResource(R.string.native_paragraph_review_badge_title) })

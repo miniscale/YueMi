@@ -5,7 +5,7 @@ import java.io.InputStream
 internal class RequestBodyException(val tooLarge: Boolean, message: String) :
     IllegalArgumentException(message)
 
-/** Bounds in-memory JSON bodies; multipart uploads retain NanoHTTPD's file-backed parser. */
+/** 限制内存中 JSON 请求体的大小；multipart 上传仍使用 NanoHTTPD 基于文件的解析器。 */
 internal object RequestBodyReader {
     private const val MAX_JSON_BODY_BYTES = 32 * 1024 * 1024
 

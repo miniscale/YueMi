@@ -222,7 +222,7 @@ class AnalyzeRule(
                 putRule(sourceRule.putMap)
                 sourceRule.makeUpRule(result)
                 result = if (sourceRule.getParamSize() > 1) {
-                    // get {{}}
+                    // 获取 {{}} 内嵌规则替换后的结果
                     sourceRule.rule
                 } else {
                     // 键值直接访问
@@ -328,7 +328,7 @@ class AnalyzeRule(
                     putRule(sourceRule.putMap)
                     sourceRule.makeUpRule(result)
                     result = if (sourceRule.getParamSize() > 1) {
-                        // get {{}}
+                        // 获取 {{}} 内嵌规则替换后的结果
                         sourceRule.rule
                     } else {
                         // 键值直接访问
@@ -1063,7 +1063,7 @@ class AnalyzeRule(
             bindings["nextChapterUrl"] = nextChapterUrl
             bindings["rssArticle"] = rssArticle
             bindings["fromBookInfo"] = isFromBookInfo
-            // Keep rule-specific variables local and prevent overriding engine capabilities.
+            // 仅将 paraIndex、paraData、page 注入本次规则的局部绑定，避免额外参数覆盖引擎能力。
             extraParams.forEach { (key, value) ->
                 if (key == "paraIndex" || key == "paraData" || key == "page") bindings[key] = value
             }
@@ -1274,7 +1274,7 @@ class AnalyzeRule(
         private val evalPattern =
             Pattern.compile("@get:\\{[^}]+?\\}|\\{\\{[\\w\\W]*?\\}\\}", Pattern.CASE_INSENSITIVE)
         private val regexPattern = Pattern.compile("\\$\\d{1,2}")
-        /** 跨线程传递当前规则类型标识，供 JsExtensions.toast 提取规则来源显示。
+        /** 在线程内传递当前规则类型标识，供 JsExtensions.toast 提取规则来源显示。
          *  ThreadLocal 方案：rhinoContextOrNull 在 Context.enter() 前为 null，无法直接写入。 */
         val currentRuleTypeThreadLocal = ThreadLocal<String?>()
 

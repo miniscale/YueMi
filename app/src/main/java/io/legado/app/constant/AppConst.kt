@@ -109,7 +109,7 @@ object AppConst {
     )
 
     /**
-     * The authority of a FileProvider defined in a <provider> element in your app's manifest.
+     * 应用清单中 <provider> 元素所定义的 FileProvider 的 authority。
      */
     const val authority = BuildConfig.APPLICATION_ID + ".fileProvider"
 

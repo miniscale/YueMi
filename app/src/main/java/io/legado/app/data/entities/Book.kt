@@ -33,6 +33,10 @@ import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 
+/**
+ * 书籍持久化实体，保存书源信息、书架状态、阅读进度与阅读配置。
+ * [bookUrl] 为主键，也是 [equals] 与 [hashCode] 判断书籍身份的依据。
+ */
 @Parcelize
 @TypeConverters(Book.Converters::class)
 @Entity(
@@ -44,13 +48,13 @@ data class Book(
     @PrimaryKey
     @ColumnInfo(defaultValue = "")
     override var bookUrl: String = "",
-    // 目录页Url (toc=table of Contents)
+    // 目录页 URL（toc 表示目录）
     @ColumnInfo(defaultValue = "")
     var tocUrl: String = "",
-    // 书源URL(默认BookType.local)
+    // 书源URL(默认BookType.localTag)
     @ColumnInfo(defaultValue = BookType.localTag)
     var origin: String = BookType.localTag,
-    // 书源名称 or 本地书籍文件名
+    // 书源名称或本地书籍文件名
     @ColumnInfo(defaultValue = "")
     var originName: String = "",
     // 书籍名称(书源获取)
@@ -76,7 +80,7 @@ data class Book(
     // 类型,详见BookType
     @ColumnInfo(defaultValue = "0")
     var type: Int = BookType.text,
-    // 自定义分组索引号
+    // 自定义分组位标记，可同时属于多个分组
     @ColumnInfo(defaultValue = "0")
     var group: Long = 0,
     // 最新章节标题
@@ -272,14 +276,14 @@ data class Book(
 
     fun getSplitLongChapter(): Boolean = config.splitLongChapter
 
-    // readSimulating 的 setter 和 getter
+    // readSimulating 的 设置与读取
     fun setReadSimulating(readSimulating: Boolean) {
         config.readSimulating = readSimulating
     }
 
     fun getReadSimulating(): Boolean = config.readSimulating
 
-    // startDate 的 setter 和 getter
+    // startDate 的 设置与读取
     fun setStartDate(startDate: LocalDate?) {
         config.startDate = startDate
     }
@@ -291,7 +295,7 @@ data class Book(
         return config.startDate
     }
 
-    // startChapter 的 setter 和 getter
+    // startChapter 的 设置与读取
     fun setStartChapter(startChapter: Int) {
         config.startChapter = startChapter
     }
@@ -301,35 +305,35 @@ data class Book(
         return this.durChapterIndex
     }
 
-    // dailyChapters 的 setter 和 getter
+    // dailyChapters 的 设置与读取
     fun setDailyChapters(dailyChapters: Int) {
         config.dailyChapters = dailyChapters
     }
 
     fun getDailyChapters(): Int = config.dailyChapters
 
-    // 片头 的 setter 和 getter
+    // 片头 的 设置与读取
     fun setOpenCredits(openCredits: Int) {
         config.openCredits = openCredits
     }
 
     fun getOpenCredits(): Int = config.openCredits
 
-    // 片尾 的 setter 和 getter
+    // 片尾 的 设置与读取
     fun setCloseCredits(closeCredits: Int) {
         config.closeCredits = closeCredits
     }
 
     fun getCloseCredits(): Int = config.closeCredits
 
-    // 播放模式 的 setter 和 getter
+    // 播放模式 的 设置与读取
     fun setPlayMode(playMode: Int) {
         config.playMode = playMode
     }
 
     fun getPlayMode(): Int = config.playMode
 
-    // 播放速度 的 setter 和 getter
+    // 播放速度 的 设置与读取
     fun setPlaySpeed(playSpeed: Float) {
         config.playSpeed = playSpeed
     }
@@ -350,7 +354,7 @@ data class Book(
         folderName?.let {
             return it
         }
-        // 防止书名过长,只取9位
+        // 清理后的书名最多取 9 个字符，再拼接书籍地址摘要，兼顾目录名长度与区分度。
         folderName = getFolderNameNoCache()
         return folderName!!
     }
@@ -475,7 +479,7 @@ data class Book(
         fun stringToReadConfig(json: String?) = readConfigGson.fromJsonObject<ReadConfig>(json).getOrNull()
 
         private companion object {
-            // Keep the persisted date object format without reflecting into JDK/desugared fields.
+            // 保持已持久化的日期对象格式，避免反射访问 JDK 或脱糖实现的内部字段。
             val readConfigGson by lazy {
                 GSON.newBuilder()
                     .registerTypeAdapter(LocalDate::class.java, object : TypeAdapter<LocalDate>() {

@@ -45,22 +45,22 @@ internal sealed interface ParagraphReviewListEntry {
         override val contentType = "reply-footer"
     }
 
-    // Keep cursor changes observable even if a filtered page contributes no rows.
+    // 即使筛选后的页面没有新增行，也要让分页游标变化反映到列表状态中。
     data class Footer(val empty: Boolean, val loading: Boolean, val failed: Boolean, val hasMore: Boolean, val page: Int) : ParagraphReviewListEntry {
-        // A placeholder must not remain the visible anchor when the first page is inserted before it.
+        // 首屏占位尾行前插入数据后应更换 key，避免占位行继续充当可见锚点。
         override val key = if (empty) "initial-footer" else "footer"
         override val contentType = "footer"
     }
 }
 
-/** Retains conversation projections across quote and pagination metadata changes. */
+/** 在引用文本或分页元数据变化时复用已有的对话行投影。 */
 internal class ParagraphReviewListProjector {
     private var items: List<ParagraphReviewItem>? = null
     private var replies: Map<String, ParagraphRepliesState>? = null
     private var conversations: List<ParagraphReviewListEntry> = emptyList()
 
     fun project(state: ParagraphReviewUiState): List<ParagraphReviewListEntry> {
-        // UiState publishes new collection snapshots for data changes; metadata does not affect rows.
+        // UiState 在数据变化时发布新的集合快照；仅元数据变化不会改变对话行。
         if (items !== state.items || replies !== state.replies) {
             conversations = paragraphReviewConversationEntries(state.items, state.replies)
             items = state.items
@@ -70,7 +70,7 @@ internal class ParagraphReviewListProjector {
     }
 }
 
-/** Flattens each conversation into independently lazy rows while retaining stable root/reply identity. */
+/** 将对话拆成可独立惰性加载的行，同时保持根评论和回复的稳定身份。 */
 internal fun paragraphReviewListEntries(
     state: ParagraphReviewUiState,
     conversations: List<ParagraphReviewListEntry> = paragraphReviewConversationEntries(state.items, state.replies),
@@ -90,8 +90,8 @@ private fun paragraphReviewConversationEntries(
     items.forEach { root ->
         val repliesState = replies[root.id]
         val expanded = repliesState?.expanded == true
-        // One id set serves preview deduplication, the known count and the expanded union.
-        // Inline values win on overlap, matching the source's preview-first presentation.
+        // 同一组 ID 同时用于预览去重、已知数量统计和展开后的条目合并。
+        // ID 重合时以内嵌预览中的对象为准，与数据源优先展示预览的顺序一致。
         val replyIds = HashSet<String>()
         val visibleReplies = ArrayList<ParagraphReviewItem>()
         root.replies.forEach { reply ->

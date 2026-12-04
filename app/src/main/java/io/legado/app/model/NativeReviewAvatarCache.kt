@@ -30,10 +30,10 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
 /**
- * 原生评论头像的进程内缓存，只接收字面 HTTP 地址，绝不进入可执行书源规则的图片链路。
+ * 原生评论头像的进程内缓存，只接收字面 HTTP(S) 地址，绝不进入可执行书源规则的图片链路。
  *
  * 所有卡片共享 4MiB 像素预算和有限元数据；同一地址合并下载，失败短暂记忆。每次下载
- * 最多 2MiB、1 秒，整卡最多等待 1.2 秒，并随排版协程取消。只有本缓存持有头像强引用，
+ * 最多 2MiB、1 秒，整卡最多等待 1.2 秒，并随排版协程取消。缓存持有头像强引用，
  * 绘制计划持弱引用；淘汰时交由 GC 释放，避免回收仍在绘制中的位图。
  */
 object NativeReviewAvatarCache {
@@ -48,7 +48,7 @@ object NativeReviewAvatarCache {
     private var pixelBytes = 0L
     private data class Entry(val bitmap: Bitmap?, val expiresAt: Long)
 
-    // A separate client keeps source headers, options, JavaScript and ordinary 60s timeouts out.
+    // 独立客户端不引入书源请求头、选项、JavaScript 以及常规请求的 60 秒超时。
     private val client by lazy {
         OkHttpClient.Builder()
             .callTimeout(1_000, TimeUnit.MILLISECONDS)
@@ -58,7 +58,11 @@ object NativeReviewAvatarCache {
             .build()
     }
 
-    /** Returns the literal request URL, rejecting source-rule syntax and implicit URL rewriting. */
+    /**
+     * 仅接受字面 HTTP(S) 请求地址，拒绝书源规则语法及会触发隐式 URL 改写的输入。
+     *
+     * 同时限制长度、控制字符、空白字符和 URL 用户信息；不符合条件时返回 `null`。
+     */
     internal fun literalUrl(raw: String): HttpUrl? {
         if (raw.length !in 1..4_096 || raw.any { it.isWhitespace() || it.code < 32 || it in "{}\"\\" }) return null
         val schemeEnd = raw.indexOf("://")
@@ -68,7 +72,7 @@ object NativeReviewAvatarCache {
         return raw.toHttpUrlOrNull()?.takeIf { it.username.isEmpty() && it.password.isEmpty() }
     }
 
-    /** Loads at most the three avatars supported by metadata, retaining successes before timeout. */
+    /** 加载元数据允许的最多三个头像；整体超时前已成功取得的结果仍会保留。 */
     suspend fun loadAll(urls: List<String>): Map<String, Bitmap> {
         val result = ConcurrentHashMap<String, Bitmap>()
         withTimeoutOrNull(1_200) {
@@ -81,7 +85,7 @@ object NativeReviewAvatarCache {
         return result.toMap()
     }
 
-    /** Returns a sampled cached bitmap or null; parent cancellation is never converted to failure. */
+    /** 返回缓存或采样解码后的位图；加载失败返回 `null`，父协程取消会继续向上传递。 */
     suspend fun load(raw: String): Bitmap? = withContext(Dispatchers.IO) {
         val url = literalUrl(raw) ?: return@withContext null
         val key = url.toString()
@@ -140,7 +144,7 @@ object NativeReviewAvatarCache {
                 } catch (_: OutOfMemoryError) {
                     null
                 }
-                // Close the response before resuming, including the cancellation/resume race.
+                // 先关闭响应再恢复协程，包括处理取消与恢复同时发生的竞态。
                 if (continuation.isActive) continuation.resume(bytes)
             }
         })

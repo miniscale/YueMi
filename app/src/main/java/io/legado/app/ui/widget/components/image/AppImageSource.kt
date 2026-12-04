@@ -21,8 +21,8 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * Host adapters resolve book originals and snapshot ephemeral images without coupling widgets to readers.
- * Both callbacks run on IO. [snapshot] must write independent bytes; it must never lend a cached bitmap.
+ * 宿主适配器负责定位书籍原图并为临时图片创建快照，避免控件直接依赖阅读器。
+ * 两个回调都在 IO 线程运行。[snapshot] 必须写入独立字节，不能借出缓存中的 bitmap。
  */
 internal class AppImagePreviewSource(
     val sourceOrigin: String? = null,
@@ -31,9 +31,9 @@ internal class AppImagePreviewSource(
 )
 
 /**
- * Holds session ownership through [block]. Local originals are borrowed; Glide cache entries are
- * hard-linked (copy fallback) because keeping a File target alive does not pin Glide's disk LRU.
- * The caller must release native decoders before returning from [block].
+ * 在 [block] 执行期间持有会话所需的文件所有权。本地原图仅借用；Glide 缓存项通过硬链接固定
+ * （不支持时复制），因为保留 File target 并不能阻止 Glide 磁盘 LRU 淘汰缓存文件。
+ * [block] 结束或取消时，通过 [releaseReaders] 先释放原生解码器，再关闭文件租约。
  */
 internal suspend fun <T> withAppImageFile(
     context: Context,
@@ -72,7 +72,7 @@ internal suspend fun <T> withAppImageFile(
                         android.system.Os.link(original.path, destination.path)
                         true
                     } catch (_: android.system.ErrnoException) {
-                        // External cache volumes may not share an inode namespace or support links.
+                        // 外置缓存卷可能不共享 inode 命名空间，也可能不支持硬链接。
                         false
                     }
                 }
@@ -126,7 +126,7 @@ private suspend fun <T> withGlideImageFile(
     }
 }
 
-/** Long-image-only exception: decode the top region on IO, never a full-width giant bitmap. */
+/** 仅供长图使用的例外路径：在 IO 线程解码顶部区域，避免生成覆盖全宽的超大 bitmap。 */
 internal fun decodeAppPreview(file: File, targetWidth: Int, targetHeight: Int): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.absolutePath, bounds)

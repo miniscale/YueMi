@@ -124,10 +124,10 @@ class AudioPlayService : BaseService(),
     private var playerBinding: AudioPlay.PlaybackBinding? = null
     private var prepareJob: Coroutine<*>? = null
     private var mediaBound = false
-    /** A seek submitted while the previous media is still preparing must survive the rebuild. */
+    /** 媒体仍在准备时提交的跳转位置，必须在重新准备后保留。 */
     private var pendingSeekPosition: Pair<AudioPlay.PlaybackBinding, Int>? = null
 
-    /** Capture before stop/release, never after ExoPlayer has reset its timeline. */
+    /** 必须在停止或释放前保存进度，不能等 ExoPlayer 重置时间轴后再读取。 */
     private fun savePlayerProgress() {
         if (!mediaBound) return
         val binding = playerBinding ?: return
@@ -225,7 +225,7 @@ class AudioPlayService : BaseService(),
         return super.onStartCommand(intent, flags, startId)
     }
 
-    /** Keep the final sample ahead of release, independently of lifecycle scope cancellation. */
+    /** 在释放播放器前采样并提交最后一次进度保存，不依赖可能已取消的生命周期协程。 */
     private fun destroyPlayer() {
         savePlayerProgress()
         prepareJob?.cancel()
@@ -319,7 +319,7 @@ class AudioPlayService : BaseService(),
         AudioPlay.status = Status.STOP
         postEvent(EventBus.AUDIO_STATE, Status.STOP)
         upPlayProgressJob?.cancel()
-        // Rule scripts and media-source preparation run on IO; ExoPlayer stays on Main.
+        // 规则脚本和媒体源准备在 IO 线程执行；ExoPlayer 操作仍在主线程执行。
         prepareJob = execute(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             val playCacheEnabled = AppConfig.audioPlayCacheEnabled
             val cachedUrl = chapter?.let { CacheManifestHelper.cachedMediaUrl(book, it) }
@@ -437,7 +437,7 @@ class AudioPlayService : BaseService(),
         playerBinding = selected
         AudioPlay.bindPlayer(selected)
         if (!mediaBound) {
-            // A seek invalidates the in-flight prepare; rebuild it with the requested offset.
+            // 跳转会使正在进行的准备失效，需按请求的位置重新准备媒体。
             this.position = position
             pendingSeekPosition = selected to position
             prepareJob?.cancel()
@@ -445,7 +445,7 @@ class AudioPlayService : BaseService(),
             return
         }
         if (!exoPlayer.isCurrentMediaItemSeekable) {
-            // Reject the offset, but retain a valid token and restore the real player position.
+            // 拒绝此次跳转，但保留有效的播放绑定，并回写播放器的实际进度。
             savePlayerProgress()
             if (!pause) upPlayProgress()
             return
@@ -584,7 +584,7 @@ class AudioPlayService : BaseService(),
     }
 
     /**
-     * 每隔0.5秒发送播放进度
+     * 有播放回调时每隔 0.5 秒更新进度，否则每隔 1 秒更新
      */
     private fun upPlayProgress() {
         upPlayProgressJob?.cancel()
@@ -592,7 +592,7 @@ class AudioPlayService : BaseService(),
             val skipEnds = playerBinding?.book?.getCloseCredits() ?: 0
             while (isActive) {
                 val durP = exoPlayer.currentPosition
-                //更新buffer位置
+                // 更新缓冲位置
                 val binding = playerBinding ?: break
                 if (!AudioPlay.playerProgress(binding, durP.toInt(), force = false)) break
                 val bufferedPosition = exoPlayer.bufferedPosition.toInt()
@@ -613,7 +613,7 @@ class AudioPlayService : BaseService(),
                 }
                 //更新歌词
                 AudioPlay.callback?.upLyricP(durP.toInt())
-                // === 添加片尾跳过检查 ===
+                // 到达片尾跳过阈值时切换下一章
                 if (skipEnds > 0 && duration > 0) {
                     val skipThreshold = duration - (skipEnds * 1000L)
                     if (durP >= skipThreshold) {
@@ -663,7 +663,7 @@ class AudioPlayService : BaseService(),
         )
         mediaSessionCompat.setCallback(object : MediaSessionCompat.Callback() {
             override fun onSeekTo(pos: Long) {
-                //同 adjustProgress：不可 seek 的媒体上 seekTo 只会落到 0
+                // 与 adjustProgress 一样，不向不可跳转的媒体提交跳转请求
                 if (!exoPlayer.isCurrentMediaItemSeekable) return
                 AudioPlay.adjustProgress(pos.coerceIn(0, Int.MAX_VALUE.toLong()).toInt())
             }
@@ -703,7 +703,7 @@ class AudioPlayService : BaseService(),
     }
 
     /**
-     * 断开耳机监听
+     * 注册耳机断开等音频输出切换事件的监听
      */
     private fun initBroadcastReceiver() {
         broadcastReceiver = object : BroadcastReceiver() {
@@ -854,7 +854,7 @@ class AudioPlayService : BaseService(),
 
     /**
      * 请求音频焦点
-     * @return 音频焦点
+     * @return 是否允许继续播放；忽略音频焦点配置开启时直接返回 true
      */
     private fun requestFocus(): Boolean {
         if (AppConfig.ignoreAudioFocus) {

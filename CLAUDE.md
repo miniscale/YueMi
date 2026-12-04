@@ -172,11 +172,11 @@ Conventional Commits 中文适配，husky + commitlint 自动校验不合规提�
 
 以下命令属于**不可逆或影响共享历史**的操作，AI **一律不得自动执行**；确需执行时必须先说明原因、取得用户明确授权后才可继续：
 
-- **push 相关**：`git push`、`git push --force` / `-f` / `--force-with-lease`；禁止直接推送 `main` / `master`。
+- **push 相关**：`git push`、`git push --force` / `-f` / `--force-with-lease`；允许直接向 `main` / `master` 普通推送，但 AI 执行推送仍须取得用户明确授权。
 - **历史改写**：`git reset --hard`、`git rebase`、`git commit --amend`。
 - **工作区破坏**：`git clean -fd`、`git checkout -- <file>`、`git restore <file>` 等会覆盖未提交改动的操作。
 
-硬拦截由 `.husky/pre-push` 兜底（拦 `main` / `master` 与 non-fast-forward）。`reset --hard` / `clean` / `checkout` / `restore` **没有任何 git hook 可以拦截**，只能依赖本约定。
+硬拦截由 `.husky/pre-push` 兜底（允许直接向 `main` / `master` 普通推送；拦截删除远端 `main` / `master` 与 non-fast-forward 推送）。`reset --hard` / `clean` / `checkout` / `restore` **没有任何 git hook 可以拦截**，只能依赖本约定。
 
 ## Skill 的使用
 

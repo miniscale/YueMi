@@ -1,7 +1,7 @@
 const namespaces = ['ruleSearch', 'ruleExplore', 'ruleBookInfo', 'ruleToc', 'ruleContent']
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value))
 
-/** Only optional rule objects are repaired; malformed imported roots never become sources. */
+/** 仅将缺省的书源规则对象补为空对象；导入根对象或必填名称、地址无效时拒绝导入。 */
 export function normalizeSourceForEdit(value, bookSource) {
   if (!plain(value)) throw new Error('源必须是 JSON 对象，不能是 null、数组或普通文本')
   const name = bookSource ? 'bookSourceName' : 'sourceName'
@@ -21,7 +21,7 @@ export function createEditHistory(source) {
   return { past: [], present: JSON.stringify(source), future: [], lastEdit: 0 }
 }
 
-/** Coalesce a short typing burst, while keeping replacements/clear as separate undo steps. */
+/** 合并短时间内的连续编辑；通过 boundary 将替换、清空等操作划为独立撤销步骤。 */
 export function recordEdit(history, source, now = Date.now(), boundary = false) {
   const snapshot = JSON.stringify(source)
   if (snapshot === history.present) return

@@ -35,7 +35,7 @@ import io.legado.app.R
 import io.legado.app.ui.theme.AppDimens
 import io.legado.app.ui.theme.AppImagePreviewStyle
 
-/** Transparent wrapping layout: only the individual circular buttons have a Material container. */
+/** 透明的自动换行布局：仅各个圆形按钮绘制 Material 容器背景。 */
 @Composable
 internal fun AppImagePreviewToolbar(
     modifier: Modifier = Modifier,
@@ -101,7 +101,7 @@ private fun PreviewIconButton(
     emphasized: Boolean = false,
     onClick: () -> Unit,
 ) {
-    // Keep a generous target without making the floating circle obscure the image.
+    // 保留宽裕的触控区域，同时避免悬浮圆形按钮遮挡图片。
     Box(
         modifier = modifier.size(AppDimens.paragraphPreviewTouchSize).clickable(
             enabled = enabled,
@@ -134,7 +134,7 @@ private fun PreviewIconButton(
     }
 }
 
-// A vector 1:1 glyph stays an icon (and ignores font scaling), rather than a tiny text button.
+// 使用 1:1 矢量字形作为图标，避免受字体缩放影响，也不必缩成很小的文字按钮。
 private val actualSizeIcon: ImageVector by lazy {
     ImageVector.Builder(
         name = "ActualSize",

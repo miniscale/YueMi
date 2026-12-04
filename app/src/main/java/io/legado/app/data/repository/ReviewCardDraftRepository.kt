@@ -26,8 +26,10 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
- * Test-only composition root. It captures the unsaved source, shares the live bounded transport,
- * and owns a source-keyed no-backup recovery file. There is deliberately no DAO/save-source path.
+ * 草稿测试的组装入口：捕获尚未保存的书源快照，复用阅读器限量传输，并管理按书源隔离的恢复文件。
+ * 不写回书源数据库；鉴权校验仍会间接读取已保存书源的修订，防止发布旧配置下的测试结果。
+ *
+ * @param privateDirectory 调用方提供的应用私有免备份目录；快照可能包含登录信息，不应进入系统备份。
  */
 class ReviewCardDraftRepository(source: BookSource, privateDirectory: File) : ReviewCardDraftGateway, ReviewCardDraftStorage {
     private val currentSnapshot = GSON.toJson(source)
@@ -41,6 +43,7 @@ class ReviewCardDraftRepository(source: BookSource, privateDirectory: File) : Re
     @Volatile private var boundContext = RequestContext(currentSnapshot, ReviewCardRules(), ReviewCardTestChapter())
     @Volatile private var boundAuth = ""
     @Volatile private var lastRequest: RequestContext? = null
+    // 用书源键的摘要命名，避免 URL 中的路径字符进入文件名；AtomicFile 保留失败写入前的版本。
     private val file = AtomicFile(File(privateDirectory, MessageDigest.getInstance("SHA-256")
         .digest(sourceKey.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) } + ".json"))
     private val store = ReviewCardDraftStore(sourceKey,
@@ -67,6 +70,10 @@ class ReviewCardDraftRepository(source: BookSource, privateDirectory: File) : Re
         delete = { file.delete() },
     )
 
+    /**
+     * 恢复同一书源的私有草稿并绑定原鉴权摘要；快照或账号不一致时标记 sourceChanged，交由编辑器确认。
+     * 无有效恢复文件时，以当前上下文建立鉴权基线，不执行任何卡片规则或网络请求。
+     */
     override suspend fun restore(): ReviewCardSavedDraft? = withContext(Dispatchers.IO) {
         val saved = store.restore()
         if (saved == null) {
@@ -82,16 +89,19 @@ class ReviewCardDraftRepository(source: BookSource, privateDirectory: File) : Re
             boundAuth.isBlank() || boundAuth != boundContext.fingerprint())
     }
 
+    /** 保存恢复快照；只有原账号仍有效且草稿未标记书源变化时，才保留可用于后续测试的鉴权摘要。 */
     override suspend fun save(draft: ReviewCardSavedDraft) = withContext(Dispatchers.IO) {
-        // A keep operation is still allowed after an account switch, but never trusts the new account.
+        // 切换账号后仍允许保留编辑内容，但不能把新账号身份自动当作旧草稿已确认的身份。
         val sameAccount = boundAuth.isNotBlank() && boundAuth == boundContext.fingerprint()
         val fingerprint = if (sameAccount && !draft.sourceChanged)
             RequestContext(snapshot, draft.rules, draft.chapter).fingerprint() else ""
         store.save(snapshot, draft, fingerprint)
     }
 
+    /** 删除私有恢复文件，不影响编辑器中的规则或已保存书源。 */
     override suspend fun clear() = withContext(Dispatchers.IO) { store.clear() }
 
+    /** 切回本仓库创建时捕获的当前书源快照，重新绑定鉴权，并使上次测试记录失效；不以数据库内容替换快照。 */
     override suspend fun useCurrentSource() = withContext(Dispatchers.IO) {
         snapshot = currentSnapshot
         boundContext = boundContext.copy(sourceJson = currentSnapshot)
@@ -99,12 +109,17 @@ class ReviewCardDraftRepository(source: BookSource, privateDirectory: File) : Re
         lastRequest = null
     }
 
+    /** 无网络地核对结果是否仍匹配最近测试及绑定账号；没有测试上下文或摘要为空时一律拒绝。 */
     override suspend fun isCurrent(result: ReviewCardResult): Boolean = withContext(Dispatchers.IO) {
         val request = lastRequest ?: return@withContext false
         result.contextFingerprint.isNotBlank() && boundAuth == boundContext.fingerprint() &&
             result.contextFingerprint == request.fingerprint()
     }
 
+    /**
+     * 固定本轮规则、章节与书源快照，在绑定身份和请求身份两层校验下执行单页测试。
+     * 返回前再次核对身份；正文按阅读器相同顺序处理后统计普通段落，避免卡片定位偏移。
+     */
     override suspend fun test(identity: String, rules: ReviewCardRules, chapter: ReviewCardTestChapter): ReviewCardResult =
         withContext(Dispatchers.IO) {
             val boundGuard = ReviewCardAuthGuard(boundAuth) { boundContext.fingerprint() }

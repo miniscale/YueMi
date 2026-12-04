@@ -60,7 +60,7 @@ object CoverLoader {
     // 触发通道（全局共享，用于触发书名绘制）
     private val triggerChannel = Channel<Unit>(Channel.CONFLATED)
 
-    // Job tag key
+    // 封面任务的标签键名称
     private const val TAG_KEY_JOB = "cover_loader_job"
 
     /**
@@ -104,7 +104,7 @@ object CoverLoader {
      * @param lifecycle Lifecycle（可选，用于生命周期管理）
      * @param overrideWidth 覆盖宽度（可选）
      * @param overrideHeight 覆盖高度（可选）
-     * @param fixedRatio 是否强制 3:4 比例，false 时保持图片原始比例
+     * @param fixedRatio 是否对 Glide 请求启用居中裁剪；实际显示比例由目标视图尺寸决定
      * @param onLoadFinish 加载完成回调
      */
     fun load(
@@ -151,7 +151,7 @@ object CoverLoader {
      * @param lifecycle Lifecycle（可选）
      * @param overrideWidth 覆盖宽度（可选）
      * @param overrideHeight 覆盖高度（可选）
-     * @param fixedRatio 是否强制 3:4 比例
+     * @param fixedRatio 是否对 Glide 请求启用居中裁剪；实际显示比例由目标视图尺寸决定
      * @param onLoadFinish 加载完成回调
      */
     fun load(
@@ -196,7 +196,7 @@ object CoverLoader {
      * @param galleryIdentity 封面图库标识
      * @param overrideWidth 覆盖宽度（可选）
      * @param overrideHeight 覆盖高度（可选）
-     * @param fixedRatio 是否强制 3:4 比例，false 时保持图片原始比例
+     * @param fixedRatio 是否对 Glide 请求启用居中裁剪；实际显示比例由目标视图尺寸决定
      * @param onLoadFinish 加载完成回调
      */
     fun load(
@@ -254,7 +254,7 @@ object CoverLoader {
             return
         }
 
-        // 加载网络图片
+        // 按实际路径加载封面，路径也可能指向本地图片
         var options = RequestOptions().set(OkHttpModelLoader.loadOnlyWifiOption, loadOnlyWifi)
         if (sourceOrigin != null) {
             options = options.set(OkHttpModelLoader.sourceOriginOption, sourceOrigin)
@@ -331,7 +331,7 @@ object CoverLoader {
 
     /**
      * 异步生成封面
-     * 使用 View.setTag 存储 Job，在 ImageView 回收时取消
+     * 使用 View.setTag 存储 Job，后续加载复用同一视图时由 cancelJob 取消旧任务
      */
     private fun generateCoverAsync(
         imageView: ImageView,
@@ -361,7 +361,7 @@ object CoverLoader {
                     return@launch
                 }
 
-                // 瀑布流布局中 height 可能是 WRAP_CONTENT（值为0或不确定）
+                // 瀑布流视图尚未得到有效高度时，用宽度估算绘制高度
                 // 使用 width * 4 / 3 作为默认高度
                 val targetHeight = if (imageView.height <= 0) {
                     imageView.width * 4 / 3
@@ -386,7 +386,7 @@ object CoverLoader {
     }
 
     private fun ensureActive() {
-        // 空实现，用于协程检查
+        // 当前为空实现，不会检查或传播协程取消状态
     }
 
     /**
@@ -471,7 +471,7 @@ object CoverLoader {
      * 加载 HTML 模板封面。
      *
      * 渲染与缓存都委托给 [HtmlCoverRenderer]，这里只负责贴图和取消：
-     * Job 存到 ImageView 的 tag 上，ImageView 回收时一起取消。
+     * Job 存到 ImageView 的 tag 上，后续加载复用该视图时取消旧任务。
      */
     @SuppressLint("SetJavaScriptEnabled")
     private fun loadHtmlCover(

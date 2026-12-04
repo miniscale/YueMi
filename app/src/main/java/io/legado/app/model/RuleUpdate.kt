@@ -16,11 +16,21 @@ import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonArray
 import java.util.concurrent.ConcurrentHashMap
 
+/**
+ * 按订阅类型检查远端规则：静默模式直接写入，非静默模式缓存整份列表供后续确认。
+ * 缓存按订阅地址区分，当前调用未发现更新时不会主动清理旧缓存。
+ */
 object RuleUpdate {
     val cacheBookSourceMap = ConcurrentHashMap<String, List<BookSource>>()
     val cacheRssSourceMap = ConcurrentHashMap<String, List<RssSource>>()
     val cacheReplaceRuleMap = ConcurrentHashMap<String, List<ReplaceRule>>()
 
+    /**
+     * 到达订阅检查间隔后下载并比较规则。
+     *
+     * @return 仅非静默模式发现差异并缓存待确认列表时返回 true；静默写入后也返回 false
+     * @throws Exception 请求、解压、解析或数据库操作失败时由调用方处理
+     */
     suspend fun cacheSource(ruleSub: RuleSub): Boolean {
         val url = ruleSub.url
         val type = ruleSub.type
@@ -30,6 +40,7 @@ object RuleUpdate {
         if (update + updateInterval * 3600 * 1000L > System.currentTimeMillis()) {
             return false
         } else {
+            // 先记录本次检查时间再发起请求；后续失败也不会在此回退检查时间。
             ruleSub.update = System.currentTimeMillis()
             appDb.ruleSubDao.update(ruleSub)
         }
@@ -42,6 +53,7 @@ object RuleUpdate {
                 url(url)
             }
         }.decompressed().byteStream().use {
+            // 书源和订阅源按更新时间比较；替换规则仅比较是否存在、匹配式和替换内容。
             when (type) {
                 0 -> GSON.fromJsonArray<BookSource>(it).getOrThrow().let { lists ->
                     val source = lists.firstOrNull() ?: return@let

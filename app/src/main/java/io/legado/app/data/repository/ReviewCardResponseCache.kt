@@ -161,7 +161,7 @@ class ReviewCardResponseCache(
         digest.update(0x00)
     }
 
-    /** Incremental UTF-8 hashing avoids allocating a second copy of a large extracted chapter. */
+    /** 以 UTF-8 增量计算哈希，避免为提取出的长章节再分配一份副本。 */
     private fun updateUtf8(digest: MessageDigest, value: String) {
         var index = 0
         while (index < value.length) {
@@ -197,7 +197,7 @@ class ReviewCardResponseCache(
         }
     }
 
-    /** Returns null once the bounded byte budget is exceeded, before allocating encoded bytes. */
+    /** 在分配编码字节之前检查字节预算，一旦超限便返回 null。 */
     private fun utf8Length(value: String, limit: Int): Int? {
         var size = 0L
         var index = 0

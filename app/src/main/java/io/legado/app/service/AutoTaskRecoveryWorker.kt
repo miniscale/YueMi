@@ -11,7 +11,7 @@ import io.legado.app.utils.getPrefBoolean
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 
-/** Opportunity-based repair only: never starts a foreground service or runs JS from a Worker. */
+/** 仅在获得执行机会时修复调度；不在 Worker 中启动前台服务或运行 JS。 */
 class AutoTaskRecoveryWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         AutoTaskDiagnostics.record("worker", "recovery.worker_enter", "attempt=$runAttemptCount")
@@ -32,7 +32,7 @@ class AutoTaskRecoveryWorker(context: Context, parameters: WorkerParameters) : C
     companion object {
         internal const val UNIQUE_NAME = "auto_task_recovery"
 
-        /** Called on the scheduler's serial scope: quick off/on cannot cancel a newer registration. */
+        /** 由调度器的串行作用域调用，使快速关闭再开启时的取消操作不会晚于新的注册操作执行。 */
         fun sync(context: Context) {
             val manager = WorkManager.getInstance(context)
             if (AutoTaskScheduler.usesAlarms() && context.getPrefBoolean(PreferKey.autoTaskService) && AutoTaskScheduler.hasScheduledRules()) {

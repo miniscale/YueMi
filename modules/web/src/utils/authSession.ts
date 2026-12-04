@@ -1,6 +1,6 @@
 type SessionStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
-/** Normalize a service boundary, never accepting credentials or URL-carried tokens. */
+/** 规范化服务边界，不接受凭据或 URL 中携带的令牌。 */
 export function normalizeServiceUrl(value: string) {
   const url = new URL(value)
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
@@ -10,7 +10,7 @@ export function normalizeServiceUrl(value: string) {
   return url.toString()
 }
 
-/** Tokens are scoped to both origin and base path and live only in this tab's session. */
+/** 令牌的作用域同时限定于 origin 和基础路径，且仅保存在当前标签页的会话中。 */
 export function createAuthSession(storage: SessionStorage) {
   const key = (base: string) => 'legado.web.auth:' + normalizeServiceUrl(base)
   const documentTokens = new Map<string, string>()
@@ -45,7 +45,7 @@ export function createAuthSession(storage: SessionStorage) {
       else storage.removeItem(key(base))
       documentTokens.delete(key(base))
     },
-    /** Persist for the next document; unload requests must keep the old credentials. */
+    /** 为下一个文档持久化令牌；卸载时发出的请求必须继续使用旧凭据。 */
     persistToken(base: string, token: string) {
       const tokenKey = key(base)
       const previous = getToken(base)

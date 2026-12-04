@@ -20,13 +20,13 @@ import kotlinx.coroutines.launch
 /**
  * 书架匹配器（全局单例）
  *
- * 统一管理书架 key 集合，替代 [HomepageViewModel]、[SearchViewModel]、[ExploreShowViewModel]
+ * 统一管理书架 key 集合，替代 HomepageViewModel、SearchViewModel、ExploreShowViewModel
  * 各自独立订阅 [appDb.bookDao.flowAll] 的旧模式。
  *
  * 优势：
  * - 轻量查询：只加载 name/author/bookUrl 3 个字段，不加载完整 Book 实体
- * - O(1) 匹配：使用 HashSet 做 bookUrl 精确匹配、同名同作者匹配与仅书名回退匹配
- * - 全局共享：3 个 ViewModel 共享同一份数据，减少 2/3 的 Room Flow 订阅
+ * - O(1) 匹配：使用并发键集合做 bookUrl 精确匹配、同名同作者匹配与仅书名回退匹配
+ * - 全局共享：多个页面复用一份键集合，不必各自维护完整书籍列表订阅
  *
  * 使用方式：
  * 1. App 启动时调用 [start]
@@ -40,7 +40,7 @@ object BookshelfMatcher {
     private val nameAuthorKeys: MutableSet<Pair<String, String>> =
         java.util.concurrent.ConcurrentHashMap.newKeySet()
 
-    /** 仅书名集合：用于 author 为空时的回退匹配（兼容旧逻辑） */
+    /** 仅书名集合：用于 author 为空白时的回退匹配（兼容旧逻辑） */
     private val nameOnlyKeys: MutableSet<String> =
         java.util.concurrent.ConcurrentHashMap.newKeySet()
 
@@ -61,9 +61,9 @@ object BookshelfMatcher {
     /**
      * 启动书架键订阅
      *
-     * 在 [io.legado.app.App.onCreate] 中调用，全局只执行一次。
+     * 在 [io.legado.app.App.onCreate] 中调用；已有任务记录时直接返回，不自动重启已结束的任务。
      * 通过 [appDb.bookDao.flowShelfKeys] 订阅轻量查询，
-     * books 表变化时自动更新内部 HashSet。
+     * 书架键集合变化时重建内部集合；仅返回顺序变化不会触发刷新。
      */
     fun start() {
         if (initJob != null) return
@@ -72,9 +72,12 @@ object BookshelfMatcher {
         }
     }
 
-    /** Collects the production key stream; accepts a controlled flow for deterministic regression tests. */
+    /**
+     * 收集书架键流；允许传入受控数据流，便于回归验证成员变化与刷新通知。
+     * 各集合依次清空并重建，完成后再更新版本并通知；同步查询不等待首次加载，也不提供跨集合原子快照。
+     */
     internal suspend fun collectShelfKeys(keysFlow: Flow<List<ShelfKey>>) {
-        // Reading progress changes SQL ordering but not shelf membership.
+        // 阅读进度可能改变 SQL 返回顺序；先转集合，避免成员不变时重复重建索引和通知。
         keysFlow.map { it.toSet() }.distinctUntilChanged().collect { keys ->
             nameAuthorKeys.clear()
             nameOnlyKeys.clear()
@@ -94,26 +97,26 @@ object BookshelfMatcher {
      *
      * @param name 书名
      * @param author 作者
-     * @param bookUrl 书籍 URL（Primary Key）
+     * @param bookUrl 书籍 URL（主键）
      * @return 书架状态：[BookShelfState.IN_SHELF]（bookUrl 精确匹配）、
      *         [BookShelfState.SAME_NAME_AUTHOR]（同名同作者但 URL 不同；
-     *         当 author 为空时，仅按书名匹配以兼容旧逻辑）、
+     *         当 author 为空白时，仅按书名匹配以兼容旧逻辑）、
      *         [BookShelfState.NOT_IN_SHELF]（不在书架）
      */
     fun getState(name: String, author: String, bookUrl: String?): BookShelfState {
         return when {
             bookUrl != null && bookUrl in bookUrlKeys -> BookShelfState.IN_SHELF
             (name to author) in nameAuthorKeys -> BookShelfState.SAME_NAME_AUTHOR
-            // 兼容旧逻辑：当搜索结果 author 为空时，仅按书名匹配
+            // 兼容旧逻辑：当搜索结果 author 为空白时，仅按书名匹配
             author.isBlank() && name in nameOnlyKeys -> BookShelfState.SAME_NAME_AUTHOR
             else -> BookShelfState.NOT_IN_SHELF
         }
     }
 
     /**
-     * 判断书籍是否在书架上（精确匹配 bookUrl）
+     * 判断书籍是否已在书架上：依次匹配 URL、同名同作者、空白作者时的同名回退。
      *
-     * 供 [SearchViewModel.isInBookShelf] / [ExploreShowViewModel.isInBookShelf] 使用
+     * 供 SearchViewModel.isInBookShelf / ExploreShowViewModel.isInBookShelf 使用
      */
     fun isInShelf(bookUrl: String?, name: String, author: String): Boolean {
         // 1. bookUrl 精确匹配
@@ -124,7 +127,7 @@ object BookshelfMatcher {
         if ((name to author) in nameAuthorKeys) {
             return true
         }
-        // 3. 兼容旧逻辑：当 author 为空时，仅按书名匹配
+        // 3. 兼容旧逻辑：当 author 为空白时，仅按书名匹配
         if (author.isBlank() && name in nameOnlyKeys) {
             return true
         }

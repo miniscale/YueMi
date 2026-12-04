@@ -8,13 +8,13 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
 
-/** Real Rhino evaluation keeps the same scope alive across policy changes. */
+/** 使用实际 Rhino 求值，在策略变更前后持续复用同一作用域。 */
 class ScriptPermissionEvalTest {
     @After fun reset() { ScriptPermissionPolicy.isAllowed = { true } }
 
     private fun scenario(block: () -> Unit) {
         val cx = Context.enter()
-        // Other engine tests may have installed the production execution gate globally.
+        // 其他引擎测试可能已在全局安装生产环境的执行准入检查。
         val rhinoContext = cx as? RhinoContext
         val previousAllowScriptRun = rhinoContext?.allowScriptRun ?: false
         rhinoContext?.allowScriptRun = true

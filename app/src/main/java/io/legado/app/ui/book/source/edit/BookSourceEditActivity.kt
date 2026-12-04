@@ -192,7 +192,7 @@ class BookSourceEditActivity :
             val currentSource = viewModel.bookSource?.bookSourceUrl
                 ?: this.intent.getStringExtra("sourceUrl")
             val requestedSource = intent.getStringExtra("sourceUrl")
-            // A singleTask reuse must not attach another source's test context to an unsaved draft.
+            // 复用 singleTask 实例时，不能把其他书源的测试上下文附加到当前未保存草稿。
             if (requestedSource.isNullOrBlank() || requestedSource != currentSource) {
                 toastOnUi(R.string.review_card_source_other_source_open)
                 return
@@ -515,7 +515,7 @@ class BookSourceEditActivity :
             }
         }
 
-    /** Merge only the card group into this source draft; the existing Save action owns persistence. */
+    /** 仅将卡片规则组并入当前书源草稿；持久化仍由现有保存操作负责。 */
     internal fun mergeCardRuleDraft(rules: io.legado.app.domain.model.ReviewCardRules) {
         val source = getSource()
         source.ruleReview = (source.ruleReview?.copy() ?: ReviewRule()).apply {

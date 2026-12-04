@@ -36,17 +36,17 @@ import kotlin.math.min
  * @author mupceet
  *                        !autoChangeMode           +-------------------+     inactiveSelect()
  *           +------------------------------------> |                   | <--------------------+
- *           |                                      |      Normal       |                      |
+ *           |                                      |      普通         |                      |
  *           |        activeDragSelect(position)    |                   | activeSlideSelect()  |
  *           |      +------------------------------ |                   | ----------+          |
  *           |      v                               +-------------------+           v          |
  *  +-------------------+                              autoChangeMode     +-----------------------+
- *  | Drag From Disable | ----------------------------------------------> |                       |
+ *  |  从普通模式拖选   | ----------------------------------------------> |                       |
  *  +-------------------+                                                 |                       |
  *  |                   |                                                 |                       |
- *  |                   | activeDragSelect(position) && allowDragInSlide  |        Slide          |
+ *  |                   | activeDragSelect(position) && allowDragInSlide  |        滑动选择       |
  *  |                   | <---------------------------------------------- |                       |
- *  |  Drag From Slide  |                                                 |                       |
+ *  |  从滑动模式拖选   |                                                 |                       |
  *  |                   |                                                 |                       |
  *  |                   | ----------------------------------------------> |                       |
  *  +-------------------+                                                 +-----------------------+
@@ -54,7 +54,7 @@ import kotlin.math.min
 @Suppress("unused", "MemberVisibilityCanBePrivate", "DEPRECATION")
 class DragSelectTouchHelper(
     /**
-     * Developer callback which controls the behavior of DragSelectTouchHelper.
+     * 由开发者提供的回调，用于控制 DragSelectTouchHelper 的行为。
      */
     private val mCallback: Callback,
 ) {
@@ -75,58 +75,58 @@ class DragSelectTouchHelper(
     private val mDisplayMetrics: DisplayMetrics = Resources.getSystem().displayMetrics
 
     /**
-     * Start of the slide area.
+     * 滑动选择区域的左边界。
      */
     private var mSlideAreaLeft = 0f
 
     /**
-     * End of the slide area.
+     * 滑动选择区域的右边界。
      */
     private var mSlideAreaRight = 0f
 
     /**
-     * The hotspot height by the ratio of RecyclerView.
+     * 热区高度占 RecyclerView 高度的比例。
      */
     private var mHotspotHeightRatio = 0f
 
     /**
-     * The hotspot height.
+     * 热区高度。
      */
     private var mHotspotHeight = 0f
 
     /**
-     * The hotspot offset.
+     * 热区偏移量。
      */
     private var mHotspotOffset = 0f
 
     /**
-     * Whether should continue scrolling when move outside top hotspot region.
+     * 移出顶部热区上边界后是否继续滚动。
      */
     private var mScrollAboveTopRegion = false
 
     /**
-     * Whether should continue scrolling when move outside bottom hotspot region.
+     * 移出底部热区下边界后是否继续滚动。
      */
     private var mScrollBelowBottomRegion = false
 
     /**
-     * The maximum velocity of auto scrolling.
+     * 自动滚动的最大速度。
      */
     private var mMaximumVelocity = 0
 
     /**
-     * Whether should auto enter slide mode after drag select finished.
+     * 拖动选择结束后是否自动进入滑动选择模式。
      */
     private var mShouldAutoChangeState = false
 
     /**
-     * Whether can drag selection in slide select mode.
+     * 是否允许在滑动选择模式下进行拖动选择。
      */
     private var mIsAllowDragInSlideState = false
     private var mRecyclerView: RecyclerView? = null
 
     /**
-     * The coordinate of hotspot area.
+     * 热区边界坐标。
      */
     private var mTopRegionFrom = -1f
     private var mTopRegionTo = -1f
@@ -150,43 +150,43 @@ class DragSelectTouchHelper(
         }
 
     /**
-     * The current mode of selection.
+     * 当前选择模式。
      */
     private var mSelectState = SELECT_STATE_NORMAL
 
     /**
-     * Whether is in top hotspot area.
+     * 是否位于顶部热区。
      */
     private var mIsInTopHotspot = false
 
     /**
-     * Whether is in bottom hotspot area.
+     * 是否位于底部热区。
      */
     private var mIsInBottomHotspot = false
 
     /**
-     * Indicates automatically scroll.
+     * 是否正在自动滚动。
      */
     private var mIsScrolling = false
 
     /**
-     * The actual speed of the current moment.
+     * 当前每帧的实际滚动距离。
      */
     private var mScrollDistance = 0
 
     /**
-     * The reference coordinate for the action start, used to avoid reverse scrolling.
+     * 手势开始时的参考坐标，用于避免反向滚动。
      */
     private var mDownY = Float.MIN_VALUE
 
     /**
-     * The reference coordinates for the last action.
+     * 上一次触摸事件的参考坐标。
      */
     private var mLastX = Float.MIN_VALUE
     private var mLastY = Float.MIN_VALUE
 
     /**
-     * The selected items position.
+     * 选择范围及其上一次实际边界的位置。
      */
     private var mStart = RecyclerView.NO_POSITION
     private var mEnd = RecyclerView.NO_POSITION
@@ -220,7 +220,7 @@ class DragSelectTouchHelper(
                 when (action and MotionEvent.ACTION_MASK) {
                     MotionEvent.ACTION_DOWN -> {
                         mDownY = e.y
-                        // call the selection start's callback before moving
+                        // 在移动前调用选择开始回调
                         if (mSelectState == SELECT_STATE_SLIDE && isInSlideArea(e)) {
                             mSlideStateStartPosition = getItemPosition(rv, e)
                             if (mSlideStateStartPosition != RecyclerView.NO_POSITION) {
@@ -242,12 +242,12 @@ class DragSelectTouchHelper(
                         ) {
                             intercept = true
                         }
-                        // finger is lifted before moving
+                        // 手指尚未移动便已抬起
                         if (mSlideStateStartPosition != RecyclerView.NO_POSITION) {
                             selectFinished(mSlideStateStartPosition)
                             mSlideStateStartPosition = RecyclerView.NO_POSITION
                         }
-                        // selection has triggered
+                        // 选择已触发
                         if (mStart != RecyclerView.NO_POSITION) {
                             selectFinished(mEnd)
                         }
@@ -264,7 +264,7 @@ class DragSelectTouchHelper(
                     else -> {
                     }
                 }
-                // Intercept only when the selection is triggered
+                // 仅在选择触发时拦截事件
                 Logger.d("intercept result: $intercept")
                 return intercept
             }
@@ -282,7 +282,7 @@ class DragSelectTouchHelper(
                     MotionEvent.ACTION_MOVE -> {
                         if (mSlideStateStartPosition != RecyclerView.NO_POSITION) {
                             selectFirstItem(mSlideStateStartPosition)
-                            // selection is triggered
+                            // 选择已触发
                             mSlideStateStartPosition = RecyclerView.NO_POSITION
                             Logger.i("onTouchEvent: after slide mode down")
                         }
@@ -294,7 +294,7 @@ class DragSelectTouchHelper(
                     MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP -> {
                         if (mSlideStateStartPosition != RecyclerView.NO_POSITION) {
                             selectFirstItem(mSlideStateStartPosition)
-                            // selection is triggered
+                            // 选择已触发
                             mSlideStateStartPosition = RecyclerView.NO_POSITION
                             Logger.i("onTouchEvent: after slide mode down")
                         }
@@ -325,17 +325,17 @@ class DragSelectTouchHelper(
     }
 
     /**
-     * Attaches the DragSelectTouchHelper to the provided RecyclerView. If TouchHelper is already
-     * attached to a RecyclerView, it will first detach from the previous one. You can call this
-     * method with `null` to detach it from the current RecyclerView.
+     * 将 DragSelectTouchHelper 绑定到指定的 RecyclerView。若此前已绑定，
+     * 则先移除旧 RecyclerView 上的触摸监听器。调用时可传入
+     * `null`，解除与当前 RecyclerView 的绑定。
      *
-     * @param recyclerView The RecyclerView instance to which you want to add this helper or
-     * `null` if you want to remove DragSelectTouchHelper from the
-     * current RecyclerView.
+     * @param recyclerView 要绑定此辅助器的 RecyclerView 实例；
+     * 传入 `null` 可将 DragSelectTouchHelper 从
+     * 当前 RecyclerView 上解绑。
      */
     fun attachToRecyclerView(recyclerView: RecyclerView?) {
         if (mRecyclerView === recyclerView) {
-            return  // nothing to do
+            return  // 无需处理
         }
         mRecyclerView?.removeOnItemTouchListener(mOnItemTouchListener)
         mRecyclerView = recyclerView
@@ -346,23 +346,23 @@ class DragSelectTouchHelper(
     }
 
     /**
-     * Activate the slide selection mode.
+     * 启用滑动选择模式。
      */
     fun activeSlideSelect() {
         activeSelectInternal(RecyclerView.NO_POSITION)
     }
 
     /**
-     * Activate the selection mode with selected item position. Normally called on long press.
+     * 从指定条目位置启用拖动选择模式，通常在长按时调用。
      *
-     * @param position Indicates the position of selected item.
+     * @param position 起始选中条目的位置。
      */
     fun activeDragSelect(position: Int) {
         activeSelectInternal(position)
     }
 
     /**
-     * Exit the selection mode.
+     * 退出选择模式。
      */
     fun inactiveSelect() {
         if (isActivated) {
@@ -375,18 +375,18 @@ class DragSelectTouchHelper(
     }
 
     /**
-     * To determine whether it is in the selection mode.
+     * 判断是否处于选择模式。
      *
-     * @return true if is in the selection mode.
+     * @return 处于选择模式时返回 true。
      */
     val isActivated: Boolean
         get() = mSelectState != SELECT_STATE_NORMAL
 
     /**
-     * Sets hotspot height by ratio of RecyclerView.
+     * 按 RecyclerView 高度的比例设置热区高度。
      *
-     * @param ratio range (0, 0.5).
-     * @return The select helper, which may used to chain setter calls.
+     * @param ratio 范围为 (0, 0.5)。
+     * @return 当前选择辅助器，便于链式设置。
      */
     fun setHotspotRatio(ratio: Float): DragSelectTouchHelper {
         mHotspotHeightRatio = ratio
@@ -394,10 +394,10 @@ class DragSelectTouchHelper(
     }
 
     /**
-     * Sets hotspot height.
+     * 设置热区高度。
      *
-     * @param hotspotHeight hotspot height which unit is dp.
-     * @return The select helper, which may used to chain setter calls.
+     * @param hotspotHeight 热区高度，单位为 dp。
+     * @return 当前选择辅助器，便于链式设置。
      */
     fun setHotspotHeight(hotspotHeight: Int): DragSelectTouchHelper {
         mHotspotHeight = dp2px(hotspotHeight.toFloat()).toFloat()
@@ -405,10 +405,10 @@ class DragSelectTouchHelper(
     }
 
     /**
-     * Sets hotspot offset. It don't need to be set if no special requirement.
+     * 设置热区偏移量，无特殊需求时无需设置。
      *
-     * @param hotspotOffset hotspot offset which unit is dp.
-     * @return The select helper, which may used to chain setter calls.
+     * @param hotspotOffset 热区偏移量，单位为 dp。
+     * @return 当前选择辅助器，便于链式设置。
      */
     fun setHotspotOffset(hotspotOffset: Int): DragSelectTouchHelper {
         mHotspotOffset = dp2px(hotspotOffset.toFloat()).toFloat()
@@ -416,17 +416,17 @@ class DragSelectTouchHelper(
     }
 
     /**
-     * Sets the activation edge type, one of:
+     * 设置触发自动滚动的边缘类型，可选值为：
      *
-     *  * [EdgeType.INSIDE] for edges that respond to touches inside
-     * the bounds of the host view. If touch moves outside the bounds, scrolling
-     * will stop.
-     *  * [EdgeType.INSIDE_EXTEND] for inside edges that continued to
-     * scroll when touch moves outside the bounds of the host view.
+     *  * [EdgeType.INSIDE]：仅响应宿主视图边界内的触摸，
+     * 触摸位置移出视图边界时，
+     * 停止滚动。
+     *  * [EdgeType.INSIDE_EXTEND]：从视图边界内触发滚动后，
+     * 触摸位置移出宿主视图边界时仍继续滚动。
      *
      *
-     * @param type The type of edge to use.
-     * @return The select helper, which may used to chain setter calls.
+     * @param type 使用的边缘类型。
+     * @return 当前选择辅助器，便于链式设置。
      */
     fun setEdgeType(type: EdgeType?): DragSelectTouchHelper {
         when (type) {
@@ -447,11 +447,11 @@ class DragSelectTouchHelper(
     }
 
     /**
-     * Sets sliding area's start and end, has been considered RTL situation
+     * 设置滑动选择区域的起止位置，已考虑 RTL 布局
      *
-     * @param startDp The start of the sliding area
-     * @param endDp   The end of the sliding area
-     * @return The select helper, which may used to chain setter calls.
+     * @param startDp 滑动选择区域的起点，单位为 dp
+     * @param endDp   滑动选择区域的终点，单位为 dp
+     * @return 当前选择辅助器，便于链式设置。
      */
     fun setSlideArea(startDp: Int, endDp: Int): DragSelectTouchHelper {
         if (!isRtl) {
@@ -466,10 +466,10 @@ class DragSelectTouchHelper(
     }
 
     /**
-     * Sets the maximum velocity for scrolling
+     * 设置滚动的最大速度
      *
-     * @param velocity maximum velocity
-     * @return The select helper, which may used to chain setter calls.
+     * @param velocity 每帧的最大滚动距离，按显示密度换算为像素
+     * @return 当前选择辅助器，便于链式设置。
      */
     fun setMaximumVelocity(velocity: Int): DragSelectTouchHelper {
         mMaximumVelocity = (velocity * mDisplayMetrics.density + 0.5f).toInt()
@@ -477,11 +477,11 @@ class DragSelectTouchHelper(
     }
 
     /**
-     * Sets whether should auto enter slide mode after drag select finished.
-     * It's usefully for LinearLayout RecyclerView.
+     * 设置拖动选择结束后是否自动进入滑动选择模式。
+     * 适用于线性布局的 RecyclerView。
      *
-     * @param autoEnterSlideState should auto enter slide mode
-     * @return The select helper, which may used to chain setter calls.
+     * @param autoEnterSlideState 是否自动进入滑动选择模式
+     * @return 当前选择辅助器，便于链式设置。
      */
     fun setAutoEnterSlideState(autoEnterSlideState: Boolean): DragSelectTouchHelper {
         mShouldAutoChangeState = autoEnterSlideState
@@ -489,11 +489,11 @@ class DragSelectTouchHelper(
     }
 
     /**
-     * Sets whether can drag selection in slide select mode.
-     * It's usefully for LinearLayout RecyclerView.
+     * 设置是否允许在滑动选择模式下进行拖动选择。
+     * 适用于线性布局的 RecyclerView。
      *
-     * @param allowDragInSlideState allow drag selection in slide select mode
-     * @return The select helper, which may used to chain setter calls.
+     * @param allowDragInSlideState 是否允许在滑动选择模式下进行拖动选择
+     * @return 当前选择辅助器，便于链式设置。
      */
     fun setAllowDragInSlideState(allowDragInSlideState: Boolean): DragSelectTouchHelper {
         mIsAllowDragInSlideState = allowDragInSlideState
@@ -504,7 +504,7 @@ class DragSelectTouchHelper(
         if (mHotspotOffset >= rvHeight * MAX_HOTSPOT_RATIO) {
             mHotspotOffset = rvHeight * MAX_HOTSPOT_RATIO
         }
-        // The height of hotspot area is not set, using (RV height x ratio)
+        // 未设置热区高度时，使用 RecyclerView 高度乘以比例
         if (mHotspotHeight <= 0) {
             if (mHotspotHeightRatio <= 0 || mHotspotHeightRatio >= MAX_HOTSPOT_RATIO) {
                 mHotspotHeightRatio = DEFAULT_HOTSPOT_RATIO
@@ -530,7 +530,7 @@ class DragSelectTouchHelper(
     }
 
     private fun activeSelectInternal(position: Int) {
-        // We should initialize the hotspot here, because its data may be delayed load
+        // 热区所需尺寸可能延迟获得，因此在此处初始化
         mRecyclerView?.let {
             init(it.height)
         }
@@ -560,7 +560,7 @@ class DragSelectTouchHelper(
 
     private fun selectFirstItem(position: Int): Boolean {
         val selectFirstItemSucceed = mCallback.onSelectChange(position, true)
-        // The drag select feature is only available if the first item is available for selection
+        // 仅在首个条目可选中时启用拖动选择功能
         if (selectFirstItemSucceed) {
             mStart = position
             mEnd = position
@@ -652,7 +652,7 @@ class DragSelectTouchHelper(
     }
 
     /**
-     * Process motion event, according to the location to determine whether to scroll
+     * 处理触摸事件，根据触摸位置判断是否自动滚动
      */
     private fun processAutoScroll(e: MotionEvent) {
         val y = e.y
@@ -669,7 +669,7 @@ class DragSelectTouchHelper(
         } else if (mScrollAboveTopRegion && y < mTopRegionFrom && mIsInTopHotspot) {
             mLastX = e.x
             mLastY = mTopRegionFrom
-            // Use the maximum speed
+            // 使用最大速度
             mScrollDistance = mMaximumVelocity * -1
             startAutoScroll()
         } else if (y in mBottomRegionFrom..mBottomRegionTo && y > mDownY) {
@@ -685,7 +685,7 @@ class DragSelectTouchHelper(
         } else if (mScrollBelowBottomRegion && y > mBottomRegionTo && mIsInBottomHotspot) {
             mLastX = e.x
             mLastY = mBottomRegionTo
-            // Use the maximum speed
+            // 使用最大速度
             mScrollDistance = mMaximumVelocity
             startAutoScroll()
         } else {
@@ -762,55 +762,55 @@ class DragSelectTouchHelper(
     }
 
     /**
-     * Edge type that specifies an activation area starting at the view bounds and extending inward.
+     * 边缘类型，指定从视图边界向内延伸的触发区域。
      */
     enum class EdgeType {
         /**
-         * After activation begins, moving outside the view bounds will stop scrolling.
+         * 滚动触发后，移出视图边界将停止滚动。
          */
         INSIDE,
 
         /**
-         * After activation begins, moving outside the view bounds will continue scrolling.
+         * 滚动触发后，移出视图边界仍继续滚动。
          */
         INSIDE_EXTEND
     }
 
     /**
-     * This class is the contract between DragSelectTouchHelper and your application. It lets you
-     * update adapter when selection start/end and state changed.
+     * 此类定义 DragSelectTouchHelper 与应用之间的回调契约，可在
+     * 选择开始、结束及状态变化时更新适配器。
      */
     abstract class Callback {
         /**
-         * Called when changing item state.
+         * 修改条目选择状态时调用。
          *
-         * @param position   this item want to change the state to new state.
-         * @param isSelected true if the position should be selected, false otherwise.
-         * @return Whether to set the new state successfully.
+         * @param position   需要更新选择状态的条目位置。
+         * @param isSelected true 表示选中该位置的条目，false 表示取消选中。
+         * @return 是否成功设置新状态。
          */
         abstract fun onSelectChange(position: Int, isSelected: Boolean): Boolean
 
         /**
-         * Called when selection start.
+         * 选择开始时调用。
          *
-         * @param start the first selected item.
+         * @param start 首个选中条目的位置。
          */
         open fun onSelectStart(start: Int) {}
 
         /**
-         * Called when selection end.
+         * 选择结束时调用。
          *
-         * @param end the last selected item.
+         * @param end 最后选中条目的位置。
          */
         open fun onSelectEnd(end: Int) {}
     }
 
     /**
-     * An advance Callback which provide 4 useful selection modes [Mode].
+     * 提供六种选择模式 [Mode] 的高级回调。
      *
      *
-     * Note: Since the state of item may be repeatedly set, in order to improve efficiency,
-     * please process it in the Adapter
+     * 注意：条目的选择状态可能被重复设置，为提高效率，
+     * 请在 Adapter 中处理重复设置的情况
      */
     abstract class AdvanceCallback<T> : Callback {
         private var mMode: Mode? = null
@@ -818,7 +818,7 @@ class DragSelectTouchHelper(
         private var mFirstWasSelected = false
 
         /**
-         * Creates a SimpleCallback with default [Mode.SelectAndReverse]# mode.
+         * 使用默认的 [Mode.SelectAndReverse] 模式创建高级回调。
          *
          * @see Mode
          */
@@ -827,9 +827,9 @@ class DragSelectTouchHelper(
         }
 
         /**
-         * Creates a SimpleCallback with select mode.
+         * 使用指定选择模式创建高级回调。
          *
-         * @param mode the initial select mode
+         * @param mode 初始选择模式
          * @see Mode
          */
         constructor(mode: Mode?) {
@@ -837,9 +837,9 @@ class DragSelectTouchHelper(
         }
 
         /**
-         * Sets the select mode.
+         * 设置选择模式。
          *
-         * @param mode The type of select mode.
+         * @param mode 选择模式的类型。
          * @see Mode
          */
         fun setMode(mode: Mode?) {
@@ -897,72 +897,72 @@ class DragSelectTouchHelper(
                         )
                     }
                 }
-                else ->                     // SelectAndReverse Mode
+                else ->                     // SelectAndReverse 模式
                     updateSelectState(position, isSelected)
             }
         }
 
         /**
-         * Get the currently selected items when selecting first item.
+         * 开始选择首个条目时获取当前已选条目。
          *
-         * @return the currently selected item's id set.
+         * @return 当前已选条目的 ID 集合。
          */
         abstract fun currentSelectedId(): Set<T>?
 
         /**
-         * Get the ID of the item.
+         * 获取条目的 ID。
          *
-         * @param position item position to be judged.
-         * @return item's identity.
+         * @param position 待查询条目的位置。
+         * @return 条目标识。
          */
         abstract fun getItemId(position: Int): T
 
         /**
-         * Update the selection status of the position.
+         * 更新指定位置条目的选择状态。
          *
-         * @param position   the position who's selection state changed.
-         * @param isSelected true if the position should be selected, false otherwise.
-         * @return Whether to set the state successfully.
+         * @param position   选择状态发生变化的条目位置。
+         * @param isSelected true 表示选中该位置的条目，false 表示取消选中。
+         * @return 是否成功设置状态。
          */
         abstract fun updateSelectState(position: Int, isSelected: Boolean): Boolean
 
         /**
-         * Different existing selection modes
+         * 可用的选择模式
          */
         enum class Mode {
             /**
-             * Selects the first item and applies the same state to each item you go by
-             * and keep the state on move back
+             * 选中首个条目，并将经过的条目设为选中状态，
+             * 回退经过时保持该状态。
              */
             SelectAndKeep,
 
             /**
-             * Selects the first item and applies the same state to each item you go by
-             * and applies inverted state on move back
+             * 选中首个条目，并将经过的条目设为选中状态，
+             * 回退经过时设为相反状态。
              */
             SelectAndReverse,
 
             /**
-             * Selects the first item and applies the same state to each item you go by
-             * and reverts to the original state on move back
+             * 选中首个条目，并将经过的条目设为选中状态，
+             * 回退经过时恢复原始状态。
              */
             SelectAndUndo,
 
             /**
-             * Toggles the first item and applies the same state to each item you go by
-             * and keep the state on move back
+             * 切换首个条目的选择状态，并将经过的条目设为同一状态，
+             * 回退经过时保持该状态。
              */
             ToggleAndKeep,
 
             /**
-             * Toggles the first item and applies the same state to each item you go by
-             * and applies inverted state on move back
+             * 切换首个条目的选择状态，并将经过的条目设为同一状态，
+             * 回退经过时设为相反状态。
              */
             ToggleAndReverse,
 
             /**
-             * Toggles the first item and applies the same state to each item you go by
-             * and reverts to the original state on move back
+             * 切换首个条目的选择状态，并将经过的条目设为同一状态，
+             * 回退经过时恢复原始状态。
              */
             ToggleAndUndo
         }

@@ -64,7 +64,7 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
                 gateway = ParagraphReviewNavigator.gateway(key)
             }
         }
-        // Start IO-backed first-page loading during Fragment creation, before Compose composition.
+        // 在 Fragment 创建时触发 ViewModel 的首屏加载，早于 Compose 组合。
         if (gateway != null) viewModel
     }
 
@@ -147,7 +147,7 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
         sheet.elevation = 0f
         bottomDialog.behavior.apply {
             isHideable = true
-            // Compose owns nested scrolling: native dragging cannot inspect LazyColumn's position.
+            // 原生拖动无法判断 LazyColumn 的位置，禁用后由 Compose 根据列表滚动位置处理下拉关闭。
             isDraggable = false
             skipCollapsed = true
             isFitToContents = true

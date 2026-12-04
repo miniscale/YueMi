@@ -20,7 +20,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.Assert.*
 
-/** Executes real saveRead work to check call-time coordinates and queued write order. */
+/** 执行实际的 saveRead 逻辑，检查调用时的位置和排队写入顺序。 */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AudioPlayProgressRegressionTest {
     @get:Rule val main = MainDispatcherRule(StandardTestDispatcher())
@@ -69,7 +69,7 @@ class AudioPlayProgressRegressionTest {
         AudioPlay.durChapterIndex = 2
         AudioPlay.durChapterPos = 120000
         AudioPlay.saveRead()
-        // No scheduler advance: the production save body has not started.
+        // 尚未推进调度器：生产代码中的保存逻辑还未开始。
         AudioPlay.durChapterPos = 125000
         advanceUntilIdle()
         assertEquals(listOf(Write("audio-test-A", 2, 120000)), writes)
@@ -80,7 +80,7 @@ class AudioPlayProgressRegressionTest {
         AudioPlay.durChapterIndex = 2
         AudioPlay.durChapterPos = 120000
         AudioPlay.saveRead()
-        // Isolates resetData's identity replacement without starting an Android service.
+        // 隔离测试 resetData 中的身份替换，不启动 Android 服务。
         AudioPlay.book = Book(bookUrl = "audio-test-B", durChapterIndex = 7)
         AudioPlay.durChapterIndex = 7
         AudioPlay.durChapterPos = 9000
@@ -123,7 +123,7 @@ class AudioPlayProgressRegressionTest {
         val before = AudioPlay.playbackBinding()!!
         AudioPlay.bindPlayer(before)
         try {
-            // Service is not running in JVM. This executes the real pre-intent model path.
+            // JVM 中未运行服务；此处执行发送 Intent 前的实际模型逻辑。
             AudioPlay.adjustProgress(30000)
             assertFalse(AudioPlay.playerProgress(before, 120480, true))
             advanceUntilIdle()

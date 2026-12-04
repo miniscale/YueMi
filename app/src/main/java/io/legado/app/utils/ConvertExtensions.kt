@@ -141,7 +141,7 @@ fun Float.dpToPx(): Float {
             android.util.TypedValue.COMPLEX_UNIT_DIP, this, displayMetrics
         )
     } else {
-        // Fallback: use typical density (2.75 is common for xhdpi devices)
+        // 无显示指标时，按固定密度系数 2.75 换算为像素
         this * 2.75f
     }
 }
@@ -153,7 +153,7 @@ fun Float.spToPx(): Float {
             android.util.TypedValue.COMPLEX_UNIT_SP, this, displayMetrics
         )
     } else {
-        // Fallback: use typical scaled density (2.75 is common for xhdpi devices)
+        // 无显示指标时，按固定字体缩放密度系数 2.75 换算为像素
         this * 2.75f
     }
 }

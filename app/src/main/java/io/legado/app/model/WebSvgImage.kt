@@ -8,12 +8,12 @@ import java.net.URLDecoder
 import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.encodeUtf8
 
-/** Bounded, inert SVG export for browser image contexts, with raster-only embedded subresources. */
+/** 为浏览器图片上下文生成受限且无脚本的 SVG；嵌入的子资源仅允许栅格图像。 */
 object WebSvgImage {
     const val MAX_BYTES = 2_097_152
     data class Response(val svg: String)
 
-    /** Rewrites only source spans; raw reader markup/options remain byte-for-byte outside images. */
+    /** 仅处理匹配到的图像标签；气泡补充缩放标记、SVG 图片转换为安全格式，其余阅读器原文保持不变。 */
     fun transformContent(content: String, bubbleScale: Float, fetch: (String) -> String?): String {
         require(content.toByteArray().size <= 8_388_608 && bubbleScale.isFinite() && bubbleScale in 0.5f..1.5f)
         val matcher = java.util.regex.Pattern.compile("<img[^>]*src=\"([^\"]*(?:\"[^>]+\\})?)\"[^>]*>").matcher(content)
@@ -39,13 +39,14 @@ object WebSvgImage {
     private val tags = setOf("svg", "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "tspan", "defs", "clipPath", "mask", "linearGradient", "radialGradient", "stop", "image", "use", "title", "desc", "filter", "feDropShadow")
     private val attributes = setOf("xmlns", "xmlns:xlink", "id", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "width", "height", "viewBox", "d", "points", "fill", "fill-opacity", "stroke", "stroke-width", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "opacity", "transform", "clip-path", "clipPathUnits", "mask", "offset", "stop-color", "stop-opacity", "gradientUnits", "gradientTransform", "font-family", "font-size", "font-weight", "text-anchor", "dominant-baseline", "dy", "dx", "preserveAspectRatio", "href", "xlink:href", "filter", "filterUnits", "maskUnits", "letter-spacing", "stdDeviation", "flood-color", "flood-opacity")
 
+    /** 校验远程图像地址格式：仅接受无凭据、无片段且主机有效的 HTTP(S) URL。 */
     fun isRemoteImageUrl(raw: String): Boolean = runCatching {
         require(raw.length <= 4096 && raw.none { it <= ' ' || it == '\u007f' } && !Regex("%0[0-9a-f]|%1[0-9a-f]|%7f", RegexOption.IGNORE_CASE).containsMatchIn(raw))
         val uri = URI(raw)
         uri.scheme in setOf("http", "https") && !uri.host.isNullOrEmpty() && uri.rawUserInfo == null && uri.fragment == null
     }.getOrDefault(false)
 
-    /** Strips executable markup and every external reference; fetch receives only validated HTTP(S). */
+    /** 移除可执行或不在白名单内的 SVG 内容；保留片内引用，将 `<image>` 的栅格 data URL 或有效 HTTP(S) URL 交给 fetch 转为受限栅格数据。 */
     fun selfContained(svg: String, fetch: (String) -> String?): String {
         require(svg.toByteArray().size <= MAX_BYTES)
         val doc = Jsoup.parse(svg, "", Parser.xmlParser())
@@ -67,10 +68,10 @@ object WebSvgImage {
         var images = 0
         for (element in root.getAllElements().toList()) {
             require(element.parents().size <= 32)
-            // Link wrappers in source cards contain the actual avatar/text; make them inert groups.
+            // 书源卡片中的链接元素包裹头像或文字；改为无跳转行为的 SVG 分组以保留其内容。
             if (element.tagName() == "a") element.tagName("g")
             if (element.tagName() !in tags) { element.remove(); continue }
-            // Inline source styles become presentation attributes, never executable CSS.
+            // 将书源内联样式转换为白名单中的 SVG 呈现属性，不保留可执行 CSS。
             element.attr("style").split(';').forEach { declaration ->
                 val key = declaration.substringBefore(':').trim()
                 if (key in attributes && key !in setOf("href", "xlink:href", "xmlns", "xmlns:xlink")) {
@@ -98,7 +99,7 @@ object WebSvgImage {
                 if (embedded == null) element.removeAttr(key) else element.attr(key, embedded)
             }
         }
-        // Missing/unavailable avatars must not leave a browser broken-image glyph.
+        // 移除缺少或无法获取资源的头像节点，避免浏览器显示破损图片占位符。
         root.select("image").filter { !it.hasAttr("href") && !it.hasAttr("xlink:href") }.forEach { it.remove() }
         root.attr("xmlns", "http://www.w3.org/2000/svg")
         root.attr("xmlns:xlink", "http://www.w3.org/1999/xlink")
@@ -108,7 +109,7 @@ object WebSvgImage {
     private fun rasterData(value: String): Boolean = value.length <= 1_400_000 &&
         Regex("data:image/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+", RegexOption.IGNORE_CASE).matches(value)
 
-    /** Preserves the inert URL options (including paragraph marker) after replacing only the image. */
+    /** 仅替换图像部分，原样保留尾部选项（包括段落标记）；此处不执行选项中的脚本。 */
     fun transformSource(raw: String, fetch: (String) -> String?): String {
         if (raw.length > MAX_BYTES) return raw
         val optionStart = Regex(",\\s*(?=\\{)").find(raw)?.range?.first ?: raw.length

@@ -55,27 +55,27 @@ class ItemAnimation private constructor() {
         const val NONE: Int = 0x00000000
 
         /**
-         * Use with [.openLoadAnimation]
+         * 与 [.openLoadAnimation] 配合使用
          */
         const val FADE_IN: Int = 0x00000001
 
         /**
-         * Use with [.openLoadAnimation]
+         * 与 [.openLoadAnimation] 配合使用
          */
         const val SCALE_IN: Int = 0x00000002
 
         /**
-         * Use with [.openLoadAnimation]
+         * 与 [.openLoadAnimation] 配合使用
          */
         const val BOTTOM_SLIDE_IN: Int = 0x00000003
 
         /**
-         * Use with [.openLoadAnimation]
+         * 与 [.openLoadAnimation] 配合使用
          */
         const val LEFT_SLIDE_IN: Int = 0x00000004
 
         /**
-         * Use with [.openLoadAnimation]
+         * 与 [.openLoadAnimation] 配合使用
          */
         const val RIGHT_SLIDE_IN: Int = 0x00000005
 

@@ -1,9 +1,9 @@
 package io.legado.app.domain.model
 
-/** Explicit stable identity, never inferred from a mutable reader singleton. */
+/** 显式的稳定身份，绝不从可变的阅读器单例推断。 */
 data class ReviewSettingsIdentity(val sourceUrl: String, val bookUrl: String, val chapterUrl: String, val chapterIndex: Int)
 
-/** Local capability snapshot; provider selection is not a claim that data was fetched. */
+/** 本地能力快照；选定 provider 不代表已获取数据。 */
 data class ReviewSettingsContext(
     val identity: ReviewSettingsIdentity,
     val sourceName: String,

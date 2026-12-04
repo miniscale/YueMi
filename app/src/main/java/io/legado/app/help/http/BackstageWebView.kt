@@ -7,7 +7,6 @@ import android.os.Handler
 import android.os.Looper
 import android.util.AndroidRuntimeException
 import android.webkit.ConsoleMessage
-import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -47,7 +46,8 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * 后台webView
+ * 复用池中的后台 WebView，执行脚本获取 HTML，或按正则嗅探跳转地址与资源地址。
+ * 获取结果默认限时 60 秒；取消时在主线程释放池实例，SSL 校验失败则取消加载并回传错误。
  */
 class BackstageWebView(
     private val url: String? = null,
@@ -69,6 +69,7 @@ class BackstageWebView(
     private var callback: Callback? = null
     private var pooledWebView: PooledWebView? = null
 
+    /** 等待脚本或嗅探结果；无自定义脚本且未指定延迟时，额外等待 900 毫秒供页面渲染。 */
     suspend fun getStrResponse(): StrResponse = withTimeout(timeout ?: 60000L) {
         suspendCancellableCoroutine { block ->
             block.invokeOnCancellation {
@@ -181,15 +182,6 @@ class BackstageWebView(
         return JS
     }
 
-    private fun setCookie(url: String) {
-        tag?.let {
-            Coroutine.async(executeContext = IO) {
-                val cookie = CookieManager.getInstance().getCookie(url)
-                CookieStore.setCookie(it, cookie)
-            }
-        }
-    }
-
     private inner class HtmlWebViewClient : WebViewClient() {
 
         private var runnable: EvalJsRunnable? = null
@@ -208,7 +200,7 @@ class BackstageWebView(
         }
 
         override fun onPageFinished(view: WebView, url: String) {
-            setCookie(url)
+            // WebView 自行保存完整 Cookie，不从无属性的 getCookie 回流到 HTTP。
             result?.let {
                 view.evaluateJavascript("window.result = $nameCache.getFromMemory('webview_result')", null)
             }
@@ -355,7 +347,7 @@ class BackstageWebView(
         }
 
         override fun onPageFinished(webView: WebView, url: String) {
-            setCookie(url)
+            // WebView 自行保存完整 Cookie，不从无属性的 getCookie 回流到 HTTP。
             if (!javaScript.isNullOrEmpty()) {
                 val runnable = LoadJsRunnable(webView, javaScript)
                 mHandler.postDelayed(runnable, 100L + delayTime)

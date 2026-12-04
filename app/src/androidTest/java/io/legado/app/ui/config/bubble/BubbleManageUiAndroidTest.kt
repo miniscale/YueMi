@@ -32,7 +32,7 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.util.UUID
 
-/** Exercises the shipped Compose dialog through its Android accessibility surface. */
+/** 通过 Android 无障碍接口验证应用实际使用的 Compose 对话框。 */
 @RunWith(AndroidJUnit4::class)
 class BubbleManageUiAndroidTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()

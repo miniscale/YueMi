@@ -15,7 +15,7 @@ import kotlinx.coroutines.withContext
 import splitties.init.appCtx
 import java.io.File
 
-/** Binds actual HTTP responses to the request's pre-fetch account and extracted chapter snapshot. */
+/** 将真实 HTTP 响应与请求前捕获的账号身份及提取后的章节内容快照关联。 */
 object ReviewCardResponseCapture {
     private val cache by lazy { ReviewCardResponseCache(File(appCtx.cacheDir, "review-card-responses")) }
     private val tocProvenance = ReviewCardResponseProvenance()
@@ -35,13 +35,13 @@ object ReviewCardResponseCapture {
         internal val sourceUrl: String = source.bookSourceUrl,
     )
 
-    /** Capture source/account identity before details-page HTTP; never infer it during reuse. */
+    /** 在详情页 HTTP 请求前捕获书源与账号身份，复用时不能反推原请求身份。 */
     fun beginBookInfo(source: BookSource, book: Book): BookInfoHandle = BookInfoHandle(
         source, book,
         CardReviewGatewayFactory.sourceAuthFingerprint(source, book.bookUrl, book.bookUrl)
     )
 
-    /** Record only a response proven to be the same Book's current raw tocHtml. */
+    /** 仅记录已确认与同一 Book 当前原始 tocHtml 一致的响应。 */
     fun rememberBookInfo(handle: BookInfoHandle, raw: String, responseBase: String) {
         val book = handle.book
         if (book.bookUrl != handle.bookUrl || handle.source.bookSourceUrl != handle.sourceUrl) return
@@ -50,7 +50,7 @@ object ReviewCardResponseCapture {
         tocProvenance.remember(book, book.bookUrl, handle.fingerprint, raw, responseBase)
     }
 
-    /** A reused tocHtml is trusted only if its original details request has matching provenance. */
+    /** 复用 tocHtml 时，只有原详情请求的来源记录匹配，才能用于卡片响应缓存。 */
     suspend fun beginFromTocHtml(source: BookSource, book: Book, chapter: BookChapter): Handle? =
         withContext(Dispatchers.IO) {
             currentCoroutineContext().ensureActive()
@@ -78,7 +78,7 @@ object ReviewCardResponseCapture {
             }
         }
 
-    /** Call before chapter HTTP/JS evaluation, never after receiving an authenticated response. */
+    /** 必须在章节 HTTP 请求或 JS 执行前调用，不能等收到需认证的响应后再捕获身份。 */
     suspend fun begin(source: BookSource, book: Book, chapter: BookChapter): Handle? = withContext(Dispatchers.IO) {
         currentCoroutineContext().ensureActive()
         try {
@@ -102,7 +102,7 @@ object ReviewCardResponseCapture {
         }
     }
 
-    /** Cache failures must not break the ordinary chapter; cancellation still follows the caller. */
+    /** 缓存失败不影响普通章节解析；取消异常仍向调用方传播。 */
     suspend fun record(handle: Handle?, extracted: String, body: String, responseBase: String) = withContext(Dispatchers.IO) {
         if (handle == null) return@withContext
         currentCoroutineContext().ensureActive()
@@ -112,12 +112,12 @@ object ReviewCardResponseCapture {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            // An optional private cache cannot fail an otherwise valid chapter.
+            // 可选的私有缓存失败时，不影响已成功获取的章节。
         }
         currentCoroutineContext().ensureActive()
     }
 
-    /** A historical chapter without a genuine response is a miss, never a synthesized HTML body. */
+    /** 历史章节若无真实响应则按缓存未命中处理，不合成 HTML 响应体。 */
     suspend fun lookup(source: BookSource, book: Book, chapter: BookChapter, extracted: String,
         fingerprint: String): ReviewCardResponse? = withContext(Dispatchers.IO) {
         currentCoroutineContext().ensureActive()

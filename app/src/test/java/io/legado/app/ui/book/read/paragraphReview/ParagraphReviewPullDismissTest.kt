@@ -8,7 +8,7 @@ class ParagraphReviewPullDismissTest {
         val pull = ParagraphReviewPullDismiss(80f)
         pull.scroll(consumedY = 120f, remainingY = 0f, atTop = false)
         assertFalse(pull.release())
-        // Reaching the top mid-drag still belongs to scrolling; even a long overshoot cannot dismiss.
+        // 拖动途中到达顶部仍属于滚动；即使超出很长距离也不能触发关闭。
         pull.beginDrag(atTop = false)
         pull.scroll(consumedY = 20f, remainingY = 100f, atTop = true)
         assertFalse(pull.release())

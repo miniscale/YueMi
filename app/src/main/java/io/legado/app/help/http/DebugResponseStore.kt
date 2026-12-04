@@ -42,7 +42,7 @@ object DebugResponseStore {
                 entry.truncated, entry.complete
             )
         }
-        // Decode only our bounded local copy; OkHttp applies its own BOM precedence and charset rules.
+        // 仅解码有界的本地副本；BOM 优先级和字符集规则交由 OkHttp 处理。
         val text = snapshot.bytes.toResponseBody(
             "text/plain; charset=${snapshot.charset.name()}".toMediaType()
         ).string()
@@ -81,7 +81,7 @@ object DebugResponseStore {
         return object : ResponseBody() {
             private val capturedSource by lazy(LazyThreadSafetyMode.NONE) {
                 object : ForwardingSource(body.source()) {
-                    // Source reads are serial; keep progress here without retaining the cached Entry.
+                    // 流按顺序读取；在包装流中记录进度，避免持有缓存 Entry 而延长其生命周期。
                     private var observedBytes = 0L
                     private var capturedBytes = 0
                     private var complete = length == 0L
@@ -90,7 +90,7 @@ object DebugResponseStore {
                     override fun read(sink: Buffer, byteCount: Long): Long {
                         val read = super.read(sink, byteCount)
                         if (!token.active || read == 0L) return read
-                        // A diagnostic failure must never replace bytes or a network exception.
+                        // 诊断采集失败不能替换业务字节或网络异常；实际读取在 runCatching 外完成。
                         runCatching {
                             val count = if (read > 0L) {
                                 observedBytes += read
@@ -101,7 +101,7 @@ object DebugResponseStore {
                             val nowComplete = read == -1L ||
                                 (length >= 0L && observedBytes >= length)
                             val nowTruncated = truncated || read > count
-                            // Once the prefix is full, publish only state transitions, not every read.
+                            // 前缀存满后，仅在完整或截断状态变化时更新缓存，避免每次读取都加锁。
                             if (count > 0L || nowComplete != complete || nowTruncated != truncated) {
                                 append(token, sink, read, count, nowComplete, nowTruncated)
                                 capturedBytes += count.toInt()
@@ -145,7 +145,7 @@ object DebugResponseStore {
                     count.toInt()
                 }
             ).also { entry.prefix = it }
-            // OutputStream copy avoids sharing/mutating the business buffer's segments.
+            // 复制到 OutputStream，避免共享或改动业务缓冲区的分段。
             sink.copyTo(prefix, sink.size - read, count)
         }
         entry.truncated = truncated
@@ -172,7 +172,7 @@ object DebugResponseStore {
             }
     }
 
-    // The append limit guarantees required <= MAX_RESPONSE_BYTES; cap doubling for odd lengths.
+    // 追加上限保证 required 不超过 MAX_RESPONSE_BYTES；扩容翻倍时也限制总容量。
     private class PrefixBuffer(initialCapacity: Int) : ByteArrayOutputStream(initialCapacity) {
         override fun write(bytes: ByteArray, offset: Int, length: Int) {
             val required = count + length

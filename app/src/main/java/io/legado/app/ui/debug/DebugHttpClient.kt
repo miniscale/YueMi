@@ -17,7 +17,8 @@ import kotlin.coroutines.resumeWithException
 internal const val MAX_DEBUG_RESPONSE_BYTES = 1024 * 1024
 internal const val DEBUG_RESPONSE_TRUNCATED = "\n\n[响应已截断：仅预览前 1 MiB]"
 
-// Keep tool traffic isolated from the app client's cookies/proxy, but include diagnostics.
+// 独立创建客户端，不继承应用客户端的 Cookie／代理配置，但保留请求诊断拦截器。
+// 页面通过 remember 复用此客户端及连接池；keepalive 连接复用不等于定时发送保活请求。
 internal fun createDebugHttpClient(): OkHttpClient = OkHttpClient.Builder()
     .addInterceptor(UrlRecordInterceptor)
     .build()
@@ -29,8 +30,9 @@ internal data class DebugHttpPreview(
 )
 
 /**
- * Await a bounded preview, closing the live response before returning metadata and text.
- * Keep the continuation suspended during reading so cancellation still cancels the call.
+ * 异步读取有界响应预览，最多保留前 1 MiB 正文；返回元数据及文本前通过 use 关闭原始响应。
+ * 读取期间保持续体挂起，让协程取消仍能传递到 Call.cancel()，并在每轮读取前检查取消状态。
+ * 返回值中的 raw 仅用于访问响应元数据，不能再读取已关闭的原始响应体。
  */
 internal suspend fun Call.awaitDebugPreview(): DebugHttpPreview = suspendCancellableCoroutine { continuation ->
     continuation.invokeOnCancellation { cancel() }
@@ -46,7 +48,7 @@ internal suspend fun Call.awaitDebugPreview(): DebugHttpPreview = suspendCancell
                     val body = response.body
                     val buffer = Buffer()
                     val source = body.source()
-                    // One extra byte distinguishes exact-limit bodies from truncated previews.
+                    // 多读 1 字节区分恰好达到上限与确实超限；这里只限制预览缓冲，不代表网络总流量。
                     val readLimit = MAX_DEBUG_RESPONSE_BYTES + 1L
                     while (buffer.size < readLimit) {
                         if (!continuation.isActive) return
@@ -54,7 +56,7 @@ internal suspend fun Call.awaitDebugPreview(): DebugHttpPreview = suspendCancell
                     }
                     val truncated = buffer.size > MAX_DEBUG_RESPONSE_BYTES
                     val bytes = buffer.readByteArray(minOf(buffer.size, MAX_DEBUG_RESPONSE_BYTES.toLong()))
-                    // Decode only the bounded copy using the existing charset/BOM detection path.
+                    // 仅解码有界副本，沿用 text() 的 UTF-8 BOM 移除及字符集检测逻辑。
                     val text = bytes.toResponseBody(body.contentType()).text()
                     DebugHttpPreview(
                         response = StrResponse(response, text + if (truncated) DEBUG_RESPONSE_TRUNCATED else ""),

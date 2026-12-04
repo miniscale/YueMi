@@ -13,8 +13,8 @@ import java.nio.ByteBuffer
  * 只在内存里解压书源自带的（Base64）压缩包，供 `java.getArchiveByteArrayContent` 使用。
  *
  * 之所以不落盘：书源可以携带任意数据，条目名不可信（可能含路径穿越），
- * 这里只按名字查找并返回字节；[entryName] 也不参与任何文件路径拼接。
- * 解压前会限制输入大小、展开后大小与条目数量，避免压缩炸弹。
+ * 这里只按名字查找并返回字节；entryName 也不参与任何文件路径拼接。
+ * 输入大小先行检查；遍历时限制已访问条目数及累计解压字节，找到目标即返回，不扫描其后条目。
  */
 internal object MemoryArchiveReader {
     private const val MAX_BASE64_CHARS = 2_000_000
@@ -65,7 +65,7 @@ internal object MemoryArchiveReader {
                 check(size <= MAX_EXPANDED_BYTES - expanded) { "Archive expanded data exceeds limit" }
                 val name = ArchiveEntry.pathnameUtf8(entry) ?: ArchiveEntry.pathname(entry)?.toString(Charsets.UTF_8)
                 val output = if (name == entryName && S_ISREG(ArchiveEntry.stat(entry).stMode)) ByteArrayOutputStream() else null
-                // Read skipped entries too, so compressed skipped data cannot evade the quota.
+                // 未匹配的条目也读取并累计解压字节，避免跳过的数据绕过累计字节预算。
                 while (true) {
                     checkRunning()
                     chunk.clear()
@@ -84,7 +84,7 @@ internal object MemoryArchiveReader {
             }
         } finally {
             Archive.free(archive)
-            // Keep the backing memory alive through native archive disposal.
+            // 在释放原生归档后再访问 input，保留其底层内存引用直至归档释放完成。
             input.clear()
         }
     }

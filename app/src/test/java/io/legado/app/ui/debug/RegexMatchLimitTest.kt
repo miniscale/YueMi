@@ -22,7 +22,7 @@ class RegexMatchLimitTest {
                     useRegex, false, false, false)
                 fail("Excess matches accepted: regex=$useRegex")
             } catch (_: IllegalArgumentException) {
-                // Expected: the UI reports an error, not a truncated match count.
+                // 预期抛出异常，避免将截断后的匹配数量作为成功结果返回。
             }
         }
     }
@@ -34,7 +34,7 @@ class RegexMatchLimitTest {
                 true, false, false, false)
             fail("Excess zero width matches accepted")
         } catch (_: IllegalArgumentException) {
-            // Includes the final empty match.
+            // 包括末尾的空匹配。
         }
     }
 }

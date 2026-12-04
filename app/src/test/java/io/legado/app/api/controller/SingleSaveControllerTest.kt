@@ -18,7 +18,7 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 
-/** Locks the existing response strings, DAO effects, and exception boundary during extraction. */
+/** 验证提取逻辑时既有的响应字符串、DAO 副作用及异常边界。 */
 class SingleSaveControllerTest {
     private val database = mockk<AppDatabase>()
     private val books = mockk<BookSourceDao>()

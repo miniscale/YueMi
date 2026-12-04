@@ -13,7 +13,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
-/** Each run defines fresh engine classes, even when another test already initialized Rhino. */
+/** 每次运行都重新定义引擎类，即使其他测试已经初始化过 Rhino。 */
 class RhinoColdStartTest {
     @Test
     fun coldInitializationBlocksConcurrentEntry() {
@@ -32,7 +32,7 @@ class RhinoColdStartTest {
         try {
             startupThread.start()
             val reached = contextInitializing.await(5, TimeUnit.SECONDS)
-            // Surface linkage/errors separately from the missing warmup assertion.
+            // 单独抛出链接等错误，避免与预热未发生的断言失败混淆。
             if (!reached && startup.isDone) startup.get()
             assertTrue("initialize() must initialize Context before returning", reached)
             assertFalse("Startup escaped while Context was still initializing", startup.isDone)
@@ -43,8 +43,8 @@ class RhinoColdStartTest {
         } finally {
             continueInitialization.countDown()
         }
-        // No stop/interrupt can release a JVM class-initialization deadlock; daemon threads
-        // plus bounded waits keep a regression from hanging the Gradle test worker.
+        // 停止或中断线程都无法解除 JVM 类初始化死锁；使用守护线程
+        // 配合有时限的等待，避免回归问题使 Gradle 测试工作进程挂起。
         startup.get(10, TimeUnit.SECONDS)
         concurrent.get(10, TimeUnit.SECONDS)
     }
@@ -69,9 +69,9 @@ class RhinoColdStartTest {
     private fun daemon(name: String, task: Runnable) = Thread(task, name).apply { isDaemon = true }
 
     /**
-     * Gate the actual Context initializer, not a verifier's earlier load of its type.
-     * Rhino's Context initializer reads ScriptRuntime.emptyArgs; holding that resolution
-     * makes initialization observably incomplete without modifying dependency bytecode.
+     * 在 Context 真正执行初始化时设置屏障，而非在校验器提前加载该类型时设置。
+     * Rhino 的 Context 初始化器会读取 ScriptRuntime.emptyArgs；阻塞该解析过程
+     * 即可观测到初始化尚未完成，无需修改依赖的字节码。
      */
     private class ColdRhinoLoader(
         parent: ClassLoader,
@@ -84,8 +84,8 @@ class RhinoColdStartTest {
             ) {
                 return super.loadClass(name, resolve)
             }
-            // Do not hold the loader monitor while waiting: it must not manufacture
-            // an unrelated class-loader lock cycle between the test threads.
+            // 等待时不要持有类加载器的监视器锁，避免在测试线程之间
+            // 人为引入无关的类加载器循环锁依赖。
             if (name == "org.htmlunit.corejs.javascript.ScriptRuntime" &&
                 Thread.currentThread().stackTrace.any {
                     it.className == "org.htmlunit.corejs.javascript.Context" &&
@@ -111,7 +111,7 @@ class RhinoColdStartTest {
     }
 }
 
-/** Runs inside the isolated loader, using real production APIs rather than mocked Rhino types. */
+/** 在隔离的类加载器内运行，使用实际生产 API，而非模拟的 Rhino 类型。 */
 object RhinoColdStartScenario {
     @JvmStatic
     fun initializeEngine() {

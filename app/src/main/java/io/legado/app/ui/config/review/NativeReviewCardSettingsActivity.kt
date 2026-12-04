@@ -128,8 +128,8 @@ class NativeReviewCardSettingsActivity : BaseActivity<ActivityConfigBinding>() {
                         session = loaded
                         draft = restored
                         recovered = null
-                        // Bundle input may predate an explicit discard in another editor.
-                        // Keep it visible, but only explicit adoption can replace the durable draft.
+                        // Bundle 中的输入可能早于其他编辑器的显式丢弃操作。
+                        // 仍展示恢复的输入，但须由用户明确选择保留，才能替换持久化草稿。
                         if (restored != loaded.draft) session = null
                         if (!isAdded || view == null) return@withLock
                         render()
@@ -221,6 +221,12 @@ class NativeReviewCardSettingsActivity : BaseActivity<ActivityConfigBinding>() {
             preferences.render()
         }
 
+        /**
+         * 校验草稿会话与模板后，按草稿基准 revision 尝试应用设置。
+         *
+         * 成功后清理渲染缓存、通知正文重排并重新建立草稿会话；版本冲突或应用失败时保留输入。
+         * 提交阶段与其他编辑事务共用互斥锁，并使用 NonCancellable 避免生命周期取消中断后续处理。
+         */
         private fun applyDraft() {
             val value = draft ?: return
             if (busy) return
@@ -339,7 +345,7 @@ class NativeReviewCardSettingsActivity : BaseActivity<ActivityConfigBinding>() {
                 .setPositiveButton("继续编辑现有草稿") { _, _ -> importDeferred = true }
                 .setNegativeButton("放弃草稿并导入") { _, _ -> importTemplate(token) }
                 .setNeutralButton("取消导入") { _, _ ->
-                    // Cancellation never consumes the staged payload or alters either draft/config.
+                    // 取消导入只移除页面持有的令牌，不消费暂存请求，也不改动草稿或已应用配置。
                     importDeferred = true
                     entry.removeExtra(NativeReviewCardTemplateImportRequests.EXTRA_TOKEN)
                     render()
@@ -348,6 +354,11 @@ class NativeReviewCardSettingsActivity : BaseActivity<ActivityConfigBinding>() {
                 .setOnDismissListener { importDialog = false }.show()
         }
 
+        /**
+         * 以当前已应用配置为基准，将暂存模板替换为新草稿，不直接应用正文设置。
+         *
+         * 导入沿用已应用的个人偏好和当前预览类型；替换成功后才消费请求，失败时保留请求供重试。
+         */
         private fun importTemplate(token: String) {
             if (busy) return
             val entry = requireActivity().intent
@@ -367,7 +378,7 @@ class NativeReviewCardSettingsActivity : BaseActivity<ActivityConfigBinding>() {
                                 NativeReviewCardDrafts.replace(opened.generation, value)
                                     ?: error("草稿会话已更新，导入请求保留，请重试")
                             }
-                            // Consume only after durable draft replacement; failures retain old draft and token.
+                            // 草稿持久化替换成功后才消费请求；替换失败时保留原草稿和令牌。
                             NativeReviewCardTemplateImportRequests.consume(token)
                             entry.removeExtra(NativeReviewCardTemplateImportRequests.EXTRA_TOKEN)
                             session = imported

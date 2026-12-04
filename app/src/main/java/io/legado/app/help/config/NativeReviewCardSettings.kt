@@ -181,6 +181,7 @@ object NativeReviewCardSettings {
                 if (before.revision != expectedRevision) return@synchronized ApplyResult.Conflict(before)
                 check(before.revision < Long.MAX_VALUE) { "卡片设置版本已达上限" }
                 val next = freeze(draft.copy(revision = before.revision + 1))
+                // 写盘成功后才发布新快照；写盘异常由下方转换为 Failure，缓存仍保留旧值。
                 write(next.toJson())
                 cached = next
                 ApplyResult.Success(next)

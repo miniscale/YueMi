@@ -126,7 +126,7 @@ const COLOR_KEYS = new Set([
 const CARD_KINDS = new Set(['godReview', 'authorReview', 'authorSay', 'chapterSay'])
 const TEMPLATE_FIELDS = new Set([
   'v', 'paddingEm', 'gapEm', 'cornerRadiusEm', 'bodyTextScale', 'titleTextScale', 'detailTextScale',
-  'showAvatar', 'showAuthorAvatar', 'showChapterAvatar', 'textColors', 'cardBackground', 'divider',
+  'showAvatar', 'showAuthorAvatar', 'showChapterAvatar', 'textColors', 'cardBackground', 'divider', 'appearance', 'avatars',
   'godReviewTitle', 'authorReviewTitle', 'authorSayTitle', 'chapterSayTitle', 'replyCount',
   'groupNumber', 'reviewDetails', 'reviewDetailsNoTime',
 ])
@@ -162,6 +162,15 @@ function assertNumber(value, min, max) {
   }
 }
 
+// 分组外观只保存显式覆盖项；缺省维度沿用原有模板值，不在规范化时补默认值。
+function validateAppearance(appearance) {
+  assertKeys(appearance, new Set(['review', 'discussion']))
+  for (const geometry of Object.values(appearance)) {
+    assertKeys(geometry, new Set(['paddingEm', 'gapEm', 'cornerRadiusEm']))
+    for (const dimension of Object.values(geometry)) assertNumber(dimension, 0, 4)
+  }
+}
+
 // 校验模板字段、范围、占位符白名单及可选配色/分隔线，避免把不支持的配置写回设备。
 function validateTemplate(template) {
   assertKeys(template, TEMPLATE_FIELDS, [
@@ -189,6 +198,16 @@ function validateTemplate(template) {
   }
   if (template.textColors !== undefined) assertColors(template.textColors, COLOR_KEYS)
   if (template.cardBackground !== undefined) assertColors(template.cardBackground, CARD_KINDS)
+  if (template.appearance !== undefined) validateAppearance(template.appearance)
+  if (template.avatars !== undefined) {
+    assertKeys(template.avatars, new Set(['authorSay', 'chapterSay']))
+    for (const avatar of Object.values(template.avatars)) {
+      assertKeys(avatar, new Set(['sizeDp', 'gapDp', 'cornerRadiusDp']))
+      for (const [key, value] of Object.entries(avatar)) {
+        assertNumber(value, key === 'sizeDp' ? 8 : 0, key === 'cornerRadiusDp' ? 48 : 96)
+      }
+    }
+  }
   if (template.divider !== undefined) {
     assertKeys(template.divider, new Set(['lengthRatio', 'thicknessDp', 'verticalSpacingDp', 'color']))
     for (const [key, min, max] of [['lengthRatio', 0, 1], ['thicknessDp', 0, 16], ['verticalSpacingDp', 0, 96]]) {

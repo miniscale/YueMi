@@ -55,7 +55,7 @@ class ReadOnlyJavaObject(
         start: Scriptable,
         value: Any?
     ) {
-        // do nothing
+        // 忽略属性写入，不修改底层 Java 对象。
     }
 
     companion object {

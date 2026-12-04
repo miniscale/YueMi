@@ -46,7 +46,7 @@ const getReadConfig = async (http_url = legado_http_entry_point, token?: string)
   const { data } = await ajax.get<LeagdoApiResponse<string>>('getReadConfig', {
     baseURL: http_url.toString(),
     timeout: 3000,
-    // Validate candidate credentials without changing any running request's session.
+    // 仅为本次校验请求指定候选令牌，不修改进行中请求使用的认证会话。
     ...(token !== undefined ? { headers: { Authorization: token ? `Bearer ${token}` : '' } } : {}),
   })
   if (data?.isSuccess === true) {
@@ -59,22 +59,22 @@ const getReadConfig = async (http_url = legado_http_entry_point, token?: string)
       throw new Error('阅读配置格式无效')
     }
   }
-  // Only this explicit server result means a fresh service should use defaults.
+  // 只有服务端明确返回“没有配置”时，才允许使用默认阅读配置。
   if (data?.isSuccess === false && data.errorMsg === '没有配置') return undefined
   throw new Error(data?.errorMsg || '阅读配置读取失败')
 }
 const saveReadConfig = (config: webReadConfig) =>
   ajax.post<LeagdoApiResponse<string>>('saveReadConfig', config)
 
-/** @deprecated: 使用`API.saveBookProgressWithBeacon`以确保在页面或者直接关闭的情况下保存进度 */
+/** @deprecated: 改用 `API.saveBookProgressWithBeacon`，以便在页面关闭时尝试继续发送进度。 */
 const saveBookProgress = (bookProgress: BookProgress) =>
   ajax.post('saveBookProgress', bookProgress)
 
-/**主要在直接关闭浏览器情况下可靠发送书籍进度 */
+/** 使用携带认证头的 keepalive 请求发送进度，提高页面关闭时的发送成功率。 */
 const saveBookProgressWithBeacon = (bookProgress: BookProgress) => {
   if (!bookProgress) return
   const url = new URL('saveBookProgress', legado_http_entry_point).toString()
-  // sendBeacon cannot attach Authorization; keepalive fetch preserves the session auth header.
+  // sendBeacon 无法附加 Authorization，改用 keepalive fetch 携带当前会话的认证头。
   return serviceFetch(url, legado_http_entry_point, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -91,7 +91,7 @@ const saveBookProgressWithBeacon = (bookProgress: BookProgress) => {
         reportServiceFailure('阅读进度保存失败，请稍后重试')
       }
     } catch {
-      // Keepalive requests may be interrupted while the page is closing.
+      // 页面关闭时响应读取可能中断；响应体无法解析为 JSON 时也忽略该异常。
     }
   }).catch(() => undefined)
 }
@@ -214,7 +214,7 @@ const debug = (
 }
 
 /**
- * 从阅读获取需要特定处理的书籍封面
+ * 保留 data/blob 封面地址，其余地址经阅读服务代理或复用服务地址后附加认证令牌。
  * @param {string} coverUrl
  */
 const getProxyCoverUrl = (coverUrl: string) => {
@@ -228,7 +228,7 @@ const getProxyCoverUrl = (coverUrl: string) => {
   return authSession.withHttpToken(url, legado_http_entry_point)
 }
 /**
- * 从阅读获取需要特定处理的图片
+ * 保留 data/blob 图片地址，其余地址经阅读服务代理或复用服务地址后附加认证令牌。
  * @param {string} bookUrl
  * @param {string} src
  * @param {number|`${number}`} width

@@ -5,13 +5,13 @@ import io.legado.app.domain.model.ModuleItem
 import kotlinx.coroutines.flow.Flow
 
 interface HomepageModulesGateway {
-    // Module queries
+    // 模块查询
     fun flowEnabled(): Flow<List<ModuleItem>>
     fun flowAll(): Flow<List<ModuleItem>>
     fun flowBySource(sourceUrl: String): Flow<List<ModuleItem>>
     suspend fun getById(id: String): ModuleItem?
 
-    // Module mutations
+    // 模块写入
     suspend fun upsertAll(modules: List<ModuleItem>)
     suspend fun setEnabled(id: String, enabled: Boolean)
     suspend fun setSortOrder(id: String, order: Int)
@@ -22,11 +22,11 @@ interface HomepageModulesGateway {
     suspend fun deleteBySourceAndKey(sourceUrl: String, moduleKey: String)
     suspend fun deleteStale(sourceUrl: String, currentIds: List<String>)
 
-    // Custom set queries
+    // 自定义集查询
     fun flowCustomSets(): Flow<List<CustomSetItem>>
     suspend fun getCustomSetById(id: String): CustomSetItem?
 
-    // Custom set mutations
+    // 自定义集写入
     suspend fun upsertCustomSet(set: CustomSetItem)
     suspend fun setCustomSetSortOrder(id: String, order: Int)
     suspend fun batchSetCustomSetSortOrders(orders: Map<String, Int>)

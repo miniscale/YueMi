@@ -1,6 +1,6 @@
 package io.legado.app.domain.model
 
-/** Immutable coordinates; queued writes never retain mutable Book fields. */
+/** 不可变的进度坐标快照；排队写入的这些值不依赖 Book 的可变字段。 */
 data class AudioProgress(
     val bookUrl: String,
     val chapterIndex: Int,
@@ -9,13 +9,13 @@ data class AudioProgress(
     val variable: String?,
 )
 
-/** Distinguishes A-B-A, repeated chapters and seeks within the same chapter. */
+/** 区分 A-B-A 切换、重复播放章节及同章内的进度调整。 */
 data class AudioPlaybackKey(val bookUrl: String, val chapterIndex: Int, val generation: Long)
 
 /**
- * Admission for player samples. A detached player may finish its old book, but cannot
- * overwrite a later selection/seek of that same book. Callers serialize selection,
- * capture and enqueue under this monitor; no IO or callbacks run under it.
+ * 控制播放器进度采样的接纳。已脱离当前选择的播放器仍可保存旧书进度，但不能
+ * 覆盖同一本书后续选择或调整进度后的状态。调用方持有此对象的监视器锁，
+ * 串行完成选择、快照捕获和入队；锁内不执行 IO 或回调。
  */
 class AudioProgressBinding {
     private var generation = 0L
@@ -57,12 +57,12 @@ class AudioProgressBinding {
     @Synchronized
     fun isCurrent(key: AudioPlaybackKey): Boolean = current == key
 
-    /** Explicit seek rotates the token, rejecting already queued pre-seek samples. */
+    /** 显式调整进度时更新标识，使后续校验拒绝仍携带调整前标识的采样。 */
     @Synchronized
     fun seek(key: AudioPlaybackKey): AudioPlaybackKey? =
         if (isCurrent(key)) select(key.bookUrl, key.chapterIndex) else null
 
-    /** Targeted stop intents must match the media actually bound to the player. */
+    /** 携带目标 generation 的停止意图必须匹配播放器实际绑定的媒体。 */
     fun targets(bound: AudioPlaybackKey?, generation: Long?): Boolean =
         generation == null || bound?.generation == generation
 }

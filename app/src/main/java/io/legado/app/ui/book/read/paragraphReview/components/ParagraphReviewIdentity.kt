@@ -47,7 +47,7 @@ import io.legado.app.ui.theme.AppDimens
 import io.legado.app.ui.theme.composeActionShape
 import io.legado.app.ui.widget.components.AppImage
 
-/** Keeps the portrait's layout stable while source artwork surrounds it without being clipped. */
+/** 保持头像的布局占位稳定，同时允许数据源提供的头像框环绕头像且不被裁剪。 */
 @Composable
 internal fun ParagraphReviewAvatar(
     reviewItem: ParagraphReviewItem,
@@ -55,7 +55,7 @@ internal fun ParagraphReviewAvatar(
     modifier: Modifier = Modifier,
 ) {
     val avatarSize = if (isReply) AppDimens.paragraphReviewReplyAvatarSize else AppDimens.paragraphReviewAvatarSize
-    // Keep the frame compact and size this portrait to the artwork's measured opening.
+    // 保持头像框紧凑，并按图片测得的开口尺寸设置头像大小。
     val hasGoldFrame = reviewItem.avatarFrame?.substringBefore('?')?.substringBefore('#')
         ?.endsWith("/qidian_common/349573/a36f7d7d8a5e15e1cf3c32d05109467a/0") == true
     val portraitSize = if (hasGoldFrame) {
@@ -70,7 +70,7 @@ internal fun ParagraphReviewAvatar(
             placeholderRes = R.drawable.image_legado,
         )
         reviewItem.avatarFrame?.takeIf(String::isNotBlank)?.let { frame ->
-            // requiredSize measures/decode-samples the larger frame; scale alone would magnify a small decode.
+            // requiredSize 会按更大的头像框测量并解码采样；仅靠缩放会放大过小的解码结果。
             ParagraphReviewAvatarFrame(
                 modifier = Modifier.requiredSize(avatarSize * AppDimens.PARAGRAPH_REVIEW_AVATAR_FRAME_RATIO),
                 model = frame,
@@ -106,8 +106,8 @@ internal fun ParagraphReviewIdentity(
             }
         }
     }) { measurables, constraints ->
-        // Width only affects measurement, not composition. Avoid a subcomposition for every
-        // root/reply entering the viewport; keep the bounded, horizontally scrollable badges.
+        // 宽度只影响测量，不影响组合。避免每个进入视口的根评论或回复都触发子组合，
+        // 同时保留有界且可横向滚动的徽章列表。
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val badgeMaxWidth = if (constraints.hasBoundedWidth) {
             (constraints.maxWidth - AppDimens.paragraphReviewNameMinWidth.roundToPx())
@@ -144,11 +144,11 @@ private fun ParagraphReviewBadgeChip(
     Box(modifier = modifier.sizeIn(minWidth = AppDimens.paragraphReviewTouchTarget,
         minHeight = AppDimens.paragraphReviewTouchTarget)
         .semantics(mergeDescendants = true) { contentDescription = description }
-        // The review surface intentionally suppresses pressed shadows; retain native click semantics.
+        // 段评界面有意关闭按压阴影，同时保留原生点击语义。
         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
             onClickLabel = description, onClick = onClick), contentAlignment = Alignment.Center) {
         if (imageUrl != null) {
-            // Server artwork already includes the badge lettering. Never print its name a second time.
+            // 服务端图片已包含徽章文字，不要再次显示徽章名称。
             AppImage(modifier = Modifier.height(imageHeight).width((imageHeight *
                 (ratio ?: AppDimens.PARAGRAPH_REVIEW_BADGE_PLACEHOLDER_RATIO)).coerceIn(
                     AppDimens.paragraphReviewBadgeMinWidth, AppDimens.paragraphReviewBadgeMaxWidth))

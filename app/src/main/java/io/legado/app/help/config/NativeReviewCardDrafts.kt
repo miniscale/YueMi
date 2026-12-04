@@ -13,6 +13,7 @@ import java.io.File
  * [hasDraft] / [discard] 可供主题应用的显式冲突决策使用；加载和保存应在 IO 线程调用。
  */
 object NativeReviewCardDrafts {
+    /** 保存编辑起点、当前配置及未解析模板文本；切换类型本身不计入脏状态。 */
     data class Draft(
         val base: NativeReviewCardSettings.Snapshot,
         val value: NativeReviewCardSettings.Snapshot = base,
@@ -22,6 +23,7 @@ object NativeReviewCardDrafts {
         val isDirty: Boolean get() = value != base || templateText != base.template.toJson()
     }
 
+    /** 草稿及其会话代号，保存时用于拒绝已失效页面的写入。 */
     data class Session(val generation: Long, val draft: Draft)
 
     private val lock = Any()
@@ -30,7 +32,7 @@ object NativeReviewCardDrafts {
     private var cached: Draft? = null
     private val file get() = AtomicFile(File(appCtx.filesDir, "native_review_card_draft.json"))
 
-    /** 是否有待处理草稿；只检测存在性，不应用、不修改任何配置。 */
+    /** 判断是否有待处理草稿：已加载时检查脏状态，否则仅检查文件或备份是否存在，不应用配置。 */
     fun hasDraft(): Boolean = synchronized(lock) {
         if (loaded) cached?.isDirty == true else {
             val target = file
@@ -46,7 +48,7 @@ object NativeReviewCardDrafts {
         file.delete()
     }
 
-    /** 恢复未应用的文本（包括无效 JSON），不将它静默修正成默认模板。 */
+    /** 恢复草稿中的原始模板文本（可为无效 JSON）；草稿容器损坏时抛错，不回退到默认模板。 */
     fun open(base: NativeReviewCardSettings.Snapshot): Session = synchronized(lock) {
         if (!loaded) {
             val target = file
@@ -69,7 +71,7 @@ object NativeReviewCardDrafts {
         Session(generation, cached ?: Draft(base))
     }
 
-    /** 原子保存且仅接纳当前会话；返回 false 表示该会话已被显式丢弃。 */
+    /** 原子保存且仅接纳当前会话；返回 false 表示会话已因丢弃或成功替换草稿而失效。 */
     fun save(sessionGeneration: Long, draft: Draft): Boolean = synchronized(lock) {
         if (generation != sessionGeneration) return@synchronized false
         if (!draft.isDirty) {
@@ -94,18 +96,19 @@ object NativeReviewCardDrafts {
         true
     }
 
-    /** Atomically replaces a confirmed editor draft and invalidates queued saves only after success. */
+    /** 原子保存已确认的编辑草稿，仅在成功后递增会话代号使旧保存失效；旧会话返回 null。 */
     fun replace(sessionGeneration: Long, draft: Draft): Session? = synchronized(lock) {
         if (!save(sessionGeneration, draft)) return@synchronized null
         generation++
         Session(generation, draft)
     }
 
-    /** 页面返回前台时判断主题应用是否已经明确丢弃了它的草稿。 */
+    /** 页面返回前台时检查会话是否仍有效；丢弃或成功替换草稿都会使旧会话失效。 */
     fun isActive(sessionGeneration: Long): Boolean = synchronized(lock) {
         generation == sessionGeneration
     }
 
+    /** 序列化版本、配置快照与原始模板文本，保留尚未通过校验的编辑内容。 */
     internal fun encode(draft: Draft): String = JsonObject().apply {
         addProperty("v", 1)
         addProperty("base", draft.base.toJson())
@@ -114,6 +117,7 @@ object NativeReviewCardDrafts {
         addProperty("selectedType", draft.selectedType)
     }.toString()
 
+    /** 严格检查字段、版本、快照修订号与大小限制，格式或内容不合法时返回 null。 */
     internal fun decode(raw: String): Draft? = runCatching {
         require(raw.length <= 262_144)
         val json = JsonParser.parseString(raw).asJsonObject

@@ -1,11 +1,11 @@
-// This flag belongs to the old document only; a full reload creates a clean store and router.
+// 此标记仅属于当前旧文档；完整重新加载后会创建新的状态与路由实例。
 let serviceNavigationPending = false
 
 export function isServiceNavigationPending() {
   return serviceNavigationPending
 }
 
-/** Capture before writing so a later storage/navigation failure can restore this document. */
+/** 写入前保存指定存储项的快照，返回恢复函数，供后续存储或导航失败时回滚。 */
 export function snapshotStorage(storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>, keys: string[]) {
   const previous = keys.map(key => [key, storage.getItem(key)] as const)
   return () => {
@@ -21,7 +21,7 @@ export function snapshotStorage(storage: Pick<Storage, 'getItem' | 'setItem' | '
   }
 }
 
-/** Stop late reading watchers from restoring A's locator after preparing service B. */
+/** 清除旧服务的阅读定位并标记切换中，防止延迟触发的阅读监听将旧定位写回。 */
 export function prepareServiceNavigation() {
   const keys = ['bookUrl', 'bookName', 'bookAuthor', 'chapterIndex', 'chapterPos', 'isSeachBook']
   const restoreRecent = snapshotStorage(localStorage, ['readingRecent'])

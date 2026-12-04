@@ -15,19 +15,19 @@ import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Only the reader owns legacy UI operations. The navigator retains this bridge weakly. */
+/** 只有阅读页宿主负责旧页面操作；导航器仅以弱引用保留桥接，避免令 Activity 延长生命周期。 */
 interface ParagraphReviewLegacyHost {
     fun isParagraphReviewContextActive(locator: ParagraphReviewLocator): Boolean
     fun openLegacyParagraphReview(locator: ParagraphReviewLocator): Boolean
 }
 
-/** Opt-in navigation with a bounded process-local token cache and no script-bearing Intent extras. */
+/** 主动启用的段评导航；使用有界进程内令牌缓存，不把脚本放进 Intent extra。 */
 object ParagraphReviewNavigator {
     const val EXTRA_TOKEN = "paragraphReviewToken"
     private val cache = ParagraphReviewTokenCache<ParagraphReviewDestination>()
     private val clickPattern = Regex("""\s*showBrowser\s*\(\s*(-10|-1|[0-9]{1,24})\s*\)\s*;?\s*""")
 
-    /** Accept only the original, fixed showBrowser(ID) action matching the opt-in metadata. */
+    /** 只接受与主动启用元数据中段落 id 一致的固定 showBrowser(ID) 动作。 */
     fun matchingClick(src: String, click: String? = null): String? {
         val paragraphId = ParagraphReviewProtocol.parseMarker(src) ?: return null
         val action = click?.takeIf { it.isNotBlank() }
@@ -35,22 +35,22 @@ object ParagraphReviewNavigator {
         return action.takeIf { clickPattern.matchEntire(it)?.groupValues?.get(1) == paragraphId }
     }
 
-    /** Preserve only protocol identity when dp/SVG is rendered as a software bubble. */
+    /** dp/SVG 被渲染为软件气泡时，仅把协议身份和已校验动作带入新载体。 */
     fun preserveMarker(src: String, bubbleUrl: String): String {
         val paragraphId = ParagraphReviewProtocol.parseMarker(src) ?: return bubbleUrl
         val click = matchingClick(src) ?: return bubbleUrl
-        // Preserve only a validated fixed action, never arbitrary option scripts.
+        // 只保留已校验的固定动作，绝不携带任意选项脚本。
         val options = com.google.gson.JsonObject().apply {
             addProperty("nativeReview", ParagraphReviewProtocol.MARKER)
             addProperty("paragraphId", paragraphId)
             addProperty("pclick", click)
             addProperty("click", click)
         }
-        // The separator keeps the JSON suffix out of the renderer's final query value.
+        // 分隔符让 JSON 后缀不会混入渲染器最终的查询值。
         return "$bubbleUrl&,$options"
     }
 
-    /** Capture reader entities at the navigation boundary; UI and ViewModel only receive a gateway. */
+    /** 在导航边界捕获书源、书籍和章节；UI 与 ViewModel 只接收网关，不直接持有可变阅读状态。 */
     fun openFromReader(
         activity: AppCompatActivity,
         locator: ParagraphReviewLocator,
@@ -79,7 +79,7 @@ object ParagraphReviewNavigator {
         return true
     }
 
-    /** Opens only after the shared capability gate; the Fragment owns first-page data loading. */
+    /** 仅在共享能力门禁通过后打开；首屏数据加载由 Fragment/网关生命周期负责。 */
     private fun open(
         activity: AppCompatActivity,
         locator: ParagraphReviewLocator,
@@ -96,8 +96,8 @@ object ParagraphReviewNavigator {
         if (fragmentManager.findFragmentByTag(ParagraphReviewDialogFragment.TAG) != null) return true
         var token: String? = null
         return try {
-            // Preflight approves this UI launch only. Resolve again under the repository's account
-            // identity so a login/settings change between the gate and first request cannot reuse it.
+            // 预检只批准这一次 UI 启动；仓库会按当前账号身份重新解析，避免门禁与首个请求之间
+            // 发生登录或设置变化时复用旧上下文。
             val createdToken = cache.put(ParagraphReviewDestination(locator.copy(context = null), host, initialContext))
             token = createdToken
             ParagraphReviewDialogFragment.newInstance(createdToken)
@@ -125,7 +125,7 @@ object ParagraphReviewNavigator {
 
     fun retain(token: String): ParagraphReviewLocator? = cache.retain(token)?.locator
 
-    /** The VM owns page loading after the reader's capability preflight has succeeded. */
+    /** 阅读页能力预检成功后，由 VM 通过此网关负责加载页面。 */
     fun gateway(token: String): ParagraphReviewGateway? =
         cache.peek(token)?.let { destination ->
             repository(destination.locator, destination.takeInitialContext()) {
@@ -135,7 +135,7 @@ object ParagraphReviewNavigator {
             }
         }
 
-    /** Rebind after reader recreation, once its current book/chapter is restored; ownership is unchanged. */
+    /** 阅读页重建且书章恢复后重新绑定宿主；令牌所有权和协议定位保持不变。 */
     fun rebind(token: String, host: ParagraphReviewLegacyHost): Boolean =
         cache.peek(token)?.rebind(host) == true
 
@@ -144,7 +144,7 @@ object ParagraphReviewNavigator {
     fun release(token: String, keepForRecreation: Boolean = false) = cache.release(token, keepForRecreation)
 }
 
-/** A retained token follows its recreated reader without keeping either Activity alive. */
+/** 保留的令牌可跟随重建后的阅读页，同时不强引用任一 Activity。 */
 internal class ParagraphReviewDestination(
     val locator: ParagraphReviewLocator,
     host: ParagraphReviewLegacyHost,
@@ -170,7 +170,7 @@ internal class ParagraphReviewDestination(
     }
 }
 
-/** Ref-counted opaque tokens: active screens survive TTL, pending/recreation entries expire. */
+/** 带引用计数的不透明令牌：活跃页面保留至释放，待重建条目在 TTL 到期后清理。 */
 internal class ParagraphReviewTokenCache<T>(
     private val maxEntries: Int = 8,
     private val ttlMillis: Long = 10 * 60 * 1000L,
@@ -179,6 +179,7 @@ internal class ParagraphReviewTokenCache<T>(
     private data class Entry<T>(val value: T, var expires: Long, var owners: Int = 0)
     private val entries = linkedMapOf<String, Entry<T>>()
 
+    /** 缓存容量和存活时间必须为正，避免令牌立即失效或无限增长。 */
     init { require(maxEntries > 0 && ttlMillis > 0) }
 
     @Synchronized fun put(value: T): String {

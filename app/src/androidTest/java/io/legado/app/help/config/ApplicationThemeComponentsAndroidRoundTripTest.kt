@@ -22,7 +22,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
-/** Exercises production ZIP APIs on Android without applying a bubble or card style. */
+/** 在 Android 上验证生产 ZIP API，不应用气泡或卡片样式。 */
 @RunWith(AndroidJUnit4::class)
 class ApplicationThemeComponentsAndroidRoundTripTest {
     @Test
@@ -30,7 +30,7 @@ class ApplicationThemeComponentsAndroidRoundTripTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val work = File(context.cacheDir, "theme-component-roundtrip-${UUID.randomUUID()}")
         check(work.mkdirs())
-        // current() performs first-use migration; take the baseline before the operation under test.
+        // current() 首次加载时可能迁移旧设置；在被测操作前记录基线。
         val beforeCard = NativeReviewCardSettings.current()
         check(NativeReviewCardSettings.loadError() == null)
         val beforeActive = BubblePackageManager.activeDirName()
@@ -138,8 +138,8 @@ class ApplicationThemeComponentsAndroidRoundTripTest {
             )
             val bitmap = requireNotNull(SvgUtils.createBitmap(ByteArrayInputStream(rendered.toByteArray()), 100, 100))
             try {
-                // The audio badge intentionally masks the top-right; sample each PNG outside it.
-                // Opaque magenta still proves AndroidSVG decoded the actual inline resources.
+                // 音频徽标会有意遮住右上角；在其外部对各 PNG 取样。
+                // 不透明的品红色仍可证明 AndroidSVG 解码了实际内联资源。
                 assertEquals(Color.MAGENTA, bitmap.getPixel(bitmap.width / 5, bitmap.height / 5))
                 assertEquals(Color.MAGENTA, bitmap.getPixel(bitmap.width / 2, bitmap.height / 5))
                 assertEquals(Color.MAGENTA, bitmap.getPixel(bitmap.width / 5, bitmap.height * 3 / 5))
@@ -151,7 +151,7 @@ class ApplicationThemeComponentsAndroidRoundTripTest {
             assertEquals("the entire SSOT (including personal preferences) must remain unchanged", beforeCard, NativeReviewCardSettings.current())
         } finally {
             ownedAssetDirs.forEach { dir ->
-                // Never remove a library or another test's directory.
+                // 不要删除资源库或其他测试的目录。
                 if (dir.parentFile?.canonicalFile == File(context.filesDir, "applicationThemeComponents").canonicalFile) dir.deleteRecursively()
             }
             work.deleteRecursively()

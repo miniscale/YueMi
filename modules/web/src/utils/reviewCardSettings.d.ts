@@ -1,5 +1,7 @@
 // 正文卡片文字排版的字号、行距倍数和段间距配置。
 export type TypographyStyle = { sizeSp: number; lineSpacingMultiplier: number; paragraphSpacingDp: number }
+export type AppearanceGeometry = { paddingEm?: number; gapEm?: number; cornerRadiusEm?: number }
+export type AvatarGeometry = { sizeDp?: number; gapDp?: number; cornerRadiusDp?: number }
 /** Web 与手机端传输的卡片设置快照；revision 用字符串承载 Long，避免 JavaScript 整数精度损失。 */
 export type ReviewCardSnapshot = {
   v: number
@@ -21,6 +23,8 @@ export type ReviewCardSnapshot = {
     textColors?: Record<string, { day?: string; night?: string }>
     cardBackground?: Record<string, { day?: string; night?: string }>
     divider?: { lengthRatio?: number; thicknessDp?: number; verticalSpacingDp?: number; color?: { day?: string; night?: string } }
+    appearance?: { review?: AppearanceGeometry; discussion?: AppearanceGeometry }
+    avatars?: { authorSay?: AvatarGeometry; chapterSay?: AvatarGeometry }
     godReviewTitle: string
     authorReviewTitle: string
     authorSayTitle: string

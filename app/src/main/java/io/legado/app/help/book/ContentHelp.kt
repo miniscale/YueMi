@@ -4,6 +4,11 @@ import java.util.regex.Pattern
 import kotlin.math.max
 import kotlin.math.min
 
+/**
+ * 基于中文标点、引号和重复短语的正文重分段工具。
+ * 用于修复小说正文的错误断行，不是无损格式化：会归一化引号、去除空白并可能随机插入换行。
+ * 带图片或其他结构化片段的正文，应先由调用方保护片段再传入。
+ */
 @Suppress("SameParameterValue", "RegExpRedundantEscape")
 object ContentHelp {
 
@@ -12,7 +17,7 @@ object ContentHelp {
      *
      * @param content     正文
      * @param chapterName 标题
-     * @return
+     * @return 完成断行合并、对话分段和标点整理后的正文
      */
     fun reSegment(content: String, chapterName: String): String {
         var content1 = content
@@ -25,10 +30,10 @@ object ContentHelp {
 
         //初始化StringBuilder的长度,在原content的长度基础上做冗余
         var buffer = StringBuilder((content1.length * 1.15).toInt())
-        //          章节的文本格式为章节标题-空行-首段，所以处理段落时需要略过第一行文本。
+        // 首行与章节标题一致时跳过，避免把独立标题重新并入正文；否则保留首行内容。
         buffer.append("  ")
         if (chapterName.trim { it <= ' ' } != p[0].trim { it <= ' ' }) {
-            // 去除段落内空格。unicode 3000 象形字间隔（中日韩符号和标点），不包含在\s内
+            // 去除段落内空白；额外列出 U+3000 全角空格，补足此处 \s 的匹配范围。
             buffer.append(p[0].replace("[\u3000\\s]+".toRegex(), ""))
         }
 
@@ -41,13 +46,10 @@ object ContentHelp {
                 buffer.append("\n")
             }
             // 段落开头以外的地方不应该有空格
-            // 去除段落内空格。unicode 3000 象形字间隔（中日韩符号和标点），不包含在\s内
+            // 去除段落内空白；额外列出 U+3000 全角空格，补足此处 \s 的匹配范围。
             buffer.append(p[i].replace("[\u3000\\s]".toRegex(), ""))
         }
-        //     预分段预处理
-        //         ”“处理为”\n“。
-        //         ”。“处理为”。\n“。不考虑“？”  “！”的情况。
-        // ”。xxx处理为 ”。\n xxx
+        // 归一相邻引号并应用原有标点序列正则，再按提示语后的句点预分段。
         p = buffer.toString()
             .replace("[\"”“]+\\s*[\"”“]+".toRegex(), "”\n“")
             .replace("[\"”“]+(？。！?!~)[\"”“]+".toRegex(), "”$1\n“")
@@ -73,13 +75,11 @@ object ContentHelp {
     }
 
     /**
-     * 强制切分，减少段落内的句子
-     * 如果连续2对引号的段落没有提示语，进入对话模式。最后一对引号后强制切分段落
-     * 如果引号内的内容长于5句，可能引号状态有误，随机分段
-     * 如果引号外的内容长于3句，随机分段
+     * 根据连续完整引号段落识别对话，再尝试拆开邻近段落中的引语与叙述。
+     * 此步骤不执行随机切分；随机断句在 findNewLines 中由 forceSplit 完成。
      *
-     * @param str
-     * @return
+     * @param str 预分段后的正文
+     * @return 应用对话拆分后的正文缓冲区
      */
     private fun reduceLength(str: StringBuilder): StringBuilder {
         val p = str.toString().split("\n".toRegex()).toTypedArray()
@@ -135,9 +135,10 @@ object ContentHelp {
      * 计算随机插入换行符的位置。
      * @param str 字符串
      * @param offset 传回的结果需要叠加的偏移量
-     * @param min 最低几个句子，随机插入换行
-     * @param gain 倍率。每个句子插入换行的数学期望 = 1 / gain , gain越大越不容易插入换行
-     * @return
+     * @param min 跳过的初始句末标记数，也用于控制命中后向前推进的间隔
+     * @param gain 概率缩放系数；实际命中还取决于扫描到的句中标点数量，并非固定 1/gain
+     * @param tigger 触发阈值：句末标记不足此值且句中标点不足三倍此值时不切分
+     * @return 句末标记在原正文中的位置，已叠加 offset
      */
     private fun forceSplit(
         str: String,
@@ -175,11 +176,11 @@ object ContentHelp {
         //  标记插入换行符的位置，int为插入位置（str的char下标）
         var insN = ArrayList<Int>()
 
-        //mod[i]标记str的每一段处于引号内还是引号外。范围： str.substring( array_quote.get(i), array_quote.get(i+1) )的状态。
-        //长度：array_quote.size(),但是初始化时未预估占用的长度，用空间换时间
+        // mod[i] 表示第 i 个引号之后的片段在引号内还是引号外。
+        // 有效项数随 arrayQuote 增长；按原文长度预分配，避免反复扩容。
         //0未知，正数引号内，负数引号外。
         //如果相邻的两个标记都为+1，那么需要增加1个引号。
-        //引号内不进行断句
+        // 此状态用于引号配对和方向修正；后续仍可能按片段执行随机分段。
         val mod = IntArray(str.length)
         var waitClose = false
         for (i in str.indices) {
@@ -194,7 +195,7 @@ object ContentHelp {
                         var remove = false
                         if (waitClose) {
                             if (match(",，、/", str[i - 1])) {
-                                // 考虑出现“和”这种特殊情况
+                                // 待闭合状态下，允许用列举标点连接相邻引用。
                                 remove = true
                             }
                         } else if (match(",，、/和与或", str[i - 1])) {
@@ -262,12 +263,12 @@ object ContentHelp {
         //标记循环状态，此位置前的引号是否已经配对
         var opend = false
         if (size > 0) {
-            //第1次遍历array_quote，令其元素的值不为0
+            // 首次遍历引号位置，为对应的 mod 项补齐正负状态。
             for (i in 0 until size) {
                 if (mod[i] > 0) {
                     opend = true
                 } else if (mod[i] < 0) {
-                    //连续2个反引号表明存在冲突，强制把前一个设为正引号
+                    // 连续闭引号表示状态冲突，此处将当前标记设为正值以修正配对状态。
                     if (!opend) {
                         if (i > 0) mod[i] = 3
                     }
@@ -403,7 +404,7 @@ object ContentHelp {
         }
 
 //     根据段落状态修正引号方向、计算需要插入引号的位置
-//     ins_quote跟随array_quote   ins_quote[i]!=0,则array_quote.get(i)的引号前需要前插入'”'
+//     insQuote 与 arrayQuote 一一对应；为 true 时需要在该引号前补闭引号。
         val insQuote = BooleanArray(size)
         opend = false
         for (i in 0 until size) {
@@ -424,7 +425,7 @@ object ContentHelp {
         insN.sort()
 
 //     完成字符串拼接（从string复制、插入引号和换行
-//     ins_quote 在引号前插入一个引号。   ins_quote[i]!=0,则array_quote.get(i)的引号前需要前插入'”'
+//     insQuote 为 true 时，在 arrayQuote 对应的引号之前补闭引号并换行。
 //     ins_n 插入换行。数组的值表示插入换行符的位置
         val buffer = StringBuilder((str.length * 1.15).toInt())
         var j = 0
@@ -474,8 +475,8 @@ object ContentHelp {
     /**
      * 从字符串提取引号包围,且不止出现一次的内容为字典
      *
-     * @param str
-     * @return 词条列表
+     * @param str 尚未重排的正文
+     * @return 重复出现的短引用词条，用于减少强调词或专名造成的错误断行
      */
     private fun makeDict(str: String): List<String> {
 
@@ -500,14 +501,14 @@ object ContentHelp {
     }
 
     /**
-     * 计算匹配到字典的每个字符的位置
+     * 收集命中候选字符集合的扫描偏移，连续命中只保留最后一个扫描位置。
      *
      * @param str     待匹配的字符串
      * @param key     字典
-     * @param from    从字符串的第几个字符开始匹配
-     * @param to      匹配到第几个字符结束
+     * @param from    从此扫描偏移开始，小于等于 0 时从 0 开始
+     * @param to      正值为不包含的扫描上界，否则扫描到字符串长度
      * @param inOrder 是否按照从前向后的顺序匹配
-     * @return 返回距离构成的ArrayList<Int>
+     * @return 扫描偏移列表；正向时等于字符索引，反向时是距字符串末尾的偏移
      */
     private fun seekIndexes(
         str: String,
@@ -542,8 +543,8 @@ object ContentHelp {
      *
      * @param str  数据字符串
      * @param key  字典字符串
-     * @param from 从哪个字符开始匹配，默认最末位
-     * @param to   匹配到哪个字符（不包含此字符）默认0
+     * @param from 倒序扫描起点；不小于字符串长度时直接返回未命中
+     * @param to   不包含的下界；非正值使用 0，因此索引 0 不在扫描范围内
      * @return 位置（正向计算)
      */
     private fun seekLast(str: String, key: String, from: Int, to: Int): Int {
@@ -564,14 +565,14 @@ object ContentHelp {
     }
 
     /**
-     * 计算字符串与字典中字符的最短距离
+     * 从给定扫描偏移查找首个命中候选字符集合的位置。
      *
      * @param str     数据字符串
      * @param key     字典字符串
-     * @param from    从哪个字符开始匹配，默认0
-     * @param to      匹配到哪个字符（不包含此字符）默认匹配到最末位
+     * @param from    起始扫描偏移，小于等于 0 时从 0 开始
+     * @param to      不包含的扫描上界；非正值表示扫描到字符串长度
      * @param inOrder 是否从正向开始匹配
-     * @return 返回最短距离, 注意不是str的char的下标
+     * @return 首次命中的扫描偏移，反向时不是字符索引；未命中返回 -1
      */
     private fun seekIndex(str: String, key: String, from: Int, to: Int, inOrder: Boolean): Int {
         if (str.length - from < 1) return -1
@@ -592,15 +593,15 @@ object ContentHelp {
 
     /* 搜寻引号并进行分段。处理了一、二、五三类常见情况
     参照百科词条[引号#应用示例](https://baike.baidu.com/item/%E5%BC%95%E5%8F%B7/998963?#5)对引号内容进行矫正并分句。
-    一、完整引用说话内容，在反引号内侧有断句标点。例如：
+    一、完整引用说话内容，在闭引号内侧有断句标点。例如：
             1) 丫姑折断几枝扔下来，边叫我的小名儿边说：“先喂饱你！”
             2）“哎呀，真是美极了！”皇帝说，“我十分满意！”
             3）“怕什么！海的美就在这里！”我说道。
-    二、部分引用，在反引号外侧有断句标点：
+    二、部分引用，在闭引号外侧有断句标点：
             4）适当地改善自己的生活，岂但“你管得着吗”，而且是顺乎天理，合乎人情的。
             5）现代画家徐悲鸿笔下的马，正如有的评论家所说的那样，“形神兼备，充满生机”。
             6）唐朝的张嘉贞说它“制造奇特，人不知其所为”。
-    三、一段接着一段地直接引用时，中间段落只在段首用起引号，该段段尾却不用引回号。但是正统文学不在考虑范围内。
+    三、一段接着一段地直接引用时，中间段落只在段首用起引号，该段段尾却不用闭引号。但是正统文学不在考虑范围内。
     四、引号里面又要用引号时，外面一层用双引号，里面一层用单引号。暂时不需要考虑
     五、反语和强调，周围没有断句符号。
     */

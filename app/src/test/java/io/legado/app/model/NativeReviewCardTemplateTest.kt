@@ -252,6 +252,76 @@ class NativeReviewCardTemplateTest {
     }
 
     @Test
+    fun `appearance groups resolve each omitted field against legacy geometry and round trip`() {
+        val legacy = NativeReviewCardTemplate.parse("""{"v":1,"paddingEm":1.25,"gapEm":0.25,"cornerRadiusEm":0.75}""")!!
+        for (kind in listOf("godReview", "authorReview", "authorSay", "chapterSay", "unknown")) {
+            assertEquals(NativeReviewCardTemplate.ResolvedAppearance(1.25f, 0.25f, 0.75f), legacy.appearanceFor(kind))
+        }
+        val custom = NativeReviewCardTemplate.parse("""{
+            "v":1,"paddingEm":1.25,"gapEm":0.25,"cornerRadiusEm":0.75,
+            "appearance":{"review":{"paddingEm":0,"cornerRadiusEm":4},"discussion":{"gapEm":2}}
+        }""")!!
+        for (kind in listOf("godReview", "authorReview")) {
+            assertEquals(NativeReviewCardTemplate.ResolvedAppearance(0f, 0.25f, 4f), custom.appearanceFor(kind))
+        }
+        for (kind in listOf("authorSay", "chapterSay")) {
+            assertEquals(NativeReviewCardTemplate.ResolvedAppearance(1.25f, 2f, 0.75f), custom.appearanceFor(kind))
+        }
+        assertEquals(legacy.appearanceFor("unknown"), custom.appearanceFor("unknown"))
+        assertEquals(custom, NativeReviewCardTemplate.parse(custom.toJson()))
+        assertEquals(legacy, NativeReviewCardTemplate.parse(legacy.toJson()))
+        assertEquals(legacy.appearanceFor("godReview"), legacy.copy(appearance = NativeReviewCardTemplate.Appearance()).appearanceFor("godReview"))
+    }
+
+    @Test
+    fun `appearance geometry is strictly bounded and rejects malformed nested objects`() {
+        for (group in listOf("review", "discussion")) {
+            for (field in listOf("paddingEm", "gapEm", "cornerRadiusEm")) {
+                for (value in listOf("0", "4", "4e0")) {
+                    assertNotNull(NativeReviewCardTemplate.parse("""{"v":1,"appearance":{"$group":{"$field":$value}}}"""))
+                }
+                for (value in listOf("-1e-999", "4.0000000000000000001", "1e999", "null", "true", "\"1\"")) {
+                    val raw = """{"v":1,"appearance":{"$group":{"$field":$value}}}"""
+                    assertNull(raw, NativeReviewCardTemplate.parse(raw))
+                }
+            }
+        }
+        for (appearance in listOf("null", "[]", "{\"other\":{}}", "{\"review\":null}", "{\"review\":{\"unknown\":1}}", "{\"review\":{},\"review\":{}}", "{\"discussion\":{\"gapEm\":1,\"gapEm\":2}}")) {
+            assertNull(appearance, NativeReviewCardTemplate.parse("""{"v":1,"appearance":$appearance}"""))
+        }
+        assertThrows(IllegalArgumentException::class.java) { NativeReviewCardTemplate.Geometry(paddingEm = Float.NaN) }
+        assertThrows(IllegalArgumentException::class.java) { NativeReviewCardTemplate.Geometry(gapEm = -1f) }
+        assertThrows(IllegalArgumentException::class.java) { NativeReviewCardTemplate.Geometry(cornerRadiusEm = 5f) }
+    }
+
+    @Test
+    fun `avatar options round trip independently and reject invalid nested fields`() {
+        val custom = NativeReviewCardTemplate.parse("""{"v":1,"avatars":{"authorSay":{"sizeDp":8,"gapDp":96,"cornerRadiusDp":0},"chapterSay":{"sizeDp":96,"gapDp":0,"cornerRadiusDp":48}}}""")!!
+        assertEquals(NativeReviewCardTemplate.AvatarStyle(8f, 96f, 0f), custom.avatars.getValue("authorSay"))
+        assertEquals(NativeReviewCardTemplate.AvatarStyle(96f, 0f, 48f), custom.avatars.getValue("chapterSay"))
+        assertEquals(custom, NativeReviewCardTemplate.parse(custom.toJson()))
+        for (raw in listOf("""{"v":1,"avatars":{}}""", """{"v":1,"avatars":{"authorSay":{},"chapterSay":{}}}""")) {
+            val parsed = NativeReviewCardTemplate.parse(raw)!!
+            assertEquals(parsed, NativeReviewCardTemplate.parse(parsed.toJson()))
+        }
+        for (kind in listOf("authorSay", "chapterSay")) {
+            for ((field, invalid) in mapOf("sizeDp" to listOf("7.999999999999999", "96.00000000001"), "gapDp" to listOf("-1e-999", "96.00000000001"), "cornerRadiusDp" to listOf("-1", "48.00000000001"))) {
+                for (value in invalid + listOf("null", "true", "\"8\"", "1e999")) {
+                    val raw = """{"v":1,"avatars":{"$kind":{"$field":$value}}}"""
+                    assertNull(raw, NativeReviewCardTemplate.parse(raw))
+                }
+            }
+        }
+        for (avatars in listOf("null", "[]", "{\"godReview\":{}}", "{\"authorSay\":null}", "{\"authorSay\":{},\"authorSay\":{}}", "{\"chapterSay\":{\"sizeDp\":8,\"sizeDp\":9}}", "{\"authorSay\":{\"unknown\":1}}")) {
+            assertNull(avatars, NativeReviewCardTemplate.parse("""{"v":1,"avatars":$avatars}"""))
+        }
+        assertThrows(IllegalArgumentException::class.java) { NativeReviewCardTemplate.AvatarStyle(sizeDp = Float.NaN) }
+        assertThrows(IllegalArgumentException::class.java) { NativeReviewCardTemplate.AvatarStyle(gapDp = 97f) }
+        assertThrows(IllegalArgumentException::class.java) { NativeReviewCardTemplate.AvatarStyle(cornerRadiusDp = -1f) }
+        assertThrows(IllegalArgumentException::class.java) { NativeReviewCardTemplate.Config(avatars = mapOf("unknown" to NativeReviewCardTemplate.AvatarStyle())) }
+    }
+
+    @Test
     fun `complete canonical JSON distinguishes even fields unused by a card`() {
         val original = NativeReviewCardTemplate.Config()
         val changed = original.copy(chapterSayTitle = "另一个标题")

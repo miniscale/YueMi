@@ -28,6 +28,6 @@ test('all requested viewports constrain actual width without mutating preference
  for (const viewport of [375, 768, 1244, 1920]) for (const preferred of [1, 960, 100000]) for (const panel of [false, true]) {
   const width = readingOuterWidth(preferred, viewport, panel)
   assert.ok(width > 0 && width <= viewport)
-  if (viewport >= 776) assert.ok(width + (panel && viewport >= 1200 ? 440 : 0) + 136 <= viewport)
+  if (viewport >= 776) assert.ok(width + 136 <= viewport)
  }
 })

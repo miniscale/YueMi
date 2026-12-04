@@ -34,13 +34,13 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
-/** Real Factory transport: neither the socket nor Repository's fetch is mocked. */
+/** 使用真实 Factory 传输：socket 和 Repository 的 fetch 均未模拟。 */
 class CardReviewTransportAndroidTest {
     private val servers = mutableListOf<CardServer>()
 
     @After
     fun tearDown() {
-        // Close every server even if joining an earlier worker fails.
+        // 即使等待前一个工作线程结束失败，也要关闭所有服务器。
         var failure: Throwable? = null
         servers.forEach { server ->
             try {
@@ -75,7 +75,7 @@ class CardReviewTransportAndroidTest {
 
     private suspend fun assertRequestDeadline(stall: Stall) {
         val fixture = fixture(stall)
-        // Initialize the real client/AnalyzeUrl on a successful request outside the measured budget.
+        // 在计时预算之外，通过成功请求初始化真实客户端/AnalyzeUrl。
         fixture.warmUp()
         val started = SystemClock.elapsedRealtime()
         val result = withContext(Dispatchers.IO) { fixture.repository.load(fixture.request) }
@@ -118,7 +118,7 @@ class CardReviewTransportAndroidTest {
 
     private fun fixture(stall: Stall): Fixture {
         val server = CardServer(stall).also { servers += it }
-        // These are detached entities only: do not use create(), source fingerprints or DAO writes.
+        // 这里只使用未持久化的实体：不要调用 create()、使用书源指纹或写入 DAO。
         val source = BookSource(
             bookSourceUrl = "https://card-transport-${UUID.randomUUID()}.invalid",
             bookSourceName = "Card transport test",
@@ -172,7 +172,7 @@ class CardReviewTransportAndroidTest {
 
     private enum class Stall { HEADERS, BODY }
 
-    /** Only peer EOF counts as cleanup; tearDown closes sockets after the assertions, never before. */
+    /** 仅对端 EOF 算作清理完成；tearDown 在断言后才关闭 socket。 */
     private class CardServer(private val stall: Stall) : AutoCloseable {
         private val listener = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
         private val sockets = CopyOnWriteArrayList<Socket>()
@@ -187,7 +187,7 @@ class CardReviewTransportAndroidTest {
                     val socket = listener.accept()
                     sockets += socket
                     socket.use {
-                        // A leaked call fails boundedly, without the server fabricating EOF.
+                        // 为未释放的调用设置读取超时，避免无限等待或由服务器伪造 EOF。
                         socket.soTimeout = 6_000
                         val input = socket.getInputStream()
                         val header = StringBuilder()
@@ -210,7 +210,7 @@ class CardReviewTransportAndroidTest {
                                 output.flush()
                             }
                             reachedStall.countDown()
-                            while (input.read() != -1) { /* Wait for the client, not a teardown close. */ }
+                            while (input.read() != -1) { /* 等待客户端结束，而非由 tearDown 关闭。 */ }
                             peerEof.countDown()
                         }
                     }

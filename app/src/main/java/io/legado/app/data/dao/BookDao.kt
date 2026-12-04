@@ -115,8 +115,8 @@ data class BookShelfDisplay(
     fun getUnreadChapterNum(): Int = max(simulatedTotalChapterNum() - durChapterIndex - 1, 0)
 
     /**
-     * 阅读进度 0..1；null = 未读（从未打开）。
-     * 单章书（总章 <= 1）已读即 1f（无章内位置信息时的兜底）；
+     * 阅读进度 0..1；章节索引和章内位置均为 0 时返回 null，按未读展示。
+     * 总章数 <= 1 且进度非零时返回 1f（无章内位置信息时的兜底）；
      * 多章书按章节索引占比计算。供书架"显示阅读进度"使用。
      */
     fun readProgress(): Float? {
@@ -211,10 +211,9 @@ interface BookDao {
     /**
      * 轻量书架展示查询：只返回 [BookShelfDisplay] 所需字段，
      * SQL 层面直接过滤 notShelf 类型并按 durChapterTime DESC 排序，
-     * 避免在内存中做全量加载 + 过滤 + 排序。
+     * 减少实体字段加载，并避免在内存中再次过滤 notShelf 类型或按阅读时间排序。
      *
-     * 排序由调用方在内存中完成（因为部分排序方式如中文名排序无法用 SQL 表达），
-     * 但由于排除了不必要的大字段，内存开销大幅降低。
+     * 调用方选择中文名等其他排序方式时，仍需在内存中重新排序。
      */
     fun flowShelfByGroup(groupId: Long): Flow<List<BookShelfDisplay>> = when (groupId) {
         BookGroup.IdRoot -> flowShelfRoot()
@@ -523,7 +522,7 @@ interface BookDao {
         insert(newBook)
     }
 
-    /** Persist audio coordinates without replacing concurrently changed book settings. */
+    /** 仅更新音频进度相关列，避免覆盖并发修改的其他书籍设置。 */
     @Query("""
         UPDATE books SET lastCheckCount = 0, durChapterTime = :time,
             durChapterIndex = :chapterIndex, durChapterPos = :position, variable = :variable
@@ -531,14 +530,14 @@ interface BookDao {
     """)
     fun saveAudioProgress(bookUrl: String, chapterIndex: Int, position: Int, time: Long, variable: String?)
 
-    /** Only update the title while the saved chapter still matches. */
+    /** 仅在已保存的章节索引仍匹配时更新标题，避免异步结果写入其他章节。 */
     @Query("""
         UPDATE books SET durChapterTitle = :title
         WHERE bookUrl = :bookUrl AND durChapterIndex = :chapterIndex
     """)
     fun saveAudioChapterTitle(bookUrl: String, chapterIndex: Int, title: String)
 
-    /** Persist audio settings without replacing progress or unrelated book columns. */
+    /** 仅保存整份阅读配置，保留阅读进度及其他书籍列。 */
     @Query("UPDATE books SET readConfig = :readConfig WHERE bookUrl = :bookUrl")
     fun saveAudioReadConfig(bookUrl: String, readConfig: String)
 

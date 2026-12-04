@@ -92,7 +92,7 @@ object AudioPlay : CoroutineScope by MainScope() {
     var durAudioSize = 0
     var inBookshelf = false
     var bookSource: BookSource? = null
-    /** URL loads are keyed by book/chapter/generation so stale completions cannot release a new load. */
+    /** 按书籍、章节和 generation 标识 URL 加载，避免旧请求完成时移除新请求的加载项。 */
     val loadingChapters = arrayListOf<AudioPlaybackKey>()
     private var lastProgressSaveTime = 0L
     private val progressSaveLock = AudioProgressBinding()
@@ -100,12 +100,12 @@ object AudioPlay : CoroutineScope by MainScope() {
     private val progressGateway: AudioProgressGateway
         get() = AudioProgressRepository(appDb.bookDao)
 
-    /** Player identity is captured together with the original Book for source callbacks. */
+    /** 同时保存播放标识、原始 Book 引用与书源，供进度保存和书源回调使用。 */
     data class PlaybackBinding(val key: AudioPlaybackKey, val book: Book, val source: BookSource?)
 
     /**
-     * A seek refreshes the playback binding, but the admission token remains fixed so completion
-     * releases the original loading entry without touching a newer selection's request.
+     * 调整进度时更新播放绑定，但保留最初的 loadingKey，确保请求完成时
+     * 只移除原加载项，不影响后续播放选择的请求。
      */
     private class PlayUrlLoad(val loadingKey: AudioPlaybackKey, var binding: PlaybackBinding) {
         var finished = false
@@ -123,7 +123,7 @@ object AudioPlay : CoroutineScope by MainScope() {
     fun targetsPlayer(binding: PlaybackBinding?, generation: Long?) =
         progressSaveLock.targets(binding?.key, generation)
 
-    /** No reads of global coordinates occur after this admission check. */
+    /** 持有 progressSaveLock 校验播放绑定；保存使用绑定中的书籍与章节及传入位置，仅当前绑定更新全局进度。 */
     fun playerProgress(binding: PlaybackBinding, position: Int, force: Boolean): Boolean =
         synchronized(progressSaveLock) {
             if (position < 0 || !progressSaveLock.accepts(binding.key)) return false
@@ -143,7 +143,7 @@ object AudioPlay : CoroutineScope by MainScope() {
         }
     }
 
-    /** Scalar coordinates are fixed before submission, independently of mutable playback state. */
+    /** 提交前固定书籍地址、章节、位置等快照值；Book 与书源仍保留引用，避免异步保存重读全局播放坐标。 */
     private data class ProgressSave(
         val book: Book,
         val bookUrl: String,
@@ -302,7 +302,7 @@ object AudioPlay : CoroutineScope by MainScope() {
     private fun loadPlayUrl() {
         val load = synchronized(progressSaveLock) {
             val binding = playbackBinding() ?: return
-            // A same-selection seek rebinds the in-flight load; do not issue a duplicate fetch.
+            // 同一章节调整进度后会更新进行中请求的 binding；绑定已匹配时复用请求，避免重复获取。
             if (pendingPlayUrlLoad?.binding?.key == binding.key) return
             if (!addLoading(binding.key)) return
             PlayUrlLoad(binding.key, binding).also { pendingPlayUrlLoad = it }
@@ -494,7 +494,7 @@ object AudioPlay : CoroutineScope by MainScope() {
             durChapterPos = position.coerceAtLeast(0)
             saveRead()
             playbackBinding().also { selected ->
-                // Seeking changes the offset, not the resource being resolved for this selection.
+                // 调整进度仅改变播放位置；同一播放选择仍复用正在解析的资源，并将请求绑定更新到新 generation。
                 if (selected != null) pendingLoad?.binding = selected
             }
         }
@@ -656,7 +656,7 @@ object AudioPlay : CoroutineScope by MainScope() {
         }
     }
 
-    /** Caller holds progressSaveLock; settings use the same FIFO as coordinate writes. */
+    /** 调用方持有 progressSaveLock；配置快照与进度坐标按同一串行执行器的提交顺序写入。 */
     private fun submitReadConfigSave(book: Book) {
         val bookUrl = book.bookUrl
         val readConfig = Book.Converters().readConfigToString(book.readConfig)
@@ -670,7 +670,7 @@ object AudioPlay : CoroutineScope by MainScope() {
         }.apply { start() }
     }
 
-    /** Caller holds progressSaveLock, making snapshot capture and FIFO submission one operation. */
+    /** 调用方持有 progressSaveLock，将捕获快照与提交串行写入任务置于同一临界区。 */
     private fun submitProgressSave(
         book: Book,
         key: AudioPlaybackKey,
@@ -684,7 +684,7 @@ object AudioPlay : CoroutineScope by MainScope() {
             first || book.durChapterIndex != chapterIndex,
             book.copy(durChapterIndex = chapterIndex, durChapterPos = position,
                 durChapterTime = time, lastCheckCount = 0))
-        // Existing play/resume callers read progress from the in-memory Book as well as globals.
+        // 现有播放与恢复逻辑还会读取内存中 Book 的进度，因此捕获快照后也同步更新该对象。
         book.lastCheckCount = 0
         book.durChapterTime = time
         book.durChapterIndex = chapterIndex
@@ -700,7 +700,7 @@ object AudioPlay : CoroutineScope by MainScope() {
         }.apply { start() }
     }
 
-    /** Rule evaluation and source scripts must not block the shared serial DB writer. */
+    /** 章节标题规则在独立协程中计算，书源回调也不占用共享的串行数据库写入执行器。 */
     private fun prepareSavedChapter(save: ProgressSave) {
         Coroutine.async(start = CoroutineStart.LAZY) {
             val chapter = appDb.bookChapterDao.getChapter(save.bookUrl, save.chapterIndex)
@@ -725,7 +725,7 @@ object AudioPlay : CoroutineScope by MainScope() {
                     }
                 }.apply { start() }
             }
-            // Retain the original Book reference so callback variable mutations remain visible.
+            // 回调使用原始 Book 引用，使脚本对该书籍变量的修改仍能反映到同一对象上。
             SourceCallBack.callBackBook(SourceCallBack.SAVE_READ, save.source, save.book,
                 chapter, save.time.toString())
         }.onError {

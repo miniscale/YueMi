@@ -44,7 +44,7 @@ object TintHelper {
     @SuppressLint("PrivateResource")
     @ColorInt
     private fun getDefaultRippleColor(context: Context, useDarkRipple: Boolean): Int {
-        // Light ripple is actually translucent black, and vice versa
+        // 名称带 light 的涟漪颜色实际为半透明黑色，带 dark 的则相反
         return ContextCompat.getColor(
             context, if (useDarkRipple)
                 androidx.appcompat.R.color.ripple_material_light
@@ -87,7 +87,7 @@ object TintHelper {
                     val rd = view.getBackground() as RippleDrawable
                     rd.setColor(ColorStateList.valueOf(rippleColor))
                 }
-                // Disabled text color state for buttons, may get overridden later by ATE tags
+                // 按钮禁用状态的文字颜色，之后可能被 ATE 标签覆盖
                 view.setTextColor(
                     getDisabledColorStateList(
                         textColor,
@@ -99,7 +99,7 @@ object TintHelper {
                 )
             }
             is FloatingActionButton -> {
-                // FloatingActionButton doesn't support disabled state?
+                // 此处仅设置 FloatingActionButton 的普通和按下状态颜色
                 sl = ColorStateList(
                     arrayOf(
                         intArrayOf(-android.R.attr.state_pressed),
@@ -183,7 +183,7 @@ object TintHelper {
                 else -> isBg = true
             }
             if (!isBg && view.background is RippleDrawable) {
-                // Ripples for the above views (e.g. when you tap and hold a switch or checkbox)
+                // 上述视图的涟漪效果（例如按住开关或复选框时）
                 val rd = view.background as RippleDrawable
                 @SuppressLint("PrivateResource") val unchecked = ContextCompat.getColor(
                     view.context,
@@ -202,7 +202,7 @@ object TintHelper {
             }
         }
         if (isBg) {
-            // Need to tint the isBackground of a view
+            // 需要为视图背景着色
             if (view is FloatingActionButton || view is Button) {
                 setTintSelector(view, color, false, isDark)
             } else if (view.background != null) {
@@ -223,7 +223,7 @@ object TintHelper {
                 intArrayOf(android.R.attr.state_enabled, -android.R.attr.state_checked),
                 intArrayOf(android.R.attr.state_enabled, android.R.attr.state_checked)
             ), intArrayOf(
-                // Radio button includes own alpha for disabled state
+                // 单选按钮在禁用状态下自带透明度
                 ColorUtils.stripAlpha(
                     ContextCompat.getColor(
                         radioButton.context,
@@ -378,7 +378,7 @@ object TintHelper {
             )
         }
 
-        // Stock switch includes its own alpha
+        // 系统原生开关自带透明度
         if (!compatSwitch) {
             normal = ColorUtils.stripAlpha(normal)
         }
@@ -449,7 +449,7 @@ object TintHelper {
         }
     }
 
-    // This returns a NEW Drawable because of the mutate() call. The mutate() call is necessary because Drawables with the same resource have shared states otherwise.
+    // 调用 mutate() 隔离此 Drawable 的可变状态，避免着色影响共享同一资源状态的其他 Drawable。
     @CheckResult
     fun createTintedDrawable(drawable: Drawable?, @ColorInt color: Int): Drawable? {
         var drawable1: Drawable? = drawable ?: return null
@@ -459,7 +459,7 @@ object TintHelper {
         return drawable1
     }
 
-    // This returns a NEW Drawable because of the mutate() call. The mutate() call is necessary because Drawables with the same resource have shared states otherwise.
+    // 调用 mutate() 隔离此 Drawable 的可变状态，避免着色影响共享同一资源状态的其他 Drawable。
     @CheckResult
     fun createTintedDrawable(drawable: Drawable?, sl: ColorStateList): Drawable? {
         var drawable1: Drawable? = drawable ?: return null

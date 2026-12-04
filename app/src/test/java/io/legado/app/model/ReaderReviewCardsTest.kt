@@ -104,7 +104,7 @@ class ReaderReviewCardsTest {
         var cookie = "before"
         val actual = snapshot.mergeLoaded(setOf("godReview"), { validations++ }) {
             io.legado.app.data.repository.ReviewCardAuthGuard("before") { cookie }.run {
-                cookie = "after" // Simulate Set-Cookie applied before the optional response returns.
+                cookie = "after" // 模拟可选响应返回前已应用 Set-Cookie。
                 io.legado.app.domain.model.ReviewCardResult("identity", snapshot.existing, emptyList())
             }
         }
@@ -191,7 +191,7 @@ class ReaderReviewCardsTest {
                     rules = io.legado.app.domain.model.ReviewCardRules("optional", mapOf(
                         "godReview" to io.legado.app.domain.model.ReviewCardTypeRule("rule", "list", "payload", "index"))),
                     existing = snapshot.existing, visibleKinds = kinds))
-                // Prove the old card reached fallback before the auth guard rejects that result.
+                // 确认旧卡片已进入回退结果，再由身份校验拒绝该结果。
                 fallbackObserved = result.cards.any { it.kind == "godReview" } &&
                     result.diagnostics.any { it.reason == "request_timeout" }
                 result

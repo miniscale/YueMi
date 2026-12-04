@@ -31,14 +31,15 @@ import io.legado.app.model.NativeReviewCardTemplate
 /**
  * 应用主题管理器。
  *
- * 将主题、顶栏、底栏、封面图集四个维度的配置组合为一个
- * 「应用主题」整体方案，支持一键切换、导出/导入 zip 包。
+ * 将日夜间主题、顶栏、底栏、封面图集以及气泡、卡片样式组合为
+ * 「应用主题」整体方案，支持按组件切换以及多种格式的主题包导入/导出。
  *
- * 导出的 zip 包含 application_theme.json 清单文件和所有
- * 关联资源（背景图、壁纸、图标、封面图片）。
- * 导入时会自动解压资源、创建对应的子配置项。
+ * 原生格式的 zip 使用 application_theme.json 清单，并打包可导出的关联资源；
+ * 另支持其他分支和 Reeden 格式。导入时按选项恢复组件，缺失组件在应用时保留当前设置。
+ * 气泡、卡片样式只有显式重置时才恢复默认值，不能将旧主题包缺少字段解释为重置。
  *
- * 配置存储在 filesDir/applicationThemes.json 中，单文件最大 5MB。
+ * 用户配置存储在 filesDir/applicationThemes.json 中，加载时限制为 5 MiB；
+ * 内置默认主题由代码生成，不写入该文件。
  */
 object ApplicationThemeManager {
 
@@ -97,7 +98,8 @@ object ApplicationThemeManager {
     /**
      * 应用主题配置数据类。
      *
-     * 将日间/夜间两套子配置组合在一起。
+     * 将日间/夜间两套子配置与共用的气泡、卡片样式组合在一起。
+     * 应用时，可空组件为 null、顶栏目录为空白均表示保留当前组件，而不是恢复默认值。
      *
      * @property id 唯一标识符
      * @property name 主题名称
@@ -110,6 +112,8 @@ object ApplicationThemeManager {
      * @property dayCoverGroupId 日间封面图集组 ID
      * @property nightCoverGroupId 夜间封面图集组 ID
      * @property updatedAt 最后更新时间戳
+     * @property bubble 共用气泡组件，null 表示保留当前气泡
+     * @property cardStyle 共用卡片样式，null 表示保留当前样式
      */
     @Keep
     data class Config(
@@ -117,7 +121,7 @@ object ApplicationThemeManager {
         var name: String = "",
         var dayTheme: ThemeConfig.Config? = null,
         var nightTheme: ThemeConfig.Config? = null,
-        // Blank means Keep when a theme omits this independently selectable component.
+        // 独立选择的组件若未随主题包导入，目录留空表示应用时保留当前顶栏。
         var dayTopBarDir: String = "",
         var nightTopBarDir: String = "",
         var dayBottomBarId: String? = null,
@@ -152,7 +156,7 @@ object ApplicationThemeManager {
     /**
      * 主题导出格式枚举。
      *
-     * 支持将当前分支的应用主题导出为以下格式：
+     * 支持导出以下格式：
      * - [NATIVE]：当前分支原生格式（application_theme.json）
      * - [ARCHIVE]：archive_primate_beta 分支格式（appearance_kit.json）
      * - [MD3]：MD3-main 分支格式（manifest.json）
@@ -340,8 +344,8 @@ object ApplicationThemeManager {
     /**
      * 导入应用主题文件。
      * 支持 zip（含资源）和纯 json（仅配置）两种格式。
-     * 自动处理名称冲突，添加数字后缀。
-     * @param options 导入选项，控制是否创建各子配置；null 表示全部创建
+     * 应用主题同名时覆盖原有用户配置并复用其 ID；没有同名项时才生成不冲突的名称。
+     * @param options 导入选项，控制是否导入各组件；null 表示全部导入
      */
     suspend fun importFile(file: File, options: ImportOptions? = null): Config {
         // 检测 .red 格式（Reeden 阅读 App 主题包，RED 头 + ZIP 数据），剥离头部后作为 ZIP 处理
@@ -417,7 +421,7 @@ object ApplicationThemeManager {
         } ?: throw IllegalArgumentException(appCtx.getString(R.string.app_theme_invalid_format))
         require(data.version in 1..2) { appCtx.getString(R.string.app_theme_unsupported_version) }
         validatePackage(zip, data, options)
-        // Validate new payloads before any library writes; old native v1 has no such components.
+        // 先校验新增组件载荷，再写入任何组件库；旧版原生 v1 清单不含这些组件。
         data.config.cardStyle?.let(ApplicationThemeComponents::validate)
         data.config.bubble?.let { ApplicationThemeComponents.validate(it, requireFiles = false) }
         val source = sanitize(data.config)
@@ -454,12 +458,12 @@ object ApplicationThemeManager {
     }
 
     /**
-     * 按导入选项剥离未选中的组件，将对应字段置为默认值。
+     * 按导入选项剥离未选中的组件；对应字段置空后，应用主题时不会更改该组件。
      *
-     * 主题组件存储的是内联数据（颜色 + 背景图路径），而非引用 ID，
-     * 因此不剥离背景图路径——无论是否勾选「主题」，应用主题配置中
-     * 都保留完整的主题数据，以便预览和应用时能正确显示背景图。
-     * 「主题」勾选仅控制是否在主题管理列表中注册新条目（见 restoreThemeAsset）。
+     * 日夜间主题配置及其背景图路径作为整体内联保存。未勾选「主题」时，
+     * 相应字段会在组装导入结果时清空；但原生 ZIP 导入仍会校验清单引用的本地背景图，
+     * 并由 restoreThemeAsset 复制到持久化背景目录。该主题不登记到 ThemeConfig 列表，
+     * 背景图路径也不会保留在最终应用主题中。
      */
     internal fun stripComponents(config: Config, options: ImportOptions?): Config {
         if (options == null) return config
@@ -496,7 +500,7 @@ object ApplicationThemeManager {
         return next
     }
 
-    /** 判断指定配置是否与当前系统状态完全匹配 */
+    /** 按激活 ID 和已设置组件的名称、引用 ID 比对当前状态；不比较组件完整内容。 */
     fun isCurrent(context: Context, config: Config): Boolean = currentId(context) == config.id &&
         (config.dayTheme == null || context.getPrefString(PreferKey.dThemeName).orEmpty() == config.dayTheme?.themeName) &&
         (config.nightTheme == null || context.getPrefString(PreferKey.dNThemeName).orEmpty() == config.nightTheme?.themeName) &&
@@ -581,10 +585,9 @@ object ApplicationThemeManager {
     }
 
     /**
-     * 将指定配置按给定顺序移到用户配置区最前。
+     * 将指定配置移到用户配置区最前；多个命中项按其在原列表中的相对顺序排列。
      *
-     * 落盘顺序即列表顺序（内置默认主题由代码生成、恒在首位），因此按 [ids] 的迭代顺序
-     * 取出目标项再整体保存即可；内置主题不在 [Config.id] 命中范围内，天然不受影响。
+     * 落盘顺序即列表顺序，内置默认主题由代码生成并始终位于首位，不能通过 [ids] 移动。
      */
     fun toTop(ids: Set<String>) {
         if (ids.isEmpty()) return
@@ -682,13 +685,16 @@ object ApplicationThemeManager {
     }
 
     /**
-     * 应用主题配置。
-     * 依次应用主题颜色、顶栏、底栏、封面图集，
-     * 然后发送事件总线通知 UI 刷新。
+     * 应用卡片样式时，遇到未保存草稿的处理方式。
+     * CANCEL 拒绝应用，KEEP_DRAFT 保留草稿并跳过卡片样式，DISCARD_DRAFT 应用后丢弃草稿。
      */
     enum class DraftDecision { CANCEL, KEEP_DRAFT, DISCARD_DRAFT }
 
-    /** 选中且存在才 Set；缺失与未选均 Keep。草稿/CAS 冲突在任何外观写入之前处理。 */
+    /**
+     * 只应用选中的组件；配置缺失或未选中的组件保持当前状态，封面图集不会隐式重置。
+     * 卡片样式的草稿检查与 CAS 更新先于其他外观写入；CAS 失败会清理本次准备的气泡资源。
+     * KEEP_DRAFT 会跳过卡片样式写入；resetBubble 与 resetCardStyle 用于显式恢复对应默认值。
+     */
     fun apply(
         context: Context,
         config: Config,
@@ -707,15 +713,15 @@ object ApplicationThemeManager {
         validateForApply(context, selected)
         selected.bubble?.let(ApplicationThemeComponents::validate)
         selected.cardStyle?.let(ApplicationThemeComponents::validate)
-        // Prepare resources before CAS; invalid resources must not partially change the card style.
+        // 在 CAS 前准备资源，避免资源无效时卡片样式已被部分修改。
         val preparedBubble = if (resetBubble) BubblePackageManager.builtinEntry()
             else selected.bubble?.let(ApplicationThemeComponents::prepare)
         fun failCardApply(message: String): Nothing {
-            // prepare() creates a unique, still unselected library entry. A failed CAS owns it.
+            // prepare() 会创建唯一且尚未选中的资源库条目；CAS 失败时需删除本次创建的条目。
             if (!resetBubble) preparedBubble?.localDir?.deleteRecursively()
             error(message)
         }
-        // CAS must run first, so a stale card editor cannot cause a partially applied ordinary theme.
+        // 先以 CAS 更新卡片样式，避免旧编辑器导致普通主题已应用、卡片样式却更新失败。
         if (applyCard) {
             val template = if (resetCardStyle) NativeReviewCardTemplate.Config()
                 else requireNotNull(NativeReviewCardTemplate.parse(requireNotNull(selected.cardStyle).template))
@@ -730,7 +736,7 @@ object ApplicationThemeManager {
             }
         }
         if (preparedBubble != null) {
-            // BubblePackageManager owns the single combined reader invalidation.
+            // 阅读器失效由 BubblePackageManager 统一合并触发一次。
             BubblePackageManager.apply(preparedBubble)
         } else if (applyCard) {
             ImageProvider.clear()
@@ -743,7 +749,7 @@ object ApplicationThemeManager {
         if (selected.nightTopBarDir.isNotBlank()) applyTopBar(context, true, selected.nightTopBarDir)
         selected.dayBottomBarId?.let { applyBottomBar(context, false, it) }
         selected.nightBottomBarId?.let { applyBottomBar(context, true, it) }
-        // null is Keep, never an implicit cover reset.
+        // null 表示保留当前图集，不隐式重置为默认值。
         selected.dayCoverGroupId?.let { CoverGalleryRepository().setSelectedGroup(false, it) }
         selected.nightCoverGroupId?.let { CoverGalleryRepository().setSelectedGroup(true, it) }
         if (selected.dayTheme != null || selected.nightTheme != null) {
@@ -770,7 +776,7 @@ object ApplicationThemeManager {
         return appCtx.getString(R.string.app_theme_summary_format, dayTheme, dayTop, dayBottom, dayCover, nightTheme, nightTop, nightBottom, nightCover)
     }
 
-    /** 安全保存配置列表：先写临时文件再原子替换，并备份原文件；内置默认主题由代码生成，不落盘 */
+    /** 保存用户配置并备份原文件：先写临时文件，再尝试重命名替换；失败时改用覆盖复制，不保证原子性。 */
     private fun save(items: List<Config>) {
         val persisted = items.filterNot { it.id == builtinThemeId }
         val target = FileUtils.createFileIfNotExist(filePath)
@@ -908,7 +914,7 @@ object ApplicationThemeManager {
         if (originalDir == TopBarConfig.DEFAULT_DIR_NAME) return TopBarConfig.DEFAULT_DIR_NAME
         val source = packaged ?: throw IllegalArgumentException(appCtx.getString(R.string.app_theme_missing_top_bar))
         val wallpaper = source.wallpaperPath?.let { extractAsset(zip, temp, it)?.absolutePath }
-        // 同名顶栏直接复用已有条目进行更新，避免追加“名称 2”
+        // 非默认顶栏不复用已有条目，按新增路径交给 addOrUpdate；名称归一化后的目录已有有效配置时会抛出异常。
         val existingEntry = TopBarConfig.loadEntries(appCtx, isNight).firstOrNull { false }
         return TopBarConfig.addOrUpdate(
             source.copy(isNightMode = isNight, wallpaperPath = wallpaper),
@@ -928,7 +934,7 @@ object ApplicationThemeManager {
                 .firstOrNull { it.isNight == isNight && it.isBuiltin }?.id
         }
         val existing = NavigationBarConfig.loadConfigs(appCtx)
-        // 同名底栏直接覆盖已有配置，避免追加"名称 2"
+        // 非内置底栏恢复时始终分配新 ID 并追加条目，不按名称覆盖；同名项可能并存。
         val existingIndex = -1
         val id = if (existingIndex >= 0) existing[existingIndex].id else UUID.randomUUID().toString()
         val iconDir = appCtx.externalFiles.getFile("navigationBarIcons", id).apply { mkdirs() }
@@ -949,7 +955,7 @@ object ApplicationThemeManager {
         payload ?: return null
         val repository = CoverGalleryRepository()
         val baseName = payload.name.trim().ifBlank { appCtx.getString(R.string.app_theme_component_default_name) }
-        // 同名封面图集直接复用已有图集，避免管理列表堆积重复组件
+        // 每次恢复都会新建封面图集，不按名称合并；同名图集可能并存。
         val existingGroup = repository.allGroupsWithImages().firstOrNull { false }
         val groupId = existingGroup?.group?.id ?: repository.addGroup(baseName)
         val files = payload.images.mapNotNull { extractAsset(zip, temp, it) }
@@ -984,8 +990,8 @@ object ApplicationThemeManager {
         val importDayCover = options?.importDayCover ?: true
         val importNightCover = options?.importNightCover ?: true
         val assetPaths = buildList {
-            // 主题背景图始终需要校验：无论是否勾选「主题」，
-            // 背景图资源都会从 zip 中提取以供预览和应用使用
+            // 日夜间主题背景图始终参与资源校验；即使未勾选对应主题，恢复流程也会处理资源，
+            // 但未选中的主题数据随后会从最终应用主题中剥离，且不会登记为主题列表项。
             listOfNotNull(data.config.dayTheme, data.config.nightTheme).forEach { theme ->
                 theme.backgroundImgPath?.takeUnless { it.startsWith("http", true) }?.let(::add)
             }
@@ -1051,7 +1057,7 @@ object ApplicationThemeManager {
         config.nightCoverGroupId?.let { require(it in groupIds) { appCtx.getString(R.string.app_theme_night_cover_missing) } }
     }
 
-    /** 清洗并验证导入的配置数据，确保所有字段合法 */
+    /** 清理导入配置的标识、名称和可选字段；组件完整性与可应用性由后续校验处理。 */
     private fun sanitize(source: Config): Config {
         val id = runCatching { source.id }.getOrNull()?.takeIf { it.isNotBlank() }
             ?: UUID.randomUUID().toString()

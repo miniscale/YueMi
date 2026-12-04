@@ -9,8 +9,8 @@
         :class="{ active: filter === option.value }" @click="selectFilter(option.value)">{{ option.label }}</button>
     </nav>
     <div ref="itemsElement" class="items" @scroll.passive="loadNearBottom" @load.capture="loadNearBottom" :class="{ 'legacy-items': page?.mode === 'legacy' && !error }" :aria-busy="loading">
-      <section v-if="page?.mode === 'native' && page.quote" class="quote" aria-label="原文"><p id="review-quote" :class="{ expanded: quoteExpanded }">{{ page.quote }}</p><button type="button" :aria-expanded="quoteExpanded" aria-controls="review-quote" @click="quoteExpanded = !quoteExpanded">{{ quoteExpanded ? '收起' : '展开全部' }}</button></section>
-      <div v-if="loading && !page" class="empty" role="status">正在加载段评…</div>
+      <section v-if="page?.mode === 'native' && page.quote" class="quote" :class="{ expandable: quoteOverflowing }" aria-label="原文" @click="toggleQuote"><p id="review-quote" ref="quoteElement" :class="{ expanded: quoteExpanded }">{{ page.quote }}</p><button v-if="quoteOverflowing" type="button" :aria-expanded="quoteExpanded" aria-controls="review-quote" @click.stop="toggleQuote">{{ quoteExpanded ? '收起' : '展开全部' }}</button></section>
+      <div v-if="loading && !page" class="empty loading-state" role="status"><span class="loading-spinner" aria-hidden="true" />正在加载段评…</div>
       <div v-if="error" class="empty" role="alert">{{ error }}<button @click="loadPage(failedPage)">重试</button><button v-if="sessionId" @click="reset">重新加载段评</button></div>
       <iframe v-if="page?.mode === 'legacy' && !error" class="legacy-review" :src="legacyUrl(page)" :srcdoc="legacyHtml(page)" sandbox="allow-scripts" referrerpolicy="no-referrer" title="段评详情" />
       <template v-if="page?.mode === 'native'">
@@ -20,17 +20,19 @@
           <ParagraphReviewItem v-for="reply in visibleReplies(item)" :key="reply.id" :item="reply" is-reply />
         </div>
         <button v-if="item.replyCount > (item.replies?.length || 0) || replies[item.id]?.expanded" class="more"
-          :disabled="replies[item.id]?.loading" @click="toggleReplies(item)">
-          {{ replies[item.id]?.expanded ? '收起回复' : `展开 ${remainingReplies(item)} 条回复` }}
+          :disabled="replies[item.id]?.loading" :aria-busy="Boolean(replies[item.id]?.loading)" :aria-expanded="Boolean(replies[item.id]?.expanded)" @click.stop="toggleReplies(item)">
+          <span v-if="replies[item.id]?.loading" class="loading-spinner" aria-hidden="true" />
+          {{ replies[item.id]?.loading ? '正在加载回复…' : replies[item.id]?.expanded ? '收起回复' : `展开 ${remainingReplies(item)} 条回复` }}
         </button>
-        <p v-if="replies[item.id]?.error" class="reply-error" role="alert">{{ replies[item.id].error }}<button @click="loadReplies(item)">重试</button><button @click="reset">重新加载段评</button></p>
-        <button v-else-if="replies[item.id]?.expanded && replies[item.id]?.hasMore" :data-reply-root="item.id" class="more" :disabled="replies[item.id].loading" @click="loadReplies(item)">
+        <p v-if="replies[item.id]?.error" class="reply-error" role="alert">{{ replies[item.id].error }}<button @click.stop="loadReplies(item)">重试</button><button @click.stop="reset">重新加载段评</button></p>
+        <button v-else-if="replies[item.id]?.expanded && replies[item.id]?.hasMore && replies[item.id]?.page >= 0" :data-reply-root="item.id" class="more" :disabled="replies[item.id].loading" :aria-busy="replies[item.id].loading" @click.stop="loadReplies(item)">
+          <span v-if="replies[item.id].loading" class="loading-spinner" aria-hidden="true" />
           {{ replies[item.id].loading ? '加载中…' : '加载更多回复' }}
         </button>
         <p v-else-if="replies[item.id]?.expanded && !replies[item.id]?.loading" class="end reply-end" role="status">已经到底了</p>
       </ParagraphReviewItem>
       <p v-if="page.items.length && !page.hasMore && !loading && !error" class="end" role="status">已经到底了</p>
-      <button v-if="page?.mode === 'native' && page.hasMore && !error" class="more" :disabled="loading" @click="loadPage(page.page + 1)">{{ loading ? '加载中…' : '加载更多' }}</button>
+      <button v-if="page?.mode === 'native' && page.hasMore && !error" class="more" :disabled="loading" :aria-busy="loading" @click="loadPage(page.page + 1)"><span v-if="loading" class="loading-spinner" aria-hidden="true" />{{ loading ? '加载中…' : '加载更多' }}</button>
       </template>
     </div>
   </aside>
@@ -62,7 +64,17 @@ function legacyHtml(result: LegacyReviewPage) {
   return '<!doctype html>\n' + document.documentElement.outerHTML
 }
 const itemsElement = ref<HTMLElement>()
+const quoteElement = ref<HTMLElement>()
 const quoteExpanded = ref(false)
+const quoteOverflowing = ref(false)
+function measureQuote() {
+  if (disposed || quoteExpanded.value) return
+  const element = quoteElement.value
+  quoteOverflowing.value = Boolean(element && element.scrollHeight > element.clientHeight + 1)
+}
+function toggleQuote() {
+  if (quoteOverflowing.value) quoteExpanded.value = !quoteExpanded.value
+}
 let resizeObserver: ResizeObserver | undefined
 const loading = ref(false)
 const error = ref('')
@@ -85,6 +97,7 @@ function reset() {
   generation++
   page.value = null
   quoteExpanded.value = false
+  quoteOverflowing.value = false
   error.value = ''
   loading.value = false
   seen.clear()
@@ -117,7 +130,7 @@ async function loadPage(index: number) {
     const previous = previousPage?.items || []
     const merged = uniqueItems(previous, nativePage.items)
     const repeated = Boolean(nativePage.pageKey && seen.has(nativePage.pageKey))
-    // Empty filtered pages may advance with a new server fingerprint. Duplicate rows never do.
+    // 筛选后为空的分页可凭新的服务端指纹继续推进；仅含重复条目的分页则不能。
     const progressed = nativePage.items.length ? merged.length > previous.length : Boolean(nativePage.pageKey)
     const total = filter.value === 'image' ? nativePage.imageCount ?? nativePage.total : filter.value === 'audio' ? nativePage.audioCount ?? nativePage.total : nativePage.total
     const exhausted = total != null && total >= 0 && merged.length >= total
@@ -148,6 +161,7 @@ function remainingReplies(item: ReviewItem) {
 }
 async function toggleReplies(item: ReviewItem) {
   let state = replies[item.id]
+  if (state?.loading) return
   if (!state) state = replies[item.id] = { items: [], expanded: false, page: -1, hasMore: true, loading: false, error: '', seen: new Set() }
   state.expanded = !state.expanded
   if (state.expanded && state.page < 0 && !state.loading) await loadReplies(item)
@@ -199,11 +213,19 @@ function loadNearBottom() {
   }
   if (!loading.value && !error.value && page.value.hasMore && element.scrollHeight - element.scrollTop - element.clientHeight <= 80) void loadPage(page.value.page + 1)
 }
-watch(() => [props.fontFamily, props.fontSize, quoteExpanded.value], async () => { await nextTick(); loadNearBottom() })
+watch(() => [props.fontFamily, props.fontSize, quoteExpanded.value, page.value?.mode === 'native' ? page.value.quote : ''], async () => { await nextTick(); measureQuote(); loadNearBottom() })
+watch(quoteElement, (element, previous) => {
+  if (previous) resizeObserver?.unobserve(previous)
+  if (element) resizeObserver?.observe(element)
+  measureQuote()
+}, { flush: 'post' })
 onMounted(() => {
-  if (typeof ResizeObserver === 'undefined') return
-  resizeObserver = new ResizeObserver(loadNearBottom)
-  if (itemsElement.value) resizeObserver.observe(itemsElement.value)
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => { measureQuote(); loadNearBottom() })
+    if (itemsElement.value) resizeObserver.observe(itemsElement.value)
+    if (quoteElement.value) resizeObserver.observe(quoteElement.value)
+  }
+  void document.fonts?.ready.then(measureQuote)
 })
 watch(() => [props.bookUrl, props.chapterIndex, props.paragraphId], reset, { immediate: true })
 onBeforeUnmount(() => { disposed = true; generation++; resizeObserver?.disconnect() })
@@ -227,10 +249,20 @@ button { cursor:pointer; font:inherit; min-height:40px; }
 .legacy-items { padding:0; overflow:hidden; display:flex; }
 .legacy-review { flex:1; width:100%; height:100%; min-height:0; border:0; }
 .empty { text-align:center; padding:28px 0; color:var(--el-text-color-regular); overflow-wrap:anywhere; }
-.empty button { display:block; margin:8px auto; }
+.loading-state { display:flex; align-items:center; justify-content:center; gap:10px; }
+.empty button,.reply-error button { border:1px solid var(--el-border-color); border-radius:8px; padding:6px 14px; background:var(--el-fill-color-light); color:inherit; }
+.empty button { display:block; margin:12px auto 0; }
+.reply-error button { margin:8px 6px 0 0; }
 .replies { border-left:2px solid var(--el-border-color); margin-left:12px; }
 .reply-error { font-size:13px; overflow-wrap:anywhere; }
-.more { display:block; margin:8px auto; }
+.more { display:flex; align-items:center; justify-content:center; gap:8px; margin:8px auto; transition:background-color .18s, border-color .18s; }
+.more:hover:not(:disabled),.filters button:hover { background:var(--el-fill-color-light); }
+.more[aria-busy="true"] { color:var(--el-text-color-regular); background:var(--el-fill-color-light); border-color:var(--el-border-color-light); }
+.loading-spinner { display:inline-block; width:14px; height:14px; flex-shrink:0; border:2px solid var(--el-border-color); border-top-color:currentColor; border-radius:50%; animation:review-spin .8s linear infinite; }
+@keyframes review-spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .loading-spinner { animation:none; } }
+.quote.expandable { cursor:pointer; }
+button:focus-visible { outline:2px solid var(--el-color-primary); outline-offset:3px; }
 .reply-end { padding:4px 0; margin:8px 0; }
-.more:disabled { opacity:.6; cursor:wait; }
+.more:disabled { cursor:wait; }
 </style>

@@ -8,7 +8,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Executes a finite batch with a strict bound on concurrently active actions. */
+/** 执行有限批次，并严格限制同时执行的操作数量。 */
 internal object AutoTaskBatchRunner {
 
     suspend fun <T> run(

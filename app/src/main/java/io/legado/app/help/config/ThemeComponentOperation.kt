@@ -7,7 +7,7 @@ sealed interface ThemeComponentOperation<out T> {
     data object Reset : ThemeComponentOperation<Nothing>
 
     companion object {
-        /** 将载荷与选择转换成操作计划；不把 null 偷换成 Reset。 */
+        /** 仅在已选中且载荷非空时生成 Set，其余情况保留现值；此入口不会生成 Reset。 */
         fun <T> select(value: T?, selected: Boolean): ThemeComponentOperation<T> =
             if (selected && value != null) Set(value) else Keep
     }

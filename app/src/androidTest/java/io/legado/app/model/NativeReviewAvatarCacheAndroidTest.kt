@@ -135,10 +135,10 @@ class NativeReviewAvatarCacheAndroidTest {
                     synchronized(sockets) { sockets.add(socket) }
                     socket.use {
                         val reader = socket.getInputStream().bufferedReader()
-                        while (!reader.readLine().isNullOrEmpty()) { /* Consume HTTP headers. */ }
+                        while (!reader.readLine().isNullOrEmpty()) { /* 读完 HTTP 请求头。 */ }
                         requests.incrementAndGet()
                         if (stall) {
-                            while (socket.getInputStream().read() != -1) { /* Wait for client cancellation. */ }
+                            while (socket.getInputStream().read() != -1) { /* 等待客户端取消。 */ }
                             closed.countDown()
                         } else {
                             val output = socket.getOutputStream()
@@ -148,7 +148,7 @@ class NativeReviewAvatarCacheAndroidTest {
                         }
                     }
                 }
-            } catch (_: java.io.IOException) { /* Closing the server interrupts accept/read/write. */ }
+            } catch (_: java.io.IOException) { /* 清理时关闭监听及已接入的 socket，以中断 accept/read/write。 */ }
         }
 
         override fun close() {

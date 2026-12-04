@@ -24,9 +24,10 @@ object ParagraphReviewProtocol {
     private val identifier = Regex("[0-9]{1,24}")
     private val markerPrefixes = listOf("dp:", "bubble:", "data:image/svg+xml;base64,", "native://review,")
 
+    /** 仅返回显式声明本协议且段落标识有效的标记，普通旧式点击脚本不构成授权。 */
     fun parseMarker(src: String): String? = markerOptions(src)?.text("paragraphId")
 
-    /** Only validated opt-in markers may supply a legacy action to the native navigator. */
+    /** 仅从已校验的协议标记提取旧动作；动作是否为固定 showBrowser 调用仍由导航器校验。 */
     internal fun markerClick(src: String): String? = runCatching {
         val options = markerOptions(src) ?: return null
         options.text("pclick").ifBlank { options.text("click") }
@@ -34,7 +35,7 @@ object ParagraphReviewProtocol {
 
     private fun markerOptions(src: String): JsonObject? = runCatching {
         if (src.length > MAX_PAYLOAD) return null
-        // The first suffix delimiter belongs to the image, not JSON text inside a click value.
+        // 从第一个选项分隔符切开图片与 JSON，避免误用 click 字符串内部的分隔符。
         val start = src.indexOf(",{")
         if (start < 0) return null
         val prefix = src.substring(0, start)
@@ -44,6 +45,7 @@ object ParagraphReviewProtocol {
         options
     }.getOrNull()
 
+    /** 校验版本、书籍和章节数字标识及段落标识；解析失败返回 null，交由调用者回退。 */
     fun parseContext(json: String): ParagraphReviewContext? = runCatching {
         val root = objectFrom(json)
         if (root.count("version") != 1L) return null
@@ -54,7 +56,11 @@ object ParagraphReviewProtocol {
         ParagraphReviewContext(book, chapter, paragraph)
     }.getOrNull()
 
-    /** expectedPage 使用 0-based 页码，拒绝服务端/脚本误把第一页再次作为下一页追加。 */
+    /**
+     * [expectedPage] 从 0 开始，必须与响应页码一致，避免把首页重复追加为下一页。
+     * 列表与 hasMore 必填，同页按评论 id 去重；格式错误抛出异常，由上层决定展示错误或回退。
+     * 空列表仅在有非空页指纹时保留 hasMore，供上层继续验证游标是否前进。
+     */
     fun parsePage(json: String, expectedPage: Int): ParagraphReviewPage {
         require(expectedPage >= 0)
         val root = objectFrom(json)
@@ -83,6 +89,7 @@ object ParagraphReviewProtocol {
         )
     }
 
+    /** 只展开一级回复，防止嵌套无限递归；不安全的媒体 URL 置空，保留其余评论内容。 */
     private fun parseItem(element: JsonElement, includeReplies: Boolean): ParagraphReviewItem {
         require(element.isJsonObject) { "Invalid paragraph review item" }
         val item = element.asJsonObject
@@ -165,6 +172,7 @@ object ParagraphReviewProtocol {
         return parsed.asJsonObject
     }
 
+    // 保留协议约定的 -10、-1、0 哨兵；其余标识须为至多 24 位且不全为零的数字串。
     private fun isParagraphId(value: String): Boolean = value == "-10" || value == "-1" || value == "0" ||
         (identifier.matches(value) && value.any { it != '0' })
 
@@ -186,6 +194,7 @@ object ParagraphReviewProtocol {
         return count
     }
 
+    /** 仅允许带主机且不含 userInfo、控制字符的 HTTP(S) 媒体地址，不执行或加载资源。 */
     private fun safeMediaUrl(value: String): String? = runCatching {
         if (value.isBlank() || value.length > 8_192 || value.any { it.isISOControl() }) return null
         val uri = URI(value)

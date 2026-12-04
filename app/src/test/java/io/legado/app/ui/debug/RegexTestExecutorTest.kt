@@ -30,7 +30,7 @@ class RegexTestExecutorTest {
                 published.incrementAndGet()
             }
             try {
-                // Yield the caller so the first launch can enter its worker.
+                // 让调用方让出执行机会，使第一个 launch 能进入工作任务。
                 kotlinx.coroutines.yield()
                 assertTrue(entered.await(5, TimeUnit.SECONDS))
                 first.cancel()
@@ -63,7 +63,7 @@ class RegexTestExecutorTest {
         try {
             executor.execute<Unit> { throw IllegalArgumentException("invalid pattern") }
         } catch (_: IllegalArgumentException) {
-            // A recoverable failure must not leave the shared worker busy.
+            // 可恢复的失败不能一直占用后续请求所需的执行槽。
         }
         assertEquals("next", executor.execute { "next" })
     }

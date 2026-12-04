@@ -8,7 +8,7 @@ import org.chromium.net.UploadDataSink
 import java.io.IOException
 import java.nio.ByteBuffer
 
-/** Buffers small request bodies, rebuilding the buffer only for an allowed replay. */
+/** 缓存小请求体，仅在允许重放时重建缓冲区。 */
 @Keep
 class BodyUploadProvider(private val body: RequestBody) : UploadDataProvider(), AutoCloseable {
     private val buffer = Buffer()
@@ -44,7 +44,7 @@ class BodyUploadProvider(private val body: RequestBody) : UploadDataProvider(), 
             uploadDataSink.onReadError(e)
             return
         }
-        // Keep callbacks outside the try: a throwing callback must not receive a second completion.
+        // 将回调放在 try 块外，避免回调抛出异常后再次收到完成通知。
         uploadDataSink.onReadSucceeded(finalChunk)
     }
 

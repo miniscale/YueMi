@@ -243,9 +243,8 @@ object ImageProvider {
     }
 
     /**
-     * 获取未回收的位图
-     * @param key 键
-     * @return 位图
+     * 查询缓存中的可用位图；未命中返回 null，发现已回收项时会将其从缓存移除。
+     * 返回的位图仍由缓存持有，调用方不得回收。
      */
     private fun getNotRecycled(key: String): Bitmap? {
         val bitmap = bitmapLruCache[key] ?: return null
@@ -493,7 +492,7 @@ object ImageProvider {
             }.onSuccess {
                 put(cacheKey, it)
             }.onFailure {
-                //错误图片占位,防止重复获取
+                // 缓存错误占位图，避免下一次读取时重复渲染失败资源。
                 put(cacheKey, errorBitmap)
             }.getOrDefault(errorBitmap)
         }
@@ -508,7 +507,7 @@ object ImageProvider {
             return errorBitmap
         }
 
-        //src为空白时 可能被净化替换掉了 或者规则失效
+        // 启用替换规则但地址为空时，可能是规则净化后移除了地址或规则配置失效；清除标记并提示用户。
         if (book.getUseReplaceRule() && src.isBlank()) {
             book.setUseReplaceRule(false)
             appCtx.toastOnUi(R.string.error_image_url_empty)

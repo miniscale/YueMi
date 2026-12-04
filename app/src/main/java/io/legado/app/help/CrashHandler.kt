@@ -31,22 +31,25 @@ import java.util.Date
 import java.util.concurrent.TimeUnit
 
 /**
- * 异常管理类
+ * 安装进程级未捕获异常处理器，记录设备信息与异常堆栈，并衔接安装前的默认处理器。
+ *
+ * 已识别的系统广播异常仅记入应用日志后重新进入消息循环；其余异常先停止朗读，
+ * 再保存崩溃信息并委托原处理器。日志与堆转储受用户设置及存储可用性约束。
  */
 class CrashHandler(val context: Context) : Thread.UncaughtExceptionHandler {
 
     /**
-     * 系统默认UncaughtExceptionHandler
+     * 安装本处理器前的默认处理器；普通崩溃处理完成后交还给它。
      */
     private var mDefaultHandler = Thread.getDefaultUncaughtExceptionHandler()
 
     init {
-        //设置该CrashHandler为系统默认的
+        // 保存旧处理器后再接管进程默认入口，供普通崩溃继续执行系统收尾。
         Thread.setDefaultUncaughtExceptionHandler(this)
     }
 
     /**
-     * uncaughtException 回调函数
+     * 分流可吸收的系统异常与普通崩溃；普通路径完成记录后调用原处理器。
      */
     override fun uncaughtException(thread: Thread, ex: Throwable) {
         if (shouldAbsorb(ex)) {
@@ -59,6 +62,7 @@ class CrashHandler(val context: Context) : Thread.UncaughtExceptionHandler {
         }
     }
 
+    /** 仅匹配已知系统广播投递异常或特定权限错误；不把其他安全异常一并吞掉。 */
     private fun shouldAbsorb(e: Throwable): Boolean {
         return when {
             e::class.simpleName == "CannotDeliverBroadcastException" -> true
@@ -72,7 +76,8 @@ class CrashHandler(val context: Context) : Thread.UncaughtExceptionHandler {
     }
 
     /**
-     * 处理该异常
+     * 标记本次崩溃，尝试保存日志，并按设置复制到剪贴板或在内存不足时导出堆快照。
+     * 显示异常提示后等待三秒，再由外层委托默认处理器。
      */
     private fun handleException(ex: Throwable?) {
         if (ex == null) return
@@ -101,7 +106,7 @@ class CrashHandler(val context: Context) : Thread.UncaughtExceptionHandler {
 
     companion object {
         /**
-         * 存储异常和参数信息
+         * 首次生成日志时采集设备、版本与堆上限信息，后续日志复用同一份进程内快照。
          */
         private val paramsMap by lazy {
             val map = LinkedHashMap<String, String>()
@@ -157,7 +162,11 @@ class CrashHandler(val context: Context) : Thread.UncaughtExceptionHandler {
         }
 
         /**
-         * 保存错误信息到文件中
+         * 日志内容和文件名准备完成后，先尝试写入备份目录；该路径的 Exception 被忽略后继续尝试外部缓存。
+         * 外部缓存会先尝试删除七天前的崩溃文件，清理与写入异常由 runCatching 忽略。
+         * 日志生成、时间格式化及备份路径抛出的 Error 不在捕获范围内，会向调用方传播。
+         *
+         * @param ex 用于生成日志内容的未捕获异常。
          */
         fun saveCrashInfo2File(ex: Throwable) {
             val crashLog = generateCrashLog(ex)
@@ -188,7 +197,10 @@ class CrashHandler(val context: Context) : Thread.UncaughtExceptionHandler {
         }
 
         /**
-         * 进行堆转储
+         * 重建外部缓存的堆快照目录后写入 HPROF，目录中的旧内容不会保留。
+         * 转储异常不会在本函数内捕获，由调用方决定如何处理。
+         *
+         * @param manually 仅决定文件名是否附带手动标记，不改变转储方式。
          */
         fun doHeapDump(manually: Boolean = false) {
             val heapDir = appCtx

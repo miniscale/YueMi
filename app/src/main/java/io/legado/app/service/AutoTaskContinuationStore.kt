@@ -5,7 +5,7 @@ import io.legado.app.model.AutoTaskRule
 import io.legado.app.utils.GSON
 import com.google.gson.reflect.TypeToken
 
-/** Main-process-only checkpoint, independent of database migrations and task import/export. */
+/** 仅供主进程使用的检查点，独立于数据库迁移及任务导入导出。 */
 internal class AutoTaskContinuationStore(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences("auto_task_continuations", Context.MODE_PRIVATE)
     private val type = object : TypeToken<Map<String, AutoTaskPendingAttempt>>() {}.type

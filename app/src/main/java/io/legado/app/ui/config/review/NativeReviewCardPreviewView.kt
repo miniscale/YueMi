@@ -14,7 +14,7 @@ import io.legado.app.help.config.NativeReviewCardDrafts
 import io.legado.app.model.NativeReviewCardRenderer
 import okio.ByteString.Companion.encodeUtf8
 
-/** 本地固定示例直接复用正文 Renderer；没有 URL、头像下载或书源执行。 */
+/** 使用本地固定示例复用 NativeReviewCardRenderer；不下载头像，也不执行书源规则。 */
 class NativeReviewCardPreviewView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
@@ -75,7 +75,7 @@ class NativeReviewCardPreviewView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        // Keep the area outside the card transparent so the settings surface shows through.
+        // 卡片外区域保持透明，以透出设置页自身的背景。
         val plan = prepared
         if (plan != null) {
             destination.set(0f, 0f, width.toFloat(), plan.size.height.toFloat())

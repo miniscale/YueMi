@@ -230,6 +230,8 @@ object LibArchiveUtils {
 
 
         try {
+            val destinationPath = destDir.canonicalFile.path
+            val destinationPrefix = destinationPath.trimEnd(File.separatorChar) + File.separator
             var entry: Long
 
             while (Archive.readNextHeader(archive).also { entry = it } != 0L) {
@@ -237,7 +239,8 @@ object LibArchiveUtils {
                     getEntryString(ArchiveEntry.pathnameUtf8(entry), ArchiveEntry.pathname(entry))
                         ?: continue
                 val entryFile = File(destDir, entryName)
-                if (!entryFile.canonicalPath.startsWith(destDir.canonicalPath)) {
+                val entryPath = entryFile.canonicalPath
+                if (entryPath != destinationPath && !entryPath.startsWith(destinationPrefix)) {
                     throw SecurityException("压缩文件只能解压到指定路径")
                 }
                 val entryStat = ArchiveEntry.stat(entry)

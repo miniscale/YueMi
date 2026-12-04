@@ -22,7 +22,7 @@ class AutoTaskReceiverDeadlineTest {
                 onTimeout = { timedOut.countDown() },
                 timeoutMs = 20, timer = timer,
             )
-            // Deliberately never complete the worker; the watchdog runs independently.
+            // 等待超时期间不主动调用 complete；看门狗独立运行。
             assertTrue(completed.await(3, TimeUnit.SECONDS))
             assertTrue(timedOut.await(3, TimeUnit.SECONDS))
             assertTrue(guard.isFinished)

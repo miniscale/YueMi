@@ -35,7 +35,7 @@ object UrlRecordInterceptor : Interceptor {
 
     @Throws(IOException::class)
     override fun intercept(chain: Interceptor.Chain): Response {
-        // Sample before the flag so clearing/disabling cannot revive an in-flight request.
+        // 在读取开关前取得代次，防止清空或关闭采集后，在途旧请求重新写入响应缓存。
         val responseGeneration = DebugResponseStore.generationTicket()
         val shouldRecordUrl = AppConfig.recordUrl
         val shouldCollectDebugLog = AppConfig.debugLogFloatingBall
@@ -64,7 +64,7 @@ object UrlRecordInterceptor : Interceptor {
             throw t
         } finally {
             val duration = elapsedMillis(startNanos)
-            // Logging is best effort and must never replace the response or network exception.
+            // 尽力记录日志，采集或入队失败不能替换响应或原始网络异常。
             try {
                 val requestBody = captureRequestBody(request)
                 val errorMessage = failure?.message ?: failure?.javaClass?.simpleName
@@ -110,7 +110,7 @@ object UrlRecordInterceptor : Interceptor {
                     }
                 }
             } catch (_: Throwable) {
-                // Diagnostics must not change the request outcome.
+                // 诊断失败不能改变请求结果。
             }
         }
     }
@@ -197,11 +197,11 @@ object UrlRecordInterceptor : Interceptor {
                 try {
                     block()
                 } catch (_: Throwable) {
-                    // Logging is intentionally isolated from the request call.
+                    // 日志任务异常与发起请求的调用隔离。
                 }
             }
         } catch (_: Throwable) {
-            // A cancelled diagnostic scope is not a request failure.
+            // 诊断协程作用域取消或启动失败，不代表请求失败。
         }
     }
 

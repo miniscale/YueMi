@@ -132,10 +132,10 @@ class ReplaceRuleActivity :
         val dragSelectTouchHelper: DragSelectTouchHelper =
             DragSelectTouchHelper(adapter.dragSelectCallback).setSlideArea(16, 50)
         dragSelectTouchHelper.attachToRecyclerView(binding.recyclerView)
-        // When this page is opened, it is in selection mode
+        // 打开页面时即启用滑动选择模式
         dragSelectTouchHelper.activeSlideSelect()
 
-        // Note: need judge selection first, so add ItemTouchHelper after it.
+        // 需优先判断选择手势，因此在选择辅助器之后添加 ItemTouchHelper。
         ItemTouchHelper(itemTouchCallback).attachToRecyclerView(binding.recyclerView)
     }
 

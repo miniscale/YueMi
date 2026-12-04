@@ -651,7 +651,7 @@
     <string name="group_manage">Group management</string>
     <string name="group_select">Group selection</string>
 
-    <!-- Bookshelf tag management -->
+    <!-- 书架标签管理 -->
     <string name="bookshelf_tag_manage">Manage tags</string>
     <string name="bookshelf_tag_none">No tags set</string>
     <string name="bookshelf_tag_add_title">Add tags</string>
@@ -1286,7 +1286,7 @@
     <string name="user_agent">User agent</string>
     <string name="bg_alpha">Background alpha</string>
 
-    <!-- check source config string -->
+    <!-- 书源校验设置字符串 -->
     <string name="check_source_config">Check setting</string>
     <string name="check_source_item">Check item</string>
     <string name="check_source_timeout">Single book source check timeout (seconds)</string>
@@ -1927,7 +1927,7 @@
     <string name="debug_ping_success">Success</string>
     <string name="debug_ping_failed">Failed</string>
 
-    <!-- Regex Test Dialog -->
+    <!-- 正则测试对话框 -->
     <string name="test_input">Test Input</string>
     <string name="match_result">Match Result</string>
     <string name="realtime_preview">Realtime Preview</string>
@@ -2002,7 +2002,7 @@
     <string name="cover_gallery">Cover Gallery</string>
     <string name="cover_gallery_summary">Manage group cover gallery, can be set as global default cover source</string>
 
-    <!-- Read Record Screen -->
+    <!-- 阅读记录页面 -->
     <string name="rr_confirm_delete">Confirm Delete</string>
     <string name="rr_confirm_delete_msg">Are you sure you want to delete this reading record?</string>
     <string name="rr_dont_show_again">Don\'t show again</string>
@@ -2094,7 +2094,7 @@
     <string name="rr_date_format_md">M/d</string>
     <string name="rr_date_format_md_weekday">M/d E</string>
 
-    <!-- Book Cache Selector -->
+    <!-- 书籍缓存选择器 -->
     <string name="bcs_title">Book Cache Selector</string>
     <string name="bcs_save_selection">Save Selection</string>
     <string name="bcs_export_selected">Export Selected</string>
@@ -2102,11 +2102,11 @@
     <string name="bcs_total_size">Total size: %s</string>
     <string name="bcs_deselect_all">Deselect All</string>
 
-    <!-- Multi Select Dialog -->
+    <!-- 多选对话框 -->
     <string name="multi_select_selected_count">Selected %1$d/%2$d</string>
     <string name="multi_select_total_size">Total size: %1$s</string>
 
-    <!-- File Validation Dialog -->
+    <!-- 文件校验对话框 -->
     <string name="fvd_title">Select Restore Content</string>
     <string name="fvd_detect_format">Detect Format</string>
     <string name="fvd_select_all">Select All</string>
@@ -2131,7 +2131,7 @@
     <string name="fvd_jianguoyun_limit">Due to Jianguoyun limit on listing files, some backups may not be displayed, please clean up old backups in time</string>
     <string name="fvd_webdav_restore_error">WebDav restore error\n%s</string>
 
-    <!-- Explore Show Column Layout -->
+    <!-- 发现页显示列布局 -->
     <string name="switch_layout">Switch Layout</string>
     <string name="switch_layout_current">Switch Layout (Current: %1$s)</string>
     <string name="switch_to_new_explore">Switch to New Explore</string>
@@ -2151,25 +2151,25 @@
     <!-- Bookshelf Layout -->
     <string name="book_view">Book View</string>
     <string name="folder_view">Folder View</string>
-    <!-- Show more info in list view -->
+    <!-- 列表视图显示更多信息 -->
     <string name="show_more_info">Show More Info</string>
     <string name="show_intro">Show Intro</string>
     <string name="show_bookshelf_read_progress">Show Reading Progress</string>
     <string name="show_category_info">Show Category Info, etc.</string>
     <string name="show_book_border">Show Border</string>
-    <!-- Intro lines selection -->
+    <!-- 简介行数选择 -->
     <string name="intro_lines">Intro Lines</string>
     <string name="intro_lines_1">1 Line</string>
     <string name="intro_lines_2">2 Lines</string>
     <string name="intro_lines_3">3 Lines</string>
     <string name="intro_lines_4">4 Lines</string>
-    <!-- Dropdown select group (only for tag group style) -->
+    <!-- 下拉选择分组（仅适用于标签分组样式） -->
     <string name="dropdown_select_group">Dropdown Select Group</string>
 
     <!-- Group Management -->
     <string name="group_name">Group Name</string>
 
-    <!-- Video Player Gesture Control Settings -->
+    <!-- 视频播放器手势控制设置 -->
     <string name="double_tap_seek_enabled">Double tap to rewind/forward</string>
     <string name="double_tap_seek_seconds">Double tap seek seconds</string>
     <string name="double_tap_seek_seconds_summary">Double tap seek seconds: %d seconds</string>
@@ -2229,7 +2229,7 @@
     <string name="explore_block_rule_scope_rss_title">Title</string>
     <string name="explore_block_rule_scope_rss_intro">Intro</string>
 
-    <!-- Block Rule Management (Settings) -->
+    <!-- 屏蔽规则管理（设置） -->
     <string name="block_rule_manage">Block Rules</string>
     <string name="block_rule_manage_summary">Manage block rules for discover, search and RSS</string>
 
@@ -2258,7 +2258,7 @@
     <string name="homepage_create_ranking_group">Create Ranking Group (%d)</string>
     <string name="homepage_selected_categories_count">%d categories selected</string>
 
-    <!-- Book Bottom Sheet -->
+    <!-- 书籍底部面板 -->
     <string name="already_in_bookshelf">Already in Bookshelf</string>
     <string name="same_name_book_in_shelf">Same name book in Bookshelf, clicking Add to Bookshelf will overwrite the current version</string>
     <string name="category">Category</string>
@@ -2267,7 +2267,7 @@
     <string name="view_details">View Details</string>
     <string name="added_to_bookshelf">Added to Bookshelf: %s</string>
 
-    <!-- Homepage Management Strings -->
+    <!-- 首页管理字符串 -->
     <string name="homepage_search_source">Search Book Source</string>
     <string name="homepage_group_filter">Group Filter</string>
     <string name="homepage_all_groups">All Groups</string>
@@ -2278,13 +2278,13 @@
     <string name="homepage_drag_sort">Drag to Sort</string>
     <string name="homepage_view">View</string>
 
-    <!-- Source Browse Detail Strings -->
+    <!-- 源浏览详情字符串 -->
     <string name="homepage_joined">Joined</string>
     <string name="homepage_discover">Discover</string>
     <string name="homepage_module_type">Module Type</string>
     <string name="homepage_manual_add_module">Manual Add Module</string>
 
-    <!-- Homepage Module Management Strings -->
+    <!-- 首页模块管理字符串 -->
     <string name="homepage_module_manage_title">Homepage Module Management</string>
     <string name="homepage_set_detail">Set Detail</string>
     <string name="homepage_browse_source">Browse Sources</string>
@@ -2314,7 +2314,7 @@
     <string name="homepage_args">Parameters (args)</string>
     <string name="homepage_layout_config">Layout Config (layoutConfig)</string>
 
-    <!-- Module Type Strings -->
+    <!-- 模块类型字符串 -->
     <string name="module_type_banner">Banner</string>
     <string name="module_type_card">Card</string>
     <string name="module_type_grid">Grid</string>
@@ -2810,7 +2810,7 @@ Night: %5$s / %6$s / %7$s / %8$s</string>
     <string name="auto_task_book_update_title">%1$s updated</string>
     <string name="auto_task_book_update_content">New chapters: %1$d  Latest: %2$s</string>
     <string name="auto_task_book_update_content_count">New chapters: %1$d</string>
-    <!-- Paragraph image preview floating controls -->
+    <!-- 段落图片预览悬浮控件 -->
     <string name="paragraph_preview_zoom_in">Zoom in</string>
     <string name="paragraph_preview_zoom_out">Zoom out</string>
     <string name="paragraph_preview_actual_size">Actual size, 1:1</string>

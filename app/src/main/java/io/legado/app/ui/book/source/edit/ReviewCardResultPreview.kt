@@ -14,7 +14,7 @@ import io.legado.app.help.config.NativeReviewCardSettings
 import io.legado.app.model.NativeReviewCard
 import io.legado.app.model.NativeReviewCardRenderer
 
-/** Actual test result rendered by the reader engine, without avatar/network or a card-sized bitmap. */
+/** 复用阅读引擎绘制规则测试的真实结果；不加载头像或网络资源，也不分配整卡位图。 */
 class ReviewCardResultPreview(context: Context) : View(context) {
     private var source = ""
     private var settings: NativeReviewCardSettings.Snapshot? = null
@@ -23,7 +23,7 @@ class ReviewCardResultPreview(context: Context) : View(context) {
     private var preparedWidth = -1
     private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val destination = RectF()
-
+    /** 更新原始卡片与样式快照，使下次测量重新排版，并同步无障碍回退文本。 */
     fun setCard(raw: String, style: NativeReviewCardSettings.Snapshot) {
         source = raw
         settings = style

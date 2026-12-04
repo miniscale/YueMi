@@ -49,7 +49,7 @@ object MediaHelp {
 
 
     /**
-     * @return 音频焦点
+     * @return 是否已获准使用音频焦点
      */
     fun requestFocus(focusRequest: AudioFocusRequestCompat): Boolean {
         val request = AudioManagerCompat.requestAudioFocus(audioManager, focusRequest)
@@ -57,11 +57,11 @@ object MediaHelp {
     }
 
     /**
-     * 播放静音音频,用来获取音频焦点
+     * 通过静音播放兼容媒体按键响应；音频焦点由 [requestFocus] 单独申请。
      */
     fun playSilentSound(mContext: Context) {
         kotlin.runCatching {
-            // Stupid Android 8 "Oreo" hack to make media buttons work
+            // 兼容 Android 8（Oreo）的媒体按键响应。
             val mMediaPlayer = MediaPlayer.create(mContext, R.raw.silent_sound)
             mMediaPlayer.setOnCompletionListener { mMediaPlayer.release() }
             mMediaPlayer.start()

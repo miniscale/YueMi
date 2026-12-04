@@ -39,21 +39,39 @@ export function previewRowGap(items, parts) {
   return { marginBottom: `${Math.max(0, ...parts.filter(part => part.text.trim()).map(part => number(items[part.key]?.paragraphSpacingDp, 0, 0, 96)))}px` }
 }
 
+// 控件与预览共用有效头像尺寸；缺省项按当前正文和历史内容间距推导，读取不写入草稿。
+export function resolveAvatarGeometry(snapshot, kind) {
+  const template = snapshot.template ?? {}
+  const body = number(snapshot.typography?.items?.[`${kind}.body`]?.sizeSp, 16, 1, 160)
+  const appearance = { ...template, ...template.appearance?.discussion }
+  const avatar = template.avatars?.[kind]
+  const sizeDp = number(avatar?.sizeDp, Math.ceil(body * 2), 8, 96)
+  return {
+    sizeDp,
+    gapDp: number(avatar?.gapDp, Math.ceil(body * number(appearance.gapEm, 0.55, 0, 4)), 0, 96),
+    cornerRadiusDp: number(avatar?.cornerRadiusDp, sizeDp / 2, 0, 48),
+  }
+}
+
 // 从当前未保存快照计算卡片显隐、头像继承关系和尺寸；所有尺寸以正文 sp 近似值作为 em 基准。
 export function previewCard(snapshot, kind, mode = 'day') {
   const template = snapshot.template ?? {}
   const body = number(snapshot.typography?.items?.[`${kind}.body`]?.sizeSp, 16, 1, 160)
+  const appearance = { ...template, ...template.appearance?.[kind === 'godReview' || kind === 'authorReview' ? 'review' : 'discussion'] }
   const avatarKey = kind === 'authorSay' ? 'showAuthorAvatar' : 'showChapterAvatar'
+  const avatar = resolveAvatarGeometry(snapshot, kind)
   return {
     visible: snapshot.showTypes?.includes(kind) ?? false,
     showAvatar: typeof template[avatarKey] === 'boolean' ? template[avatarKey] : template.showAvatar !== false,
     style: {
       ...(previewColor(template.cardBackground?.[kind], mode) ? { backgroundColor: previewColor(template.cardBackground[kind], mode) } : {}),
       fontSize: `${body}px`,
-      padding: `${Math.ceil(body * number(template.paddingEm, 0.75, 0, 4))}px`,
-      borderRadius: `${body * number(template.cornerRadiusEm, 0.5, 0, 4)}px`,
-      '--card-gap': `${Math.ceil(body * number(template.gapEm, 0.55, 0, 4))}px`,
-      '--avatar-size': `${Math.ceil(body * 2)}px`,
+      padding: `${Math.ceil(body * number(appearance.paddingEm, 0.75, 0, 4))}px`,
+      borderRadius: `${body * number(appearance.cornerRadiusEm, 0.5, 0, 4)}px`,
+      '--card-gap': `${Math.ceil(body * number(appearance.gapEm, 0.55, 0, 4))}px`,
+      '--avatar-size': `${avatar.sizeDp}px`,
+      '--avatar-gap': `${avatar.gapDp}px`,
+      '--avatar-corner': `${avatar.cornerRadiusDp}px`,
       '--badge-inset': `${Math.ceil(body * 0.3)}px`,
     },
   }

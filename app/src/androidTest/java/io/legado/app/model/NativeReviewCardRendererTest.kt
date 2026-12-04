@@ -51,6 +51,109 @@ class NativeReviewCardRendererTest {
     }
 
     @Test
+    fun avatarGeometryUsesDpRetainsDefaultsAndDoesNotChangeOtherCardKinds() {
+        val cards = mapOf(
+            "authorSay" to """{"v":1,"kind":"authorSay","authorName":"作者","avatarUrl":"","text":"正文","groups":[],"replyCount":3,"footer":"页尾"}""",
+            "chapterSay" to """{"v":1,"kind":"chapterSay","totalCount":1,"reviews":[{"userName":"读者","text":"正文","createTime":"今天","agreeAmount":2}]}"""
+        )
+        for ((kind, json) in cards) for (density in listOf(1f, 2f)) {
+            fun template(style: String, target: String = kind) = NativeReviewCardTemplate.parse("""{"v":1,"avatars":{"$target":$style}}""")!!
+            fun plan(config: NativeReviewCardTemplate.Config) = NativeReviewCardRenderer.prepare(
+                src(json), 400, 2000, paint(), Color.BLACK, Color.WHITE, config, density = density)!!
+            fun assertSame(a: NativeReviewCardTemplate.Config, b: NativeReviewCardTemplate.Config) {
+                val first = plan(a).render()!!; val second = plan(b).render()!!
+                try { assertTrue(first.sameAs(second)) } finally { first.recycle(); second.recycle() }
+            }
+            val defaults = NativeReviewCardTemplate.Config()
+            assertSame(defaults, template("""{"sizeDp":${40f / density},"gapDp":${11f / density},"cornerRadiusDp":${20f / density}}"""))
+            assertSame(defaults, template("{}"))
+            assertSame(defaults, template("""{"sizeDp":8,"gapDp":96,"cornerRadiusDp":0}""", if (kind == "authorSay") "chapterSay" else "authorSay"))
+            val circular = template("""{"sizeDp":16,"gapDp":8,"cornerRadiusDp":8}""")
+            assertSame(circular, template("""{"sizeDp":16,"gapDp":8,"cornerRadiusDp":48}"""))
+            val image = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.MAGENTA) }
+            try {
+                fun imagePlan(radius: Int) = NativeReviewCardRenderer.prepare(src(json), 400, 2000,
+                    paint(), Color.BLACK, Color.WHITE, template("""{"sizeDp":16,"gapDp":8,"cornerRadiusDp":$radius}"""),
+                    avatarBitmaps = mapOf("" to image), density = density)!!
+                val square = imagePlan(0).render()!!; val round = imagePlan(48).render()!!
+                try {
+                    var squarePixels = 0; var roundPixels = 0
+                    for (y in 0 until square.height) for (x in 0 until square.width) {
+                        if (square.getPixel(x, y) == Color.MAGENTA) squarePixels++
+                        if (round.getPixel(x, y) == Color.MAGENTA) roundPixels++
+                    }
+                    assertEquals((16 * density).toInt() * (16 * density).toInt(), squarePixels)
+                    assertTrue(roundPixels in 1 until squarePixels)
+                    assertNotEquals(imagePlan(0).cacheKey, imagePlan(48).cacheKey)
+                } finally { square.recycle(); round.recycle() }
+            } finally { image.recycle() }
+        }
+    }
+
+    @Test
+    fun tinyPlaceholderIsClippedAndAvatarGapDoesNotChangeBodySpacing() {
+        fun json(name: String) = """{"v":1,"kind":"authorSay","authorName":"$name","avatarUrl":"","text":"正文","groups":[],"replyCount":3,"footer":"页尾"}"""
+        fun config(size: Int, gap: Int) = NativeReviewCardTemplate.parse("""{"v":1,"authorSayTitle":"固定标题","avatars":{"authorSay":{"sizeDp":$size,"gapDp":$gap,"cornerRadiusDp":0}}}""")!!
+        val first = prepare(json("田"), template = config(8, 0))!!.render()!!
+        val second = prepare(json("一"), template = config(8, 0))!!.render()!!
+        try {
+            var minY = first.height; var maxY = -1
+            for (y in 0 until first.height) for (x in 0 until first.width) {
+                if (first.getPixel(x, y) != second.getPixel(x, y)) {
+                    assertTrue("首字不能溢出8px头像宽度", x in 15 until 23)
+                    minY = minOf(minY, y); maxY = maxOf(maxY, y)
+                }
+            }
+            assertTrue(maxY >= minY)
+            assertTrue("首字不能溢出8px头像高度", maxY - minY < 8)
+        } finally { first.recycle(); second.recycle() }
+        val near = prepare(json("甲"), template = config(40, 0))!!.render()!!
+        val far = prepare(json("甲"), template = config(40, 24))!!.render()!!
+        try {
+            assertEquals(near.height, far.height)
+            for (y in 60 until near.height) for (x in 0 until near.width) {
+                assertEquals("头像名字间距不能改变正文段距", near.getPixel(x, y), far.getPixel(x, y))
+            }
+        } finally { near.recycle(); far.recycle() }
+    }
+
+    @Test
+    fun groupedAppearanceMatchesGlobalGeometryForBothCardFamilies() {
+        val cards = mapOf(
+            "godReview" to """{"v":1,"kind":"godReview","text":"正文","paragraphId":"1"}""",
+            "authorReview" to """{"v":1,"kind":"authorReview","text":"正文","paragraphId":"1"}""",
+            "authorSay" to """{"v":1,"kind":"authorSay","authorName":"作者","avatarUrl":"","text":"正文","groups":[],"replyCount":3,"footer":"页尾"}""",
+            "chapterSay" to """{"v":1,"kind":"chapterSay","totalCount":1,"reviews":[{"userName":"读者","text":"正文","createTime":"今天","agreeAmount":2}]}"""
+        )
+        for ((kind, json) in cards) {
+            val group = if (kind == "godReview" || kind == "authorReview") "review" else "discussion"
+            val otherGroup = if (group == "review") "discussion" else "review"
+            val grouped = NativeReviewCardTemplate.parse("""{"v":1,"appearance":{"$group":{"paddingEm":1.5,"gapEm":1,"cornerRadiusEm":0}}}""")!!
+            val unrelated = NativeReviewCardTemplate.parse("""{"v":1,"appearance":{"$otherGroup":{"paddingEm":1.5,"gapEm":1,"cornerRadiusEm":0}}}""")!!
+            val global = NativeReviewCardTemplate.Config(paddingEm = 1.5f, gapEm = 1f, cornerRadiusEm = 0f)
+            for (typography in listOf(null, NativeReviewCardTypography.Config())) {
+                fun plan(template: NativeReviewCardTemplate.Config) = NativeReviewCardRenderer.prepare(
+                    src(json), 400, 2000, paint(), Color.BLACK, Color.WHITE, template,
+                    typography = typography)!!
+                val basePlan = plan(NativeReviewCardTemplate.Config())
+                val groupedPlan = plan(grouped)
+                val baseline = basePlan.render()!!
+                val actual = groupedPlan.render()!!
+                val expected = plan(global).render()!!
+                val unaffected = plan(unrelated).render()!!
+                try {
+                    assertTrue("分组几何应与对应全局尺寸一致：$kind", expected.sameAs(actual))
+                    assertFalse("分组外观必须实际改变画布：$kind", baseline.sameAs(actual))
+                    assertTrue("另一组外观不得影响当前卡片：$kind", baseline.sameAs(unaffected))
+                    assertNotEquals(basePlan.cacheKey, groupedPlan.cacheKey)
+                } finally {
+                    baseline.recycle(); actual.recycle(); expected.recycle(); unaffected.recycle()
+                }
+            }
+        }
+    }
+
+    @Test
     fun thicknessOnlyPreservesUnspecifiedLegacyDividerSpacing() {
         val json = """{"v":1,"kind":"chapterSay","totalCount":2,"reviews":[{"userName":"甲","text":"正文","createTime":"今天","agreeAmount":2},{"userName":"乙","text":"正文","createTime":"今天","agreeAmount":3}]}"""
         for (density in listOf(1f, 2f)) {
@@ -137,9 +240,9 @@ class NativeReviewCardRendererTest {
     }
 
     /**
-     * Software Canvas clips a translated antialiased path slightly differently at the bitmap edge.
-     * An isolated round-rect probe reproduces this without card code or text. Keep opaque pixels,
-     * text, outside pixels and geometry exact; allow only tiny coverage rounding at the clip edge.
+     * 比较软件 Canvas 平移绘制与位图导出在裁剪边缘的像素差异。
+     * 不透明像素、裁剪区域外的像素和位图尺寸必须完全一致；
+     * 仅允许裁剪边缘的部分覆盖像素有微小舍入差异。
      */
     private fun assertMatchingPixelsAtClipBoundary(
         expected: Bitmap,

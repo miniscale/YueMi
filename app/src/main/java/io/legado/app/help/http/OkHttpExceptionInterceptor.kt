@@ -7,6 +7,7 @@ import splitties.init.appCtx
 import java.io.IOException
 import javax.net.ssl.SSLPeerUnverifiedException
 
+/** 保留 IO 异常，仅为证书对端校验失败补充一次提示；其他 Throwable 包装为 IOException。 */
 object OkHttpExceptionInterceptor : Interceptor {
 
     @Throws(IOException::class)

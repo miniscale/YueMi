@@ -13,13 +13,13 @@ import { requireAuthentication } from './auth'
 
 import { useConnectionStore } from '@/store/connectionStore'
 
-// Resolve the store at request time, after main.ts has installed Pinia.
+// 在请求时获取 store，此时 main.ts 已完成 Pinia 的安装。
 const connectionStore = () => useConnectionStore()
 
 const LeagdoApiResponseKeys: string[] = Array.of('isSuccess', 'errorMsg')
 
 const notification = ElMessage
-/** Axios.Interceptor: check if resp is LeagaoLeagdoApiResponse*/
+/** Axios.Interceptor：检查 resp 是否为 LeagaoLeagdoApiResponse*/
 const responseCheckInterceptor = (resp: AxiosResponse) => {
   let isLeagdoApiResponse = true
   try {

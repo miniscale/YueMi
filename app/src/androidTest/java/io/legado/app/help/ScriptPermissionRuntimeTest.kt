@@ -29,9 +29,9 @@ import org.junit.runner.RunWith
 import java.util.UUID
 
 /**
- * Runs against App's installed policy and real host objects, without launching an Activity.
- * Books stay in memory; the only stored fixture is a cookie on a unique reserved domain.
- * Run this class alone: permission preferences are process-global and restored after each case.
+ * 使用 App 已安装的策略和真实宿主对象运行，不启动 Activity。
+ * Book 留在内存中；唯一持久化的测试数据是专属保留域名上的 cookie。
+ * 单独运行此类：权限偏好设置在进程内共享，每个用例结束后恢复。
  */
 @RunWith(AndroidJUnit4::class)
 class ScriptPermissionRuntimeTest {
@@ -42,7 +42,7 @@ class ScriptPermissionRuntimeTest {
     ) {
         val domain = "permission-e2e-${UUID.randomUUID().toString().replace("-", "")}.invalid"
         val url = "https://$domain/"
-        // Fail before any write if domain normalization would broaden fixture ownership.
+        // 若域名规范化会扩大测试数据的归属范围，须在任何写入前失败。
         assertEquals(domain, NetworkUtils.getSubDomain(url))
         try {
             rhino {
@@ -58,14 +58,14 @@ class ScriptPermissionRuntimeTest {
                 checkJs("String(read(testUrl)) === 'e2e=after'")
                 denied(ScriptPermission.COOKIE_DELETE, "remove(testUrl)")
                 denied(ScriptPermission.COOKIE_DELETE, "write(testUrl, '')")
-                // Never call setWebCookie successfully: it removes unrelated session cookies.
+                // 不要让 setWebCookie 调用成功：它会移除无关的会话 cookie。
                 denied(ScriptPermission.COOKIE_DELETE, "cookie.setWebCookie(testUrl, 'e2e=blocked')")
                 checkJs("String(read(testUrl)) === 'e2e=after'")
                 eval("remove(testUrl);")
                 checkJs("String(read(testUrl)) === ''")
             }
         } finally {
-            // Cleanup bypasses only the script gate and targets this exact fixture domain.
+            // 清理仅绕过脚本权限检查，且只针对这个测试域名。
             CookieStore.removeCookie(url)
         }
     }
@@ -97,7 +97,7 @@ class ScriptPermissionRuntimeTest {
             denied(ScriptPermission.BOOK_MODIFY, "put('e2e','blocked')")
             denied(ScriptPermission.BOOK_MODIFY, "entry.setValue('blocked')")
             denied(ScriptPermission.BOOK_READ, "config.reverseToc")
-            // App registers ReadConfig as read-only: assignment stays a no-op even when allowed.
+            // App 将 ReadConfig 注册为只读：即使权限允许，赋值仍不生效。
             setAllowed(ScriptPermission.BOOK_MODIFY, false)
             try {
                 eval("config.reverseToc = true;")
@@ -110,7 +110,7 @@ class ScriptPermissionRuntimeTest {
             checkJs("String(get('e2e')) === 'after' && config.reverseToc === false")
             assertEquals("after", book.variableMap["e2e"])
         }
-        // No save/delete calls, including cleanup: this Book has never entered the database.
+        // 包括清理在内都不调用 save/delete：此 Book 从未写入数据库。
     }
 
     @Test
@@ -138,7 +138,7 @@ class ScriptPermissionRuntimeTest {
             denied(ScriptPermission.ANDROID_NET, "parse('https://permission.invalid/')")
             eval("reader.reset();")
             checkJs("String(append('c')) === 'abc' && read() === 120 && String(protocol()) === 'https' && String(parse('https://permission.invalid/').getScheme()) === 'https'")
-            // URL and Uri construction/parsing never opens a network connection.
+            // 此处 URL 和 Uri 的构造/解析不建立网络连接。
         }
     }
 
@@ -154,7 +154,7 @@ class ScriptPermissionRuntimeTest {
             assertFalse("Forced blacklist must remain active", RhinoClassShutter.visibleToScripts(name))
         }
         rhino {
-            // A blocked class resolves as a package; actually constructing it must fail.
+            // 被拦截的类会解析为包；实际构造它时必须失败。
             val failure = runCatching { eval("new Packages.java.lang.Runtime()") }.exceptionOrNull()
             assertNotNull("ClassShutter must reject Runtime in real evaluation", failure)
             checkJs("typeof Packages.java.lang.System['exit(int)'] === 'undefined'")
@@ -216,7 +216,7 @@ class ScriptPermissionRuntimeTest {
                     permissions.forEach { setAllowed(it, true) }
                     block()
                 } finally {
-                    // Restore absent keys too, so default-valued preferences stay absent.
+                    // 也恢复键原本不存在的状态，避免将默认偏好值持久化。
                     snapshot.forEach { (permission, state) ->
                         ScriptPermissionConfig.setAllowed(permission, state.allowed)
                     }
@@ -245,7 +245,7 @@ class ScriptPermissionRuntimeTest {
     }
 
     private fun rhino(block: RhinoSession.() -> Unit) {
-        // Initialize production ContextFactory; do not install a test policy or factory.
+        // 初始化生产 ContextFactory；不安装测试策略或工厂。
         RhinoScriptEngine.eval("0")
         val context = Context.enter()
         try {

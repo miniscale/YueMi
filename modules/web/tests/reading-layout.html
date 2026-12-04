@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>阅读布局回归：示例数据</title><div id="app"></div><pre id="result"></pre><script type="module">
-import {createApp,h,nextTick} from '/node_modules/.vite/deps/vue.js'
-import {createRouter,createMemoryHistory} from '/node_modules/.vite/deps/vue-router.js'
+import {createApp,h,nextTick} from 'vue'
+import {createRouter,createMemoryHistory} from 'vue-router'
 import pinia,{useBookStore} from '/src/store/index.ts'
 import API from '/src/api/index.ts'
 import BookChapter from '/src/views/BookChapter.vue'
@@ -46,8 +46,22 @@ window.runChecks=async()=>{
   const close=document.querySelector('.settings-close');check(hit(close),'关闭段评后设置关闭按钮恢复可达');close.click();await window.flush();check(!store.readSettingsVisible,'关闭段评后设置可关闭')
   bubble.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await window.flush();const reopened=document.querySelector('.review-panel');check(!!reopened,'窄屏重新打开段评');reopened.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await window.flush();check(!document.querySelector('.review-panel'),'窄屏顶层段评Escape可关闭')
   bubble.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await window.flush();store.readSettingsVisible=true;await window.flush()
- }else{check(hit(document.querySelector('.settings-close')),'并排时设置关闭按钮仍可点击')}
- for(const width of [1,960,100000]){store.config.readWidth=width;await window.flush();check(document.documentElement.scrollWidth<=innerWidth+1,'段评开启无横向溢出 '+width);if(innerWidth>=1200){const panel=document.querySelector('.review-panel').getBoundingClientRect();for(const node of document.querySelectorAll('.tool-bar,.read-bar,.chapter')){const box=node.getBoundingClientRect();check(box.left>=-1&&box.right<=panel.left+1,'正文与工具未被右栏遮挡 '+width)}}}
+ }
+ store.readSettingsVisible=false;await window.flush()
+ const openReview=()=>bubble.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))
+ const closeReview=()=>document.querySelector('.review-panel button[aria-label="关闭段评"]')?.click()
+ const snapshot=()=>{const box=document.querySelector('.chapter').getBoundingClientRect();return JSON.stringify({width:box.width,left:box.left,scroll:window.scrollY,index:store.readingBook.chapterIndex,pos:store.readingBook.chapterPos})}
+ for(const width of [640,960,2560]){
+  closeReview();store.config.readWidth=width;await window.flush();window.scrollTo(0,600);await window.flush()
+  const before=snapshot();openReview();await window.flush();check(snapshot()===before,'打开段评不改变正文位置滚动与进度 '+width)
+  closeReview();await window.flush();check(snapshot()===before,'关闭段评不改变正文位置滚动与进度 '+width)
+  check(document.documentElement.scrollWidth<=innerWidth+1,'段评开关无横向溢出 '+width)
+ }
+ store.config.customTheme={background:'#112233',text:'#eeeeee'};store.config.theme=7;openReview();await window.flush()
+ const panel=document.querySelector('.review-panel'),chapter=document.querySelector('.chapter')
+ check(getComputedStyle(chapter).backgroundColor==='rgb(17, 34, 51)'&&getComputedStyle(chapter).color==='rgb(238, 238, 238)','自定义主题应用到正文')
+ check(getComputedStyle(panel).getPropertyValue('--el-bg-color').trim()==='#112233'&&getComputedStyle(panel).getPropertyValue('--el-text-color-primary').trim()==='#eeeeee','自定义主题传递段评变量')
+ check(getComputedStyle(panel).backgroundColor==='rgb(17, 34, 51)'&&getComputedStyle(panel).color==='rgb(238, 238, 238)','段评窗口跟随自定义主题')
  store.config.readWidth=960;await window.flush();await new Promise(r=>setTimeout(r,600));check(window.savedConfig?.readWidth===960 && window.savedConfig?.reviewFontSize===17,'设置变更持久化包含独立段评字号')
  document.querySelector('.review-panel button[aria-label="关闭段评"]')?.click();
  document.getElementById('result').textContent=JSON.stringify(results);return results

@@ -16,21 +16,29 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 
+/**
+ * 按文档提供方的约定尝试将 Uri 转为本地路径。
+ *
+ * 仅覆盖部分主存储、下载和媒体 Uri；返回值不保证是可直接访问的真实文件。
+ * 查询回退共用当前 Uri 和缓存文件 tmp，不适合并发调用。
+ */
 @Suppress("unused")
 object RealPathUtil {
-    /**
-     * Method for return file path of Gallery image
-     * @return path of the selected image file from gallery
-     */
+    /** 最近一次传给 getPath 的 Uri，供 _data 查询异常时复制内容使用。 */
     private var filePathUri: Uri? = null
 
+    /**
+     * 按提供方解析路径；普通 content Uri 查询 _data，Google Photos 返回末段。
+     * 未匹配分支返回 uri.path；下载文档要求 ID 能转为 Long，不满足时会抛出异常。
+     * _data 查询抛出 IllegalArgumentException 时，尝试覆盖缓存文件 tmp 并返回其路径。
+     */
     fun getPath(context: Context, uri: Uri): String? {
-        //check here to KITKAT or new version
+        // Android 4.4 起按 DocumentsContract 文档 Uri 处理。
         @SuppressLint("ObsoleteSdkInt")
         val isKitKat = Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT
         filePathUri = uri
-        // DocumentProvider
-        if (isKitKat && DocumentsContract.isDocumentUri(context, uri)) { // ExternalStorageProvider
+        // 文档提供方
+        if (isKitKat && DocumentsContract.isDocumentUri(context, uri)) { // 外部存储文档提供方
             if (isExternalStorageDocument(uri)) {
                 val docId = DocumentsContract.getDocumentId(uri)
                 val split = docId.split(":")
@@ -77,7 +85,7 @@ object RealPathUtil {
                     return Environment.getExternalStorageDirectory().toString() + "/" + split[1]
                 }
             }
-        } else if ("content".equals(uri.scheme, ignoreCase = true)) { // Return the remote address
+        } else if ("content".equals(uri.scheme, ignoreCase = true)) { // 普通 content Uri 按提供方读取末段或查询 _data。
             return if (isGooglePhotosUri(uri)) uri.lastPathSegment
             else getDataColumn(context, uri, null, null)
         } else if ("file".equals(uri.scheme, ignoreCase = true)) {
@@ -86,6 +94,7 @@ object RealPathUtil {
         return uri.path
     }
 
+    /** 仅将外部存储提供方 primary 卷的树 Uri 转为路径；其他情况返回 null。 */
     fun getTreePath(uri: Uri): String? {
         if (!DocumentsContractCompat.isTreeUri(uri) || !isExternalStorageDocument(uri)) {
             return null
@@ -103,14 +112,13 @@ object RealPathUtil {
     }
 
     /**
-     * Get the value of the data column for this Uri. This is useful for
-     * MediaStore Uris, and other file-based ContentProviders.
+     * 查询首行的 _data 列；查询参数或列无效时，尝试复制最近一次 getPath 的 Uri 到缓存。
      *
-     * @param context The context.
-     * @param uri The Uri to query.
-     * @param selection (Optional) Filter used in the query.
-     * @param selectionArgs (Optional) Selection arguments used in the query.
-     * @return The value of the _data column, which is typically a file path.
+     * @param context 用于查询和打开文件描述符的上下文
+     * @param uri 要查询的 Uri
+     * @param selection 可选的查询条件
+     * @param selectionArgs 可选的查询条件参数
+     * @return _data 值、回退复制后的缓存路径，或无结果时的 null
      */
     private fun getDataColumn(
         context: Context, uri: Uri?, selection: String?,
@@ -152,32 +160,32 @@ object RealPathUtil {
     }
 
     /**
-     * @param uri The Uri to check.
-     * @return Whether the Uri authority is ExternalStorageProvider.
+     * @param uri 待检查的 Uri
+     * @return authority 是否为 ExternalStorageProvider
      */
     private fun isExternalStorageDocument(uri: Uri): Boolean {
         return "com.android.externalstorage.documents" == uri.authority
     }
 
     /**
-     * @param uri The Uri to check.
-     * @return Whether the Uri authority is DownloadsProvider.
+     * @param uri 待检查的 Uri
+     * @return authority 是否为 DownloadsProvider
      */
     private fun isDownloadsDocument(uri: Uri): Boolean {
         return "com.android.providers.downloads.documents" == uri.authority
     }
 
     /**
-     * @param uri The Uri to check.
-     * @return Whether the Uri authority is MediaProvider.
+     * @param uri 待检查的 Uri
+     * @return authority 是否为 MediaProvider
      */
     private fun isMediaDocument(uri: Uri): Boolean {
         return "com.android.providers.media.documents" == uri.authority
     }
 
     /**
-     * @param uri The Uri to check.
-     * @return Whether the Uri authority is Google Photos.
+     * @param uri 待检查的 Uri
+     * @return authority 是否为 Google Photos
      */
     private fun isGooglePhotosUri(uri: Uri): Boolean {
         return "com.google.android.apps.photos.content" == uri.authority

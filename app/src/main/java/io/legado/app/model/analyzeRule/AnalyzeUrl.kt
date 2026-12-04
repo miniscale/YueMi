@@ -28,9 +28,7 @@ import io.legado.app.help.exoplayer.ExoPlayerHelper
 import io.legado.app.help.glide.GlideHeaders
 import io.legado.app.help.http.BackstageWebView
 import io.legado.app.help.http.CookieManager
-import io.legado.app.help.http.CookieManager.mergeCookies
 import io.legado.app.help.http.ScriptCookieStore
-import io.legado.app.help.http.CookieStore
 import io.legado.app.help.http.RequestMethod
 import io.legado.app.help.http.StrResponse
 import io.legado.app.help.http.addHeaders
@@ -78,7 +76,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.max
 
 /**
- * Created by GKF on 2018/1/24.
+ * 由 GKF 创建于 2018/1/24。
  * 搜索URL规则解析
  */
 @Suppress("unused", "MemberVisibilityCanBePrivate")
@@ -202,7 +200,7 @@ class AnalyzeUrl(
      * 替换关键字,页数,JS
      */
     private fun replaceKeyPageJs() { //先替换内嵌规则再替换页数规则，避免内嵌规则中存在大于小于号时，规则被切错
-        //js
+        // 替换内嵌 JS 规则
         if (ruleUrl.contains("{{") && ruleUrl.contains("}}")) {
             val analyze = RuleAnalyzer(ruleUrl) //创建解析
             //替换所有内嵌{{js}}
@@ -216,7 +214,7 @@ class AnalyzeUrl(
             }
             if (url.isNotEmpty()) ruleUrl = url
         }
-        //page
+        // 替换页码规则
         page?.let {
             val matcher = pagePattern.matcher(ruleUrl)
             while (matcher.find()) {
@@ -303,7 +301,7 @@ class AnalyzeUrl(
      * 解析QueryMap <key>=<value>
      * name=
      * name=name
-     * name=<BASE64> eg name=bmFtZQ==
+     * name=<BASE64>，例如 name=bmFtZQ==
      */
     private fun analyzeFields(fieldsTxt: String) {
         encodedForm = encodeParams(fieldsTxt, charset, false)
@@ -389,7 +387,7 @@ class AnalyzeUrl(
             bindings["source"] = source
             bindings["result"] = result
             bindings["infoMap"] = infoMap
-            // Scoped values, never interpolate untrusted paragraph data into JavaScript source.
+            // 将 paraIndex、paraData、page 作为局部绑定传入，不将不可信段落数据拼接进 JavaScript 源码。
             extraParams.forEach { (key, value) ->
                 if (key == "paraIndex" || key == "paraData" || key == "page") bindings[key] = value
             }
@@ -697,7 +695,7 @@ class AnalyzeUrl(
      */
     suspend fun getResponseAwait(): Response = getResponseAwait {}
 
-    /** Exposes each call so a body consumer can retain transport cancellation after headers. */
+    /** 通过回调暴露每个 Call，使响应体读取方在收到响应头后仍可取消底层请求。 */
     suspend fun getResponseAwait(onCallCreated: (Call) -> Unit): Response {
         concurrentRateLimiter.withLimit {
             setCookie()
@@ -863,22 +861,7 @@ class AnalyzeUrl(
      * urlOption临时cookie > 数据库cookie
      */
     private fun setCookie() {
-        val cookie = kotlin.run {
-            /* 每次调用getXX cookieJar已经保存过了
-            if (enabledCookieJar) {
-                val key = "${domain}_cookieJar"
-                CacheManager.getFromMemory(key)?.let {
-                    return@run it
-                }
-            }
-            */
-            CookieStore.getCookie(domain)
-        }
-        if (cookie.isNotEmpty()) {
-            mergeCookies(cookie, headerMap["Cookie"])?.let {
-                headerMap.put("Cookie", it)
-            }
-        }
+        // 自动 Cookie 由实际传输 URL 匹配，禁止预先展平成显式头。
         if (enabledCookieJar) {
             headerMap[CookieManager.cookieJarHeader] = "1"
         } else {
@@ -887,26 +870,11 @@ class AnalyzeUrl(
     }
 
     /**
-     * 保存cookieJar中的cookie在访问结束时就保存,不等到下次访问
-     */
-    private fun saveCookie() {
-        //书源启用保存cookie时 添加内存中的cookie到数据库
-        if (enabledCookieJar) {
-            val key = "${domain}_cookieJar"
-            CacheManager.getFromMemory(key)?.let {
-                if (it is String) {
-                    CookieStore.replaceCookie(domain, it)
-                    CacheManager.deleteMemory(key)
-                }
-            }
-        }
-    }
-
-    /**
      *获取处理过阅读定义的urlOption和cookie的GlideUrl
      */
     fun getGlideUrl(): GlideUrl {
         setCookie()
+        // Glide 和媒体均使用共享 OkHttp 客户端，沿用标记在实际传输时匹配。
         return GlideUrl(url, GlideHeaders(headerMap))
     }
 

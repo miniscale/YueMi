@@ -11,7 +11,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Verifies the real SQLite progress updates without opening the user's database. */
+/** 验证真实 SQLite 进度更新，不打开用户数据库。 */
 @RunWith(AndroidJUnit4::class)
 class AudioProgressDaoTest {
     private lateinit var database: AppDatabase

@@ -2,7 +2,7 @@ package io.legado.app.domain.model
 
 import io.legado.app.domain.gateway.ReviewCardTestChapter
 
-/** Small editor state; source code and credentials never enter Fragment arguments or saved state. */
+/** 轻量编辑器状态；书源代码与凭据绝不进入 Fragment 参数或保存状态。 */
 data class ReviewCardSavedDraft(
     val rules: ReviewCardRules = ReviewCardRules(),
     val chapter: ReviewCardTestChapter = ReviewCardTestChapter(),
@@ -14,7 +14,7 @@ data class ReviewCardSavedDraft(
     val sourceChanged: Boolean = false,
 ) {
     companion object {
-        /** Private recovery owns the test fixture; an old reading Intent is only an initial default. */
+        /** 测试样本由私有恢复数据提供；旧的阅读 Intent 仅作为初始默认值。 */
         fun recover(initial: ReviewCardSavedDraft, saved: ReviewCardSavedDraft?,
             newContext: ReviewCardTestChapter? = null): ReviewCardSavedDraft {
             val recovered = saved ?: initial

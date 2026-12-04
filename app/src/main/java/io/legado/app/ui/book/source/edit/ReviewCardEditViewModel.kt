@@ -19,7 +19,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicLong
 
-/** Source-card draft only; source persistence remains exclusively with the host source editor. */
+/** 仅管理书源内卡片规则的草稿；书源持久化仍完全由宿主书源编辑页负责。 */
 class ReviewCardEditViewModel(
     application: Application,
     gateway: ReviewCardDraftGateway,
@@ -81,7 +81,7 @@ class ReviewCardEditViewModel(
         if (url != rules.chapterUrl) change(draft.copy(rules = rules.copy(chapterUrl = url)))
     }
 
-    /** Only an explicit new navigation context can replace a recovered manual test fixture. */
+    /** 只有显式传入的新导航上下文才能替换恢复出的手动测试数据；普通重建和重新打开不会覆盖它。 */
     fun replaceTestContext(value: ReviewCardTestChapter) {
         if (closing) return
         if (mutableState.value?.ready != true) pendingTestContext = value
@@ -108,7 +108,13 @@ class ReviewCardEditViewModel(
             selectionStart = start.coerceAtLeast(0), selectionEnd = end.coerceAtLeast(0))
     }
 
-    /** Serialize only in private IO storage, never into savedInstanceState or Intent extras. */
+    /**
+     * 将调用时的草稿快照写入私有 IO 存储，不放入 savedInstanceState 或 Intent extras。
+     * 未就绪或正在退出时忽略调用；新调用取消上次延迟保存，互斥锁内再次核对版本后才写入。
+     * 只有当前版本的完成回调能更新保存状态，避免旧请求覆盖新状态。
+     *
+     * @param delayMillis 自动保存的防抖等待时间；传 0 时不延迟，仍需等待存储互斥锁。
+     */
     fun checkpoint(delayMillis: Long = 350) {
         if (closing || mutableState.value?.ready != true) return
         val ticket = saveVersion.incrementAndGet()
@@ -137,7 +143,7 @@ class ReviewCardEditViewModel(
         mutableState.value = mutableState.value?.copy(loading = false, expired = true, result = null, failed = false)
     }
 
-    /** A changed source/account never silently reuses the recovered request context. */
+    /** 书源或账号发生变化时，绝不静默复用恢复出的请求上下文。 */
     fun useCurrentSource() {
         if (closing) return
         invalidate()
@@ -162,7 +168,7 @@ class ReviewCardEditViewModel(
                 if (result == null) markContextChanged()
                 else mutableState.value = mutableState.value?.copy(loading = false, result = result)
             }.onError { error ->
-                // Only the fixed domain reason is inspected; raw script/transport errors stay private.
+                // 只检查固定的领域错误标识；原始脚本或传输错误不向界面暴露。
                 if (ticket == revision) {
                     if (error.message == "account_changed") markContextChanged()
                     else mutableState.value = mutableState.value?.copy(loading = false, failed = true)
@@ -171,7 +177,7 @@ class ReviewCardEditViewModel(
         testTask?.start()
     }
 
-    /** Revalidate on IO immediately before a retained result can create visible preview content. */
+    /** 在保留的测试结果生成可见预览前立即于 IO 线程重新校验，且仅接受当前版本、当前结果。 */
     fun verifyForDisplay(result: ReviewCardResult, onValid: () -> Unit) {
         val ticket = revision
         execute(start = CoroutineStart.LAZY) { session.isCurrent(result) }
@@ -191,7 +197,7 @@ class ReviewCardEditViewModel(
         checkpoint(0)
     }
 
-    /** Global presentation settings must never use the source editor's saving debug shortcut. */
+    /** 打开全局展示设置前先保存私有草稿，不调用书源编辑页的“保存并调试”快捷流程。 */
     fun openSettingsAfterCheckpoint(onSuccess: () -> Unit) {
         if (closing || mutableState.value?.ready != true || mutableState.value?.saving == true) return
         invalidate()
@@ -209,7 +215,14 @@ class ReviewCardEditViewModel(
             }.start()
     }
 
-    /** Explicit exit waits for durable keep/discard; a late autosave cannot resurrect a cleared draft. */
+    /**
+     * 显式退出前等待私有草稿的保留或丢弃操作完成，完成后才发出退出状态。
+     * 递增保存版本并取消自动保存；退出操作与自动保存共用互斥锁，防止迟到的快照复活已清除草稿。
+     * 存储失败会解除退出标记并保留错误状态，允许用户重试；未就绪或已在退出时忽略调用。
+     *
+     * @param keepPrivate 是否保留私有草稿；为 `false` 时清除私有存储。
+     * @param applyToSource 成功后通知宿主合并规则；此方法本身不持久化书源。
+     */
     fun finish(keepPrivate: Boolean, applyToSource: Boolean = false) {
         if (closing || mutableState.value?.ready != true) return
         closing = true

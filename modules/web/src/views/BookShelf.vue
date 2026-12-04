@@ -105,7 +105,7 @@ import type { webReadConfig } from '@/web'
 const store = useBookStore()
 const isNight = computed(() => store.isNight)
 
-/** shortcuts of `store.setConfig` */
+/** 应用提供的阅读配置，并提示配置写入过程中抛出的异常。 */
 const applyReadConfig = (config?: webReadConfig) => {
   try {
     if (config !== undefined) store.setConfig(config)
@@ -154,7 +154,7 @@ watchEffect(() => {
 let searchSocket: WebSocket | undefined
 let searchGeneration = 0
 const cancelSearch = () => {
-  // Invalidate callbacks before close(), including already queued messages.
+  // 先递增搜索代次，再关闭连接，使旧搜索中已排队的消息与结束回调也无法更新当前页面。
   searchGeneration++
   const socket = searchSocket
   searchSocket = undefined
@@ -240,7 +240,7 @@ const toDetail = (
   fromReadRecentClick = false,
 ) => {
   if (bookName === '尚无阅读记录') return
-  // 最近书籍不再书架上 自动搜索
+  // 最近阅读的书籍已不在书架时，按书名发起在线搜索。
   if (
     fromReadRecentClick &&
     shelf.value.every(book => book.bookUrl !== bookUrl)
@@ -272,7 +272,7 @@ const toDetail = (
 const loadShelf = async () => {
   await store.loadWebConfig()
   await store.saveBookProgress()
-  //确保各种网络情况下同步请求先完成
+  // 先等待阅读配置加载和进度保存，再获取书架列表。
   await store.loadBookShelf()
 }
 

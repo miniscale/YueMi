@@ -43,7 +43,7 @@
     <!--statusBarBackground-->
     <color name="navigation_bar_bag">#222222</color>
 
-    <!-- Regex Test Dialog Colors (Night Mode) -->
+    <!-- 正则测试对话框颜色（夜间模式） -->
     <color name="regex_match_count_bg">#1A3A5F</color>
     <color name="regex_match_count_text">#64B5F6</color>
     <color name="regex_live_indicator">#81C784</color>

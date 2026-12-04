@@ -51,7 +51,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
-// 目录规则管理页面
+// TXT 目录规则管理页面
 class TxtTocRuleActivity : VMBaseActivity<ActivityTxtTocRuleBinding, TxtTocRuleViewModel>(),
     SearchView.OnQueryTextListener,
     TxtTocRuleAdapter.CallBack,
@@ -97,12 +97,12 @@ sendToClip(text)
         recyclerView.adapter = adapter
         recyclerView.setFastScrollEnabled(true)
         recyclerView.isVerticalScrollBarEnabled = false
-        // When this page is opened, it is in selection mode
+        // 页面打开时处于选择模式。
         val dragSelectTouchHelper =
             DragSelectTouchHelper(adapter.dragSelectCallback).setSlideArea(16, 50)
         dragSelectTouchHelper.attachToRecyclerView(binding.recyclerView)
         dragSelectTouchHelper.activeSlideSelect()
-        // Note: need judge selection first, so add ItemTouchHelper after it.
+        // 先处理滑动选择，再添加 ItemTouchHelper，避免拖动处理抢先消费手势。
         val itemTouchCallback = ItemTouchCallback(adapter)
         itemTouchCallback.isCanDrag = true
         ItemTouchHelper(itemTouchCallback).attachToRecyclerView(binding.recyclerView)
@@ -133,7 +133,9 @@ sendToClip(text)
      * @param searchKey 搜索关键词，支持以下格式：
      * - null或空字符串：显示所有规则
      * - "启用"/"禁用"：按启用状态筛选
-     * - 其他：按名称模糊搜索
+     * - 其他：将关键词作为 SQL LIKE 模式的一部分进行模糊搜索；关键词内的 `%`、`_` 仍是通配符。
+     *
+     * 每次调用都会取消上一条数据流收集任务；上游查询在 IO 线程执行，界面收集端通过 conflate 跳过积压的中间结果。
      */
     private fun initData(searchKey: String? = null) {
         // 取消之前的数据流订阅，避免重复
@@ -153,7 +155,7 @@ sendToClip(text)
                 }
 
                 else -> {
-                    // 模糊搜索，使用SQL LIKE语句，%表示任意字符
+                    // 使用 SQL LIKE 模式模糊搜索；查询词中的 % 和 _ 会作为通配符处理。
                     appDb.txtTocRuleDao.observeSearch("%$searchKey%")
                 }
             }.catch {

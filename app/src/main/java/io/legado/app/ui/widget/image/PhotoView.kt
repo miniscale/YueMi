@@ -149,7 +149,7 @@ class PhotoView @JvmOverloads constructor(
         }
     }
 
-    /** Confirmed tap coordinates; the null default preserves legacy click timing. */
+    /** 回传确认单击的坐标；默认为 null 时保留原有点击时序。 */
     fun setOnSingleTapConfirmedListener(listener: ((Float, Float) -> Unit)?) {
         mConfirmedTapListener = listener
     }
@@ -774,7 +774,7 @@ class PhotoView @JvmOverloads constructor(
         }
 
         fun start() {
-            // Multiple gestures can update the scrollers before the next frame.
+            // 多个手势可能在下一帧到来前更新滚动器。
             removeCallbacks(this)
             isRunning = true
             postExecute()
@@ -885,7 +885,7 @@ class PhotoView @JvmOverloads constructor(
         }
 
         private fun postExecute() {
-            // Matrix work between display frames cannot produce an additional visible frame.
+            // 在显示帧之间执行矩阵运算无法额外产生可见帧。
             if (isRunning) postOnAnimation(this)
         }
 
@@ -982,7 +982,7 @@ class PhotoView @JvmOverloads constructor(
         invalidate()
     }
 
-    // Shared with double-tap so programmatic zoom keeps the native animation state and bounds.
+    // 与双击共用此逻辑，使程序触发的缩放保持原生动画状态和边界约束。
     private fun animateScaleTo(to: Float, focusX: Float, focusY: Float) {
         mTranslate.stop()
         val from = mScale

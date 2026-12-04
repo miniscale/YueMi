@@ -30,12 +30,12 @@ internal data class ParagraphAudioState(
     val seekable: Boolean = false,
 )
 
-/** Prepared duration wins over optional server metadata only for the matching audio. */
+/** 仅当 URL 匹配时优先使用播放器取得的时长，否则回退到服务端提供的秒数。 */
 internal fun ParagraphAudioState.displayDurationMs(url: String, metadataSeconds: Int): Long =
     if (this.url == url && durationMs > 0L) durationMs
     else metadataSeconds.coerceAtLeast(0).toLong() * MILLIS_PER_SECOND
 
-/** Normalize Media3's unknown duration and clamp progress before publishing it to the UI. */
+/** 向界面发布前将未知时长归零；进度不得为负，仅在时长有效时限制上界并允许定位。 */
 internal fun ParagraphAudioState.withPlaybackSnapshot(
     playing: Boolean,
     loading: Boolean,
@@ -54,7 +54,7 @@ internal fun ParagraphAudioState.withPlaybackSnapshot(
     )
 }
 
-/** 单页面只允许一个短配音实例；宿主 STOPPED 和离开 composition 时均释放。 */
+/** 单页面仅持有一个短配音播放器；宿主停止或离开组合时由调用方释放，释放时取消进度轮询。 */
 @OptIn(UnstableApi::class)
 internal class ParagraphAudioPlayer(
     context: Context,
@@ -74,7 +74,7 @@ internal class ParagraphAudioPlayer(
 
     var state by mutableStateOf(ParagraphAudioState())
         private set
-
+    /** 同一 URL 切换暂停与播放；更换 URL 时先释放旧播放器，播放结束后重播从头开始。 */
     fun toggle(url: String) {
         try {
             val current = player
@@ -116,7 +116,7 @@ internal class ParagraphAudioPlayer(
         }
     }
 
-    /** Seek to an absolute playback position in milliseconds. */
+    /** 跳转到毫秒表示的绝对位置；仅在可定位且时长有效时执行，并将位置限制在音频范围内。 */
     fun seekTo(positionMs: Long) {
         val current = player ?: return
         if (!current.isCurrentMediaItemSeekable) return
@@ -146,7 +146,7 @@ internal class ParagraphAudioPlayer(
         release()
         state = ParagraphAudioState(failedUrl = url)
     }
-
+    /** 取消主线程进度回调、释放播放器并清空界面状态；允许重复调用。 */
     fun release() {
         playerHandler.removeCallbacks(positionUpdater)
         val released = player

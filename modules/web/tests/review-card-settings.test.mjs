@@ -164,3 +164,87 @@ test('full snapshot wire codec preserves signed-Long range exactly and rejects o
   assert.equal(decodeSnapshot(encodeSnapshot(snapshot)).revision, '9223372036854775806')
   assert.throws(() => decodeSnapshot(JSON.stringify({ ...snapshot, revision: 9223372036854775808 })))
 })
+
+test('avatars preserve optional geometry through wire and portable round trips without adding defaults', () => {
+  const source = { ...validPortableSettings(), revision: '24' }
+  assert.equal(validateSnapshot(source).template.avatars, undefined)
+  for (const avatars of [{}, { authorSay: {} }, { chapterSay: {} }, { authorSay: { sizeDp: 8, gapDp: 0, cornerRadiusDp: 0 }, chapterSay: { sizeDp: 96, gapDp: 96, cornerRadiusDp: 48 } }]) {
+    source.template.avatars = avatars
+    assert.deepEqual(validateSnapshot(source).template.avatars, avatars)
+    assert.deepEqual(decodeSnapshot(encodeSnapshot(source)).template.avatars, avatars)
+    assert.deepEqual(decodeImportedSettings(encodeSettingsForExport(source), '25').template.avatars, avatars)
+  }
+})
+
+test('avatars reject unknown, nullable, wrong-type, duplicate and out-of-range values', () => {
+  const source = { ...validPortableSettings(), revision: '24' }
+  for (const avatars of [null, [], { review: {} }, { authorSay: null }, { chapterSay: [] }, { authorSay: { unknown: 1 } }, ...['sizeDp', 'gapDp', 'cornerRadiusDp'].flatMap(key => [null, '12', NaN, Infinity, -1, 97].map(value => ({ authorSay: { [key]: value } }))), { chapterSay: { sizeDp: 7.9 } }, { chapterSay: { cornerRadiusDp: 48.1 } }]) {
+    source.template.avatars = avatars
+    assert.throws(() => validateSnapshot(source))
+    assert.throws(() => decodeImportedSettings(encodeSettingsForExport(source), '25'))
+  }
+  source.template.avatars = { authorSay: { sizeDp: 32 } }
+  const duplicate = encodeSettingsForExport(source).replace('"sizeDp":32', '"sizeDp":32,"sizeDp":40')
+  assert.throws(() => decodeImportedSettings(duplicate, '25'), /重复/)
+})
+
+test('appearance supports optional independent review and discussion geometry', () => {
+  const snapshot = validPortableSettings()
+  snapshot.revision = '24'
+  snapshot.template.appearance = {
+    review: { paddingEm: 0, gapEm: 1.25, cornerRadiusEm: 4 },
+    discussion: { paddingEm: 2.5, gapEm: 0, cornerRadiusEm: 3.75 },
+  }
+  const validated = validateSnapshot(snapshot)
+  assert.deepEqual(validated.template.appearance, snapshot.template.appearance)
+  const decoded = decodeSnapshot(encodeSnapshot(validated))
+  assert.deepEqual(decoded.template.appearance, snapshot.template.appearance)
+  const portable = decodeImportedSettings(encodeSettingsForExport(snapshot), '25')
+  assert.deepEqual(portable.template.appearance, snapshot.template.appearance)
+  assert.equal(portable.revision, '25')
+})
+
+test('appearance accepts empty groups and preserves old snapshots without adding defaults', () => {
+  const snapshot = validPortableSettings()
+  snapshot.revision = '24'
+  for (const appearance of [{}, { review: {} }, { discussion: {} }, { review: {}, discussion: {} }]) {
+    snapshot.template.appearance = appearance
+    assert.deepEqual(validateSnapshot(snapshot).template.appearance, appearance)
+    assert.deepEqual(decodeImportedSettings(encodeSettingsForExport(snapshot), '25').template.appearance, appearance)
+  }
+
+  const legacy = validPortableSettings()
+  legacy.revision = '24'
+  const normalized = normalizeSnapshot(legacy)
+  assert.equal(Object.hasOwn(normalized.template, 'appearance'), false)
+  assert.equal(Object.hasOwn(decodeSnapshot(encodeSnapshot(legacy)).template, 'appearance'), false)
+  assert.equal(Object.hasOwn(decodeImportedSettings(encodeSettingsForExport(legacy), '25').template, 'appearance'), false)
+  assert.doesNotMatch(encodeSnapshot(legacy), /"appearance"/)
+})
+
+test('appearance rejects null, unknown groups and fields, wrong types, and out-of-range numbers', () => {
+  const mutateAppearance = mutation => {
+    const snapshot = validPortableSettings()
+    snapshot.revision = '24'
+    snapshot.template.appearance = { review: {}, discussion: {} }
+    mutation(snapshot.template.appearance)
+    return snapshot
+  }
+  for (const appearance of [
+    null,
+    { unknown: {} },
+    { review: null },
+    { review: { unknown: 1 } },
+    { review: { paddingEm: '1' } },
+    { review: { paddingEm: -0.01 } },
+    { review: { gapEm: 4.01 } },
+    { discussion: { cornerRadiusEm: NaN } },
+  ]) {
+    const snapshot = validPortableSettings()
+    snapshot.revision = '24'
+    snapshot.template.appearance = appearance
+    assert.throws(() => validateSnapshot(snapshot))
+    assert.throws(() => decodeImportedSettings(encodeSettingsForExport(snapshot), '25'))
+  }
+  assert.throws(() => validateSnapshot(mutateAppearance(value => { value.review = { paddingEm: Infinity } })))
+})

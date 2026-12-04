@@ -57,6 +57,11 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
+/**
+ * 书籍缓存与章节内容的公共入口。
+ * 文本、图片和 EPUB 副本分别落盘，音视频完整性由媒体缓存判定；清单用于找回历史章节信息。
+ * 多数文件和数据库操作为同步调用，调用方应按场景安排执行线程。
+ */
 @Suppress("unused", "ConstPropertyName")
 object BookHelp {
     private val downloadDir: File = appCtx.externalFiles
@@ -74,6 +79,9 @@ object BookHelp {
         return downloadDir.getFile(cacheFolderName, book.getFolderName())
     }
 
+    /**
+     * 停止缓存任务并释放媒体缓存目录锁后删除全部书籍缓存，最后使内存清单失效。
+     */
     fun clearCache() {
         try {
             //先停缓存任务，再释放 media3 缓存实例（实例持有目录锁），最后删目录
@@ -87,6 +95,9 @@ object BookHelp {
         }
     }
 
+    /**
+     * 停止该书的缓存任务、释放媒体缓存并删除目录；无论删除是否成功都使清单快照失效。
+     */
     fun clearCache(book: Book) {
         val cacheDir = getCacheDir(book)
         try {
@@ -98,6 +109,9 @@ object BookHelp {
         }
     }
 
+    /**
+     * 书名或地址改变后迁移缓存目录；移动前释放旧目录的媒体缓存实例，最后失效两侧清单。
+     */
     fun updateCacheFolder(oldBook: Book, newBook: Book) {
         val oldFolderName = oldBook.getFolderNameNoCache()
         val newFolderName = newBook.getFolderNameNoCache()
@@ -221,6 +235,10 @@ object BookHelp {
         }
     }
 
+    /**
+     * 保存非空正文并发送保存事件；图片下载由其他调用点安排。
+     * 保存或事件发送异常在此记录，不继续向调用方抛出。
+     */
     suspend fun saveContent(
         bookSource: BookSource,
         book: Book,
@@ -237,6 +255,10 @@ object BookHelp {
         }
     }
 
+    /**
+     * 将非空正文写入章节缓存；在线文本且启用目录字数时，同步更新章节字数和数据库。
+     * 字数统计先移除图片标签，再排除空白与零宽字符；空正文不覆盖已有缓存。
+     */
     fun saveText(
         book: Book,
         bookChapter: BookChapter,
@@ -262,6 +284,9 @@ object BookHelp {
         }
     }
 
+    /**
+     * 按正文出现顺序产生图片绝对地址；跳过 dp、bubble 本地协议，不去重。
+     */
     fun flowImages(bookChapter: BookChapter, content: String): Flow<String> {
         return flow {
             val matcher = AppPattern.imgPattern.matcher(content)
@@ -279,6 +304,9 @@ object BookHelp {
         }
     }
 
+    /**
+     * 按指定并发数收集正文图片地址并下载；所有子任务完成后才返回。
+     */
     suspend fun saveImages(
         bookSource: BookSource,
         book: Book,
@@ -291,6 +319,11 @@ object BookHelp {
         }.collect()
     }
 
+    /**
+     * 下载并按书源规则解密单张图片，使用地址对应的互斥锁协调同址下载。
+     * 原生段评卡片和本地协议不落盘；已存在的文件直接复用，校验失败的数据仍写入以避免反复请求。
+     * 普通失败记录日志；协程取消直接抛出，Rhino 包装的取消分支直接返回。
+     */
     suspend fun saveImage(
         bookSource: BookSource?,
         book: Book,
@@ -299,7 +332,7 @@ object BookHelp {
     ) {
         // 原生卡片仅包含元数据，阅读时直接排版；PNG 在预览/导出时按需生成。
         if (io.legado.app.model.NativeReviewCard.isNativeSource(src)) return
-        // 截 dp 和 bubble 协议
+        // 跳过由本地渲染处理的 dp 和 bubble 协议
         if (src.startsWith("dp:", ignoreCase = true) || src.startsWith("bubble:", ignoreCase = true)) {
             return
         }
@@ -369,6 +402,10 @@ object BookHelp {
         return UrlUtil.getSuffix(src, "jpg")
     }
 
+    /**
+     * 打开 EPUB 压缩包。content URI 先复制为可随机访问的本地文件，必要时按修改时间更新。
+     * 返回的 ZipFile 由调用方关闭。
+     */
     @Throws(IOException::class, FileNotFoundException::class)
     fun getEpubFile(book: Book): ZipFile {
         val uri = book.getLocalUri()
@@ -391,10 +428,10 @@ object BookHelp {
     }
 
     /**
-     * 获取本地书籍文件的ParcelFileDescriptor
+     * 以只读方式打开本地书籍；content URI 交给 ContentResolver，文件路径直接打开。
      *
-     * @param book
-     * @return
+     * @param book 需能定位到本地文件的书籍
+     * @return 文件描述符，由调用方关闭；提供者未返回描述符时可能为 null
      */
     @Throws(IOException::class, FileNotFoundException::class)
     fun getBookPFD(book: Book): ParcelFileDescriptor? {
@@ -406,6 +443,9 @@ object BookHelp {
         }
     }
 
+    /**
+     * 返回该书缓存目录的全部条目名，包含标记和子目录名；本地 TXT 返回空集合。
+     */
     fun getChapterFiles(book: Book): HashSet<String> {
         val fileNames = hashSetOf<String>()
         if (book.isLocalTxt) {
@@ -448,7 +488,9 @@ object BookHelp {
     }
 
     /**
-     * 检测该章节是否下载
+     * 判断章节是否可按缓存或本地方式使用。
+     * 音视频检查媒体缓存；本地 TXT 和无独立正文的卷标题直接视为可用。
+     * 其他章节检查当前文件名及清单记录的历史文件名。
      */
     fun hasContent(book: Book, bookChapter: BookChapter): Boolean {
         if (book.isVideo || book.isAudio) {
@@ -516,7 +558,8 @@ object BookHelp {
     }
 
     /**
-     * 读取章节内容
+     * 优先读取当前或清单记录的正文缓存；已存在但为空的缓存返回 null。
+     * 无缓存时尝试本地书籍读取，并将读取到的 EPUB 正文写入缓存；在线书不在此请求网络。
      */
     fun getContent(book: Book, bookChapter: BookChapter): String? {
         //标题/序号变过时按当前名字找不到文件，清单里记着缓存当时的名字
@@ -557,7 +600,8 @@ object BookHelp {
     }
 
     /**
-     * 设置是否禁用正文的去除重复标题,针对单个章节
+     * 设置单章是否去除正文开头的重复标题。
+     * removeSameTitle 为 true 时删除 nr 标记；为 false 时创建标记，并同步处理器内存集合。
      */
     fun setRemoveSameTitle(book: Book, bookChapter: BookChapter, removeSameTitle: Boolean) {
         val fileName = bookChapter.getFileName("nr")
@@ -618,7 +662,10 @@ object BookHelp {
     }
 
     /**
-     * 根据目录名获取当前章节
+     * 在换源或目录更新后，按旧标题寻找新目录中的阅读位置。
+     * 取旧索引与比例估计位置覆盖的区间，再向两端各扩展 10 章，先比较净标题，再回退到章节号。
+     * 旧索引非正时直接返回 0；其余情况下空新目录保留旧索引，匹配不足则将旧索引限制到新目录范围。
+     * 结果是列表位置，而非章节实体的 index。
      */
     fun getDurChapter(
         oldDurChapterIndex: Int,

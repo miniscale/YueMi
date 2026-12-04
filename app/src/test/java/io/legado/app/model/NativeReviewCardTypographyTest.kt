@@ -32,7 +32,7 @@ class NativeReviewCardTypographyTest {
             "{\"v\":1,\"items\":{\"unknown.body\":{}}}",
             "{\"v\":1,\"items\":{\"authorSay.body\":{},\"authorSay.body\":{}}}")
         for (json in invalid) assertNull(json, NativeReviewCardTypography.parse(json))
-        // Keep every required item/field present so these cases specifically exercise numeric validation.
+        // 保留全部必需的项目和字段，让这些用例专门测试数值校验。
         val valid = NativeReviewCardTypography.Config().toJson()
         for (value in listOf("0", "160.00000001", "\"16\"", "null", "true", "[]", "1e100")) {
             val changed = valid.replaceFirst("\"sizeSp\":16.0", "\"sizeSp\":$value")

@@ -13,7 +13,7 @@ import com.bumptech.glide.request.transition.Transition
 import io.legado.app.ui.widget.image.PhotoView
 import java.io.File
 
-/** Bounded animated images keep Glide animation and the existing PhotoView's native gestures. */
+/** 有界解码的动图沿用 Glide 动画机制和现有 PhotoView 的原生手势处理。 */
 internal class AppAnimatedImageView(
     context: Context,
     private val file: File,
@@ -79,29 +79,29 @@ internal class AppAnimatedImageView(
             .diskCacheStrategy(DiskCacheStrategy.NONE).skipMemoryCache(true).into(imageTarget)
     }
 
-    /** Enlarge using PhotoView's existing animation, minimum/maximum and centering rules. */
+    /** 沿用 PhotoView 既有的动画、缩放上下限和居中规则放大。 */
     fun zoomIn() {
         if (isImageReady()) photo.setScale(photo.getScale() * 1.5f)
     }
 
-    /** Reduce using PhotoView's native bounds; an unloaded or released image is ignored. */
+    /** 沿用 PhotoView 原生边界约束缩小；未加载或已释放的图像不处理。 */
     fun zoomOut() {
         if (isImageReady()) photo.setScale(photo.getScale() / 1.5f)
     }
 
-    /** One decoded Drawable pixel per screen pixel; Glide may downsample the animated source. */
+    /** 按一个已解码 Drawable 像素对应一个屏幕像素显示；Glide 可能会对动图源降采样。 */
     fun actualSize() {
         if (!isImageReady()) return
         val drawable = photo.drawable ?: return
         val scale = paragraphDrawableActualSizeScale(
             drawable.intrinsicWidth, photo.getInfo().mBaseRect.width(),
         ) ?: return
-        // Keep the usual fourfold maximum, but always permit the decoded image's actual size.
+        // 保持常规 4 倍上限，同时允许图像放大到解码后的实际尺寸。
         photo.setMaxScale(maxOf(4f, scale))
         photo.setScale(scale)
     }
 
-    /** Restore PhotoView's initial centered fit while keeping the animation resource alive. */
+    /** 恢复 PhotoView 初始居中适配状态，同时保留动图资源。 */
     fun resetZoom() {
         if (isImageReady()) photo.resetZoom()
     }

@@ -63,7 +63,7 @@ abstract class AbsCallBack(
         if (readTimeoutMillis == 0) {
             readTimeoutMillis = Int.MAX_VALUE
         }
-        if (originalRequest.header(cookieJarHeader) != null) {
+        if (CookieManager.isEnabled(originalRequest)) {
             enableCookieJar = true
             originalRequest = originalRequest.newBuilder()
                 .removeHeader(cookieJarHeader).build()
@@ -162,7 +162,7 @@ abstract class AbsCallBack(
         try {
             responseCallback?.onResponse(mCall, response)
         } catch (e: IOException) {
-            // Pass?
+            // 响应回调抛出的 IOException 会在此处捕获并忽略。
         }
     }
 
@@ -283,13 +283,13 @@ abstract class AbsCallBack(
                             && (key.equals("content-encoding", ignoreCase = true)
                                     || key.equals("Content-Length", ignoreCase = true))
                         ) {
-                            // Strip all content encoding headers as decoding is done handled by cronet
+                            // Cronet 已处理受支持的内容编码；这里只移除内容编码与长度头，避免与解码后的响应体信息冲突。
                             continue
                         }
                         add(key, value)
                     } catch (e: Exception) {
                         DebugLog.w(javaClass.name, "Invalid HTTP header/value: $key$value")
-                        // Ignore that header
+                        // 忽略无效的响应头条目，继续处理其余响应头。
                     }
                 }
 
@@ -367,14 +367,14 @@ abstract class AbsCallBack(
             bodySource: Source
         ): ResponseBody {
 
-            // Ignore content-length header for HEAD requests (consistency with OkHttp)
+            // 与 OkHttp 保持一致，HEAD 请求忽略响应头中的 Content-Length，并将响应体长度设为 0。
             val contentLength: Long = if (request.method == "HEAD") {
                 0
             } else {
                 contentLengthString?.toLongOrNull() ?: -1
             }
 
-            // Check for absence of body in No Content / Reset Content responses (OkHttp consistency)
+            // 与 OkHttp 保持一致，204/205 响应不应携带非零长度的响应体。
             if ((httpStatusCode == 204 || httpStatusCode == 205) && contentLength > 0) {
                 throw ProtocolException(
                     "HTTP $httpStatusCode had non-zero Content-Length: $contentLengthString"
@@ -389,7 +389,7 @@ abstract class AbsCallBack(
             method: String,
             newLocationUrl: String
         ): Request {
-            // Most redirects don't include a request body.
+            // 多数重定向会丢弃请求体；是否保留由后续方法和响应码规则决定。
             val requestBuilder = userResponse.request.newBuilder()
             if (HttpMethod.permitsRequestBody(method)) {
                 val responseCode = userResponse.code

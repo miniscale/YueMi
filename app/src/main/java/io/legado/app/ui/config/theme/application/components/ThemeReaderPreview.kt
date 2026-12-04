@@ -42,7 +42,13 @@ data class ThemeReaderPreviewData(
     val cardDraft: NativeReviewCardDrafts.Draft,
 )
 
-/** 在 IO 调用；缺失/未选组件 Keep，卡片仅替换模板与来源，复用当前个人 19 项排版。 */
+/**
+ * 构造离线预览快照，应在 IO 线程调用，因为设置首次加载与气泡资源内联可能读取文件。
+ *
+ * 卡片 KEEP 或 SET 时缺少组件均沿用个人设置；SET 只替换模板与来源，RESET 使用内置模板。
+ * 气泡 KEEP 或 SET 时缺少组件返回 null，由界面提示保持当前样式，不绘制当前气泡。
+ * 不读写持久化草稿；设置加载失败或所选组件无效时向调用方抛出异常。
+ */
 internal fun buildThemeReaderPreview(
     config: ApplicationThemeManager.Config,
     selection: ThemeComponentSelection = ThemeComponentSelection(),
@@ -65,7 +71,11 @@ internal fun buildThemeReaderPreview(
     return ThemeReaderPreviewData(bubble, NativeReviewCardDrafts.Draft(base = personal, value = cardStyle))
 }
 
-/** 列表仅按需打开此完整预览，避免在每张主题缩略卡片里排版四类大卡片。 */
+/**
+ * 展示气泡与所选类型的离线卡片预览，供主题列表和编辑页按需使用。
+ *
+ * 日夜模式、卡片类型与本章说空列表开关仅影响本地预览；被隐藏的类型仍可查看编辑效果。
+ */
 @Composable
 fun ThemeReaderPreview(data: ThemeReaderPreviewData, modifier: Modifier = Modifier) {
     var night by rememberSaveable { mutableStateOf(false) }

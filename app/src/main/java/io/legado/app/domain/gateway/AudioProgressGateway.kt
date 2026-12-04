@@ -2,11 +2,11 @@ package io.legado.app.domain.gateway
 
 import io.legado.app.domain.model.AudioProgress
 
-/** Short coordinate writes; caller runs these on its ordered IO dispatcher. */
+/** 进度坐标等字段的短时写入接口；调用方在有序的 IO 调度器上执行。 */
 interface AudioProgressGateway {
     suspend fun save(progress: AudioProgress)
     suspend fun saveTitle(bookUrl: String, chapterIndex: Int, title: String)
 
-    /** The serialized configuration is an immutable call-time snapshot. */
+    /** 序列化配置是调用时捕获的不可变快照。 */
     suspend fun saveReadConfig(bookUrl: String, readConfig: String)
 }

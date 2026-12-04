@@ -14,7 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.After
 import org.junit.Test
 
-/** Exercises the production collector, including both notification channels and lookup indexes. */
+/** 测试生产代码中的收集器，包括两个通知通道和查询索引。 */
 @OptIn(ExperimentalCoroutinesApi::class)
 class BookshelfMatcherTest {
     private val a = ShelfKey("Book A", "Author A", "book-a")
@@ -22,7 +22,7 @@ class BookshelfMatcherTest {
 
     @After
     fun clearSingletonKeys() = runTest {
-        // Background collectors are cancelled by runTest before cleanup starts.
+        // 各用例的 runTest 会在清理开始前取消后台收集器。
         BookshelfMatcher.collectShelfKeys(flowOf(emptyList()))
     }
 
@@ -32,7 +32,7 @@ class BookshelfMatcherTest {
         private var signals = 0
 
         init {
-            // Register before the first update; SharedFlow deliberately has no replay.
+            // 在首次更新前注册；此处 SharedFlow 特意不重放。
             scope.backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 BookshelfMatcher.refreshSignal.collect { signals++ }
             }
@@ -53,7 +53,7 @@ class BookshelfMatcherTest {
     fun `progress-only emissions and reading-order changes do not republish membership`() = runTest {
         val fixture = Fixture(this)
         fixture.emit(listOf(a, b), 1)
-        // flowShelfKeys projects only identity, so progress writes yield identical/reordered keys.
+        // flowShelfKeys 仅投影身份字段，因此进度写入产生相同或仅顺序不同的键。
         fixture.emit(listOf(a.copy(), b.copy()), 1)
         fixture.emit(listOf(b, a), 1)
         fixture.emit(listOf(a, b), 1)
@@ -114,7 +114,7 @@ class BookshelfMatcherTest {
     fun `identity triples are compared rather than independent name author and url sets`() = runTest {
         val fixture = Fixture(this)
         fixture.emit(listOf(a, b), 1)
-        // The three lookup indexes alone would all be unchanged by this URL swap.
+        // 仅看三个查询索引，这次 URL 交换不会使其中任何一个发生变化。
         val swapped = listOf(a.copy(bookUrl = b.bookUrl), b.copy(bookUrl = a.bookUrl))
         fixture.emit(swapped, 2)
         fixture.emit(swapped.reversed(), 2)

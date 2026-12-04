@@ -14,12 +14,12 @@ const emptySource = isBookSource ? emptyBookSource : emptyRssSource
 export const useSourceStore = defineStore('source', {
   state: () => {
     return {
-      bookSources: shallowRef([] as BookSoure[]), // 临时存放所有书源,
+      bookSources: shallowRef([] as BookSoure[]), // 缓存当前获取的书源列表
       rssSources: shallowRef([] as RssSource[]), // 临时存放所有订阅源
       savedSources: [] as Source[], // 批量保存到阅读app成功的源
       currentSource: JSON.parse(JSON.stringify(emptySource)) as Source, // 当前编辑的源
       currentTab: localStorage.getItem('tabName') || 'editTab',
-      editTabSource: {} as Source, // 生成序列化的json数据
+      editTabSource: {} as Source, // 编辑页校验后的源对象，供 JSON 展示与应用编辑使用
       editTabValid: false,
       isDebuging: false,
       sourceEditError: '',
@@ -52,7 +52,7 @@ export const useSourceStore = defineStore('source', {
       this.isDebuging = false
     },
 
-    //拉取源后保存
+    // 将拉取的源列表写入本地状态。
     saveSources(data: Source[]) {
       if (isBookSource) {
         this.bookSources = markRaw(data) as BookSoure[]
@@ -60,11 +60,11 @@ export const useSourceStore = defineStore('source', {
         this.rssSources = markRaw(data) as RssSource[]
       }
     },
-    //批量推送
+    // 记录批量推送返回的成功源列表。
     setPushReturnSources(returnSoures: Source[]) {
       this.savedSources = returnSoures
     },
-    //删除源
+    // 从本地列表移除指定源对象。
     deleteSources(data: Source[]) {
       const sources: Source[] = isBookSource
         ? this.bookSources
@@ -74,7 +74,7 @@ export const useSourceStore = defineStore('source', {
         if (index > -1) sources.splice(index, 1)
       })
     },
-    // Save the exact submitted snapshot, even if the user selected another source meanwhile.
+    // 优先保存实际提交的快照，避免等待响应期间切换源后误存当前编辑对象。
     saveCurrentSource(submitted?: Source) {
       const source = submitted ?? this.currentSource
       const map = this.sourcesMap
@@ -88,7 +88,7 @@ export const useSourceStore = defineStore('source', {
           this.recordCurrentEdit()
           recordEdit(this.editHistoryState, next, Date.now(), true)
         } else {
-          // Selecting another source starts a separate editing session.
+          // 不保留历史时为选中的源新建编辑历史，避免跨源撤销。
           this.editHistoryState = createEditHistory(next)
         }
         this.currentSource = next
@@ -141,7 +141,7 @@ export const useSourceStore = defineStore('source', {
       this.sourceEditError = ''
     },
 
-    // clear all source
+    // 清空本地书源、订阅源及批量保存结果列表。
     clearAllSource() {
       this.bookSources = []
       this.rssSources = []

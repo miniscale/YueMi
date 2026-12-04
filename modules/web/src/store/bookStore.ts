@@ -11,10 +11,11 @@ import type { webReadConfig } from '@/web'
 import { ElMessage } from 'element-plus/es'
 
 import { normalizeReadingConfig } from '@/utils/readingConfig'
+import { resolveReadingTheme } from '@/config/themeConfig'
 
 let webReadConfigLoadedDate: Date | undefined
 
-// A request may finish after the reader switches books or leaves the route.
+// 目录请求可能在切书或离开阅读路由后才返回，用代次识别已失效的响应。
 const catalogRequestGeneration = new WeakMap<object, number>()
 
 export const useBookStore = defineStore('book', {
@@ -54,7 +55,7 @@ export const useBookStore = defineStore('book', {
     theme: state => {
       return state.config.theme
     },
-    isNight: state => state.config.theme == 6,
+    isNight: state => resolveReadingTheme(state.config).isNight,
   },
   actions: {
     /** 从后端加载书架书籍，优先返回内存缓存 */
@@ -87,7 +88,7 @@ export const useBookStore = defineStore('book', {
       })
 
       if (this.shelf.length > 0) {
-        // bookshelf data fetched before:do not await
+        // 已有缓存时立即返回，前面启动的书架刷新请求仍会继续执行。
         console.log('返回缓存书架数据')
         return this.shelf
       } else {
@@ -105,7 +106,7 @@ export const useBookStore = defineStore('book', {
       const fetchChapterListPromise = API.getChapterList(
         bookUrl as string,
       ).then(res => {
-        // Stale failures must not report errors in the next book either.
+        // 先丢弃失效响应，避免旧书目录的业务失败提示出现在新书页面。
         const isCurrentRequest =
           catalogRequestGeneration.get(this) === generation &&
           bookUrl === this.readingBook.bookUrl
@@ -132,8 +133,8 @@ export const useBookStore = defineStore('book', {
         this.catalog.length - 1 >= chapterIndex
       ) {
         console.log(`返回书籍《${name}》 缓存的章节目录`)
-        // The cached list is returned immediately; observe refresh failures to avoid
-        // an unhandled rejection while preserving the cache for the caller.
+        // 立即返回缓存，同时接住后台刷新请求的拒绝，避免产生未处理的 Promise 拒绝。
+        // 刷新失败不影响本次调用已返回的缓存目录。
         void fetchChapterListPromise.catch(() => undefined)
         return this.catalog
       } else {
@@ -158,7 +159,7 @@ export const useBookStore = defineStore('book', {
       }
       this.readingBook = readingBook
     },
-    /** 只从从后端加载一次web阅读配置 */
+    /** 首次成功读取 Web 阅读配置后跳过后续加载；并发调用仍可能分别发起请求。 */
     async loadWebConfig() {
       if (webReadConfigLoadedDate === undefined) {
         const _config = await API.getReadConfig()
@@ -197,7 +198,7 @@ export const useBookStore = defineStore('book', {
     clearSearchBooks() {
       this.searchBooks = []
     },
-    /** 1.保存进度到app 2.修改内存中的数据*/
+    /** 先更新内存书架中已有书籍的进度，再向阅读服务发送进度。 */
     async saveBookProgress() {
       if (!this.bookProgress) return Promise.resolve()
       const { bookUrl } = this.readingBook
@@ -210,7 +211,7 @@ export const useBookStore = defineStore('book', {
           this.bookProgress,
         )
       }
-      // 直接关闭浏览器时 http请求可能被取消
+      // 普通 HTTP 请求可能在关闭页面时被取消，改用携带认证的 keepalive 请求。
       // return API.saveBookProgress(this.bookProgress)
       return API.saveBookProgressWithBeacon(this.bookProgress)
     },

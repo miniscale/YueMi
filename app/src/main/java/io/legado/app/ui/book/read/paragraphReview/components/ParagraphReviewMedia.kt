@@ -67,7 +67,7 @@ import io.legado.app.ui.theme.composeActionShape
 import io.legado.app.ui.widget.components.AppImage
 import io.legado.app.ui.widget.components.image.AppLongImagePreview
 import io.legado.app.ui.widget.components.image.paragraphImagePreviewHeight
-
+/** 按评论中的非空地址展示图片和配音，播放状态与定位操作统一交由页面播放器管理。 */
 @Composable
 internal fun ParagraphReviewMedia(
     reviewItem: ParagraphReviewItem,
@@ -114,7 +114,7 @@ private fun ParagraphReviewImage(url: String, reviewId: String, isReply: Boolean
                     modifier = imageModifier,
                     model = url, contentDescription = null,
                     placeholderRes = R.drawable.ic_image, errorRes = R.drawable.image_loading_error,
-                    // Safe first decode: Crop can allocate a full-width 100,000px-tall Drawable.
+                    // 首次解码使用 Fit，避免 Crop 为超长图分配按整宽缩放、高达十万像素的 Drawable。
                     contentScale = ContentScale.Fit,
                     onImageDimensions = { width, height ->
                         if (ratio == null && width > 0 && height > 0) ratio = width.toFloat() / height
@@ -152,7 +152,7 @@ private fun ParagraphReviewAudio(
     val loadingDescription = stringResource(R.string.native_paragraph_review_loading)
     val failureDescription = stringResource(R.string.native_paragraph_review_audio_failed)
     val colors = MaterialTheme.colorScheme
-    // Compose already observes the platform animation scale in its effect context.
+    // Compose 的副作用上下文已提供系统动画缩放比例。
     val motionScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
     val animate = !AppConfig.isEInkMode && motionScale >= 0.5f
     val positionMs = if (active) audioState.positionMs.coerceIn(0L, durationMs) else 0L
@@ -247,7 +247,7 @@ private fun ParagraphReviewAudio(
 
 @Composable
 private fun ParagraphAudioWaveform(progress: Float, animate: Boolean) {
-    // Removing the transition from composition stops frame work while paused or offscreen.
+    // 暂停或离开组合时移除无限动画，停止持续逐帧更新。
     val transition = if (animate) rememberInfiniteTransition(label = "paragraphAudioWaveform") else null
     val bars = AppDimens.paragraphReviewAudioWaveBars
     Row(Modifier.width(AppDimens.paragraphReviewAudioWaveWidth).height(AppDimens.paragraphReviewAudioWaveHeight),

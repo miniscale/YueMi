@@ -98,7 +98,7 @@ fun AppImage(
     }
 
     DisposableEffect(context, model, sourceOrigin, bounds, contentScale, alignment, loadState, loadedPainter) {
-        // Wait for measurement so Glide downsamples to the actual display bounds.
+        // 等待测量完成，使 Glide 按实际显示尺寸降采样。
         if (bounds.width <= 0 || bounds.height <= 0 || model.isNullOrBlank()) {
             onDispose { }
         } else {
@@ -118,7 +118,7 @@ fun AppImage(
                 .into(target)
 
             onDispose {
-                // Detach the Painter synchronously, then clear; clear may reenter onLoadCleared.
+                // 先同步解除 Painter 与资源的关联，再清理请求；清理时可能重入 onLoadCleared。
                 target.close()
                 requestManager.clear(target)
             }
@@ -147,8 +147,8 @@ fun AppImage(
 }
 
 /**
- * The concrete Glide callback owner. Keeping this adapter beside AppImage makes the regression
- * boundary explicit: onLoadCleared detaches the same painter before returning to Glide.
+ * Glide 回调的具体接收者。将此适配器放在 AppImage 旁，明确回归验证的
+ * 边界：onLoadCleared 返回 Glide 前，须解除同一 Painter 与资源的关联。
  */
 internal class AppImageDrawableTarget(
     painter: AppDrawablePainter,
@@ -193,7 +193,7 @@ internal class AppImageDrawableTarget(
         callbacks.onLoadFailed()
     }
 
-    /** Detach before RequestManager.clear(), which may synchronously re-enter onLoadCleared. */
+    /** 在 RequestManager.clear() 前解除资源关联，因为该调用可能同步重入 onLoadCleared。 */
     fun close() = callbacks.close()
 }
 
@@ -230,7 +230,7 @@ private fun Context.drawableOf(@DrawableRes resId: Int): Drawable? =
  */
 internal class AppDrawablePainter(drawable: Drawable? = null) : Painter() {
 
-    /** Animation invalidation is observed by draw only; it must not participate in intrinsic sizing. */
+    /** 动画失效通知只由绘制阶段观察，不得参与固有尺寸计算。 */
     private var frameTick by mutableIntStateOf(0)
     private var resourceVersion by mutableIntStateOf(0)
 

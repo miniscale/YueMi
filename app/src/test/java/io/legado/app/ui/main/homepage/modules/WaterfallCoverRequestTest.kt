@@ -26,7 +26,7 @@ import org.junit.Test
 class WaterfallCoverRequestTest {
     @Before
     fun setUp() {
-        // Glide validates option keys during DownsampleStrategy initialization on the JVM.
+        // 为 JVM 上 DownsampleStrategy 初始化期间的 Glide 选项键校验提供替身。
         mockkStatic(TextUtils::class)
         every { TextUtils.isEmpty(any()) } answers { firstArg<CharSequence?>().isNullOrEmpty() }
     }

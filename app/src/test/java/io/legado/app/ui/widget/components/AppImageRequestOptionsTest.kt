@@ -24,7 +24,7 @@ class AppImageRequestOptionsTest {
 
     @Before
     fun setUp() {
-        // Glide validates option keys through Android's TextUtils even in local JVM tests.
+        // 为本地 JVM 测试中 Glide 选项键校验所用的 Android TextUtils 提供替身。
         mockkStatic(TextUtils::class)
         every { TextUtils.isEmpty(any()) } answers { firstArg<CharSequence?>().isNullOrEmpty() }
     }

@@ -12,9 +12,8 @@ import io.legado.app.domain.gateway.ParagraphReviewGateway
 import io.legado.app.model.ParagraphReviewNavigator
 
 /**
- * Token-only host for the read-only native paragraph review route.
- * The project currently constructs dependencies manually through ParagraphReviewNavigator.gateway;
- * no Hilt migration issue or schedule has been assigned.
+ * 通过 token 打开只读原生段评路由的页面宿主。
+ * 当前依赖由 ParagraphReviewNavigator.gateway 手动提供，本页面未采用 Hilt 注入。
  */
 class ParagraphReviewActivity : BaseComposeActivity() {
     private var token: String? = null

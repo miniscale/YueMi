@@ -107,7 +107,7 @@ object BookController {
         if (width !in 1..8192 || src.length > io.legado.app.model.WebSvgImage.MAX_BYTES) {
             return returnData.setErrorMsg("图片参数超限")
         }
-        // Resolve identity on every request; concurrent readers must not share mutable book state.
+        // 每次请求都从数据库获取书籍，避免并发读取共用可变的书籍状态。
         val book = appDb.bookDao.getBook(bookUrl)
             ?: return returnData.setErrorMsg("bookUrl不对")
         val bookSource = appDb.bookSourceDao.getBookSource(book.origin)
@@ -245,7 +245,7 @@ object BookController {
         return try {
             io.legado.app.model.WebSvgImage.transformContent(content, scale, loader::fetch)
         } catch (_: Exception) {
-            // SVG/parser/network errors must not expose source variables or private URLs.
+            // 统一转换 SVG、解析和网络异常，避免错误信息泄露书源变量或私有地址。
             throw IllegalArgumentException("章节SVG无效或超限")
         }
     }
@@ -325,7 +325,7 @@ object BookController {
             val uri = LocalBook.saveBookFile(File(fileData).inputStream(), fileName)
             LocalBook.importFile(uri)
         }.onFailure {
-            // web传书在浏览器上操作，app内原本毫无感知，成败都在本机弹Toast提示
+            // 浏览器传书失败时也在应用内提示，便于本机用户得知导入结果。
             appCtx.toastOnUi("Web传书失败：${it.localizedMessage ?: "未知错误"}")
             return when (it) {
                 is NoBooksDirException -> returnData.setErrorMsg("未设置书籍保存位置，请在App设置中设置")
@@ -334,7 +334,7 @@ object BookController {
             }
         }.onSuccess { book ->
             appCtx.toastOnUi("《${book.name}》添加书架成功")
-            postEvent(EventBus.BOOKSHELF_REFRESH, "") // BOOKSHELF_REFRESH` 会让书架Fragment执行 `refreshBookshelf()`，从数据库重新拉取完整列表，从web服务导入的书自然就出来了。
+            postEvent(EventBus.BOOKSHELF_REFRESH, "") // 通知书架重新读取列表，显示刚导入的本地书籍。
             postEvent(EventBus.UP_BOOKSHELF, "")
         }
         return returnData.setData(true)

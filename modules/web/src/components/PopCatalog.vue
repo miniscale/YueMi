@@ -21,7 +21,7 @@
 
 <script setup lang="ts">
 import VirtualList from 'vue3-virtual-scroll-list'
-import settings from '../config/themeConfig'
+import { resolveReadingTheme } from '../config/themeConfig'
 import '../assets/fonts/popfont.css'
 import CatalogItem from './CatalogItem.vue'
 import type { BookChapter } from '@/book'
@@ -31,11 +31,11 @@ const store = useBookStore()
 const { catalog, popCataVisible, miniInterface } = storeToRefs(store)
 
 //主题
-const isNight = computed(() => store.theme)
-const theme = computed(() => store.theme)
+const isNight = computed(() => store.isNight)
 const popupTheme = computed(() => {
   return {
-    background: settings.themes[theme.value].popup,
+    background: resolveReadingTheme(store.config).popup,
+    color: resolveReadingTheme(store.config).text,
   }
 })
 

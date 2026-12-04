@@ -25,7 +25,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.Assert.*
 
-/** Real loadOrUpPlayUrl -> getContent callbacks -> play, with only IO/service boundaries mocked. */
+/** 测试实际 loadOrUpPlayUrl 到 getContent 回调的流程；IO、服务边界及 play 调用被模拟。 */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AudioPlayUrlSeekRegressionTest {
     @get:Rule val main = MainDispatcherRule(StandardTestDispatcher())
@@ -37,7 +37,7 @@ class AudioPlayUrlSeekRegressionTest {
     private val original = Book(bookUrl = "url-seek-A", durChapterIndex = 2)
     private val lyric = "[00:00]Test lyric"
     private val chapter = BookChapter(bookUrl = original.bookUrl, index = 2, title = "Chapter", end = 300000).apply {
-        // Missing variables fall back to RuleBigDataHelp's real Android file storage.
+        // 缺失变量会回退到 RuleBigDataHelp 的实际 Android 文件存储。
         variableMap["lyric"] = lyric
     }
     private val loadingUpdates = mutableListOf<Boolean>()
@@ -232,7 +232,7 @@ class AudioPlayUrlSeekRegressionTest {
     @Test fun `same chapter index across books keeps B URL request live`() = runTest(main.dispatcher) {
         val bookB = Book(bookUrl = "url-seek-B", durChapterIndex = 2)
         val chapterB = BookChapter(bookUrl = bookB.bookUrl, index = 2, title = "B chapter", end = 300000).apply {
-            // Keep the JVM fixture independent of RuleBigDataHelp's Android storage.
+            // 避免 JVM 测试夹具依赖 RuleBigDataHelp 的 Android 存储。
             variableMap["lyric"] = lyric
         }
         val responseB = CompletableDeferred<String>()
@@ -261,7 +261,7 @@ class AudioPlayUrlSeekRegressionTest {
     @Test fun `A B A same chapter old completion cannot remove current A loading key`() = runTest(main.dispatcher) {
         val bookB = Book(bookUrl = "url-seek-B", durChapterIndex = 2)
         val chapterB = BookChapter(bookUrl = bookB.bookUrl, index = 2, title = "B chapter", end = 300000).apply {
-            // Keep the JVM fixture independent of RuleBigDataHelp's Android storage.
+            // 避免 JVM 测试夹具依赖 RuleBigDataHelp 的 Android 存储。
             variableMap["lyric"] = lyric
         }
         val responseB = CompletableDeferred<String>()

@@ -7,7 +7,7 @@ import android.os.SystemClock
 import io.legado.app.constant.PreferKey
 import io.legado.app.utils.getPrefBoolean
 
-/** Passive observer: does NOT wake the phone, keep a service alive, or acquire a WakeLock. */
+/** 被动观察器：自身不唤醒设备、不维持服务存活，也不获取 WakeLock。 */
 internal object AutoTaskRecoveryMonitor {
     private var handler: Handler? = null
     private var thread: HandlerThread? = null

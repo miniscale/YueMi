@@ -173,9 +173,9 @@ class BookshelfManageActivity :
         binding.recyclerView.isVerticalScrollBarEnabled = !showFastScroller
         itemTouchCallback.isCanDrag = AppConfig.bookshelfSort == 3
         dragSelectTouchHelper.attachToRecyclerView(binding.recyclerView)
-        // When this page is opened, it is in selection mode
+        // 打开页面后立即启用滑动选择模式。
         dragSelectTouchHelper.activeSlideSelect()
-        // Note: need judge selection first, so add ItemTouchHelper after it.
+        // 需优先判断滑动选择，再挂接 ItemTouchHelper 处理拖动排序。
         ItemTouchHelper(itemTouchCallback).attachToRecyclerView(binding.recyclerView)
     }
 

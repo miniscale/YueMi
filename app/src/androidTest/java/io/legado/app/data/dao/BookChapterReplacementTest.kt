@@ -19,7 +19,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Uses an isolated Room database to verify directory and book metadata commit together. */
+/** 使用隔离的 Room 数据库验证目录与书籍元数据一同提交。 */
 @RunWith(AndroidJUnit4::class)
 class BookChapterReplacementTest {
     private lateinit var database: AppDatabase
@@ -114,7 +114,7 @@ class BookChapterReplacementTest {
         val secondStarted = CountDownLatch(1)
         val firstChapters = chapters("first", 3)
         val secondChapters = chapters("second", 2)
-        // Pause after deletion while the DAO materializes its input for insertion.
+        // 在删除后、DAO 将待插入的输入列表转为数组时暂停。
         val blockingChapters = object : AbstractList<BookChapter>() {
             override val size = firstChapters.size
 
@@ -161,7 +161,7 @@ class BookChapterReplacementTest {
 
     private fun assertMetadata(expected: Book) {
         val actual = requireNotNull(database.bookDao.getBook(BOOK_URL))
-        // Book.equals compares URLs only, so assert the refreshed fields explicitly.
+        // Book.equals 只比较 URL，因此显式断言刷新后的字段。
         assertEquals(expected.name, actual.name)
         assertEquals(expected.tocUrl, actual.tocUrl)
         assertEquals(expected.totalChapterNum, actual.totalChapterNum)

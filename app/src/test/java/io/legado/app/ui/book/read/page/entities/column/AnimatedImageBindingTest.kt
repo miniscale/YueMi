@@ -74,7 +74,7 @@ class AnimatedImageBindingTest {
         val image = Image()
         val loaded = CompletableDeferred<Image?>()
         fixture.binding.attach(host, backgroundScope) {
-            // A decoder may finish even after its coroutine was cancelled.
+            // 解码器可能在其协程被取消后才完成。
             withContext(NonCancellable) { loaded.await() }
         }
         runCurrent()

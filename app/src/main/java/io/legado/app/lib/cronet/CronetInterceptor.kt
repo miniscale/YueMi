@@ -24,14 +24,14 @@ class CronetInterceptor(private val cookieJar: CookieJar) : Interceptor {
             throw IOException("Canceled")
         }
         val original: Request = chain.request()
-        //Cronet未初始化
+        // Cronet 未能安装或引擎尚未就绪时，沿用 OkHttp 请求链。
         if (!CronetLoader.install() || cronetEngine == null) {
             return chain.proceed(original)
         }
         val cronetException: Exception
         try {
             val builder: Request.Builder = original.newBuilder()
-            //移除Keep-Alive,手动设置会导致400 BadRequest
+            // 移除可能触发 400 的 Keep-Alive，并交由 Cronet 管理压缩协商。
             builder.removeHeader("Keep-Alive")
             builder.removeHeader("Accept-Encoding")
 
@@ -54,8 +54,8 @@ class CronetInterceptor(private val cookieJar: CookieJar) : Interceptor {
             return proceedWithCronet(newReq, chain.call(), chain.readTimeoutMillis())!!
         } catch (e: Exception) {
             cronetException = e
-            //不能抛出错误,抛出错误会导致应用崩溃
-            //遇到Cronet处理有问题时的情况，如证书过期等等，回退到okhttp处理
+            // Cronet 异常先交给 OkHttp 回退；若回退也失败，再附带原异常向上传递。
+            // 证书和 SSL 错误也会回退，只是不额外打印调试堆栈。
             if (!e.message.toString().contains("ERR_CERT_", true)
                 && !e.message.toString().contains("ERR_SSL_", true)
             ) {
@@ -85,7 +85,7 @@ class CronetInterceptor(private val cookieJar: CookieJar) : Interceptor {
     }
 
 
-    /** Returns a 'Cookie' HTTP request header with all cookies, like `a=b; c=d`. */
+    /** 将 CookieJar 为该地址选出的 Cookie 拼为请求头值，如 `a=b; c=d`；当前拦截流程未调用此方法。 */
     private fun getCookie(url: HttpUrl): String = buildString {
         val cookies = cookieJar.loadForRequest(url)
         cookies.forEachIndexed { index, cookie ->

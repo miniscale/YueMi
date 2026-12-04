@@ -10,10 +10,14 @@ import io.legado.app.service.CheckSourceService
 import io.legado.app.utils.startService
 import splitties.init.appCtx
 
+/**
+ * 保存本次书源校验选项，并向校验服务发送启动、停止和恢复指令。
+ * 本对象不执行校验，选项修改需调用 [putConfig] 才会持久化。
+ */
 object CheckSource {
     var keyword = "我的"
 
-    //校验设置
+    // 初始化时读取持久化设置；timeout 按毫秒保存，摘要中换算为秒。
     var timeout = CacheManager.getLong("checkSourceTimeout") ?: 180000L
     var wSourceComment = CacheManager.get("wSourceComment")?.toBoolean() ?: true
     var checkDomain = CacheManager.get("checkDomain")?.toBoolean() ?: false
@@ -36,6 +40,7 @@ object CheckSource {
         start(context, selectedIds)
     }
 
+    /** 通过进程内临时数据传递所选书源标识，服务指令本身不携带整个列表。 */
     fun start(context: Context, sourceUrls: Collection<String>) {
         val selectedIds = sourceUrls.toList()
         IntentData.put("checkSourceSelectedIds", selectedIds)
@@ -79,8 +84,8 @@ object CheckSource {
     }
 
     /**
-     * 更新摘要信息
-     * @return 摘要字符串
+     * 根据当前内存选项生成摘要，不读取或保存配置。
+     * @return 超时秒数与已选校验项组成的摘要
      */
     private fun upSummary(): String {
         var checkItem = ""

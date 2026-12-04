@@ -17,7 +17,9 @@ const content = transpileModule(compiled.content, { compilerOptions: { module: M
   .replace(/import ajax from ['"]@\/api\/axios['"];?/, 'const ajax = { get: (...args) => globalThis.__editorTest.get(...args), post: (...args) => globalThis.__editorTest.post(...args) }')
   .replace(/from ['"]@\/components\/[^'"]+['"]/g, `from ${JSON.stringify(stub)}`)
   .replaceAll("from '@/utils/reviewCardSettings'", `from ${JSON.stringify(new URL('../src/utils/reviewCardSettings.js', import.meta.url).href)}`)
-  .replaceAll("from '@/utils/reviewCardFields'", `from ${JSON.stringify(new URL('../src/utils/reviewCardFields.js', import.meta.url).href)}`)
+  .replaceAll("from '@/utils/reviewCardPreview'", `from ${JSON.stringify(new URL('../src/utils/reviewCardPreview.js', import.meta.url).href)}`)
+  .replaceAll("from '@/utils/reviewCardFields'",  `from ${JSON.stringify(new URL('../src/utils/reviewCardFields.js', import.meta.url).href)}`)
+  .replaceAll("from '@/utils/reviewCardColors'", `from ${JSON.stringify(new URL('../src/utils/reviewCardColors.js', import.meta.url).href)}`)
   .replace(/\bonMounted\(/g, 'globalThis.__editorTest.onMounted(')
   .replace(/\bonBeforeUnmount\(/g, 'globalThis.__editorTest.onBeforeUnmount(')
 const Editor = (await import(`data:text/javascript;base64,${Buffer.from(content).toString('base64')}`)).default
@@ -48,7 +50,68 @@ function setup() {
   return { editor, state, pushes, requests, cleanup() { callbacks.forEach(fn => fn()); scope.stop(); delete globalThis.__editorTest } }
 }
 
-// Exercise the actual SFC setup code, with only the HTTP/router boundaries stubbed.
+test('appearance edits share geometry and background within each pair while avatars stay independent', () => {
+  const ctx = setup()
+  try {
+    const { editor } = ctx
+    editor.selectedKind.value = 'godReview'
+    editor.updateAppearance('paddingEm', 1.25)
+    editor.updateBackground({ day: '#80112233' })
+    editor.selectedKind.value = 'authorReview'
+    assert.equal(editor.currentAppearance.value.paddingEm, 1.25)
+    assert.equal(editor.snapshot.value.template.cardBackground.authorReview.day, '#80112233')
+    editor.selectedKind.value = 'authorSay'
+    assert.equal(editor.currentAppearance.value.paddingEm, 0.75)
+    editor.updateAppearance('paddingEm', 0.25)
+    editor.avatarVisible.value = false
+    editor.selectedKind.value = 'chapterSay'
+    assert.equal(editor.currentAppearance.value.paddingEm, 0.25)
+    assert.equal(editor.avatarVisible.value, true)
+    assert.equal(editor.snapshot.value.template.paddingEm, 0.75)
+  } finally { ctx.cleanup() }
+})
+
+test('typography owns avatar controls and content spacing instead of appearance or background', () => {
+  const source = descriptor.template.content
+  const appearance = source.slice(source.indexOf('<h2>卡片外观'), source.indexOf('<h2>背景'))
+  const background = source.slice(source.indexOf('<h2>背景'), source.indexOf('<h2>评论分隔线'))
+  const typography = source.slice(source.indexOf('<h2>文字排版'))
+  assert.doesNotMatch(appearance, /gapEm|内容间距/)
+  assert.doesNotMatch(background, /v-model="avatarVisible"/)
+  assert.match(typography, /v-model="avatarVisible"/)
+  for (const key of ['sizeDp', 'gapDp', 'cornerRadiusDp']) assert.ok(typography.includes(`updateAvatar('${key}', $event)`))
+  assert.match(typography, /v-else label="内容间距（em）"/)
+})
+
+test('avatar defaults are read-only, individual edits and clearing preserve other fields and legacy spacing', () => {
+  const ctx = setup()
+  try {
+    const { editor } = ctx
+    const before = JSON.stringify(editor.snapshot.value)
+    assert.deepEqual(editor.currentAvatar.value, { sizeDp: 32, gapDp: 9, cornerRadiusDp: 16 })
+    assert.equal(JSON.stringify(editor.snapshot.value), before)
+    assert.equal(editor.dirty.value, false)
+    editor.updateAvatar('sizeDp', 45)
+    editor.updateAvatar('gapDp', 0)
+    assert.equal(editor.currentAvatar.value.cornerRadiusDp, 22.5)
+    editor.selectedKind.value = 'authorSay'
+    assert.equal(editor.currentAvatar.value.sizeDp, 32)
+    editor.updateAvatar('cornerRadiusDp', 0)
+    editor.selectedKind.value = 'chapterSay'
+    assert.equal(editor.currentAvatar.value.sizeDp, 45)
+    editor.updateAvatar('sizeDp', undefined)
+    assert.equal(editor.currentAvatar.value.sizeDp, 32)
+    assert.equal(editor.currentAvatar.value.gapDp, 0)
+    assert.equal(editor.snapshot.value.template.gapEm, 0.55)
+    editor.selectedKind.value = 'godReview'
+    editor.updateAppearance('gapEm', 1.5)
+    editor.selectedKind.value = 'authorReview'
+    assert.equal(editor.currentAppearance.value.gapEm, 1.5)
+    assert.equal(editor.snapshot.value.template.gapEm, 0.55)
+  } finally { ctx.cleanup() }
+})
+
+// 运行真实 SFC 的 setup，只替换 HTTP 与路由边界。
 test('dirty navigation offers a choice and only leaves after a successful save or explicit discard', async () => {
   const ctx = setup()
   try {
@@ -61,12 +124,85 @@ test('dirty navigation offers a choice and only leaves after a successful save o
     assert.equal(pushes.length, 0)
     assert.equal(editor.dirty.value, true)
     assert.match(editor.error.value, /版本冲突/)
+    assert.equal(editor.pendingLeave.value, '/')
+    assert.equal(editor.leaving.value, false)
     assert.equal(editor.autoSavePaused.value, true)
     editor.continueEditing()
     assert.equal(editor.pendingLeave.value, '')
     assert.equal(state.guard({ fullPath: '/' }), false)
     await editor.leave(false)
     assert.deepEqual(pushes, ['/'])
+  } finally { ctx.cleanup() }
+})
+
+test('leave dialog closes as continue-editing and blocks close or repeated actions throughout save/navigation', async () => {
+  const ctx = setup()
+  try {
+    const { editor, state, pushes } = ctx
+    editor.snapshot.value.template.chapterSayTitle = '未保存'
+    state.guard({ fullPath: '/books' })
+    editor.closeLeaveDialog()
+    assert.equal(editor.pendingLeave.value, '')
+    assert.equal(editor.dirty.value, true)
+    state.guard({ fullPath: '/books' })
+    let complete
+    let uploads = 0
+    state.post = async (_url, raw) => { uploads++; return new Promise(resolve => { complete = () => resolve({ data: { isSuccess: true, data: raw } }) }) }
+    const leaving = editor.leave(true)
+    editor.closeLeaveDialog()
+    editor.continueEditing()
+    await editor.leave(false)
+    await editor.leave(true)
+    assert.equal(editor.pendingLeave.value, '/books')
+    assert.equal(uploads, 1)
+    assert.deepEqual(pushes, [])
+    assert.equal(state.guard({ fullPath: '/different-route' }), false)
+    assert.equal(editor.pendingLeave.value, '/books')
+    let finishNavigation
+    state.router.push = async target => {
+      assert.equal(state.guard({ fullPath: target }), true)
+      pushes.push(target)
+      return new Promise(resolve => { finishNavigation = resolve })
+    }
+    complete()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(editor.leaving.value, true)
+    assert.equal(state.guard({ fullPath: '/other' }), false)
+    assert.equal(state.guard({ fullPath: '/books' }), false)
+    assert.equal(editor.pendingLeave.value, '/books')
+    editor.closeLeaveDialog()
+    await editor.leave(false)
+    assert.deepEqual(pushes, ['/books'])
+    finishNavigation()
+    await leaving
+    assert.equal(editor.leaving.value, false)
+  } finally { ctx.cleanup() }
+})
+
+test('leave confirmation uses a dialog with protected mask, guarded close and visible save errors', () => {
+  const source = descriptor.template.content
+  const dialog = source.slice(source.indexOf('<el-dialog'), source.indexOf('</el-dialog>'))
+  assert.ok(dialog)
+  assert.match(dialog, /:model-value="!!pendingLeave"/)
+  assert.match(dialog, /:close-on-click-modal="false"/)
+  assert.match(dialog, /:before-close="closeLeaveDialog"/)
+  assert.match(dialog, /:close-on-press-escape="!busy && !leaving"/)
+  assert.match(dialog, /:show-close="!busy && !leaving"/)
+  assert.match(dialog, /v-if="error" role="alert"/)
+  for (const action of ['leave(true)', 'leave(false)', 'continueEditing']) assert.ok(dialog.includes(`@click="${action}"`))
+})
+
+test('save-and-leave can finish a pending navigation after an in-flight request leaves no dirty edits', async () => {
+  const ctx = setup()
+  try {
+    const { editor, state, pushes, requests } = ctx
+    editor.busy.value = true
+    assert.equal(state.guard({ fullPath: '/books' }), false)
+    editor.busy.value = false
+    assert.equal(editor.dirty.value, false)
+    await editor.leave(true)
+    assert.deepEqual(pushes, ['/books'])
+    assert.equal(requests.length, 0)
   } finally { ctx.cleanup() }
 })
 

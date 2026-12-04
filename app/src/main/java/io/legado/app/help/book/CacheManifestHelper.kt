@@ -33,6 +33,10 @@ object CacheManifestHelper {
 
     fun read(book: Book): CacheBookManifest? = read(manifestFile(book))
 
+    /**
+     * 读取并按路径、修改时间和长度复用清单快照；文件缺失、解析失败或章节类型异常时返回 null。
+     * 解析在锁外进行，通过代际校验防止失效之前开始的读取重新写回旧快照。
+     */
     fun read(file: File): CacheBookManifest? {
         val generation = synchronized(manifestMemoLock) { memoGeneration }
         val path = file.absolutePath
@@ -59,7 +63,7 @@ object CacheManifestHelper {
         }.getOrNull()
             // 清单字段靠 GSON 反射按名字匹配，混淆包里字段被混淆（见 proguard-rules 的保留规则）
             // 会反序列化出 LinkedTreeMap 之类的坏数据；在这里摸一遍就地失败成 null（当没有清单），
-            // 避免到迭代时才 ClassCastException 崩溃
+            // 避免到迭代时才 ClassCastException 崩溃；这里只验证可访问性，不拒绝负序号
             ?.takeIf { parsed ->
                 runCatching { parsed.chapters.forEach { it.index >= 0 } }.isSuccess
             }
@@ -220,6 +224,10 @@ object CacheManifestHelper {
         return manifest
     }
 
+    /**
+     * 按当前章节与实际缓存状态重建清单，普通失败记录日志并返回 null。
+     * 章节为空时只在目录无其他缓存内容时删除清单；音视频会保留仍可命中的历史资源地址。
+     */
     fun refresh(
         book: Book,
         chapters: List<BookChapter> = appDb.bookChapterDao.getChapterList(book.bookUrl),
@@ -287,6 +295,9 @@ object CacheManifestHelper {
         }
     }
 
+    /**
+     * 只删除该书清单并使内存快照失效，不删除章节或媒体缓存。
+     */
     fun delete(book: Book) {
         val file = manifestFile(book)
         try {
@@ -442,6 +453,9 @@ object CacheManifestHelper {
         return File(dir, name)
     }
 
+    /**
+     * 按清单目录名删除清单；目录名缺失时由书籍信息推导，不删除实际缓存内容。
+     */
     fun delete(manifest: CacheBookManifest) {
         val folderName = manifest.folderName.takeIf { it.isNotBlank() }
             ?: toBook(manifest).getFolderName()
@@ -472,6 +486,9 @@ object CacheManifestHelper {
         canUpdate = false,
     )
 
+    /**
+     * 按清单序号排序并还原章节对象，可指定目标书籍地址；清单不含卷标题，恢复时统一为非卷章节。
+     */
     fun toChapters(
         manifest: CacheBookManifest,
         targetBookUrl: String = manifest.bookUrl,
@@ -506,7 +523,9 @@ object CacheManifestHelper {
      * 判定不到、也播不了的孤儿缓存。地址来源与播放判定共用 [cachedMediaUrl]：章节表里的地址、
      * 清单里记的地址、缓存正文里记的地址，取第一个确实还有缓存的。
      *
-     * @return 是否有章节被改过
+     * 修改传入章节对象的 resourceUrl；常规修改由调用方持久化，旧缓存恢复分支另有写库副作用。
+     *
+     * @return 是否有传入章节的资源地址被改过
      */
     fun mergeResourceUrls(
         book: Book,
@@ -546,7 +565,10 @@ private fun File?.hasContent(): Boolean {
     return listFiles()?.any { it.name != CacheManifestHelper.MANIFEST_FILE_NAME } == true
 }
 
-/** 章节列表按不可变快照使用；变更时以新列表 copy，避免已建索引与章节脱节。 */
+/**
+ * 缓存目录中的书籍信息与章节快照，用于缓存管理、书籍恢复和历史缓存定位。
+ * 章节列表按不可变快照使用；变更时以新列表 copy，避免惰性索引与章节脱节。
+ */
 data class CacheBookManifest(
     val version: Int = 1,
     val bookUrl: String = "",
@@ -593,6 +615,10 @@ data class CacheBookManifest(
         get() = chapters.asSequence().filter { it.cached }.mapTo(hashSetOf()) { it.index }
 }
 
+/**
+ * 单章缓存快照，保留生成文件名和恢复章节所需的原始信息。
+ * cached 为清单刷新时的判定结果，不保证文件之后仍在；实际使用前仍需核对缓存。
+ */
 data class CacheChapterManifest(
     val index: Int = 0,
     val title: String = "",

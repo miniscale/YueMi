@@ -16,7 +16,7 @@ object BookTagHelper {
      * 将存储格式的标签字符串解析为去重后的列表。
      *
      * @param raw 原始字符串，可为 null 或空白
-     * @return 去重后的标签列表，大小写不敏感去重但保留原始大小写
+     * @return 按默认区域的小写形式去重，保留首次出现的写法和顺序
      */
     fun parse(raw: String?): List<String> = raw.orEmpty()
         .split(splitter)
@@ -28,7 +28,7 @@ object BookTagHelper {
      * 将标签列表拼接为存储格式。
      *
      * @param tags 标签集合
-     * @return 逗号分隔的字符串，全部为空时返回 null
+     * @return 去除首尾空白并按默认区域的小写形式去重，以逗号连接；无有效标签时返回 null
      */
     fun join(tags: Collection<String>): String? = tags
         .map { it.trim() }

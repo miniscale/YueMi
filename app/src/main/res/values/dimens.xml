@@ -35,11 +35,11 @@
 
     <dimen name="fixed_height_bottom_padding">8dp</dimen>
 
-    <!-- Shared modern UI shape tokens -->
+    <!-- 共用的现代界面形状设计令牌 -->
     <dimen name="ui_panel_radius">10dp</dimen>
     <dimen name="ui_action_radius">9dp</dimen>
 
-    <!-- Bookshelf tag bar -->
+    <!-- 书架标签栏 -->
     <dimen name="bookshelf_tag_bar_height">38dp</dimen>
     <dimen name="bookshelf_tag_bar_margin_horizontal">16dp</dimen>
     <!-- 二级标签栏两侧内边距，对齐书架书籍卡片距屏幕边缘的距离：

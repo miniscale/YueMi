@@ -6,7 +6,7 @@ import io.legado.app.domain.model.ReviewCardTypeRule
 import io.legado.app.model.NativeReviewCard
 import okio.ByteString.Companion.encodeUtf8
 
-/** Pure selector adapter. Complete payloads pass through the existing strict native-card protocol. */
+/** 纯选择器适配器。完整载荷通过现有严格的原生卡片协议处理。 */
 internal class RuleReviewCardParser(
     private val elements: (String) -> List<Any>,
     private val string: (Any, String) -> String,

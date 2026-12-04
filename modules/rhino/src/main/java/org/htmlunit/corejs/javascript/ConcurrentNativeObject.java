@@ -2,7 +2,7 @@ package org.htmlunit.corejs.javascript;
 
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
-/** Native object backed by an Android-compatible thread-safe slot map. */
+/** 使用兼容 Android 的线程安全槽位映射作为底层存储的原生对象。 */
 public class ConcurrentNativeObject extends NativeObject {
 
     public ConcurrentNativeObject() {

@@ -617,7 +617,7 @@
     <string name="group_manage">分組管理</string>
     <string name="group_select">分組選擇</string>
 
-    <!-- Bookshelf tag management -->
+    <!-- 书架标签管理 -->
     <string name="bookshelf_tag_manage">管理標籤</string>
     <string name="bookshelf_tag_none">未設定標籤</string>
     <string name="bookshelf_tag_add_title">新增標籤</string>
@@ -1096,7 +1096,7 @@
     <string name="user_agent">用户代理</string>
     <string name="bg_alpha">背景透明度</string>
 
-    <!-- check source config string -->
+    <!-- 书源校验设置字符串 -->
     <string name="check_source_config">校驗設定</string>
     <string name="check_source_item">校驗項目</string>
     <string name="check_source_timeout">單個書源校驗超時(秒)</string>
@@ -1614,7 +1614,7 @@
     <string name="cover_gallery_summary">管理分組封面圖集，可設為全域預設封面來源</string>
     <string name="cronet">Cronet</string>
 
-    <!-- Read Record Screen -->
+    <!-- 阅读记录页面 -->
     <string name="rr_confirm_delete">確認刪除</string>
     <string name="rr_confirm_delete_msg">確定要刪除這條閱讀記錄嗎？</string>
     <string name="rr_dont_show_again">不再提示</string>
@@ -1706,7 +1706,7 @@
     <string name="rr_date_format_md">M月d日</string>
     <string name="rr_date_format_md_weekday">M月d日 E</string>
 
-    <!-- Book Cache Selector -->
+    <!-- 书籍缓存选择器 -->
     <string name="bcs_title">書籍快取選擇</string>
     <string name="bcs_save_selection">儲存選擇</string>
     <string name="bcs_export_selected">匯出選中</string>
@@ -1714,7 +1714,7 @@
     <string name="bcs_total_size">總大小: %s</string>
     <string name="bcs_deselect_all">取消全選</string>
 
-    <!-- File Validation Dialog -->
+    <!-- 文件校验对话框 -->
     <string name="fvd_title">選擇要恢復的檔案</string>
     <string name="fvd_detect_format">檢測格式</string>
     <string name="fvd_select_all">全選</string>
@@ -1737,7 +1737,7 @@
     <string name="fvd_jianguoyun_limit">由於堅果雲限制列出檔案數量，部分備份可能未顯示，請及時清理舊備份</string>
     <string name="fvd_webdav_restore_error">WebDav恢復出錯\n%s</string>
 
-    <!-- Explore Show Column Layout -->
+    <!-- 发现页显示列布局 -->
     <string name="switch_layout">切換佈局</string>
     <string name="switch_layout_current">切換佈局(目前:%1$s)</string>
     <string name="switch_to_new_explore">切換到新版發現</string>

@@ -1,6 +1,6 @@
 package io.legado.app.service
 
-/** Diagnostic state only: never participates in scheduling or decides whether a task is due. */
+/** 仅保存诊断状态：不参与调度，也不判断任务是否到期。 */
 internal class AutoTaskBatchTrace(
     val id: Int,
     private val total: Int,
@@ -68,7 +68,7 @@ internal class AutoTaskBatchTrace(
     companion object {
         private const val MAX_ACTIVE_DETAILS = 8
 
-        /** Names/IDs may be imported: keep them single-line, quoted and bounded. */
+        /** 名称和 ID 可能来自导入：输出须保持单行、带引号，并限制输入长度。 */
         fun field(value: String?): String = "\"" + value.orEmpty().take(120)
             .map { if (it.isISOControl() || it == '\u2028' || it == '\u2029') ' ' else it }
             .joinToString("")

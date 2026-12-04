@@ -29,7 +29,7 @@ class CacheManifestMemoryTest {
         val oldValue = CacheManifestHelper.read(first)
         val recentValue = CacheManifestHelper.read(recent)
         repeat(4) { CacheManifestHelper.read(manifestFile("book-$it", payload)) }
-        // Keep the second item recent; the next similarly sized file must evict the first.
+        // 保持第二项为近期访问项；下一个大小相近的文件应淘汰第一项。
         assertSame(recentValue, CacheManifestHelper.read(recent))
         CacheManifestHelper.read(manifestFile("overflow", payload))
         assertNotSame(oldValue, CacheManifestHelper.read(first))
@@ -44,7 +44,7 @@ class CacheManifestMemoryTest {
         files.forEachIndexed { index, file ->
             assertSame(snapshots[index], CacheManifestHelper.read(file))
         }
-        // Even tiny files consume a minimum weight so their object graphs cannot grow unbounded.
+        // 即使很小的文件也计入最小权重，以限制其对象图的累积。
         CacheManifestHelper.read(manifestFile("small-overflow"))
         assertSame(snapshots.last(), CacheManifestHelper.read(files.last()))
         assertNotSame(snapshots.first(), CacheManifestHelper.read(files.first()))
@@ -69,7 +69,7 @@ class CacheManifestMemoryTest {
         val oldValue = CacheManifestHelper.read(file)
         check(file.delete())
         assertNull(CacheManifestHelper.read(file))
-        // Both metadata fields match the old file; only the missing-file invalidation can help.
+        // 两个元数据字段都与旧文件相同；此时需要依靠文件缺失时的失效处理。
         file.writeText(original.replace("deleted", "changed"))
         check(file.setLastModified(modified))
         val replacement = CacheManifestHelper.read(file)

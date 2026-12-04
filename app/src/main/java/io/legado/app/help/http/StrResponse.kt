@@ -9,7 +9,8 @@ import okhttp3.Response.Builder
 import okhttp3.ResponseBody
 
 /**
- * An HTTP response.
+ * 保存原始 HTTP 响应及已解码正文，或单独保存错误响应体。
+ * 仅给出 URL 与正文时合成 200 响应；URL 无法构造请求时回退到本地占位地址，不发起网络请求。
  */
 @Keep
 @Suppress("unused", "MemberVisibilityCanBePrivate")

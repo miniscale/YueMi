@@ -145,7 +145,7 @@ class BookTagManagementTest {
     @Test
     fun `updateTag case insensitive add`() {
         val write = BookTagManagement.updateTag("Tag", "tag", selected = true)
-        // Tag already present (case insensitive), no change
+        // 标签已存在（忽略大小写），无需更改
         assertNull(write)
     }
 

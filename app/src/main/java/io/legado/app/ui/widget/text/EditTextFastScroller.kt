@@ -20,11 +20,11 @@ import io.legado.app.utils.getCompatColor
 import kotlin.math.roundToInt
 
 /**
- * A draggable vertical scrollbar for large editable text fields.
+ * 用于大段可编辑文本的可拖动垂直滚动条。
  *
- * RecyclerView fast scrollers in this project rely on adapter positions, while
- * these editor dialogs scroll a single TextView/EditText. This view maps thumb
- * position directly to the target view's scrollY.
+ * 项目中的 RecyclerView 快速滚动条依赖适配器位置，而
+ * 这些编辑对话框滚动的是单个 TextView/EditText。此视图将滑块
+ * 位置直接映射为目标视图的 scrollY。
  */
 class EditTextFastScroller @JvmOverloads constructor(
     context: Context,

@@ -350,7 +350,7 @@ object LocalBook {
         var author = ""
         if (!AppConfig.bookImportFileName.isNullOrBlank()) {
             try {
-                //在用户脚本后添加捕获author、name的代码，只要脚本中author、name有值就会被捕获
+                //在用户脚本后追加 author、name 的 JSON 序列化，按原字段名读取作者名与书名。
                 val js =
                     AppConfig.bookImportFileName + "\nJSON.stringify({author:author,name:name})"
                 //在脚本中定义如何分解文件名成书名、作者名

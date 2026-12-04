@@ -21,7 +21,7 @@ object NativeReviewCardTemplate {
     private val colorKeys = NativeReviewCardTypography.Item.values().map { it.jsonKey }.toSet()
     private val hexColor = Regex("#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
 
-    /** Optional day/night overrides. Null or blank means retain the renderer's existing color. */
+    /** 可选的日间/夜间颜色覆盖；null 或空白表示沿用渲染器已有颜色。 */
     data class ThemeColor(val day: String? = null, val night: String? = null) {
         init {
             listOfNotNull(day, night).forEach { require(it.isBlank() || hexColor.matches(it)) }
@@ -34,7 +34,39 @@ object NativeReviewCardTemplate {
         }
     }
 
-    /** Optional separator geometry; null dimensions preserve the historical renderer defaults. */
+    /** 头像行的独立 dp 配置；缺省项保留历史大小、名字间距及圆形裁剪。 */
+    data class AvatarStyle(
+        val sizeDp: Float? = null,
+        val gapDp: Float? = null,
+        val cornerRadiusDp: Float? = null,
+    ) {
+        init {
+            require(sizeDp == null || sizeDp.isFinite() && sizeDp in 8f..96f)
+            require(gapDp == null || gapDp.isFinite() && gapDp in 0f..96f)
+            require(cornerRadiusDp == null || cornerRadiusDp.isFinite() && cornerRadiusDp in 0f..48f)
+        }
+    }
+
+    /** 同组卡片的可选几何覆盖；缺省字段逐项沿用旧的全局尺寸。 */
+    data class Geometry(
+        val paddingEm: Float? = null,
+        val gapEm: Float? = null,
+        val cornerRadiusEm: Float? = null,
+    ) {
+        init {
+            for (value in listOfNotNull(paddingEm, gapEm, cornerRadiusEm)) {
+                require(value.isFinite() && value in 0f..4f)
+            }
+        }
+    }
+
+    /** 神评与作者评共用 review，作家说与本章说共用 discussion。 */
+    data class Appearance(val review: Geometry? = null, val discussion: Geometry? = null)
+
+    /** 已逐项回退到全局值的绘制尺寸，单位仍相对当前正文大小。 */
+    data class ResolvedAppearance(val paddingEm: Float, val gapEm: Float, val cornerRadiusEm: Float)
+
+    /** 可选分隔线几何参数；尺寸为 null 时沿用渲染器历史默认值。 */
     data class Divider(
         val lengthRatio: Float? = null,
         val thicknessDp: Float? = null,
@@ -77,7 +109,9 @@ object NativeReviewCardTemplate {
         val replyCount: String = "查看\${replyCount}条回复 >",
         val groupNumber: String = "\${number}, 申请加群",
         val reviewDetails: String = "\${time} · 赞 \${agreeAmount}",
-        val reviewDetailsNoTime: String = "赞 \${agreeAmount}"
+        val reviewDetailsNoTime: String = "赞 \${agreeAmount}",
+        val appearance: Appearance = Appearance(),
+        val avatars: Map<String, AvatarStyle> = emptyMap(),
     ) {
         init {
             for (value in listOf(paddingEm, gapEm, cornerRadiusEm)) {
@@ -88,6 +122,7 @@ object NativeReviewCardTemplate {
             }
             require(textColors.keys.all { it in colorKeys })
             require(cardBackground.keys.all { it in cardKinds })
+            require(avatars.keys.all { it == "authorSay" || it == "chapterSay" })
             validateTemplate(godReviewTitle, emptySet())
             validateTemplate(authorReviewTitle, emptySet())
             validateTemplate(authorSayTitle, setOf("authorName"))
@@ -98,24 +133,56 @@ object NativeReviewCardTemplate {
             validateTemplate(reviewDetailsNoTime, setOf("agreeAmount"))
         }
 
+        /** 按卡片组读取外观；每个未设置的尺寸独立回退到旧全局配置。 */
+        fun appearanceFor(kind: String): ResolvedAppearance {
+            val geometry = when (kind) {
+                "godReview", "authorReview" -> appearance.review
+                "authorSay", "chapterSay" -> appearance.discussion
+                else -> null
+            }
+            return ResolvedAppearance(
+                geometry?.paddingEm ?: paddingEm,
+                geometry?.gapEm ?: gapEm,
+                geometry?.cornerRadiusEm ?: cornerRadiusEm,
+            )
+        }
+
+        /** 按卡片类型解析头像开关；类型专属值缺省时回退到全局 [showAvatar]。 */
         fun avatarVisibleFor(kind: String): Boolean = when (kind) {
             "authorSay" -> showAuthorAvatar ?: showAvatar
             "chapterSay" -> showChapterAvatar ?: showAvatar
             else -> showAvatar
         }
 
-        /** Complete, deterministic v1 JSON, including fields unused by a particular card kind. */
+        /** 输出完整且确定性的 v1 JSON，即使某卡片类型不会使用其中部分字段也照常写出。 */
         fun toJson(): String = JsonObject().apply {
             addProperty("v", 1)
             addProperty("paddingEm", paddingEm)
             addProperty("gapEm", gapEm)
             addProperty("cornerRadiusEm", cornerRadiusEm)
+            if (appearance.review != null || appearance.discussion != null) {
+                add("appearance", JsonObject().apply {
+                    appearance.review?.let { add("review", it.toJson()) }
+                    appearance.discussion?.let { add("discussion", it.toJson()) }
+                })
+            }
             addProperty("bodyTextScale", bodyTextScale)
             addProperty("titleTextScale", titleTextScale)
             addProperty("detailTextScale", detailTextScale)
             addProperty("showAvatar", showAvatar)
             showAuthorAvatar?.let { addProperty("showAuthorAvatar", it) }
             showChapterAvatar?.let { addProperty("showChapterAvatar", it) }
+            if (avatars.isNotEmpty()) {
+                add("avatars", JsonObject().apply {
+                    for (kind in listOf("authorSay", "chapterSay")) {
+                        avatars[kind]?.let { style -> add(kind, JsonObject().apply {
+                            style.sizeDp?.let { addProperty("sizeDp", it) }
+                            style.gapDp?.let { addProperty("gapDp", it) }
+                            style.cornerRadiusDp?.let { addProperty("cornerRadiusDp", it) }
+                        }) }
+                    }
+                })
+            }
             addColors("textColors", colorKeys.sorted(), textColors)
             addColors("cardBackground", cardKinds, cardBackground)
             add("divider", JsonObject().apply {
@@ -142,12 +209,12 @@ object NativeReviewCardTemplate {
         }
     }
 
-    /** Editable JSON for the existing default appearance; no global configuration is consulted. */
+    /** 输出当前默认外观的可编辑 JSON；不读取全局配置，便于预览和持久化。 */
     fun defaultJson(): String = Config().toJson()
 
     /**
-     * Null/blank selects defaults. Nonblank input requires v:1; malformed, oversized, unknown,
-     * duplicate, mistyped or out-of-range fields return null. Input is bounded before JSON parsing.
+     * null 或空白选择默认值。非空输入必须声明 v:1；损坏、超长、未知、重复、类型错误或越界字段均返回 null。
+     * JSON 解析前先限制输入长度。
      */
     fun parse(raw: String?): Config? {
         if (raw.isNullOrBlank()) return Config()
@@ -179,6 +246,8 @@ object NativeReviewCardTemplate {
                         "textColors" -> config.copy(textColors = readColorMap(reader, colorKeys))
                         "cardBackground" -> config.copy(cardBackground = readColorMap(reader, cardKinds.toSet()))
                         "divider" -> config.copy(divider = readDivider(reader))
+                        "appearance" -> config.copy(appearance = readAppearance(reader))
+                        "avatars" -> config.copy(avatars = readAvatars(reader))
                         "godReviewTitle" -> config.copy(godReviewTitle = readString(reader))
                         "authorReviewTitle" -> config.copy(authorReviewTitle = readString(reader))
                         "authorSayTitle" -> config.copy(authorSayTitle = readString(reader))
@@ -199,7 +268,7 @@ object NativeReviewCardTemplate {
         }
     }
 
-    // Only template tokens are scanned; substituted source text is never interpreted as a template.
+    // 只扫描模板本身的占位符；替换进去的源文本不会再次被当作模板解析。
     internal fun format(template: String, values: Map<String, String>): String = placeholder.replace(template) {
         requireNotNull(values[it.groupValues[1]])
     }
@@ -254,6 +323,77 @@ object NativeReviewCardTemplate {
         return ThemeColor(day, night)
     }
 
+    private fun Geometry.toJson() = JsonObject().apply {
+        paddingEm?.let { addProperty("paddingEm", it) }
+        gapEm?.let { addProperty("gapEm", it) }
+        cornerRadiusEm?.let { addProperty("cornerRadiusEm", it) }
+    }
+
+    private fun readAvatars(reader: JsonReader): Map<String, AvatarStyle> {
+        require(reader.peek() == JsonToken.BEGIN_OBJECT)
+        reader.beginObject()
+        val styles = linkedMapOf<String, AvatarStyle>()
+        while (reader.hasNext()) {
+            val kind = reader.nextName()
+            require((kind == "authorSay" || kind == "chapterSay") && kind !in styles)
+            require(reader.peek() == JsonToken.BEGIN_OBJECT)
+            reader.beginObject()
+            val names = hashSetOf<String>()
+            var style = AvatarStyle()
+            while (reader.hasNext()) {
+                val name = reader.nextName()
+                require(names.add(name))
+                style = when (name) {
+                    "sizeDp" -> style.copy(sizeDp = readNumber(reader, 8f, 96f))
+                    "gapDp" -> style.copy(gapDp = readNumber(reader, 0f, 96f))
+                    "cornerRadiusDp" -> style.copy(cornerRadiusDp = readNumber(reader, 0f, 48f))
+                    else -> error("Unknown avatar style field")
+                }
+            }
+            reader.endObject()
+            styles[kind] = style
+        }
+        reader.endObject()
+        return styles
+    }
+
+    private fun readAppearance(reader: JsonReader): Appearance {
+        require(reader.peek() == JsonToken.BEGIN_OBJECT)
+        reader.beginObject()
+        val names = hashSetOf<String>()
+        var appearance = Appearance()
+        while (reader.hasNext()) {
+            val name = reader.nextName()
+            require(names.add(name))
+            appearance = when (name) {
+                "review" -> appearance.copy(review = readGeometry(reader))
+                "discussion" -> appearance.copy(discussion = readGeometry(reader))
+                else -> error("Unknown appearance group")
+            }
+        }
+        reader.endObject()
+        return appearance
+    }
+
+    private fun readGeometry(reader: JsonReader): Geometry {
+        require(reader.peek() == JsonToken.BEGIN_OBJECT)
+        reader.beginObject()
+        val names = hashSetOf<String>()
+        var geometry = Geometry()
+        while (reader.hasNext()) {
+            val name = reader.nextName()
+            require(names.add(name))
+            geometry = when (name) {
+                "paddingEm" -> geometry.copy(paddingEm = readNumber(reader, 0f, 4f))
+                "gapEm" -> geometry.copy(gapEm = readNumber(reader, 0f, 4f))
+                "cornerRadiusEm" -> geometry.copy(cornerRadiusEm = readNumber(reader, 0f, 4f))
+                else -> error("Unknown appearance geometry field")
+            }
+        }
+        reader.endObject()
+        return geometry
+    }
+
     private fun readDivider(reader: JsonReader): Divider {
         require(reader.peek() == JsonToken.BEGIN_OBJECT)
         reader.beginObject()
@@ -284,7 +424,7 @@ object NativeReviewCardTemplate {
 
     private fun readNumber(reader: JsonReader, min: Float, max: Float): Float {
         require(reader.peek() == JsonToken.NUMBER)
-        // Compare exact decimals before Float conversion can round a value across the boundary.
+        // 先比较精确小数，再转 Float，避免越界值因舍入落回允许范围而被接受。
         val decimal = BigDecimal(reader.nextString())
         require(decimal >= BigDecimal(min.toString()) && decimal <= BigDecimal(max.toString()))
         return decimal.toFloat().also { require(it.isFinite()) }

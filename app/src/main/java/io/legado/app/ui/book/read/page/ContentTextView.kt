@@ -4,10 +4,12 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PointF
+import android.graphics.RectF
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import android.widget.FrameLayout
 import io.legado.app.R
 import io.legado.app.data.entities.Bookmark
 import io.legado.app.help.book.isOnLineTxt
@@ -22,6 +24,7 @@ import io.legado.app.ui.book.read.page.entities.TextPage
 import io.legado.app.ui.book.read.page.entities.TextPos
 import io.legado.app.ui.book.read.page.entities.column.BaseColumn
 import io.legado.app.ui.book.read.page.entities.column.ButtonColumn
+import io.legado.app.ui.book.read.page.entities.column.VideoColumn
 import io.legado.app.ui.book.read.page.entities.column.TextHtmlColumn
 import io.legado.app.ui.book.read.page.entities.column.ImageColumn
 import io.legado.app.ui.book.read.page.entities.column.ReviewColumn
@@ -43,10 +46,10 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Dispatches an image action, falling back to the built-in image preview for plain images.
+ * 图片带非空白点击动作时执行动作并返回 true，否则返回内置图片预览的处理结果。
  *
- * The reader supplies the callbacks so this decision remains independent from the view and
- * can be covered without constructing Android UI objects.
+ * 由阅读器注入回调，使动作分发逻辑独立于视图，
+ * 无需构造 Android 界面对象即可测试。
  */
 internal fun dispatchReaderImageClick(
     click: String?,
@@ -65,7 +68,7 @@ internal fun dispatchReaderImageClick(
 /**
  * 阅读内容视图
  */
-class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
+class ContentTextView(context: Context, attrs: AttributeSet?) : FrameLayout(context, attrs) {
     var selectAble = AppConfig.textSelectAble
     val selectedPaint by lazy {
         Paint().apply {
@@ -111,6 +114,9 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
     private var autoPager: AutoPager? = null
     private var isScroll = false
     private val renderRunnable by lazy { Runnable { preRenderPage() } }
+    private val inlineVideo by lazy { ReaderVideoPlayer(this) }
+    private var videoCreated = false
+    private var forwardingVideoTouch = false
     private var lastClickTime = 0L
     private var doubleClick = false
     private val activeAnimatedColumns = Collections.newSetFromMap(IdentityHashMap<ImageColumn, Boolean>())
@@ -124,6 +130,7 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
     }
 
     init {
+        setWillNotDraw(false)
         callBack = activity as CallBack
     }
 
@@ -132,6 +139,7 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
      */
     fun setContent(textPage: TextPage) {
         if (this.textPage !== textPage) {
+            releaseVideo()
             releaseAnimatedColumns()
         }
         this.textPage = textPage
@@ -145,8 +153,9 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        releaseVideo()
         if (!isMainView) return
-        ChapterProvider.upViewSize(w, h)
+        ReadBook.upViewSize(w, h)
         textPage.format()
     }
 
@@ -190,12 +199,13 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
 
     /**
      * 滚动事件
-     * pageOffset 向上滚动 减小 向下滚动 增大
+     * 内容上移时 pageOffset 减小，内容下移时增大
      * pageOffset 范围 0 ~ -textPage.height 大于0为上一页，小于-textPage.height为下一页
      * 以内容显示区域顶端为界，pageOffset的绝对值为textPage上方的高度
      * pageOffset + textPage.height 为 textPage 下方的高度
      */
     fun scroll(mOffset: Int) {
+        if (mOffset != 0) releaseVideo()
         pageOffset += mOffset
         if (longScreenshot) {
             scrollY += -mOffset
@@ -266,7 +276,24 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
      * 重置滚动位置
      */
     fun resetPageOffset() {
+        releaseVideo()
         pageOffset = 0
+    }
+
+    /** 播放控件只接收卡片内的手势，其他位置继续交给阅读器。 */
+    fun isInlineVideoTouch(x: Float, y: Float): Boolean =
+        videoCreated && x >= 0f && y >= 0f && x < width && y < height &&
+            visibleRect.contains(x, y) && inlineVideo.contains(x, y)
+
+    fun releaseVideo() {
+        if (videoCreated) inlineVideo.release()
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        val saved = canvas.save()
+        canvas.clipRect(visibleRect)
+        super.dispatchDraw(canvas)
+        canvas.restoreToCount(saved)
     }
 
     internal fun registerAnimatedColumn(column: ImageColumn) {
@@ -298,6 +325,7 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
         if (visibility != VISIBLE && isAttachedToWindow) {
+            releaseVideo()
             releaseAnimatedColumns()
         }
     }
@@ -305,12 +333,14 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
         if (visibility != VISIBLE && isAttachedToWindow) {
+            releaseVideo()
             releaseAnimatedColumns()
         }
     }
 
     override fun onDetachedFromWindow() {
         stopSelectAutoScroll()
+        releaseVideo()
         releaseAnimatedColumns()
         super.onDetachedFromWindow()
     }
@@ -355,8 +385,19 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
             false
         }
         var handled = false
-        touch(x, y) { _, textPos, textPage, textLine, column ->
+        touch(x, y) { offset, textPos, textPage, textLine, column ->
             when (column) {
+                is VideoColumn -> {
+                    if (isMainView && !longScreenshot) {
+                        videoCreated = true
+                        inlineVideo.play(column, RectF(
+                            column.start, textLine.lineTop + offset,
+                            column.end, textLine.lineBottom + offset,
+                        ))
+                    }
+                    handled = true
+                }
+
                 is ButtonColumn -> {
                     context.toastOnUi("Button Pressed!")
                     handled = true
@@ -435,7 +476,7 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
     }
 
     /**
-     * Opens the same viewer used by the reader's long-press image action.
+     * 打开与阅读页长按图片操作相同的图片预览器。
      */
     private fun previewImage(src: String): Boolean {
         val activity = activity ?: return false
@@ -642,7 +683,7 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
 
     /**
      * 端点停在内容区上下边缘外时的连续自动滚动（滚动模式）
-     * 越靠外滚得越快、最快约每秒 4 行，手指移回内容区即停
+     * 越靠外滚得越快，上限为 selectAutoScrollMaxSpeed（像素/秒），手指移回内容区即停
      */
     private fun upSelectAutoScroll(y: Float) {
         val visibleBottom = ChapterProvider.visibleBottom
@@ -698,7 +739,7 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
             val delta = selectAutoScrollOffset.toInt()
             if (delta > 0) {
                 selectAutoScrollOffset -= delta
-                // 向下滚动时 pageOffset 变小，跨页由 scroll() 内部换页并平移选区
+                // 向后阅读时内容上移、pageOffset 变小，跨页由 scroll() 内部换页并平移选区
                 scroll(if (selectAutoScrollForward) -delta else delta)
                 moveSelectEndpointToEdge(lastSelectTouchY, selectAutoScrollForward)
             }
@@ -1171,7 +1212,7 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
 
     /**
      * 获取相对当前页的页面
-     * 0/1/2 走页工厂（含跨章兜底），更远的相对页直接取本章对应的页，
+     * -1/0/1/2 使用当前页窗口（含跨章兜底），更远的相对页直接取本章对应的页，
      * 取不到时给空页，避免跨页选择时越界崩溃
      */
     fun relativePage(relativePos: Int): TextPage {
@@ -1197,6 +1238,17 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            forwardingVideoTouch = isInlineVideoTouch(event.x, event.y)
+        }
+        if (forwardingVideoTouch) {
+            // 进度拖动越过卡片边界后仍交给播放器，不能中途进入长截图手势。
+            val handled = super.dispatchTouchEvent(event)
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                forwardingVideoTouch = false
+            }
+            return handled
+        }
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
                 longScreenshot = true

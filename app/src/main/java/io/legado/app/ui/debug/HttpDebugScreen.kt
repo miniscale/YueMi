@@ -94,6 +94,7 @@ fun HttpDebugScreen(
     onBackClick: () -> Unit,
 ) {
     val context = LocalContext.current
+    // 任务随组合离开而取消；清空或重新发起请求时，由会话先使旧任务失去界面更新资格。
     val coroutineScope = rememberCoroutineScope()
 
     // OkHttp客户端
@@ -477,7 +478,7 @@ fun HttpDebugScreen(
                     responseBody = context.getString(R.string.debug_loading)
                     responseHeaders = ""
 
-                    // Capture Compose inputs and the selected app UA before dispatching to IO.
+                    // 切换到 IO 前固定本次输入及选中的 UA，避免发送途中编辑界面改变请求或源码展示。
                     val request = HttpDebugRequestSnapshot(
                         url = url,
                         methodIndex = methodIndex,
@@ -629,7 +630,7 @@ private fun getSelectedUa(uaIndex: Int, uaValues: List<String>, customUa: String
     else -> uaValues[uaIndex] // 预设UA
 }
 
-/** Immutable inputs shared by the sent request and its source view. */
+/** 固定一次请求的输入快照，发送请求与源码展示使用同一份参数。 */
 internal data class HttpDebugRequestSnapshot(
     val url: String,
     val methodIndex: Int,

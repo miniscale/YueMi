@@ -18,6 +18,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/**
+ * 自动任务的持久化与服务入口，统一任务虚拟书源、运行日志和旧缓存迁移。
+ *
+ * 规则增删后按服务开关刷新调度；[update] 仅更新记录，不主动刷新调度。
+ */
 object AutoTask {
 
     const val SOURCE_KEY = "auto_task"
@@ -56,6 +61,7 @@ object AutoTask {
         return "var __autoTask = $json;\n__autoTask"
     }
 
+    /** 兼容带脚本前缀的规则；标签形式只截取首尾标记之间的内容，不校验标签配对。 */
     fun normalizeScript(script: String): String {
         val trimmed = script.trim()
         return when {
@@ -66,7 +72,7 @@ object AutoTask {
         }
     }
 
-    /** lastLog 格式对 cron 调度与手动运行(含 MCP run_auto_task)统一。 */
+    /** 统一定时与手动运行的成功日志格式，最终截断到日志长度上限。 */
     fun buildLastLog(
         lines: List<String>,
         detail: String?,
@@ -117,7 +123,7 @@ object AutoTask {
             bookSourceUrl = "${SOURCE_KEY}:${task.id}",
             bookSourceName = task.name
         ).apply {
-            // 任务脚本挂到 mainJs：登录界面 v2（loginUi/loginAction 函数）与登录相关判定都从 mainJs 取
+            // 使用任务专属虚拟书源键隔离状态，并让任务脚本可作为 mainJs 供登录逻辑调用。
             mainJs = task.script
             jsLib = task.jsLib
             header = task.header
@@ -133,7 +139,7 @@ object AutoTask {
     fun getRules(): MutableList<AutoTaskRule> {
         val rules = appDb.autoTaskRuleDao.all().toMutableList()
         if (rules.isEmpty()) {
-            // 尝试从旧 CacheManager 迁移数据
+            // 仅数据库为空时尝试旧缓存迁移，避免覆盖已有规则。
             migrateFromCache()?.let { rules.addAll(it) }
         }
         return rules
@@ -146,6 +152,7 @@ object AutoTask {
     }
 
     @Synchronized
+    /** 允许仅传入筛选后的规则顺序，其余规则通过合并保留在完整列表中。 */
     fun reorder(orderedRules: List<AutoTaskRule>) {
         if (orderedRules.isEmpty()) return
         val allRules = getRules()
@@ -194,7 +201,7 @@ object AutoTask {
         return updated
     }
 
-    /** 迁移旧 CacheManager 中的数据到 Room */
+    /** 旧缓存解析成功并写入数据库后才删除缓存；解析失败保留原数据。 */
     private fun migrateFromCache(): MutableList<AutoTaskRule>? {
         val json = CacheManager.get(KEY_RULES) ?: return null
         val rules = GSON.fromJsonArray<AutoTaskRule>(json).getOrNull()

@@ -21,8 +21,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Real CustomTarget/Painter wiring with mocked Android Drawables and real Compose snapshots.
- * Composition, Canvas drawing, RequestManager and platform decoding are outside this JVM boundary.
+ * 使用 Android Drawable 替身和实际 Compose 快照，验证 CustomTarget/Painter 的实际连接。
+ * 此 JVM 测试范围不包括组合、Canvas 绘制、RequestManager 和平台解码。
  */
 class AppImageDrawableTargetTest {
     @Test
@@ -39,7 +39,7 @@ class AppImageDrawableTargetTest {
             assertNotNull(resource.callback)
             assertEquals(Size(120f, 80f), painter.intrinsicSize)
             assertEquals(listOf(AppImageRequestState.DISPLAYED), states)
-            // The request is 96 x 72; publication must describe the delivered resource instead.
+            // 请求尺寸是 96 x 72；发布的尺寸应以实际交付的资源为准。
             assertEquals(listOf(120 to 80), dimensions)
             assertTrue((resource as Animatable).isRunning)
             verify(exactly = 1) { resource.setVisible(true, true) }
@@ -153,7 +153,7 @@ class AppImageDrawableTargetTest {
 
         target.close()
 
-        // These assertions run before the callback RequestManager.clear may invoke reentrantly.
+        // 这些断言先于 RequestManager.clear 可能重入触发的回调执行。
         assertDetached(painter, resource)
         assertEquals(Size.Unspecified, painter.intrinsicSize)
         target.onLoadCleared(null)
@@ -188,7 +188,7 @@ class AppImageDrawableTargetTest {
             val attachedCallback = newResource.callback
             assertNotNull(attachedCallback)
 
-            // A stale delivery may even contain the very Drawable now owned by the new target.
+            // 过期交付甚至可能包含当前由新 target 持有的同一个 Drawable。
             old.onResourceReady(newResource, null)
             old.onResourceReady(lateResource, null)
             old.onLoadCleared(null)
@@ -271,7 +271,7 @@ class AppImageDrawableTargetTest {
         val resource = drawable(120, 80, animated = true)
         val target = target(painter, mutableListOf(), mutableListOf())
         target.onResourceReady(resource, null)
-        // Flush attachment writes before observing, so they cannot masquerade as a frame change.
+        // 观察前先分发挂接时的写入通知，避免将其误判为帧变化。
         Snapshot.sendApplyNotifications()
         val observer = SnapshotStateObserver { it() }
         var sizeInvalidations = 0
@@ -337,7 +337,7 @@ class AppImageDrawableTargetTest {
         val value = mockk<Drawable>(relaxed = true, moreInterfaces = interfaces)
         every { value.intrinsicWidth } returns width
         every { value.intrinsicHeight } returns height
-        // MockK's relaxed setters do not retain Android Drawable's callback field.
+        // 为 Drawable 的 callback 显式保存状态，供 MockK 的宽松替身读取。
         var callback: Drawable.Callback? = null
         every { value.callback } answers { callback }
         every { value.setCallback(any()) } answers { callback = firstArg() }

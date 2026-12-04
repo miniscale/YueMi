@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.Intent
 import io.legado.app.service.AutoTaskScheduler
 
-/** Receives a wake even when no service/process is alive; never evaluates task scripts. */
+/** 即使服务或进程尚未运行也能接收唤醒；不在接收器中执行任务脚本。 */
 class AutoTaskAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (!AutoTaskScheduler.usesAlarms()) return

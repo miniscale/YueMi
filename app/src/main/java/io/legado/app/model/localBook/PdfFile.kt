@@ -215,7 +215,7 @@ class PdfFile(var book: Book) {
     }
 }
 
-/** Keeps cleanup independent of the lazy renderer getter, including failed PDF construction. */
+/** 使资源清理独立于延迟获取渲染器的 getter，并处理 PDF 渲染器构造失败的情况。 */
 internal class PdfResourceState<R : AutoCloseable, D : AutoCloseable> : AutoCloseable {
     var renderer: R? = null
         private set

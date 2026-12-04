@@ -89,9 +89,9 @@ data class ImageColumn(
 
         val plan = nativeCard
         val imagePaint = view.imagePaint
-        // Group alpha/filter/blend effects belong to the finished image. Preserve that bitmap path
-        // rather than adding an offscreen layer around each directly drawn card.
-        // Without line recording a warm bitmap is cheaper than replaying every layout each frame.
+        // 整体透明度、滤镜和混合效果需作用于最终位图，因此保留缓存位图路径，
+        // 避免为每张直接绘制的卡片额外建立离屏图层。
+        // 未启用行录制或行内有动画列时也走位图路径，优先复用缓存，未命中才渲染，避免逐帧重放布局。
         val directCard = !isAnimated && plan != null && AppConfig.optimizeRender &&
             !textLine.hasAnimatedColumn && imagePaint.alpha == 255 &&
             imagePaint.colorFilter == null && imagePaint.xfermode == null &&

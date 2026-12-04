@@ -161,7 +161,7 @@ import java.text.DecimalFormat
 import java.util.Date
 
 /**
- * 阅读界面
+ * 阅读界面：协调分页、选区、朗读与段评入口，并随页面生命周期维护阅读回调。
  */
 class ReadBookActivity :
     BaseReadBookActivity(),
@@ -1855,7 +1855,7 @@ class ReadBookActivity :
                     it.chapter.url == locator.chapterUrl && it.chapter.index == locator.chapterIndex
             }
 
-    /** Runs the captured source action only on the original reader, without re-entering interception. */
+    /** 仅在原阅读上下文仍有效时执行已捕获的书源动作，避免再次进入原生段评拦截。 */
     override fun openLegacyParagraphReview(locator: ParagraphReviewLocator): Boolean {
         if (!isParagraphReviewContextActive(locator) || ParagraphReviewNavigator.matchingClick(
                 locator.legacySrc, locator.legacyClick
@@ -1869,7 +1869,7 @@ class ReadBookActivity :
         executeImageClick(click, src)
     }
 
-    /** Capture reader state before IO so a chapter switch cannot retarget a legacy action. */
+    /** 进入 IO 前捕获书源、书籍与章节索引，避免切章后将旧动作作用于新章节。 */
     private fun executeImageClick(
         click: String,
         src: String,
@@ -2205,7 +2205,7 @@ class ReadBookActivity :
                     lineIndex + 1,
                     charIndex2,
                 )
-                // consider change page, jump to scroll position
+                // 选区跨到下一页时，以该页的起始行定位结束端点
                 -1 -> binding.readView.curPage.selectEndMoveIndex(1, 0, charIndex2)
             }
             binding.readView.isTextSelected = true
@@ -2331,13 +2331,17 @@ class ReadBookActivity :
                     4 -> readView.upPageSlopSquare()
                     5 -> if (isInitFinish) ReadBook.loadContent(resetPageOffset = false, forceReload = true)
                     6 -> readView.upContent(resetPageOffset = false)
-                    8 -> ChapterProvider.upStyle()
+                    8 -> ChapterProvider.upStyle(ReadBook.pageAnim())
                     9 -> readView.invalidateTextPage()
-                    10 -> ChapterProvider.upLayout()
+                    10 -> ChapterProvider.upLayout(ReadBook.pageAnim())
                     11 -> readView.submitRenderTask()
                     12 -> readView.upPageTouchClick()
                     13 -> upPageAnim()
                 }
+            }
+            // 字重原本只更新共享画笔；测量画笔隔离后需要新排版，已有事件5时不重复请求。
+            if (io.legado.app.ui.book.read.page.provider.layoutStyleNeedsReload(it, isInitFinish)) {
+                ReadBook.loadContent(resetPageOffset = false, forceReload = true)
             }
         }
         observeEvent<Int>(EventBus.ALOUD_STATE) {

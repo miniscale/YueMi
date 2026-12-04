@@ -32,7 +32,7 @@ import io.legado.app.ui.config.review.NativeReviewCardSettingsActivity
 import io.legado.app.utils.setLayout
 import kotlinx.coroutines.CoroutineStart
 
-/** Source-owned draft session. Opening/restoring never requests a chapter or saves a source. */
+/** 管理书源专属的卡片规则草稿会话；打开或恢复时不会请求章节，也不会保存书源。 */
 class ReviewCardRuleDialog : BaseDialogFragment(0) {
     private lateinit var model: ReviewCardEditViewModel
     private lateinit var scroll: ScrollView
@@ -83,7 +83,7 @@ class ReviewCardRuleDialog : BaseDialogFragment(0) {
 
     override fun onFragmentCreated(view: View, savedInstanceState: Bundle?) { onHostSourceReady() }
 
-    /** The host source loads asynchronously, including after process recreation. */
+    /** 宿主书源异步加载，进程重建后也可能尚未就绪；就绪前只暂存测试上下文，避免过早创建编辑模型。 */
     internal fun onHostSourceReady() {
         if (view == null || observing) return
         val host = activity as? BookSourceEditActivity ?: return dismiss()
@@ -126,7 +126,7 @@ class ReviewCardRuleDialog : BaseDialogFragment(0) {
         refreshStyle()
     }
 
-    /** Single-task navigation is explicit; ordinary restore/menu reopening never invokes this. */
+    /** 仅 singleTask 导航显式替换测试上下文；普通恢复或从菜单重新打开不会调用此方法。 */
     internal fun replaceTestContext(value: io.legado.app.domain.gateway.ReviewCardTestChapter) {
         pendingTestContext = value
         if (!::model.isInitialized) return
@@ -245,7 +245,7 @@ class ReviewCardRuleDialog : BaseDialogFragment(0) {
     private fun renderResults(panel: LinearLayout, result: ReviewCardResult,
         snapshot: NativeReviewCardSettings.Snapshot) {
         panel.removeAllViews()
-        // Visibility is a reader setting, independent of extraction and of this temporary preview.
+        // 显隐状态属于阅读器设置，与卡片提取结果及此处的临时预览相互独立。
         ReviewCardRules.kinds.forEach { kind ->
             val diagnostics = result.diagnostics.filter { it.kind == kind }
             val count = result.cards.count { it.kind == kind }

@@ -1,6 +1,6 @@
 package io.legado.app.ui.book.read.paragraphReview
 
-/** Only an entire drag that began at the list top can contribute to pull-to-dismiss. */
+/** 仅从列表顶部开始的拖动才累计下拉关闭距离；途中向上滚动会清零。 */
 internal class ParagraphReviewPullDismiss(private val threshold: Float) {
     private var tracking = false
     private var beganAtTop = false

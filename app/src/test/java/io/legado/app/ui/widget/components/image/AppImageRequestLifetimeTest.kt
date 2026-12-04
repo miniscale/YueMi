@@ -9,8 +9,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Exercises the callback bridge used by the real Glide target and the slot used by its painter.
- * The standalone JVM runner cannot exercise Android Drawable, Compose snapshots/drawing or Glide.
+ * 验证实际 Glide target 使用的回调桥接，以及其 painter 使用的资源槽。
+ * 本独立 JVM 测试不覆盖 Android Drawable、Compose 快照/绘制或 Glide。
  */
 class AppImageRequestLifetimeTest {
     @Test
@@ -83,7 +83,7 @@ class AppImageRequestLifetimeTest {
         target.onResourceReady(drawable)
 
         target.close()
-        // This is what RequestManager.clear(target) sees before its reentrant onLoadCleared.
+        // 直接调用 onLoadCleared 前，先检查 target.close() 后的资源状态。
         assertNull(slot.drawable)
         assertNull(drawable.callback)
         assertFalse(drawable.animating)

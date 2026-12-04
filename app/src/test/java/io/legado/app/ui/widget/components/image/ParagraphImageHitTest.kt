@@ -24,10 +24,10 @@ class ParagraphImageHitTest {
     }
 
     @Test fun mappedZoomAndPanCoordinatesUseSourceBounds() {
-        // A 100x80 image at scale .5 with view translation (125, 180).
+        // 100x80 图像缩放至 .5 倍，视图平移量为 (125, 180)。
         assertFalse(paragraphImageIsOutside((150f - 125f) / .5f, (200f - 180f) / .5f, 100, 80))
         assertTrue(paragraphImageIsOutside((100f - 125f) / .5f, (200f - 180f) / .5f, 100, 80))
-        // Zoomed and panned image covers the viewport point even when its origin is offscreen.
+        // 缩放和平移后的图像即使原点位于屏幕外，也仍覆盖该视口点。
         assertFalse(paragraphImageIsOutside((10f + 100f) / 4f, (20f + 80f) / 4f, 100, 80))
     }
 

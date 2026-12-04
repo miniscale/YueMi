@@ -376,7 +376,7 @@ class HttpReadAloudService : BaseReadAloudService(),
                     }
                 }
                 currentCoroutineContext().ensureActive()
-                response.body.byteStream().let { stream ->
+                requireTtsAudioStream(response.body.byteStream()).let { stream ->
                     downloadErrorNo = 0
                     return stream
                 }

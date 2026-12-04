@@ -69,9 +69,9 @@ async function saveConnection() {
       return
     }
     const candidateToken = token.value
-    // undefined is valid only for the explicit "没有配置" response; other failures throw.
+    // 仅明确返回“没有配置”时允许得到 undefined，其他失败均抛出异常。
     await API.getReadConfig(service, candidateToken)
-    // Editing or saving may have started while the validation request was pending.
+    // 等待校验响应期间可能开始了编辑或保存，因此切换前再次检查能否离开。
     if (!canLeaveService()) {
       error.value = '当前页面有未保存的编辑，请先保存或允许放弃编辑后再切换服务'
       return
@@ -81,11 +81,11 @@ async function saveConnection() {
     rollbacks.push(restoreAddress)
     localStorage.setItem(baseURL_localStorage_key, service)
     rollbacks.push(prepareServiceNavigation())
-    // Keep the old API/store/credentials intact for visibility/unload callbacks.
-    // A full navigation also discards pending requests, sockets and settings snapshots.
+    // 保留旧文档内的 API、状态和认证会话，供可见性变化及卸载回调使用。
+    // 重新加载文档后重建请求、连接与配置状态，避免旧文档状态延续到新服务。
     const target = new URL(location.href)
     target.hash = '#/'
-    // replace(hash) alone is same-document navigation and would retain Pinia.
+    // 仅替换 hash 仍是同文档导航，会保留 Pinia，因此更新地址后还需重新加载。
     const previousUrl = location.href
     const previousState: unknown = history.state
     rollbacks.push(() => history.replaceState(previousState, '', previousUrl))

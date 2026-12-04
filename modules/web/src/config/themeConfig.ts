@@ -62,4 +62,37 @@ const settings = {
     'Kaiti',
   ],
 }
+type ReadingThemeConfig = { theme: number; customTheme?: { background: string; text: string } }
+
+/** 阅读正文、设置与段评共用同一配色；预置主题保留纹理。 */
+export const resolveReadingTheme = (config: ReadingThemeConfig) => {
+  const custom = config.theme === 7
+  const background = config.customTheme?.background || '#faf5eb'
+  const text = custom ? config.customTheme?.text || '#262626' : config.theme === 6 ? '#b8b8b8' : '#262626'
+  const rgb = background.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i)
+  const isNight = custom && rgb
+    ? (Number.parseInt(rgb[1], 16) * 299 + Number.parseInt(rgb[2], 16) * 587 + Number.parseInt(rgb[3], 16) * 114) / 1000 < 128
+    : config.theme === 6
+  const preset = settings.themes[config.theme] || settings.themes[0]
+  const palette = custom ? { body: background, content: background, popup: background } : preset
+  const surface = custom ? background : ['#faf5eb', '#f5eacc', '#e6f2e6', '#e4f1f5', '#faeceb', '#e0e0e0', '#252525'][config.theme] || '#faf5eb'
+  return { ...palette, surface, text, isNight: !!isNight }
+}
+
+/** 在阅读容器内覆盖 Element Plus 变量，让浮层随当前主题实时更新。 */
+export const readingThemeVariables = (theme: ReturnType<typeof resolveReadingTheme>) => ({
+  '--el-bg-color': theme.surface,
+  '--el-bg-color-overlay': theme.surface,
+  '--el-fill-color-light': theme.isNight ? '#ffffff0d' : '#00000008',
+  '--el-fill-color-blank': 'transparent',
+  '--el-text-color-primary': theme.text,
+  '--el-text-color-regular': theme.text,
+  '--el-text-color-secondary': theme.text,
+  '--el-border-color': theme.isNight ? '#ffffff33' : '#00000026',
+  '--el-border-color-light': theme.isNight ? '#ffffff26' : '#0000001a',
+  '--el-color-primary': theme.isNight ? '#8bbcff' : '#285e9e',
+  '--el-color-primary-dark-2': theme.isNight ? '#8bbcff' : '#285e9e',
+  '--el-color-primary-light-9': theme.isNight ? '#8bbcff26' : '#285e9e14',
+})
+
 export default settings

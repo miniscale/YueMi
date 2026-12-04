@@ -254,7 +254,7 @@ class DebugHttpTransportTest {
 
     @Test
     fun compressedCurlUsesRealOkHttpGzipAndPreservesExplicitEncoding() = runTest {
-        // Stub only diagnostics: requests still traverse OkHttp's real bridge and network.
+        // 仅替换诊断逻辑：请求仍经过 OkHttp 的实际桥接和网络链路。
         mockkObject(UrlRecordInterceptor)
         every { UrlRecordInterceptor.intercept(any()) } answers {
             val chain = firstArg<Interceptor.Chain>()
@@ -325,7 +325,7 @@ class DebugHttpTransportTest {
         }
     }
 
-    // Delegate unused APIs such as Call.tag; transport behavior stays explicit below.
+    // 将 Call.tag 等未使用的 API 委托给替身；传输行为在下方显式定义。
     private class ManualCall(
         private val requestValue: Request = Request.Builder().url("https://example.org/").build(),
         private val onCancel: () -> Unit = {},

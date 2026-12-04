@@ -27,7 +27,8 @@ object ChapterTitleSplitter {
     /**
      * 按 [mode] 与 [value] 给标题插入换行。
      *
-     * 任何填不合法、切了也没意义的输入都原样返回标题，保证最差情况等同于「关闭」。
+     * 未知模式、非法位置、空标记或非法正则均原样返回标题。
+     * 标记与正则模式保留匹配内容；若命中标题末尾，也会追加末尾换行。
      *
      * @param title 已应用替换规则等处理的显示标题
      * @param mode [MODE_NONE] / [MODE_POSITION] / [MODE_MARK] / [MODE_REGEX]
@@ -44,7 +45,8 @@ object ChapterTitleSplitter {
     }
 
     /**
-     * 按位置分段：在第 count 个字符之后换一次行。
+     * 按位置分段：在第 count 个 UTF-16 代码单元之后换一次行。
+     * 这里按 Kotlin 字符串索引切分，不按 Unicode 码点或可见字形计数。
      *
      * count 落在标题长度之外时切不出两行，直接原样返回，而不是插一个没用的换行。
      */
@@ -72,7 +74,7 @@ object ChapterTitleSplitter {
      * 按正则分段：在每个匹配项结束的位置插入换行，匹配到的内容保留。
      *
      * 正则非法时原样返回，避免用户边填边试的过程中崩到阅读页。
-     * 空匹配（如 `a*`）不插入换行，否则会在同一位置反复插入、把标题切碎。
+     * 跳过零长度匹配，避免在无实际匹配文本的位置插入换行；同一表达式的非空匹配仍处理。
      */
     private fun splitByRegex(title: String, value: String): String {
         val pattern = value.trim()

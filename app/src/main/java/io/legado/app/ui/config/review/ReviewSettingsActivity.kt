@@ -84,7 +84,7 @@ class ReviewSettingsActivity : BaseActivity<ActivityConfigBinding>() {
                             title = getString(R.string.review_nav_source_data)
                             isPersistent = false
                             setOnPreferenceClickListener {
-                                // Revalidate after source deletion while this page remained visible.
+                                // 页面保持显示期间书源可能已被删除，点击时重新校验。
                                 lifecycleScope.launch {
                                     if (resolveReviewSettingsContext(entry.reviewSettingsIdentity()) != null) {
                                         startActivity(Intent(requireContext(), io.legado.app.ui.book.source.edit.BookSourceEditActivity::class.java)

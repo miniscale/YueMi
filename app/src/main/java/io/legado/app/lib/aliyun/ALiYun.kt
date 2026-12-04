@@ -1,15 +1,15 @@
 package io.legado.app.lib.aliyun
 
-/** Placeholder for Aliyun integration; no token retrieval is implemented in this app. */
+/** 阿里云集成占位对象；应用尚未实现令牌获取。 */
 object ALiYun {
 
     /**
-     * Kept as a compatibility stub for existing integrations.
+     * 为兼容已有集成而保留的空实现。
      *
-     * @deprecated This method does not retrieve a token. Do not rely on it for authentication.
+     * @deprecated 此方法不会获取令牌，不能依赖它进行身份验证。
      */
     @Deprecated("Aliyun token retrieval is not implemented")
     fun getToken() {
-        // Intentionally empty until an actual integration and token contract exist.
+        // 在实际集成和令牌契约明确前，刻意保留为空实现。
     }
 }

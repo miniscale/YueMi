@@ -1,24 +1,24 @@
 [versions]
 
-kotlin = "2.3.10"
-ksp = "2.3.4"
+kotlin = "2.3.21"
+ksp = "2.3.6"
 agp = "9.2.1"
 appcompat = "1.7.1"
 colorpicker = "1.1.0"
 constraintlayout = "2.2.1"
 core = "1.17.0"
 flexbox = "3.0.0"
-fragment = "1.9.0"
+fragment = "1.9.1"
 documentfile = "1.1.0"
 liquidglass = "1.0.3"
-hilt = "2.59"
+hilt = "2.59.2"
 
 composeBom = "2026.08.00"
 
 libarchive = "1.1.6"
 lyricViewx = "1.3.2"
 soraEditor = "0.24.4"
-glide = "5.0.5"
+glide = "5.0.9"
 subsamplingScaleImageView = "3.10.0"
 reorderable = "3.1.0"
 gson = "2.13.2"
@@ -27,8 +27,9 @@ timber = "5.0.1"
 jsonPath = "2.10.0"
 jsoupxpath = "2.5.3"
 coroutines = "1.10.2"
-turbine = "1.2.0"
+turbine = "1.2.1"
 mockk = "1.13.12"
+kxml2 = "2.3.0"
 liveeventbus = "1.8.14"
 markwon = "4.6.2"
 material = "1.13.0"
@@ -78,7 +79,7 @@ gsyvideoplayer = "11.3.0"
 webkit = "1.14.0"
 activity = "1.13.0"
 lifecycle = "2.10.0"
-room = "2.8.4"
+room = "2.8.5"
 work = "2.10.1"
 #noinspection GradleDependency
 recyclerview = "1.4.0"
@@ -217,6 +218,7 @@ kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-c
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
 mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
+kxml2 = { module = "net.sf.kxml:kxml2", version.ref = "kxml2" }
 
 kotlin-stdlib = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlin" }
 kotlin-reflect = { module = "org.jetbrains.kotlin:kotlin-reflect", version.ref = "kotlin" }
@@ -267,8 +269,8 @@ ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 room = { id = "androidx.room", version.ref = "room" }
 
 #protobuf = { id = "com.google.protobuf", version = "0.9.4" }
-# ✅Hilt插件，这里key名字必须叫 hilt，id固定
-hilt = { id = "dagger.hilt.android.plugin", version.ref = "hilt" }
+# Hilt 插件与运行库、编译器共用版本，避免构建插件与生成代码版本漂移。
+hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
 
 download = { id = "de.undercouch.download", version = "5.6.0" }
 

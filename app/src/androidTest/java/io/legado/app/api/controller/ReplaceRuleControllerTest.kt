@@ -15,7 +15,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
 
-/** Checks mutation responses against the real DAO, rolling back all database side effects. */
+/** 通过真实 DAO 检查数据变更响应，并回滚数据库副作用。 */
 @RunWith(AndroidJUnit4::class)
 class ReplaceRuleControllerTest {
     private val rule = ReplaceRule(
@@ -33,7 +33,7 @@ class ReplaceRuleControllerTest {
 
     @After
     fun tearDown() {
-        // Includes the recycle-bin insert and expiry cleanup performed by delete().
+        // 回滚范围包括 delete() 执行的回收站写入和过期清理。
         appDb.endTransaction()
     }
 

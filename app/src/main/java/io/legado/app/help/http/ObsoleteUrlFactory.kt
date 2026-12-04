@@ -58,14 +58,11 @@ import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLSocketFactory
 
 /**
- * OkHttp 3.14 dropped support for the long-deprecated OkUrlFactory class, which allows you to use
- * the HttpURLConnection API with OkHttp's implementation. This class does the same thing using only
- * public APIs in OkHttp. It requires OkHttp 3.14 or newer.
+ * 使用 OkHttp 实现旧版 HttpURLConnection 接口，替代 OkHttp 3.14 起移除的 OkUrlFactory。
+ * 适配层保留连接、流式写入和响应读取的旧接口约定，仅为 HTTP 与 HTTPS 创建处理器。
  *
- *
- * Rather than pasting this 1100 line gist into your source code, please upgrade to OkHttp's
- * request/response API. Your code will be shorter, easier to read, and you'll be able to use
- * interceptors.
+ * 新调用优先使用 OkHttp 的请求/响应 API；此适配层构建调用时会替换原客户端的应用及网络拦截器，
+ * 重新安装异常转接、连接同步及可选 Cookie 处理逻辑。
  */
 @Suppress("unused", "MemberVisibilityCanBePrivate")
 class ObsoleteUrlFactory(private var client: OkHttpClient) : URLStreamHandlerFactory,
@@ -80,8 +77,8 @@ class ObsoleteUrlFactory(private var client: OkHttpClient) : URLStreamHandlerFac
     }
 
     /**
-     * Returns a copy of this stream handler factory that includes a shallow copy of the internal
-     * [HTTP client][OkHttpClient].
+     * 复制流处理器工厂；新工厂仍共享同一个
+     * [HTTP 客户端][OkHttpClient] 实例。
      */
     public override fun clone(): ObsoleteUrlFactory {
         return ObsoleteUrlFactory(client)
@@ -102,11 +99,11 @@ class ObsoleteUrlFactory(private var client: OkHttpClient) : URLStreamHandlerFac
     }
 
     /**
-     * Creates a URLStreamHandler as a [java.net.URL.setURLStreamHandlerFactory].
+     * 为 [java.net.URL.setURLStreamHandlerFactory] 创建 URLStreamHandler。
      *
      *
-     * This code configures OkHttp to handle all HTTP and HTTPS connections
-     * created with [java.net.URL.openConnection]: <pre>   `OkHttpClient okHttpClient = new OkHttpClient();
+     * 以下代码让 OkHttp 接管所有 HTTP 和 HTTPS 连接，
+     * 适用于通过 [java.net.URL.openConnection] 创建的连接： <pre>   `OkHttpClient okHttpClient = new OkHttpClient();
      * URL.setURLStreamHandlerFactory(new ObsoleteUrlFactory(okHttpClient));
     `</pre> *
      */
@@ -130,7 +127,7 @@ class ObsoleteUrlFactory(private var client: OkHttpClient) : URLStreamHandlerFac
     }
 
     internal class OkHttpURLConnection(
-        url: URL?, // These fields are confined to the application thread that uses HttpURLConnection.
+        url: URL?, // 这些字段仅由使用 HttpURLConnection 的应用线程访问。
         var client: OkHttpClient
     ) :
         HttpURLConnection(url), Callback {
@@ -140,10 +137,10 @@ class ObsoleteUrlFactory(private var client: OkHttpClient) : URLStreamHandlerFac
         var executed = false
         var call: Call? = null
 
-        /** Like the superclass field of the same name, but a long and available on all platforms.  */
+        /** 旧版注释保留的 Long 字段方案；下方声明未启用，当前使用父类的同名字段。 */
         //var fixedContentLength = -1L
 
-        // These fields are guarded by lock.
+        // 以下共享连接状态通过 lock 保护。
         private val lock = Any()
         private var response: Response? = null
         private var callFailure: Throwable? = null
@@ -161,22 +158,22 @@ class ObsoleteUrlFactory(private var client: OkHttpClient) : URLStreamHandlerFac
             synchronized(lock) {
                 try {
                     while (connectPending && (response == null) && (callFailure == null)) {
-                        lock.wait() // Wait 'til the network interceptor is reached or the call fails.
+                        lock.wait() // 等待进入网络拦截器、收到响应或调用失败。
                     }
                     if (callFailure != null) {
                         throw propagate(callFailure)
                     }
                 } catch (e: InterruptedException) {
-                    Thread.currentThread().interrupt() // Retain interrupted status.
+                    Thread.currentThread().interrupt() // 转换为 IO 异常前保留线程中断标记。
                     throw InterruptedIOException()
                 }
             }
         }
 
         override fun disconnect() {
-            // Calling disconnect() before a connection exists should have no effect.
+            // 尚未创建调用时，断开连接不做任何操作。
             if (call == null) return
-            networkInterceptor.proceed() // Unblock any waiting async thread.
+            networkInterceptor.proceed() // 解除网络拦截器中异步线程的等待。
             call!!.cancel()
         }
 
@@ -380,7 +377,7 @@ class ObsoleteUrlFactory(private var client: OkHttpClient) : URLStreamHandlerFac
             clientBuilder.networkInterceptors().add(networkInterceptor)
             clientBuilder.addNetworkInterceptor { chain ->
                 var request1 = chain.request()
-                val enableCookieJar = request1.header(cookieJarHeader) != null
+                val enableCookieJar = CookieManager.isEnabled(request1)
 
                 if (enableCookieJar) {
                     val requestBuilder = request1.newBuilder()
@@ -396,10 +393,10 @@ class ObsoleteUrlFactory(private var client: OkHttpClient) : URLStreamHandlerFac
                 networkResponse
             }
 
-            // Use a separate dispatcher so that limits aren't impacted. But use the same executor service!
+            // 独立调度器隔离并发配额，同时复用原客户端的线程池。
             clientBuilder.dispatcher(Dispatcher(client.dispatcher.executorService))
 
-            // If we're currently not using caches, make sure the engine's client doesn't have one.
+            // 连接禁用缓存时，也移除本次调用客户端的缓存。
             if (!getUseCaches()) {
                 clientBuilder.cache(null)
             }
@@ -423,10 +420,10 @@ class ObsoleteUrlFactory(private var client: OkHttpClient) : URLStreamHandlerFac
                 synchronized(lock) {
                     try {
                         while (response == null && callFailure == null) {
-                            lock.wait() // Wait until the response is returned or the call fails.
+                            lock.wait() // 等待响应返回或调用失败。
                         }
                     } catch (e: InterruptedException) {
-                        Thread.currentThread().interrupt() // Retain interrupted status.
+                        Thread.currentThread().interrupt() // 转换为 IO 异常前保留线程中断标记。
                         throw InterruptedIOException()
                     }
                 }
@@ -533,7 +530,7 @@ class ObsoleteUrlFactory(private var client: OkHttpClient) : URLStreamHandlerFac
         }
 
         internal inner class NetworkInterceptor : Interceptor {
-            // Guarded by HttpUrlConnection.this.
+            // 由外层连接的 lock 保护，与连接状态使用同一个监视器。
             private var proceed = false
             fun proceed() {
                 synchronized(lock) {
@@ -552,15 +549,15 @@ class ObsoleteUrlFactory(private var client: OkHttpClient) : URLStreamHandlerFac
                     lock.notifyAll()
                     try {
                         while (!proceed) {
-                            lock.wait() // Wait until proceed() is called.
+                            lock.wait() // 等待调用 proceed() 放行后再发送请求。
                         }
                     } catch (e: InterruptedException) {
-                        Thread.currentThread().interrupt() // Retain interrupted status.
+                        Thread.currentThread().interrupt() // 转换为 IO 异常前保留线程中断标记。
                         throw InterruptedIOException()
                     }
                 }
 
-                // Try to lock in the Content-Length before transmitting the request body.
+                // 发送请求体前，尝试确定 Content-Length。
                 if (request.body is OutputStreamRequestBody) {
                     val requestBody = request.body as OutputStreamRequestBody?
                     request = requestBody!!.prepareToSendRequest(request)
@@ -584,8 +581,8 @@ class ObsoleteUrlFactory(private var client: OkHttpClient) : URLStreamHandlerFac
             timeout = sink.timeout()
             this.expectedContentLength = expectedContentLength
 
-            // An output stream that writes to sink. If expectedContentLength is not -1, then this expects
-            // exactly that many bytes to be written.
+            // 将输出写入 sink；expectedContentLength 不为 -1 时，
+            // 写入字节数必须与之严格相等。
             outputStream = object : OutputStream() {
                 private var bytesReceived: Long = 0
 
@@ -596,7 +593,7 @@ class ObsoleteUrlFactory(private var client: OkHttpClient) : URLStreamHandlerFac
 
                 @Throws(IOException::class)
                 override fun write(source: ByteArray, offset: Int, byteCount: Int) {
-                    if (closed) throw IOException("closed") // Not IllegalStateException!
+                    if (closed) throw IOException("closed") // 保持流接口约定，使用 IOException。
                     if (expectedContentLength != -1L && bytesReceived + byteCount > expectedContentLength) {
                         throw ProtocolException(
                             "expected " + expectedContentLength
@@ -613,7 +610,7 @@ class ObsoleteUrlFactory(private var client: OkHttpClient) : URLStreamHandlerFac
 
                 @Throws(IOException::class)
                 override fun flush() {
-                    if (closed) return  // Weird, but consistent with historical behavior.
+                    if (closed) return  // 保留历史行为：关闭后的 flush 直接返回。
                     sink.flush()
                 }
 
@@ -636,7 +633,7 @@ class ObsoleteUrlFactory(private var client: OkHttpClient) : URLStreamHandlerFac
         }
 
         override fun contentType(): MediaType? {
-            return null // Let the caller provide this in a regular header.
+            return null // 由调用者通过普通请求头提供类型。
         }
 
         @Throws(IOException::class)
@@ -795,7 +792,7 @@ class ObsoleteUrlFactory(private var client: OkHttpClient) : URLStreamHandlerFac
             return delegate.contentLength
         }
 
-        // Should only be invoked on Java 8+ or Android API 24+.
+        // 直接委托平台 API，调用者需满足对应 API 的可用版本约束。
         @RequiresApi(Build.VERSION_CODES.N)
         override fun getContentLengthLong(): Long {
             return delegate.contentLengthLong
@@ -845,7 +842,7 @@ class ObsoleteUrlFactory(private var client: OkHttpClient) : URLStreamHandlerFac
             return delegate.getHeaderField(key)
         }
 
-        // Should only be invoked on Java 8+ or Android API 24+.
+        // 直接委托平台 API，调用者需满足对应 API 的可用版本约束。
         @RequiresApi(Build.VERSION_CODES.N)
         override fun getHeaderFieldLong(field: String, defaultValue: Long): Long {
             return delegate.getHeaderFieldLong(field, defaultValue)
@@ -914,7 +911,7 @@ class ObsoleteUrlFactory(private var client: OkHttpClient) : URLStreamHandlerFac
             delegate.doOutput = newValue
         }
 
-        // Should only be invoked on Java 8+ or Android API 24+.
+        // 直接委托平台 API，调用者需满足对应 API 的可用版本约束。
         override fun setFixedLengthStreamingMode(contentLength: Long) {
             delegate.setFixedLengthStreamingMode(contentLength)
         }
@@ -985,7 +982,7 @@ class ObsoleteUrlFactory(private var client: OkHttpClient) : URLStreamHandlerFac
             if (sslSocketFactory == null) {
                 throw IllegalArgumentException("sslSocketFactory == null")
             }
-            // This fails in JDK 9 because OkHttp is unable to extract the trust manager.
+            // 显式提供此项目的 unsafeTrustManager，不依赖从 SSLSocketFactory 中提取信任管理器。
             delegate.client = delegate.client.newBuilder()
                 .sslSocketFactory(sslSocketFactory, unsafeTrustManager)
                 .build()
@@ -1020,7 +1017,7 @@ class ObsoleteUrlFactory(private var client: OkHttpClient) : URLStreamHandlerFac
         const val HTTP_CONTINUE = 100
         val STANDARD_DATE_FORMAT: ThreadLocal<DateFormat> = ThreadLocal.withInitial {
 
-            // Date format specified by RFC 7231 section 7.1.1.1.
+            // 日期格式遵循 RFC 7231 第 7.1.1.1 节。
             val rfc1123: DateFormat = SimpleDateFormat(
                 "EEE, dd MMM yyyy HH:mm:ss 'GMT'",
                 Locale.US
@@ -1055,9 +1052,9 @@ class ObsoleteUrlFactory(private var client: OkHttpClient) : URLStreamHandlerFac
             return !((method == "GET") || (method == "HEAD"))
         }
 
-        /** Returns true if the response must have a (possibly 0-length) body. See RFC 7231.  */
+        /** 判断响应是否应有正文（允许长度为 0）；兼容规则见 RFC 7231。 */
         fun hasBody(response: Response): Boolean {
-            // HEAD requests never yield a body regardless of the response headers.
+            // HEAD 请求始终视为没有正文，不受响应头影响。
             if ((response.request.method == "HEAD")) {
                 return false
             }
@@ -1069,8 +1066,8 @@ class ObsoleteUrlFactory(private var client: OkHttpClient) : URLStreamHandlerFac
                 return true
             }
 
-            // If the Content-Length or Transfer-Encoding headers disagree with the response code, the
-            // response is malformed. For best compatibility, we honor the headers.
+            // Content-Length 或 Transfer-Encoding 与状态码矛盾时响应并不规范；
+            // 为兼容此类服务器，此处仍按响应头判断是否有正文。
             return (contentLength(response.headers) != -1L
                     || "chunked".equals(
                 response.header("Transfer-Encoding"),

@@ -8,10 +8,10 @@ import io.legado.app.help.config.NativeReviewCardTemplateImportRequests
 import io.legado.app.model.NativeReviewCardTemplate
 
 /**
- * Serializes editor transactions shared by recreated fragments.
+ * 在 Fragment 重建前后的实例之间串行执行编辑事务。
  *
- * Draft generation changes and settings application must be one ordered operation; otherwise an
- * old fragment can invalidate a newly recreated fragment after its load has completed.
+ * 草稿会话代次的变更与设置应用必须按顺序完成，防止旧 Fragment 的操作
+ * 在新 Fragment 加载完成后又使其会话失效。
  */
 internal object NativeReviewCardEditorOperations {
     val mutex = Mutex()
@@ -19,7 +19,12 @@ internal object NativeReviewCardEditorOperations {
     suspend fun <T> serialized(block: suspend () -> T): T = mutex.withLock { block() }
 }
 
-/** Keep a recovered editor draft visible until the user explicitly resolves a revision conflict. */
+/**
+ * 合并页面恢复的输入与刚加载的草稿，不在此处写回持久化存储。
+ *
+ * 恢复值无改动或与加载值等价时采用加载值并保留所选类型；否则保留恢复值，交由用户处理冲突。
+ * 等价判断忽略 revision 差异，并确认 templateText 能解析为加载值的模板。
+ */
 internal fun recoverReviewCardDraft(
     restored: NativeReviewCardDrafts.Draft?,
     loaded: NativeReviewCardDrafts.Session,
@@ -32,7 +37,7 @@ internal fun recoverReviewCardDraft(
     } else restored
 }
 
-/** Imports only template/source into an unapplied draft, retaining every personal preference. */
+/** 仅将模板和来源导入未应用的草稿，其余个人偏好沿用 base。 */
 internal fun importedReviewCardDraft(
     base: NativeReviewCardSettings.Snapshot,
     selectedType: String,

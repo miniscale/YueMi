@@ -86,7 +86,7 @@ class ParagraphBubbleTemplateAndroidTest {
             val svg = ParagraphBubbleTemplate.render(template, "8", "#cc0033", badgeColor = "#0066cc", badgeType = 1)
             val bitmap = SvgUtils.createBitmap(ByteArrayInputStream(svg.toByteArray()), 64, 64)!!
             try {
-                // SvgUtils uses integer downsampling; a 96px source can remain 96px for a 64px bound.
+                // SvgUtils 使用整数降采样；请求上限为 64px 时，96px 源图仍可能保持 96px。
                 fun pixel(x: Int, y: Int) = bitmap.getPixel(x * bitmap.width / 64, y * bitmap.height / 64)
                 assertEquals(dimension, Color.rgb(204, 0, 51), pixel(10, 50))
                 assertEquals(dimension, 0, Color.alpha(pixel(42, 9)))
@@ -141,7 +141,7 @@ class ParagraphBubbleTemplateAndroidTest {
 
     @Test
     fun enlargedAudioBadgeKeepsWaveAndThirteenVisibleOnUserCircleAt64And128Pixels() {
-        // Keep the user's geometry; distinguish the text so the mask cannot silently erase a digit.
+        // 保留用户的几何形状；用不同颜色区分文字，避免遮罩悄然抹掉某个数字。
         val template = """<svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg" width="200" height="200"><path d="M475.9552 42.00448A473.55904 473.55904 0 0 0 41.55392 475.40224a466.51392 466.51392 0 0 0 43.8272 237.01504 114.05312 114.05312 0 0 1 7.45472 79.9744l-34.816 123.78112C45.9776 948.69504 61.44 983.04 99.06176 983.04h401.69472c256.47104 0 474.19392-200.21248 482.03776-456.45824A471.38816 471.38816 0 0 0 475.9552 42.00448zM904.37632 518.144c-3.3792 216.1664-187.12576 386.39616-403.456 386.39616H147.1488l24.10496-88.61696a181.47328 181.47328 0 0 0-11.18208-129.024 390.26688 390.26688 0 0 1-39.91552-208.896 392.86784 392.86784 0 0 1 784.22016 40.1408z" fill="${'$'}{color}"/><text x="510" y="650" font-family="Arial, sans-serif" text-anchor="middle" dominant-baseline="middle" font-size="425" fill="#ff0000" stroke="null">${'$'}{num}</text></svg>"""
         val withoutBadge = ParagraphBubbleTemplate.render(template, "13", "#808080")
         val afterSvg = ParagraphBubbleTemplate.render(template, "13", "#808080", "♪", "#0066cc")
@@ -151,7 +151,7 @@ class ParagraphBubbleTemplateAndroidTest {
             val before = renderAtExactSize(beforeSvg, side)
             val after = renderAtExactSize(afterSvg, side)
             try {
-                // Save before assertions so a failing run still has the exact pixels to inspect.
+                // 在断言前保存，确保失败时仍有实际像素可供检查。
                 savePng(before, "paragraph-audio-circle-before-$side.png")
                 savePng(after, "paragraph-audio-circle-after-$side.png")
                 savePng(baseline, "paragraph-audio-circle-no-badge-$side.png")
@@ -169,7 +169,7 @@ class ParagraphBubbleTemplateAndroidTest {
                 assertTrue("$side: top arc must be present", hasBadgeNear(after, 818, 35))
                 assertTrue("$side: right arc must be present", hasBadgeNear(after, 991, 206))
 
-                // Both scanlines stay strictly inside the rings, so only the five wave bars count.
+                // 两条扫描线都严格位于圆环内部，因此只统计五条波形竖线。
                 val oldWave = waveScanline(before, 800, 200, 110)
                 val newWave = waveScanline(after, 818, 206, 130)
                 assertEquals("$side: all five waveform bars must remain distinguishable", 5,
@@ -199,8 +199,8 @@ class ParagraphBubbleTemplateAndroidTest {
 
     private fun renderAtExactSize(svg: String, side: Int): Bitmap {
         val document = Jsoup.parse(svg, "", Parser.xmlParser())
-        // SvgUtils integer-downsamples physical dimensions; a 200px source otherwise stays 200px
-        // for a 128px request. Change only the viewport size, retaining the full 1024-unit geometry.
+        // SvgUtils 对物理尺寸进行整数降采样；请求 128px 时，200px 源图原本仍会保持 200px。
+        // 仅修改视口尺寸，保留完整的 1024 单位几何形状。
         requireNotNull(document.selectFirst("svg"))
             .attr("width", side.toString()).attr("height", side.toString())
         document.outputSettings().syntax(org.jsoup.nodes.Document.OutputSettings.Syntax.xml).prettyPrint(false)

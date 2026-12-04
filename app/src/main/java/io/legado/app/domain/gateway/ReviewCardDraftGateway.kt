@@ -3,7 +3,7 @@ package io.legado.app.domain.gateway
 import io.legado.app.domain.model.ReviewCardResult
 import io.legado.app.domain.model.ReviewCardRules
 
-/** Immutable explicit test target. Captured-response mode never fetches the body from the network. */
+/** 显式指定的不可变测试目标。捕获响应模式下绝不从网络获取正文。 */
 data class ReviewCardTestChapter(
     val bookUrl: String = "",
     val bookName: String = "",
@@ -16,9 +16,9 @@ data class ReviewCardTestChapter(
     val chapterCount: Int = 0,
 )
 
-/** Bound to one immutable source draft; no save operation is exposed. */
+/** 绑定到一个不可变的书源草稿；不暴露保存操作。 */
 fun interface ReviewCardDraftGateway {
     suspend fun test(identity: String, rules: ReviewCardRules, chapter: ReviewCardTestChapter): ReviewCardResult
-    /** Revalidate completed results before publication/re-display, without making an HTTP request. */
+    /** 在发布或重新显示前再次校验已完成的结果，不发起 HTTP 请求。 */
     suspend fun isCurrent(result: ReviewCardResult): Boolean = result.contextFingerprint.isEmpty()
 }

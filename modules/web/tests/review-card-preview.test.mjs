@@ -54,18 +54,45 @@ const snapshot = () => ({
   typography: { items: { 'chapterSay.body': { sizeSp: 17.5, lineSpacingMultiplier: 1.25, paragraphSpacingDp: 7.5 } } },
 })
 
+test('preview selects the paired appearance and inherits unspecified legacy dimensions', () => {
+  const draft = snapshot()
+  draft.template.appearance = { review: { paddingEm: 1 }, discussion: { gapEm: 2, cornerRadiusEm: 1 } }
+  assert.equal(previewCard(draft, 'godReview').style.padding, '16px')
+  assert.equal(previewCard(draft, 'authorReview').style.padding, '16px')
+  assert.equal(previewCard(draft, 'authorSay').style['--card-gap'], '32px')
+  assert.equal(previewCard(draft, 'chapterSay').style['--card-gap'], '35px')
+  assert.equal(previewCard(draft, 'chapterSay').style.padding, '14px')
+})
+
 test('preview derives geometry from the current body size without mutating drafts', () => {
   const draft = snapshot()
   const before = JSON.stringify(draft)
   assert.deepEqual(previewCard(draft, 'chapterSay').style, {
     fontSize: '17.5px', padding: '14px', borderRadius: '8.75px',
-    '--card-gap': '10px', '--avatar-size': '35px', '--badge-inset': '6px',
+    '--card-gap': '10px', '--avatar-size': '35px', '--avatar-gap': '10px', '--avatar-corner': '17.5px', '--badge-inset': '6px',
   })
   assert.equal(JSON.stringify(draft), before)
   draft.template.cornerRadiusEm = 1.25
   assert.equal(previewCard(draft, 'chapterSay').style.borderRadius, '21.875px')
   draft.typography.items['chapterSay.body'].sizeSp = 20
   assert.equal(previewCard(draft, 'chapterSay').style.padding, '15px')
+})
+
+test('avatar geometry is independent, inherits each omitted dimension and leaves draft unchanged', () => {
+  const draft = snapshot()
+  draft.template.appearance = { discussion: { gapEm: 1.25 } }
+  draft.template.avatars = { authorSay: { sizeDp: 48, gapDp: 0, cornerRadiusDp: 3 }, chapterSay: { sizeDp: 25 } }
+  const before = JSON.stringify(draft)
+  const author = previewCard(draft, 'authorSay').style
+  assert.equal(author['--avatar-size'], '48px')
+  assert.equal(author['--avatar-gap'], '0px')
+  assert.equal(author['--avatar-corner'], '3px')
+  const chapter = previewCard(draft, 'chapterSay').style
+  assert.equal(chapter['--avatar-size'], '25px')
+  assert.equal(chapter['--avatar-gap'], '22px')
+  assert.equal(chapter['--avatar-corner'], '12.5px')
+  assert.equal(chapter['--card-gap'], '22px')
+  assert.equal(JSON.stringify(draft), before)
 })
 
 test('type visibility and avatar toggle reflect unsaved changes', () => {

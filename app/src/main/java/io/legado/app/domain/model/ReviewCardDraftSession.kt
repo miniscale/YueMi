@@ -6,7 +6,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import java.util.concurrent.atomic.AtomicLong
 
-/** A test owns a revision, so even a late non-cooperative parser cannot publish after an edit. */
+/** 每次测试持有一个修订号，因此即使不配合取消的解析器延迟返回，也不能在编辑后发布结果。 */
 class ReviewCardDraftSession(private val gateway: ReviewCardDraftGateway) {
     private val version = AtomicLong()
     @Volatile private var running: Job? = null
@@ -17,7 +17,7 @@ class ReviewCardDraftSession(private val gateway: ReviewCardDraftGateway) {
         running = null
     }
 
-    /** Called again when an existing preview is displayed after a lifecycle/context change. */
+    /** 生命周期或上下文变化后显示已有预览时再次调用。 */
     suspend fun isCurrent(result: ReviewCardResult): Boolean = gateway.isCurrent(result)
 
     suspend fun test(rules: ReviewCardRules, chapter: ReviewCardTestChapter): ReviewCardResult? {

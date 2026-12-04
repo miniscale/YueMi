@@ -6,6 +6,8 @@ import ReviewCardPreview from '@/components/ReviewCardPreview.vue'
 import ReviewCardColorField from '@/components/ReviewCardColorField.vue'
 import { decodeSnapshot, encodeSnapshot, validateSnapshot, encodeSettingsForExport, decodeImportedSettings, MAX_SETTINGS_BYTES, type ReviewCardSnapshot } from '@/utils/reviewCardSettings'
 import { templateKeysForKind, typographyForKind } from '@/utils/reviewCardFields'
+import { defaultCardColors, defaultTextColors, defaultDividerColors } from '@/utils/reviewCardColors'
+import { resolveAvatarGeometry } from '@/utils/reviewCardPreview'
 
 const openAuthSettings = () => window.dispatchEvent(new Event('legado:open-auth-settings'))
 // snapshot 始终是页面草稿；original 用于判断是否偏离最近一次成功读写的基线。
@@ -24,7 +26,7 @@ const leaveNotice = ref<HTMLElement | null>(null)
 const importInput = ref<HTMLInputElement | null>(null)
 // 脏草稿遇到重新读取时先询问是否丢弃；在用户作出选择前暂停自动保存。
 const reloadRequested = ref(false)
-let allowLeave = false
+let allowedLeaveTarget = ''
 let autoSaveTimer: ReturnType<typeof setTimeout> | undefined
 function cancelAutoSave() { clearTimeout(autoSaveTimer); autoSaveTimer = undefined }
 function revealNotice() {
@@ -60,6 +62,20 @@ const visibleTemplateLabels = computed(() => {
 })
 const visibleTypography = computed(() => snapshot.value ? typographyForKind(snapshot.value.typography.items, selectedKind.value) : [])
 const hasAvatar = computed(() => selectedKind.value === 'authorSay' || selectedKind.value === 'chapterSay')
+const appearanceGroup = computed(() => hasAvatar.value ? 'discussion' : 'review')
+const appearanceLabel = computed(() => hasAvatar.value ? '作家说 / 本章说' : '神评 / 作者评')
+const currentAppearance = computed(() => {
+  const template = snapshot.value!.template
+  return { paddingEm: template.paddingEm, gapEm: template.gapEm, cornerRadiusEm: template.cornerRadiusEm, ...template.appearance?.[appearanceGroup.value] }
+})
+function updateAppearance(key: 'paddingEm' | 'gapEm' | 'cornerRadiusEm', value: number | undefined) {
+  if (!snapshot.value) return
+  const template = snapshot.value.template
+  const group = { ...template.appearance?.[appearanceGroup.value] }
+  if (value === undefined) delete group[key]
+  else group[key] = value
+  template.appearance = { ...template.appearance, [appearanceGroup.value]: group }
+}
 // 独立头像值缺省或为 null 时继承旧版共享开关，避免旧配置在升级后改变显示效果。
 const avatarVisible = computed({
   get: () => {
@@ -73,6 +89,16 @@ const avatarVisible = computed({
     else if (selectedKind.value === 'chapterSay') snapshot.value.template.showChapterAvatar = value
   },
 })
+const currentAvatar = computed(() => resolveAvatarGeometry(snapshot.value!, selectedKind.value))
+function updateAvatar(key: 'sizeDp' | 'gapDp' | 'cornerRadiusDp', value: number | undefined) {
+  if (!snapshot.value || !hasAvatar.value) return
+  const template = snapshot.value.template
+  const kind = selectedKind.value as 'authorSay' | 'chapterSay'
+  const avatar = { ...template.avatars?.[kind] }
+  if (value === undefined) delete avatar[key]
+  else avatar[key] = value
+  template.avatars = { ...template.avatars, [kind]: avatar }
+}
 type DayNightColors = { day?: string; night?: string }
 function updateTextColor(key: string, value: DayNightColors) {
   if (!snapshot.value) return
@@ -82,7 +108,8 @@ function updateTextColor(key: string, value: DayNightColors) {
 function updateBackground(value: DayNightColors) {
   if (!snapshot.value) return
   const template = snapshot.value.template
-  template.cardBackground = { ...template.cardBackground, [selectedKind.value]: value }
+  const pair = hasAvatar.value ? ['authorSay', 'chapterSay'] : ['godReview', 'authorReview']
+  template.cardBackground = { ...template.cardBackground, ...Object.fromEntries(pair.map(kind => [kind, { ...value }])) }
 }
 function updateDivider(key: 'lengthRatio' | 'thicknessDp' | 'verticalSpacingDp', value: number | undefined) {
   if (!snapshot.value) return
@@ -200,26 +227,35 @@ function exportSettings() {
   } catch (e: unknown) { error.value = errorMessage(e, '导出失败') }
   finally { if (url) setTimeout(() => URL.revokeObjectURL(url!), 1000) }
 }
+const leaving = ref(false)
 function continueEditing() {
+  if (busy.value || leaving.value) return
   pendingLeave.value = ''; reloadRequested.value = false
 }
+// X/Esc 与继续编辑共用同一入口；以外部 model-value 关闭，避免过渡结束事件误清除下一次离页目标。
+function closeLeaveDialog() { continueEditing() }
 async function leave(saveFirst: boolean) {
-  if (busy.value || !pendingLeave.value) return
-  if (saveFirst && dirty.value && (!await save() || dirty.value)) { revealNotice(); return }
-  const target = pendingLeave.value
-  allowLeave = true
-  try { await router.push(target) }
-  finally { allowLeave = false; pendingLeave.value = '' }
+  if (busy.value || leaving.value || !pendingLeave.value) return
+  leaving.value = true
+  try {
+    if (saveFirst && dirty.value && (!await save() || dirty.value)) return
+    const target = pendingLeave.value
+    allowedLeaveTarget = target
+    try { await router.push(target) }
+    finally { allowedLeaveTarget = ''; pendingLeave.value = '' }
+  } finally { leaving.value = false }
 }
 function beforeUnload(event: BeforeUnloadEvent) {
   if (busy.value || dirty.value) { event.preventDefault(); event.returnValue = '' }
 }
-// 拦截路由切换，交由页面内的保存/放弃/继续编辑流程显式处理草稿。
+// 拦截路由切换，交由弹窗的保存/放弃/继续编辑流程显式处理草稿。
 onBeforeRouteLeave(to => {
-  if (allowLeave || (!busy.value && !dirty.value)) return true
+  // 只放行刚确认的目标一次，导航完成前的其他路由请求仍受互斥保护。
+  if (allowedLeaveTarget && allowedLeaveTarget === to.fullPath) { allowedLeaveTarget = ''; return true }
+  if (leaving.value || (pendingLeave.value && busy.value)) return false
+  if (!busy.value && !dirty.value) return true
   cancelAutoSave()
   pendingLeave.value = to.fullPath
-  revealNotice()
   return false
 })
 // 切换手机服务会改变后续请求目标；存在草稿或请求时阻止切换，避免误操作另一台设备。
@@ -266,15 +302,7 @@ onBeforeUnmount(() => {
       <p role="status" aria-live="polite">{{ saveStatus }}</p>
       <p v-if="error" role="alert">{{ error }}</p>
       <p v-if="message" role="status">{{ message }}</p>
-      <div v-if="pendingLeave" class="leave-notice" role="alert">
-        <p>{{ busy ? '正在连接手机，请等待完成后选择。' : '还有未保存的编辑，是否保存后离开？' }}</p>
-        <div class="actions">
-          <el-button type="primary" :disabled="busy" @click="leave(true)">保存并离开</el-button>
-          <el-button :disabled="busy" @click="leave(false)">放弃并离开</el-button>
-          <el-button :disabled="busy" @click="continueEditing">继续编辑</el-button>
-        </div>
-      </div>
-      <div v-else-if="reloadRequested" class="leave-notice" role="alert">
+      <div v-if="reloadRequested && !pendingLeave" class="leave-notice" role="alert">
         <p>重新读取会替换本页未保存的编辑。</p>
         <div class="actions">
           <el-button :disabled="busy" @click="load(true)">放弃编辑并重新读取</el-button>
@@ -282,6 +310,18 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </section>
+    <el-dialog :model-value="!!pendingLeave" title="离开正文卡片设置" width="min(480px, calc(100vw - 32px))" append-to-body :z-index="2000" :close-on-click-modal="false" :close-on-press-escape="!busy && !leaving" :show-close="!busy && !leaving" :before-close="closeLeaveDialog">
+      <p>{{ busy || leaving ? '正在处理，请等待完成后选择。' : '还有未保存的编辑，是否保存后离开？' }}</p>
+      <p v-if="error" role="alert">{{ error }}</p>
+      <p v-if="message" role="status">{{ message }}</p>
+      <template #footer>
+        <div class="leave-dialog-actions">
+          <el-button type="primary" :disabled="busy || leaving" :loading="leaving" @click="leave(true)">保存并离开</el-button>
+          <el-button :disabled="busy || leaving" @click="leave(false)">放弃并离开</el-button>
+          <el-button :disabled="busy || leaving" @click="continueEditing">继续编辑</el-button>
+        </div>
+      </template>
+    </el-dialog>
     <el-form v-if="snapshot" :disabled="busy" label-position="top" @submit.prevent>
       <section aria-label="选择编辑的卡片"><h2>正在编辑</h2>
         <label for="editing-card-type">卡片类型</label>
@@ -292,17 +332,15 @@ onBeforeUnmount(() => {
         </el-checkbox-group>
         <el-switch v-model="snapshot.convertLegacySvg" active-text="转换旧版 SVG 卡片（所有类型共用）" />
       </section>
-      <section><h2>卡片外观（共用）</h2><p>内边距、内容间距和圆角由所有类型共用，范围 0–4 em；文字大小在下方独立设置。</p>
+      <section><h2>卡片外观 · {{ appearanceLabel }}</h2><p>本组两种卡片共用内边距和圆角；另一组独立设置。范围 0–4 em。</p>
         <div class="appearance-grid">
-          <el-form-item label="内边距（em）"><el-input-number v-model="snapshot.template.paddingEm" :min="0" :max="4" :step="0.05" aria-label="内边距（em）" /></el-form-item>
-          <el-form-item label="内容间距（em）"><el-input-number v-model="snapshot.template.gapEm" :min="0" :max="4" :step="0.05" aria-label="内容间距（em）" /></el-form-item>
-          <el-form-item label="圆角（em）"><el-input-number v-model="snapshot.template.cornerRadiusEm" :min="0" :max="4" :step="0.05" aria-label="圆角（em）" /></el-form-item>
+          <el-form-item label="内边距（em）"><el-input-number :model-value="currentAppearance.paddingEm" :min="0" :max="4" :step="0.05" aria-label="内边距（em）" @update:model-value="updateAppearance('paddingEm', $event)" /></el-form-item>
+          <el-form-item label="圆角（em）"><el-input-number :model-value="currentAppearance.cornerRadiusEm" :min="0" :max="4" :step="0.05" aria-label="圆角（em）" @update:model-value="updateAppearance('cornerRadiusEm', $event)" /></el-form-item>
         </div>
       </section>
-      <section><h2>当前卡片外观</h2><p>颜色与头像只作用于当前类型；作家说、本章说头像分别控制。</p>
-        <el-switch v-if="hasAvatar" v-model="avatarVisible" :active-text="selectedKind === 'authorSay' ? '显示作家头像' : '显示本章说用户头像'" />
+      <section><h2>背景 · {{ appearanceLabel }}</h2><p>修改背景颜色会应用到本组两种卡片。作家说与本章说头像仍分别控制。</p>
         <el-form-item label="卡片背景颜色">
-          <ReviewCardColorField :value="snapshot.template.cardBackground?.[selectedKind]" label="卡片背景" :disabled="busy" @update="updateBackground" />
+          <ReviewCardColorField :value="snapshot.template.cardBackground?.[selectedKind]" :defaults="defaultCardColors(selectedKind)" label="卡片背景" :disabled="busy" @update="updateBackground" />
         </el-form-item>
       </section>
       <section v-if="selectedKind === 'chapterSay'"><h2>评论分隔线</h2><p>长度相对于卡片内容宽度；间距在线上、线下各留相同数值。粗细为 0 时隐藏。</p>
@@ -311,7 +349,7 @@ onBeforeUnmount(() => {
           <el-form-item label="粗细（dp）"><el-input-number :model-value="snapshot.template.divider?.thicknessDp" :min="0" :max="16" :step="0.5" placeholder="默认 1px" aria-label="分隔线粗细" @update:model-value="updateDivider('thicknessDp', $event)" /></el-form-item>
           <el-form-item label="上下各留间距（dp）"><el-input-number :model-value="snapshot.template.divider?.verticalSpacingDp ?? 0" :min="0" :max="96" :step="0.5" aria-label="分隔线上下间距" @update:model-value="updateDivider('verticalSpacingDp', $event)" /></el-form-item>
         </div>
-        <el-form-item label="分隔线颜色"><ReviewCardColorField :value="snapshot.template.divider?.color" label="分隔线" :disabled="busy" @update="updateDividerColor" /></el-form-item>
+        <el-form-item label="分隔线颜色"><ReviewCardColorField :value="snapshot.template.divider?.color" :defaults="defaultDividerColors(snapshot.template.cardBackground?.chapterSay)" label="分隔线" :disabled="busy" @update="updateDividerColor" /></el-form-item>
       </section>
       <section><h2>标题与文案</h2><p>每项最多 512 字符；保留需要的占位符，评论正文仍由书源提供。</p>
         <div class="appearance-grid">
@@ -322,13 +360,24 @@ onBeforeUnmount(() => {
         </div>
       </section>
       <section><h2>文字排版</h2><p>字号为 sp，段间距为 dp；支持小数。</p>
+        <fieldset v-if="hasAvatar" class="avatar-settings">
+          <legend>{{ selectedKind === 'authorSay' ? '作家说头像' : '本章说头像' }}</legend>
+          <el-switch v-model="avatarVisible" :active-text="selectedKind === 'authorSay' ? '显示作家头像' : '显示本章说用户头像'" />
+          <p>两类头像分别设置。未覆盖时显示当前默认值；清空数值可恢复默认。</p>
+          <div class="appearance-grid">
+            <el-form-item label="头像大小（dp）"><el-input-number :model-value="currentAvatar.sizeDp" :min="8" :max="96" :step="0.5" aria-label="头像大小（dp）" @update:model-value="updateAvatar('sizeDp', $event)" /></el-form-item>
+            <el-form-item label="头像与名字间距（dp）"><el-input-number :model-value="currentAvatar.gapDp" :min="0" :max="96" :step="0.5" aria-label="头像与名字间距（dp）" @update:model-value="updateAvatar('gapDp', $event)" /></el-form-item>
+            <el-form-item label="头像圆角（dp）"><el-input-number :model-value="currentAvatar.cornerRadiusDp" :min="0" :max="48" :step="0.5" aria-label="头像圆角（dp）" @update:model-value="updateAvatar('cornerRadiusDp', $event)" /></el-form-item>
+          </div>
+        </fieldset>
+        <el-form-item v-else label="内容间距（em）"><el-input-number :model-value="currentAppearance.gapEm" :min="0" :max="4" :step="0.05" aria-label="内容间距（em）" @update:model-value="updateAppearance('gapEm', $event)" /><small>神评与作者评共用；范围 0–4 em。</small></el-form-item>
         <div class="typography-list">
           <fieldset v-for="{ style, key } in visibleTypography" :key="key">
             <legend>{{ labels[String(key)] || key }}</legend>
             <label>字号 <el-input-number v-model="style.sizeSp" :min="1" :max="160" :step="0.5" :aria-label="`${labels[String(key)]}字号`" /></label>
             <label>行距倍数 <el-input-number v-model="style.lineSpacingMultiplier" :min="0.8" :max="2" :step="0.05" :aria-label="`${labels[String(key)]}行距倍数`" /></label>
             <label>段间距 <el-input-number v-model="style.paragraphSpacingDp" :min="0" :max="96" :step="0.5" :aria-label="`${labels[String(key)]}段间距`" /></label>
-            <div class="text-color"><span>文字颜色</span><ReviewCardColorField :value="snapshot.template.textColors?.[String(key)]" :label="labels[String(key)] || String(key)" :disabled="busy" @update="updateTextColor(String(key), $event)" /></div>
+            <div class="text-color"><span>文字颜色</span><ReviewCardColorField :value="snapshot.template.textColors?.[String(key)]" :defaults="defaultTextColors(String(key))" :label="labels[String(key)] || String(key)" :disabled="busy" @update="updateTextColor(String(key), $event)" /></div>
           </fieldset>
         </div>
       </section>
@@ -349,6 +398,9 @@ section { margin: 24px 0; padding: 20px; border: 1px solid var(--el-border-color
 section h2 { margin: 0 0 8px; }
 section > p { margin: 8px 0 20px; color: var(--el-text-color-regular); font-size: 14px; }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
+.leave-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; }
+.leave-dialog-actions :deep(.el-button) { margin: 0; }
+.avatar-settings { margin-bottom: 16px; }
 .text-color { border-top: 1px solid var(--el-border-color-lighter); margin-top: 16px; padding-top: 12px; font-size: 13px; }
 .el-form-item { min-width: 0; }
 :deep(.el-switch) { height: auto; min-height: 40px; }

@@ -10,7 +10,7 @@ import org.junit.Test
 import splitties.init.appCtx
 import java.io.File
 
-/** Exercises PNG ownership and regeneration with real Android renderers, not mocked bitmap APIs. */
+/** 使用真实 Android 渲染器验证 PNG 归属与重新生成，不模拟位图 API。 */
 class ReaderImagePreviewSnapshotTest {
     private fun snapshot(src: String, check: (android.graphics.Bitmap) -> Unit) = runBlocking {
         val destination = File.createTempFile("reader-preview-test-", ".png", appCtx.cacheDir)

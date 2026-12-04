@@ -28,7 +28,8 @@ class MangaEpaperDialog : BaseDialogFragment(R.layout.dialog_manga_epaper) {
     }
 
     private fun initData() {
-        binding.dsbEpaper.progress = AppConfig.mangaEInkThreshold
+        mMangaEInkThreshold = AppConfig.mangaEInkThreshold
+        binding.dsbEpaper.progress = mMangaEInkThreshold
     }
 
     private fun initView() {

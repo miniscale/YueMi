@@ -7,11 +7,12 @@ import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonObject
 import java.util.regex.Pattern
 
-/** Shared dp conversion, extracted without changing the reader text/color/badge precedence. */
+/** 阅读页与 Web 接口共用的 `dp:` 段落气泡源解析器，负责生成内部渲染地址并保留点击动作。 */
 object ParagraphBubbleSource {
     data class Result(val renderSrc: String, val click: String?)
     private const val PARAGRAPH_BUBBLE_PREFIX = "dp:"
     private val paramPattern = Pattern.compile("\\s*,\\s*(?=\\{)")
+    /** 将 `dp:` 源转为内部气泡地址；显式显示文本优先于回退文本，`pclick` 优先于 `click`。 */
     fun parse(src: String): Result {
         val payload = src.substring(PARAGRAPH_BUBBLE_PREFIX.length).trim()
         val optionIndex = payload.indexOf(",{")
@@ -83,7 +84,7 @@ object ParagraphBubbleSource {
         return null
     }
 
-    /** 从脚本中提取 createSvg 调用的 count 参数 */
+    /** 从脚本中的 createSvg 或 createSvg2 调用提取第四个参数里的数字字面量，不执行脚本。 */
     private fun extractForcedBubbleTextFromScript(script: String): String? {
         if (script.isBlank()) return null
         return FORCED_BUBBLE_CREATE_SVG_COUNT_REGEX.find(script)
@@ -119,14 +120,14 @@ object ParagraphBubbleSource {
         return null
     }
 
-    /** 规范化气泡文本：去除 HTML 标签、trim、限制长度 */
+    /** 规范化气泡文本：解析 HTML 文本、去除首尾空白，并将结果限制为最多 24 个字符。 */
     private fun normalizeForcedBubbleText(raw: String): String? = HtmlCompat.fromHtml(raw, HtmlCompat.FROM_HTML_MODE_LEGACY)
         .toString()
         .trim()
         .takeIf { it.isNotBlank() }
         ?.take(24)
 
-    /** 解码 data:image/svg+xml URL */
+    /** 解码 `data:image/svg+xml` 数据地址中的 SVG 内容；格式不受支持或解码失败时返回 null。 */
     private fun decodeDataSvg(sourcePart: String): String? {
         if (!sourcePart.startsWith("data:image/svg+xml", ignoreCase = true)) return null
         return runCatching {

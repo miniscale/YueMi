@@ -34,6 +34,12 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+/**
+ * 解析并执行自动任务返回的动作协议。
+ *
+ * 接受 JSON 字符串、对象或数组，也接受 Rhino 的 `Scriptable` 结果；只执行 `refreshToc` 和
+ * `notify` 两类动作。目录刷新会按书籍 URL 加锁，通知受系统权限与通知开关约束；协程取消会继续向上传递。
+ */
 object AutoTaskProtocol {
 
     private val refreshTocLocks = Array(32) { Mutex() }
@@ -44,6 +50,12 @@ object AutoTaskProtocol {
         val details: List<String> = emptyList()
     )
 
+    /**
+     * 按返回结果中的顺序执行动作，并将非空摘要交给 [logger]。
+     *
+     * 无法识别协议时返回 `handled = false`；识别到空动作列表也视为已处理。
+     * 未知动作会抛出 `IllegalArgumentException`；未在处理流程中转换为摘要的异常会向上传递，并停止后续动作。
+     */
     suspend fun handle(
         result: Any?,
         context: Context,
@@ -242,7 +254,7 @@ object AutoTaskProtocol {
             manager.notify(id, notification)
             true
         } catch (_: SecurityException) {
-            // The permission can be revoked between the check and notify().
+            // 权限可能在检查完成与调用 notify() 之间被撤销。
             false
         }
     }

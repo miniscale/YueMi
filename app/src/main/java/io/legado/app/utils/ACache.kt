@@ -36,11 +36,15 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
     companion object {
         const val TIME_HOUR = 60 * 60
         const val TIME_DAY = TIME_HOUR * 24
-        private const val MAX_SIZE = 1000 * 1000 * 50 // 50 mb
+        private const val MAX_SIZE = 1000 * 1000 * 50 // 50 MB（按十进制字节数）
         private const val MAX_COUNT = Integer.MAX_VALUE // 不限制存放数据的数量
         private const val ACCESS_TIME_WRITE_INTERVAL_MILLIS = 60_000L
         private val mInstanceMap = HashMap<String, ACache>()
 
+        /**
+         * 获取命名缓存，cacheDir 为 true 时放在应用缓存目录，否则放在应用文件目录。
+         * 同一进程同一路径复用实例；容量参数仅在该路径首次创建实例时生效。
+         */
         @JvmOverloads
         fun get(
             cacheName: String = "ACache",
@@ -53,6 +57,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
             return get(f, maxSize, maxCount)
         }
 
+        /** 按目录绝对路径和进程 ID 复用实例；已有实例不会重新应用容量限制。 */
         @JvmOverloads
         fun get(
             cacheDir: File,
@@ -93,10 +98,10 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
     // =======================================
 
     /**
-     * 保存 String数据 到 缓存中
+     * 将字符串按 UTF-8 保存到缓存
      *
-     * @param key   保存的key
-     * @param value 保存的String数据
+     * @param key   缓存键
+     * @param value 待保存的字符串
      */
     fun put(key: String, value: String) {
         val data = value.toByteArray(Charsets.UTF_8)
@@ -104,11 +109,11 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
     }
 
     /**
-     * 保存 String数据 到 缓存中
+     * 将字符串按 UTF-8 保存到缓存
      *
-     * @param key      保存的key
-     * @param value    保存的String数据
-     * @param saveTime 保存的时间，单位：秒
+     * @param key      缓存键
+     * @param value    待保存的字符串
+     * @param saveTime 有效时长，单位为秒；0 不添加有效期头，负数生成已过期的时间头
      */
     fun put(key: String, value: String, saveTime: Int) {
         put(key, value.toByteArray(Charsets.UTF_8), saveTime)
@@ -117,7 +122,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
     /**
      * 读取 String数据
      *
-     * @return String 数据
+     * @return 去除有效期头的字符串；未命中、过期或读取发生 IOException 时为 null
      */
     fun getAsString(key: String): String? {
         val cache = mCache ?: return null
@@ -143,21 +148,21 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
     // =======================================
 
     /**
-     * 保存 JSONObject数据 到 缓存中
+     * 将 JSONObject 转为字符串保存到缓存
      *
-     * @param key   保存的key
-     * @param value 保存的JSON数据
+     * @param key   缓存键
+     * @param value 待保存的 JSON 对象
      */
     fun put(key: String, value: JSONObject) {
         put(key, value.toString())
     }
 
     /**
-     * 保存 JSONObject数据 到 缓存中
+     * 将 JSONObject 转为字符串保存到缓存
      *
-     * @param key      保存的key
-     * @param value    保存的JSONObject数据
-     * @param saveTime 保存的时间，单位：秒
+     * @param key      缓存键
+     * @param value    待保存的 JSONObject
+     * @param saveTime 有效时长，单位为秒；0 不添加有效期头，负数生成已过期的时间头
      */
     fun put(key: String, value: JSONObject, saveTime: Int) {
         put(key, value.toString(), saveTime)
@@ -166,7 +171,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
     /**
      * 读取JSONObject数据
      *
-     * @return JSONObject数据
+     * @return 解析后的 JSONObject；未命中、过期或解析失败时为 null
      */
     fun getAsJSONObject(key: String): JSONObject? {
         val json = getAsString(key) ?: return null
@@ -182,21 +187,21 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
     // =======================================
 
     /**
-     * 保存 JSONArray数据 到 缓存中
+     * 将 JSONArray 转为字符串保存到缓存
      *
-     * @param key   保存的key
-     * @param value 保存的JSONArray数据
+     * @param key   缓存键
+     * @param value 待保存的 JSONArray
      */
     fun put(key: String, value: JSONArray) {
         put(key, value.toString())
     }
 
     /**
-     * 保存 JSONArray数据 到 缓存中
+     * 将 JSONArray 转为字符串保存到缓存
      *
-     * @param key      保存的key
-     * @param value    保存的JSONArray数据
-     * @param saveTime 保存的时间，单位：秒
+     * @param key      缓存键
+     * @param value    待保存的 JSONArray
+     * @param saveTime 有效时长，单位为秒；0 不添加有效期头，负数生成已过期的时间头
      */
     fun put(key: String, value: JSONArray, saveTime: Int) {
         put(key, value.toString(), saveTime)
@@ -205,7 +210,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
     /**
      * 读取JSONArray数据
      *
-     * @return JSONArray数据
+     * @return 解析后的 JSONArray；未命中、过期或解析失败时为 null
      */
     fun getAsJSONArray(key: String): JSONArray? {
         val json = getAsString(key)
@@ -222,9 +227,9 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
     // =======================================
 
     /**
-     * 保存 byte数据 到 缓存中
+     * 将字节数组保存到缓存
      *
-     * @param key   保存的key
+     * @param key   缓存键
      * @param value 保存的数据
      */
     fun put(key: String, value: ByteArray) {
@@ -232,11 +237,11 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
     }
 
     /**
-     * 保存 byte数据 到 缓存中
+     * 将字节数组保存到缓存
      *
-     * @param key      保存的key
+     * @param key      缓存键
      * @param value    保存的数据
-     * @param saveTime 保存的时间，单位：秒
+     * @param saveTime 有效时长，单位为秒；0 不添加有效期头，负数生成已过期的时间头
      */
     fun put(key: String, value: ByteArray, saveTime: Int) {
         if (saveTime == 0) {
@@ -255,7 +260,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
     /**
      * 获取 byte 数据
      *
-     * @return byte 数据
+     * @return 去除有效期头的字节数组；未命中、过期或读取异常时为 null
      */
     fun getAsBinary(key: String): ByteArray? {
         val cache = mCache ?: return null
@@ -277,11 +282,11 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
     }
 
     /**
-     * 保存 Serializable数据到 缓存中
+     * 通过 Java 序列化将对象保存到缓存
      *
-     * @param key      保存的key
-     * @param value    保存的value
-     * @param saveTime 保存的时间，单位：秒
+     * @param key      缓存键
+     * @param value    待序列化的对象
+     * @param saveTime 有效时长（秒）；默认 -1 和 0 均不添加有效期头，其他负数立即过期
      */
     @JvmOverloads
     fun put(key: String, value: Serializable, saveTime: Int = -1) {
@@ -304,7 +309,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
     /**
      * 读取 Serializable数据
      *
-     * @return Serializable 数据
+     * @return 反序列化后的对象；未命中、过期或反序列化失败时为 null
      */
     fun getAsObject(key: String): Any? {
         val data = getAsBinary(key)
@@ -341,9 +346,9 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
     // =======================================
 
     /**
-     * 保存 bitmap 到 缓存中
+     * 将 Bitmap 编码为 PNG 保存到缓存
      *
-     * @param key   保存的key
+     * @param key   缓存键
      * @param value 保存的bitmap数据
      */
     fun put(key: String, value: Bitmap) {
@@ -351,11 +356,11 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
     }
 
     /**
-     * 保存 bitmap 到 缓存中
+     * 将 Bitmap 编码为 PNG 保存到缓存
      *
-     * @param key      保存的key
+     * @param key      缓存键
      * @param value    保存的 bitmap 数据
-     * @param saveTime 保存的时间，单位：秒
+     * @param saveTime 有效时长，单位为秒；0 不添加有效期头，负数生成已过期的时间头
      */
     fun put(key: String, value: Bitmap, saveTime: Int) {
         put(key, Utils.bitmap2Bytes(value), saveTime)
@@ -375,9 +380,9 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
     // =======================================
 
     /**
-     * 保存 drawable 到 缓存中
+     * 按 Drawable 固有尺寸绘制为 Bitmap，再编码为 PNG 保存到缓存
      *
-     * @param key   保存的key
+     * @param key   缓存键
      * @param value 保存的drawable数据
      */
     fun put(key: String, value: Drawable) {
@@ -385,11 +390,11 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
     }
 
     /**
-     * 保存 drawable 到 缓存中
+     * 按 Drawable 固有尺寸绘制为 Bitmap，再编码为 PNG 保存到缓存
      *
-     * @param key      保存的key
+     * @param key      缓存键
      * @param value    保存的 drawable 数据
-     * @param saveTime 保存的时间，单位：秒
+     * @param saveTime 有效时长，单位为秒；0 不添加有效期头，负数生成已过期的时间头
      */
     fun put(key: String, value: Drawable, saveTime: Int) {
         put(key, Utils.drawable2Bitmap(value), saveTime)
@@ -405,16 +410,16 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
     }
 
     /**
-     * 获取缓存文件
+     * 获取已存在的普通缓存文件，不检查有效期，也不剥离有效期头。
      *
-     * @return value 缓存的文件
+     * @return 文件不存在或缓存管理器不可用时返回 null
      */
     fun file(key: String): File? {
         return mCache?.find(key)
     }
 
     /**
-     * 移除某个key
+     * 删除指定缓存键对应的普通文件
      *
      * @return 是否移除成功
      */
@@ -430,9 +435,10 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
     }
 
     /**
+     * 缓存有效期头解析与图片格式转换工具。
+     *
      * @author 杨福海（michael） www.yangfuhai.com
      * @version 1.0
-     * title 时间计算工具类
      */
     private object Utils {
 
@@ -537,11 +543,10 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
     private class CacheEntry(var size: Long, var lastModified: Long)
 
     /**
-     * Keeps the on-disk cache accounting and the file operations under one lock.
+     * 将缓存文件操作、LRU 索引及容量计账放在同一把锁下管理。
      *
-     * The old implementation scanned asynchronously and accounted for a file only after
-     * writing it. A concurrent overwrite or a missing eviction candidate could therefore
-     * make the counters diverge from disk (and an oversized file could spin forever).
+     * 首次操作等待目录扫描完成，避免扫描与覆盖写入交错造成计账偏差。
+     * 超限写入先被拒绝；淘汰只遍历有限候选，避免没有可删除文件时无限循环。
      */
     open inner class ACacheManager(
         private val cacheDir: File,
@@ -598,7 +603,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
             return File(cacheDir, key.hashCode().toString())
         }
 
-        /** Writes and accounts for one key atomically with other operations. */
+        /** 相对本管理器其他操作串行写入并计账；不保证文件写入本身具有崩溃原子性。 */
         fun put(key: String, valueSize: Long, write: (File) -> Unit) {
             awaitInitialization()
             synchronized(lock) {
@@ -649,7 +654,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
             }
         }
 
-        /** Registers a file that was written by a caller outside this manager. */
+        /** 登记由管理器外部写入的文件，并按容量限制尝试淘汰。 */
         fun put(file: File) {
             awaitInitialization()
             synchronized(lock) {
@@ -657,7 +662,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
             }
         }
 
-        /** Reads and updates LRU state atomically with deletion/overwrite. */
+        /** 在删除、覆盖写入共用的锁内读取文件并更新 LRU 状态。 */
         fun <T> read(key: String, read: (File) -> T?): T? {
             awaitInitialization()
             synchronized(lock) {
@@ -667,7 +672,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
             }
         }
 
-        /** Returns an existing regular cache file without registering a miss. */
+        /** 返回已存在的普通缓存文件；未命中时不登记索引。 */
         fun find(key: String): File? {
             awaitInitialization()
             synchronized(lock) {
@@ -676,7 +681,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
             }
         }
 
-        /** Retains the historical manager accessor without tracking missing paths. */
+        /** 保留旧版文件访问接口；返回路径，即使文件不存在也不登记索引。 */
         operator fun get(key: String): File {
             awaitInitialization()
             val file = newFile(key)
@@ -691,7 +696,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
             }
         }
 
-        /** Removes files and retains accounting for files that could not be deleted. */
+        /** 尝试删除普通文件，再重新扫描，以保留未能删除文件的实际计账。 */
         fun clear() {
             awaitInitialization()
             synchronized(lock) {
@@ -706,7 +711,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
             }
         }
 
-        /** Keeps expiration deletion inside the same transaction as its read. */
+        /** 使用与读取相同的可重入锁删除过期文件，保持删除与读取串行。 */
         fun removeFile(file: File): Boolean {
             awaitInitialization()
             synchronized(lock) {
@@ -736,7 +741,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
             }
         }
 
-        /** Removes externally deleted files and refreshes sizes for external replacements. */
+        /** 移除外部已删除文件的索引，并刷新已登记文件被外部替换后的大小。 */
         private fun reconcileLocked() {
             val iterator = entries.entries.iterator()
             while (iterator.hasNext()) {

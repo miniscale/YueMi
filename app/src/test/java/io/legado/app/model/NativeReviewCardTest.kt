@@ -175,7 +175,7 @@ class NativeReviewCardTest {
 
     @Test
     fun `actual script fixtures preserve normalized emoji complete text and group fields`() {
-        // Actual target-function output supplied by the script teammate, not a hand-built schema.
+        // 脚本协作者提供的实际目标函数输出，并非手工构造的 schema。
         val god = NativeReviewCard.parse(src("""{"v":1,"kind":"godReview","text":"  神评👏🙂<&>\n保留完整正文，不能提前截断。","paragraphId":"42"}""")) as NativeReviewCard.Review
         assertEquals("  神评👏🙂<&>\n保留完整正文，不能提前截断。", god.text)
         val author = NativeReviewCard.parse(src("""{"v":1,"kind":"authorSay","authorName":"作者<&>🙂","avatarUrl":"https://invalid.test/avatar.png","text":"  作者全文😂🙂\n第二段，完整保留。  ","groups":[{"name":"读者群<&>","tips":"欢迎👏","number":"001234","actionUrl":"https://invalid.test/group?x=1&y=2"},{"name":"二群","tips":"","number":"5678","actionUrl":""}],"replyCount":23,"footer":"求月票❤️，谢谢支持"}""")) as NativeReviewCard.AuthorSay

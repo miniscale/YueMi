@@ -5,8 +5,9 @@ import com.google.gson.JsonParser
 /**
  * 结构化 jsLib 包（`legado.js.library/1`）解析器。
  *
- * 与「普通 JS 文本 / {名字: 代码} 映射」两种历史写法区分：只有 format 字段命中
- * [FORMAT] 才按 bundle 解析，否则返回 null 交给 [SharedJsScope] 的旧路径处理。
+ * 与「普通 JS 文本 / {名字: 代码} 映射」两种历史写法区分：format 字段以
+ * `legado.js.library/` 开头才进入包校验，且版本必须为 [FORMAT]；其他内容返回 `null`，
+ * 交给 [SharedJsScope] 的旧路径处理。
  * scripts 是可执行代码，resources 只能是数据（不得被当作 JS 求值）。
  */
 internal class JsLibraryBundle private constructor(
@@ -18,9 +19,15 @@ internal class JsLibraryBundle private constructor(
         private const val FORMAT = "legado.js.library/1"
         private const val MAX_SIZE = 2_000_000
 
+        /**
+         * 识别结构化包并校验大小、字段和内置库声明。
+         *
+         * 非包内容返回 `null`，以便沿用旧解析路径；声明了 `legado.js.library/` 格式但版本或
+         * 内容不合法时抛出 `IllegalArgumentException`，避免把损坏的包当作普通脚本执行。
+         */
         fun parse(value: String?): JsLibraryBundle? {
             if (value == null || !value.trimStart().startsWith('{')) return null
-            // A plain JS library may itself start with a block; preserve that path.
+            // 普通 JS 库本身也可能以代码块开头，解析失败时应保留旧路径。
             val root = runCatching { JsonParser.parseString(value) }.getOrNull() ?: return null
             if (!root.isJsonObject) return null
             val obj = root.asJsonObject
@@ -40,8 +47,7 @@ internal class JsLibraryBundle private constructor(
             ) {
                 "Invalid jsLib bundle fields"
             }
-            // Legacy libraries retain the automatic CryptoJS global. A new bundle
-            // can explicitly omit unused builtins instead of paying their startup cost.
+            // 旧版库始终自动提供 CryptoJS 全局对象；新包可显式省略未使用的内置库，避免承担其启动开销。
             val builtins = obj.get("builtins")
             if (builtins != null) {
                 require(

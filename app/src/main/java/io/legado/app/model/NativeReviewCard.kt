@@ -32,7 +32,7 @@ object NativeReviewCard {
     private val metadataName = Regex("\"nativeCard\"\\s*:")
     private val countSyntax = Regex("0|[1-9][0-9]{0,18}")
 
-    /** Accepted immutable card data; links are inert data handled by the reader's image click path. */
+    /** 已校验的不可变卡片数据；链接仅作为数据保存，点击行为交由阅读页图片点击链路处理。 */
     sealed interface Card {
         val kind: String
     }
@@ -69,8 +69,8 @@ object NativeReviewCard {
     }
 
     /**
-     * True for metadata-bearing options, including malformed ones. Oversized sources conservatively
-     * return true to forbid legacy bubble guessing; use [parse] rather than this for acceptance.
+     * 判断输入是否可能携带元数据，而非判断元数据是否有效。损坏选项或超长输入也保守返回 true，
+     * 防止被误判为旧式气泡；真正接受卡片前必须调用 [parse]。
      */
     fun hasMetadata(rawSrc: String): Boolean {
         if (rawSrc.length > MAX_RAW_SIZE) return true
@@ -78,20 +78,21 @@ object NativeReviewCard {
         if (metadataName.find(rawSrc, start) != null) return true
         if (rawSrc.length - start > MAX_OPTIONS_SIZE) return true
         return try {
-            // Strict JSON resolves escaped property names (e.g. native\\u0043ard) correctly.
+            // 严格 JSON 解析器会正确还原转义属性名（例如 native\\u0043ard）。
             readJson(rawSrc.substring(start)).asJsonObject.has("nativeCard")
         } catch (_: Exception) {
-            // Malformed options cannot safely rule out an escaped metadata key; do not guess bubbles.
+            // 损坏选项无法排除转义元数据键，保守禁止继续猜测旧式气泡。
             true
         }
     }
 
-    /** Dedicated metadata carrier; no generated image or network resource is required. */
+    /** 识别专用元数据载体；该前缀不要求存在生成图片或网络资源，也不代表元数据有效。 */
     fun isNativeSource(rawSrc: String): Boolean = rawSrc.startsWith("native://review,")
 
-    /** Complete plain-text fallback for native-only cards that cannot fit on a reader page. */
+    /** 原生卡片无法整卡容纳时生成纯文字回退；元数据无效时返回 null。 */
     fun fallbackText(rawSrc: String): String? = parse(rawSrc)?.let(::fallbackText)
 
+    /** 按阅读顺序拼接非空文字及群链接，供正文分页承接；头像不转为文字。 */
     fun fallbackText(card: Card): String = buildList {
         when (card) {
             is Review -> {
@@ -122,7 +123,7 @@ object NativeReviewCard {
         }
     }.filter { it.isNotBlank() }.joinToString("\n")
 
-    /** Returns null for absent, unsupported, malformed or oversized metadata; never partial data. */
+    /** 元数据缺失、版本不支持、格式损坏或超过限额时返回 null，不接受截断后的部分数据。 */
     fun parse(rawSrc: String): Card? {
         val prefix = "data:image/svg+xml"
         val legacy = rawSrc.startsWith(prefix, ignoreCase = true) &&
@@ -185,7 +186,7 @@ object NativeReviewCard {
         }
     }
 
-    // Match the existing URL option delimiter in linear time, even on long whitespace runs.
+    // 线性扫描逗号后接 JSON 对象的选项边界，避免长空白串引起重复回溯。
     private fun optionsStart(rawSrc: String): Int? {
         var comma = rawSrc.indexOf(',')
         while (comma >= 0) {
@@ -202,7 +203,7 @@ object NativeReviewCard {
         require(value?.isJsonPrimitive == true && value.asJsonPrimitive.isString)
         return value.asString.also {
             require(it.length <= limit)
-            // Reject unpaired UTF-16 surrogates from JSON escapes before Android layout sees them.
+            // 在交给 Android 排版前拒绝 JSON 转义产生的未配对 UTF-16 代理项。
             var index = 0
             while (index < it.length) {
                 val char = it[index++]
@@ -232,7 +233,7 @@ object NativeReviewCard {
         return value.asJsonArray
     }
 
-    // Gson's generic parser is lenient and permits duplicate keys. Read bounded strict JSON instead.
+    // 使用受限的严格读取器，并在下层显式拒绝重复键，避免通用解析吞掉重复字段。
     private fun readJson(json: String): JsonElement = JsonReader(StringReader(json)).use { reader ->
         reader.strictness = Strictness.STRICT
         val value = readValue(reader, 0)
@@ -240,6 +241,7 @@ object NativeReviewCard {
         value
     }
 
+    /** 限制嵌套深度、容器容量及整数语法；任何节点不合规都使外层解析整体失败。 */
     private fun readValue(reader: JsonReader, depth: Int): JsonElement {
         require(depth <= 8)
         return when (reader.peek()) {

@@ -73,7 +73,7 @@ import kotlinx.coroutines.ensureActive
 
 private const val REGEX_PREVIEW_DEBOUNCE_MS = 300L
 
-// Reference identity allows repeated explicit tests of the same immutable input snapshot.
+// 以引用身份区分请求，允许对同一不可变输入快照重复手动测试。
 private class ManualRegexTest(val request: RegexTestRequest)
 
 /**
@@ -122,7 +122,7 @@ fun RegexTestScreen(
     initialIsRegex: Boolean = true
 ) {
     val context = LocalContext.current
-    // A native find() may outlive this screen; the worker must not retain its Activity.
+    // 原生 find() 的执行可能持续到页面关闭后，工作线程不能持有页面的 Activity。
     val appContext = context.applicationContext
     
     var pattern by remember { mutableStateOf(initialPattern) }         // 正则表达式
@@ -142,7 +142,7 @@ fun RegexTestScreen(
     var manualTest by remember { mutableStateOf<ManualRegexTest?>(null) }
     val request = RegexTestRequest(input, pattern, replacement, useRegex, ignoreCase, multiline, dotAll)
 
-    // Both manual and automatic tests use one immutable snapshot and the same cancellable effect.
+    // 手动与自动测试均使用不可变输入快照，并共用同一个可取消的副作用。
     LaunchedEffect(request, realtimePreview, manualTest) {
         testResult = null
         val automatic = realtimePreview
@@ -179,7 +179,7 @@ fun RegexTestScreen(
             performRegexTest(appContext, submitted, checkCancellation)
         }
         currentCoroutineContext().ensureActive()
-        // Input events can precede the recomposition that cancels this effect.
+        // 输入事件可能先于取消此副作用的重组发生。
         if (isCurrentSubmission()) testResult = result
     }
 
@@ -456,7 +456,7 @@ fun RegexTestScreen(
     }
 }
 
-/** Builds all bounded display data on the executor's worker, never on the UI thread. */
+/** 在执行器的工作线程中构建所有受限的展示数据，不占用界面线程。 */
 private fun performRegexTest(
     context: Context,
     request: RegexTestRequest,
@@ -477,7 +477,7 @@ private fun performRegexTest(
         val highlightColor = Color(0x40FFEB3B)
         val highlightedText = buildAnnotatedString {
             var lastIndex = 0
-            // Matcher.find and literal indexOf already return ordered, non-overlapping positions.
+            // Matcher.find 和字面量查找 indexOf 已按顺序返回互不重叠的位置。
             for (match in matches) {
                 checkCancellation()
                 append(request.input.substring(lastIndex, match.start))

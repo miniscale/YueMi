@@ -40,29 +40,11 @@ import kotlinx.coroutines.withContext
 import splitties.init.appCtx
 import java.io.File
 
-/**webDav初始化会访问网络,不要放到主线程
- * WebDav云同步管理类
- * 
- * 提供WebDav协议的云端备份和同步功能，包括：
- * - 备份文件上传/下载
- * - 书籍进度同步
- * - 背景图片同步
- * 
- * WebDav配置：
- * - URL: WebDav服务器地址（默认为坚果云）
- * - 账号: WebDav账号
- * - 密码: WebDav密码
- * - 目录: 备份存储目录
- * - 设备名: 用于区分不同设备的备份
- * 
- * 目录结构：
- * - rootWebDavUrl/: 根目录
- *   - bookProgress/: 书籍进度目录
- *   - books/: 书籍导出目录
- *   - background/: 背景图片目录
- *   - backup*.zip: 备份文件
- * 
- * 注意：WebDav初始化会访问网络，不要在主线程调用
+/**
+ * WebDav 云端备份、阅读进度及资源上传入口。
+ *
+ * 首次访问会同步等待配置初始化，其中可能访问网络，因此不要在主线程首次访问。
+ * 背景图片下载目前仅查询云端列表，尚未保存到本地。
  */
 object AppWebDav {
 
@@ -167,7 +149,7 @@ object AppWebDav {
     /**
      * 获取云端备份文件名列表
      * 
-     * @return 备份文件名列表，按名称倒序排列
+     * @return 名称以 backup 开头的条目，按自然名称倒序排列；也可能包含配套清单
      * @throws Exception WebDav未配置或网络错误时抛出异常
      */
     @Throws(Exception::class)
@@ -293,15 +275,17 @@ object AppWebDav {
         var uploadFile = zipFile
         var encryptedTemp: File? = null
         try {
-            if (AppConfig.backupEncrypt) {
+            if (AppConfig.backupEncrypt && !BackupCrypto.isEncrypted(zipFile)) {
                 val password = LocalConfig.password
                 if (password.isNullOrBlank()) {
-                    AppLog.put("未设置备份密码，本次备份按明文上传")
-                } else {
-                    encryptedTemp = File("${Backup.zipFilePath}.enc")
-                    BackupCrypto.encrypt(zipFile, encryptedTemp, password)
-                    uploadFile = encryptedTemp
+                    throw WebDavException("未设置备份密码，无法上传加密备份")
                 }
+                encryptedTemp = File("${Backup.zipFilePath}.enc")
+                val coroutineContext = currentCoroutineContext()
+                BackupCrypto.encrypt(zipFile, encryptedTemp, password) {
+                    coroutineContext.ensureActive()
+                }
+                uploadFile = encryptedTemp
             }
             val putUrl = "$rootWebDavUrl$fileName"
             WebDav(putUrl, authorization).upload(uploadFile)
@@ -313,7 +297,7 @@ object AppWebDav {
     }
 
     /**
-     * 单独上传清单小文件，供下次备份做增量判断与恢复前摘要展示。
+     * 单独上传清单，供后续备份比较内容签名，避免重复上传相同内容。
      */
     private suspend fun uploadManifest(zipFileName: String, manifest: BackupManifest) {
         val authorization = authorization ?: return
@@ -323,7 +307,7 @@ object AppWebDav {
     }
 
     /**
-     * 读取云端最新的清单签名；无清单（旧版本上传）时返回 null。
+     * 读取设备名筛选范围内最新清单的签名；未设置设备名时会比较所有设备的清单。
      */
     private suspend fun latestManifestSignature(): String? {
         val authorization = authorization ?: return null
@@ -331,7 +315,7 @@ object AppWebDav {
         val deviceName = AppConfig.webDavDeviceName?.takeIf { it.isNotBlank() }
         val latest = WebDav(rootWebDavUrl, authorization).listFiles()
             .filter { it.displayName.startsWith("backup") && it.displayName.endsWith(".manifest.json") }
-            // 只和本设备的备份比较，避免另一台设备内容相同导致本设备跳过上传
+            // 配置设备名后限定比较范围，避免其他设备内容相同导致本设备跳过上传。
             .filter { deviceName == null || it.displayName.contains(deviceName) }
             .maxByOrNull { it.lastModify }
             ?: return null
@@ -464,7 +448,6 @@ object AppWebDav {
         if (!NetworkUtils.isAvailable()) return
         try {
             authorization?.let {
-                // 如果导出的本地文件存在,开始上传
                 val putUrl = exportsWebDavUrl + fileName
                 WebDav(putUrl, it).upload(byteArray, "text/plain")
             }
@@ -484,7 +467,6 @@ object AppWebDav {
         if (!NetworkUtils.isAvailable()) return
         try {
             authorization?.let {
-                // 如果导出的本地文件存在,开始上传
                 val putUrl = exportsWebDavUrl + fileName
                 WebDav(putUrl, it).upload(uri, "text/plain")
             }

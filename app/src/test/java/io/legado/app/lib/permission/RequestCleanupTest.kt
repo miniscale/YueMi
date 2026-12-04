@@ -119,7 +119,7 @@ class RequestCleanupTest {
     }
 
     private fun assertCallbacksCleared(request: Request) {
-        // Check the retaining edges directly instead of relying on nondeterministic GC timing.
+        // 直接检查持有引用的字段，不依赖不确定的 GC 时序。
         for (name in listOf("grantedCallback", "deniedCallback", "errorCallback", "rationale")) {
             val field = Request::class.java.getDeclaredField(name)
             field.isAccessible = true

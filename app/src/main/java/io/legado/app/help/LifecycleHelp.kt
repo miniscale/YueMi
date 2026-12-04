@@ -22,11 +22,11 @@ object LifecycleHelp : Application.ActivityLifecycleCallbacks {
     private var currentActivityRef: WeakReference<Activity>? = null
 
     /**
-     * 处于 started 状态的 Activity 数量。
+     * 已收到 onStart、尚未收到 onStop 的 Activity 数量。
      *
      * 应用内 Activity 互相切换时，新 Activity 的 onStart 早于上一个 Activity 的 onStop，
-     * 计数不会归零；只有当整个 App 退到后台时才会归零。
-     * 因此「计数由 0 变 1」即可判定为 App 从外部进入前台。
+     * 通常不会归零；计数归零表示当前没有已启动的 Activity。
+     * 将「计数由 0 变 1」视为从外部进入的信号；重建等场景也可能触发，不能区分入口来源。
      */
     private var startedActivityCount = 0
 
@@ -41,8 +41,8 @@ object LifecycleHelp : Application.ActivityLifecycleCallbacks {
     /**
      * 标记本次进入前台来自 App 外部。
      *
-     * singleTask 的 Activity 在 App 已处于前台时收到外部 intent 只回调 onNewIntent，
-     * 不走 onStart，[startedActivityCount] 不会变化，需要由调用方显式标记。
+     * singleTask 的 Activity 在应用前台复用时，外部 Intent 可能只触发 onNewIntent，
+     * 此时 [startedActivityCount] 不会变化，需要由调用方显式标记。
      */
     @Synchronized
     fun markEnteredFromExternal() {
@@ -52,7 +52,7 @@ object LifecycleHelp : Application.ActivityLifecycleCallbacks {
     /**
      * 消费「最近一次进入前台是否来自 App 外部」的标记，读取后清空。
      *
-     * @return true 表示本次进入是从 App 外部（冷启动、后台切回、外部应用跳入）而来
+     * @return 是否已记录进入信号；来源可能是启动计数变化或调用方显式标记
      */
     @Synchronized
     fun consumeEnteredFromExternal(): Boolean {
@@ -78,7 +78,7 @@ object LifecycleHelp : Application.ActivityLifecycleCallbacks {
     }
 
     /**
-     * 关闭指定 activity(class)
+     * 关闭与指定类精确匹配的 Activity 实例。
      */
     fun finishActivity(vararg activityClasses: Class<*>) {
         val waitFinish = ArrayList<WeakReference<Activity>>()

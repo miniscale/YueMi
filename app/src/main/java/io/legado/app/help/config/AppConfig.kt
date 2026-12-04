@@ -34,7 +34,8 @@ import java.net.InetAddress
  * 应用全局配置单例
  *
  * 使用 SharedPreferences 存储和读取用户配置，支持配置变更监听。
- * 所有配置项都通过 getter/setter 访问，自动持久化到本地存储。
+ * 带自定义 setter 的配置项按各自实现写入存储；部分高频配置以字段缓存，
+ * 由 onSharedPreferenceChanged 刷新，直接给这些缓存字段赋值不代表已持久化。
  *
  * 主要配置分类：
  * - 主题与界面配置（themeMode, isNightTheme, isEInkMode 等）
@@ -88,6 +89,7 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
     var clickActionBR = appCtx.getPrefInt(PreferKey.clickActionBR, 1)
 
     // ==================== 主题与界面配置 ====================
+    /** 主题模式缓存："0" 跟随系统、"1" 日间、"2" 夜间；直接赋值不会写入偏好。 */
     var themeMode = appCtx.getPrefString(PreferKey.themeMode, "0")
     var useDefaultCover = appCtx.getPrefBoolean(PreferKey.useDefaultCover, false)
 
@@ -720,7 +722,7 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
             appCtx.putPrefBoolean(PreferKey.exportNoChapterName, value)
         }
 
-    // 是否启用自定义导出 default->false
+    // 是否启用自定义导出，默认关闭
     var enableCustomExport: Boolean
         get() = appCtx.getPrefBoolean(PreferKey.enableCustomExport, false)
         set(value) {
@@ -785,7 +787,7 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
                 .apply()
         }
 
-    /** Initialize before preference inflation or opening either listening port. */
+    /** 在 Preference 页面加载配置或打开任一监听端口前调用，确保认证开关与令牌已初始化并持久化。 */
     @Synchronized
     fun initializeWebServiceAuth() {
         val enabled = webServiceAuthEnabled
@@ -796,7 +798,7 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
             .apply()
     }
 
-    /** Return a persisted 256-bit token; never fall back to a device identifier. */
+    /** 返回已保存的非空令牌；未设置时生成并保存 256-bit 随机令牌，不回退到设备标识。 */
     var webServiceToken: String
         @Synchronized get() {
             val stored = appCtx.getPrefString(PreferKey.webServiceToken).orEmpty()

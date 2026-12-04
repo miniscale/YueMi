@@ -1,0 +1,105 @@
+package io.legado.app.help
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.preference.PreferenceManager
+import io.legado.app.help.config.AppConfig
+import io.legado.app.help.config.LocalConfig
+import io.legado.app.help.storage.Backup
+import io.legado.app.help.storage.BackupManifest
+import io.legado.app.lib.webdav.Authorization
+import io.legado.app.lib.webdav.WebDav
+import io.legado.app.lib.webdav.WebDavException
+import io.legado.app.utils.NetworkUtils
+import io.mockk.*
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import splitties.init.appCtx
+import java.io.File
+
+class AppWebDavEncryptionTest {
+    @get:Rule val folder = TemporaryFolder()
+    private val context = mockk<Context>(relaxed = true)
+    private val prefs = mockk<SharedPreferences>(relaxed = true)
+    private var originalAuthorization: Authorization? = null
+
+    @Before fun setUp() {
+        mockkStatic("splitties.init.AppCtxKt")
+        every { appCtx } returns context
+        every { context.filesDir } returns folder.root
+        every { context.getExternalFilesDir(any()) } returns folder.root
+        every { context.getSharedPreferences(any(), Context.MODE_PRIVATE) } returns prefs
+        mockkStatic(PreferenceManager::class)
+        every { PreferenceManager.getDefaultSharedPreferences(context) } returns prefs
+        every { prefs.getString(any(), any()) } returns null
+        mockkObject(AppConfig, LocalConfig, NetworkUtils)
+        every { NetworkUtils.isAvailable() } returns true
+        every { AppConfig.backupEncrypt } returns true
+        every { AppConfig.backupKeepCount } returns 0
+        every { AppConfig.webDavDir } returns null
+        every { AppConfig.webDavDeviceName } returns null
+        // 初始化时账号为空，避免真实网络访问；测试随后仅注入授权信息。
+        val field = AppWebDav::class.java.getDeclaredField("authorization").apply { isAccessible = true }
+        originalAuthorization = field.get(AppWebDav) as Authorization?
+        field.set(AppWebDav, Authorization("test", "test"))
+        mockkObject(Backup)
+        every { Backup.backupPath } returns folder.root.path
+        every { Backup.zipFilePath } returns File(folder.root, "input.zip").path
+        File(Backup.zipFilePath).writeText("backup payload")
+        File(folder.root, BackupManifest.FILE_NAME).writeText("{}")
+        mockkConstructor(WebDav::class)
+        coEvery { anyConstructed<WebDav>().listFiles() } returns emptyList()
+    }
+
+    @After fun tearDown() {
+        AppWebDav::class.java.getDeclaredField("authorization").apply { isAccessible = true }
+            .set(AppWebDav, originalAuthorization)
+        unmockkAll()
+    }
+
+    @Test fun missingPasswordsRejectBothArchiveAndManifestUpload() = runTest {
+        listOf(null, "", " \t\n").forEach { password ->
+            every { LocalConfig.password } returns password
+            val failure = try {
+                AppWebDav.backUpWebDav("backup-test.zip")
+                null
+            } catch (error: WebDavException) {
+                error
+            }
+            assertNotNull(failure)
+            assertTrue(failure!!.message.orEmpty().contains("密码"))
+        }
+        coVerify(exactly = 0) { anyConstructed<WebDav>().upload(any<File>(), any()) }
+        coVerify(exactly = 0) { anyConstructed<WebDav>().upload(any<ByteArray>(), any()) }
+    }
+
+    @Test fun configuredPasswordUploadsEncryptedArchiveAndManifest() = runTest {
+        every { LocalConfig.password } returns "test-password"
+        var uploaded: ByteArray? = null
+        coEvery { anyConstructed<WebDav>().upload(any<File>(), any()) } answers {
+            uploaded = firstArg<File>().readBytes()
+        }
+        coEvery { anyConstructed<WebDav>().upload(any<ByteArray>(), any()) } just Runs
+        AppWebDav.backUpWebDav("backup-test.zip")
+        assertEquals("LGBK1", uploaded!!.take(5).toByteArray().toString(Charsets.UTF_8))
+        coVerify(exactly = 1) { anyConstructed<WebDav>().upload(any<ByteArray>(), any()) }
+        assertFalse(File("${Backup.zipFilePath}.enc").exists())
+    }
+
+    @Test fun disabledEncryptionKeepsExplicitPlaintextUpload() = runTest {
+        every { AppConfig.backupEncrypt } returns false
+        every { LocalConfig.password } returns null
+        var uploaded: ByteArray? = null
+        coEvery { anyConstructed<WebDav>().upload(any<File>(), any()) } answers {
+            uploaded = firstArg<File>().readBytes()
+        }
+        coEvery { anyConstructed<WebDav>().upload(any<ByteArray>(), any()) } just Runs
+        AppWebDav.backUpWebDav("backup-test.zip")
+        assertArrayEquals(File(Backup.zipFilePath).readBytes(), uploaded)
+    }
+}

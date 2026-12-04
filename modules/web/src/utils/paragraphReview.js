@@ -16,7 +16,7 @@ export const safeMediaUrl = value => {
   } catch { return '' }
 }
 
-/** Options are a JSON suffix, not executable image actions. Invalid suffixes stay in the URL. */
+/** 选项是 JSON 后缀，而非可执行的图片操作。无效后缀保留在 URL 中。 */
 export function parseReviewSource(src) {
   let image = src
   let options = {}
@@ -28,15 +28,15 @@ export function parseReviewSource(src) {
         options = candidate
         image = src.slice(0, delimiter.index)
       }
-    } catch { /* Not a Legado option suffix: retain the ordinary URL. */ }
+    } catch { /* 不是 Legado 选项后缀：保留普通 URL。 */ }
   }
   const click = options.pclick || options.click
   const match = typeof click === 'string' && /^\s*showBrowser\s*\(\s*(['"]?)(-10|0|[1-9]\d{0,23})\1\s*\)\s*;?\s*$/.exec(click)
   return { image, options, paragraphId: match ? match[2] : null }
 }
 
-// A normal HTML parser loses unescaped JSON quotes in legacy src attributes.
-// Tokenize only img attributes, skipping the balanced JSON suffix as one value.
+// 普通 HTML 解析器会丢失旧版 src 属性中未转义的 JSON 引号。
+// 仅对 img 属性进行词法分析，将括号配对完整的 JSON 后缀作为一个值整体跳过。
 function jsonEnd(text, start) {
   let depth = 0
   let quoted = false
@@ -112,7 +112,7 @@ export function replaceChapterImageTags(content, replace) {
   return mapImages(content, tag => replace(tag))
 }
 
-/** Vector layout uses the same four card kinds and field order as NativeReviewCardRenderer. */
+/** 矢量布局使用与 NativeReviewCardRenderer 相同的四种卡片类型和字段顺序。 */
 function nativeSvg(encoded) {
   try {
     if (typeof encoded !== 'string' || encoded.length > 131072) return null
@@ -199,7 +199,7 @@ export function renderChapterImages(content, proxy) {
     const full = !bubble && (native || options.style === 'full' || (standalone && paragraphId === null))
     let src = image
     if (bubble) {
-      // Android owns bubble templates, colors and badges; preserve the complete source options.
+      // 气泡模板、颜色和徽标由 Android 管理；保留完整的书源选项。
       src = proxy(raw, false)
       const scale = Number(attributes.get('data-web-bubble-scale'))
       if (Number.isFinite(scale) && scale >= 0.5 && scale <= 1.5) {
@@ -209,7 +209,7 @@ export function renderChapterImages(content, proxy) {
       src = nativeSvg(options.nativeCard)
       if (!src) return '<span class="review-invalid">评论卡片数据无效</span>'
     } else if (!/^data:image\//i.test(image)) {
-      // Source-specific options are forwarded as data to the existing image proxy, never evaluated here.
+      // 书源专用选项作为数据转发给现有图片代理，不在此处求值。
       if (/^(?:javascript|vbscript|file|content):/i.test(image)) return '<span class="review-invalid">图片地址无效</span>'
       src = proxy(raw, full)
     }

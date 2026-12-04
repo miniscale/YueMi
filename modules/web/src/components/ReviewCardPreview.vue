@@ -1,17 +1,21 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { ReviewCardSnapshot } from '@/utils/reviewCardSettings'
-import { previewCard, previewText, previewTypography, previewDetails, previewRowGap, previewDivider } from '@/utils/reviewCardPreview'
+import { defaultCardColors, defaultTextColors, defaultDividerColors } from '@/utils/reviewCardColors'
+import { previewCard, previewText, previewTypography, previewDetails, previewRowGap, previewDivider, previewColor } from '@/utils/reviewCardPreview'
 
 const props = defineProps<{ snapshot: ReviewCardSnapshot; expanded: boolean; kind: string }>()
 const emit = defineEmits<{ 'update:expanded': [value: boolean]; 'update:kind': [value: string] }>()
 const kind = computed({ get: () => props.kind, set: (value: string) => emit('update:kind', value) })
 const types = [ ['godReview', '神评'], ['authorReview', '作者评'], ['authorSay', '作家说'], ['chapterSay', '本章说'] ]
 const mode = ref<'day' | 'night'>('day')
-const card = computed(() => previewCard(props.snapshot, kind.value, mode.value))
+const card = computed(() => {
+  const value = previewCard(props.snapshot, kind.value, mode.value)
+  return { ...value, style: { backgroundColor: previewColor(defaultCardColors(kind.value), mode.value)!, ...value.style } }
+})
 const template = computed(() => props.snapshot.template)
-const dividerStyle = computed(() => previewDivider(template.value.divider, mode.value))
-const typography = (key: string) => previewTypography(props.snapshot.typography.items[key], template.value.textColors?.[key], mode.value)
+const dividerStyle = computed(() => ({ backgroundColor: previewColor(defaultDividerColors(template.value.cardBackground?.chapterSay), mode.value)!, ...previewDivider(template.value.divider, mode.value) }))
+const typography = (key: string) => ({ color: previewColor(defaultTextColors(key), mode.value), ...previewTypography(props.snapshot.typography.items[key], template.value.textColors?.[key], mode.value) })
 const rowGap = (parts: { text: string; key: string }[]) => previewRowGap(props.snapshot.typography.items, parts)
 // 以下作者、群组和评论文本只用于浏览器样例，不是从手机读取的真实评论数据。
 const groupParts = [{ text: '山海书友群', key: 'authorSay.groupName' }, { text: '（交流剧情）', key: 'authorSay.groupTips' }]
@@ -120,11 +124,12 @@ function defaultDetails(time: string) {
 .detail-row, .avatar-row, .review-row { display: flex; align-items: flex-start; gap: var(--card-gap); }
 .detail-row { justify-content: space-between; }
 .detail-row > *, .avatar-row > strong, .review-row > p { min-width: 0; }
-.avatar-row { align-items: center; }
-.sample-avatar { display: grid; place-items: center; flex-shrink: 0; width: var(--avatar-size); height: var(--avatar-size); border-radius: 50%; background: var(--sample-chip); }
-.review-label { padding: 0 var(--badge-inset); border-radius: var(--badge-inset); background: var(--sample-chip); flex-shrink: 0; max-width: 100%; }
+.avatar-row { align-items: center; gap: var(--avatar-gap); }
+.sample-avatar { display: grid; place-items: center; flex-shrink: 0; width: var(--avatar-size); height: var(--avatar-size); border-radius: var(--avatar-corner); overflow: hidden; font-size: min(1em, calc(var(--avatar-size) * 0.6)); line-height: 1; background: var(--sample-chip); }
+.review-label { padding: 0 var(--badge-inset); border-radius: var(--badge-inset); background: #4caf50; flex-shrink: 0; max-width: 100%; }
+.authorReview .review-label { background: #869efe; }
 .ribbon-row { display: flex; justify-content: flex-end; }
-.ribbon { background: var(--sample-chip); padding: 0 8px; }
+.ribbon { background: linear-gradient(110deg, #8babf5, #6885da); padding: 0 8px; }
 .preview-hidden { font-size: 14px; line-height: 1.6; margin: 16px 0; }
 .is-collapsed { top: auto; bottom: 16px; width: auto; }
 @media (max-width: 1099px) {

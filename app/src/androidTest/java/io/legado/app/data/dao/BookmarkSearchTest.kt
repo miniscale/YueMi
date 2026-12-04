@@ -28,7 +28,7 @@ class BookmarkSearchTest {
             AppDatabase::class.java
         ).build()
         dao = database.bookmarkDao
-        // Reverse insertion order so assertions also verify chapterIndex/chapterPos ordering.
+        // 按逆序插入，使断言同时验证 chapterIndex/chapterPos 排序。
         dao.insert(
             *listOf(
                 bookmark(1, chapterPos = 10, chapterName = MATCH),

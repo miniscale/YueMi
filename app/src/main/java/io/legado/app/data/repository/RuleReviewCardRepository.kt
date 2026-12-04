@@ -9,8 +9,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 
-/** Chapter-scoped selection with an injected bounded transport and selector parser.
- * No pagination or per-paragraph request exists here. Errors expose stable codes, never script text.
+/**
+ * 使用注入的限量传输与规则解析器，在章节范围内选择可见卡片并按类型回退到正文卡片。
+ * 各类型共用至多一次附加请求，不做分页或逐段请求；诊断只暴露固定错误码，不泄露脚本文本。
  */
 class RuleReviewCardRepository(
     private val fetch: suspend (String) -> ReviewCardResponse = { error("No transport") },
@@ -20,6 +21,11 @@ class RuleReviewCardRepository(
     init {
         require(requestTimeoutMillis == null || requestTimeoutMillis > 0)
     }
+    /**
+     * 仅处理已知且可见的卡片类型，正文模式直接保留已有卡片，规则模式逐类校验解析结果。
+     * 附加请求失败时所有依赖该响应的类型分别回退；单类解析失败不阻止其他类型，取消仍向上传播。
+     * 段落索引从 1 起算，章节卡片不得携带段落索引；规则结果每类最多 100 张，总载荷最多 524288 字符。
+     */
     override suspend fun load(request: ReviewCardRequest): ReviewCardResult {
         require(request.paragraphCount >= 0)
         val cards = mutableListOf<ReviewCardPlacement>()
@@ -36,7 +42,7 @@ class RuleReviewCardRepository(
                 rule.provider == "rule" && configured(kind, rule)
             }) {
             try {
-                // Consume only this optional request's deadline; parent timeouts still cancel layout.
+                // 只把本次附加请求自身的超时转为回退；父协程的超时仍须取消整个排版任务。
                 fetched = if (requestTimeoutMillis == null) fetch(request.rules.chapterUrl)
                 else withTimeoutOrNull(requestTimeoutMillis) { fetch(request.rules.chapterUrl) }
                 requestTimedOut = fetched == null
@@ -59,6 +65,7 @@ class RuleReviewCardRepository(
                 require(configured(kind, rule)) { "missing_fields" }
                 check(!requestFailed)
                 require(fetched != null || request.responseAvailable) { "response_unavailable" }
+                // 未配置附加 URL 时可解析已捕获响应；显式请求失败不能悄悄改用旧正文掩盖错误。
                 val data = fetched ?: ReviewCardResponse(request.body, request.baseUrl)
                 require(data.body.length <= MAX_RESPONSE_BYTES) { "response_limit" }
                 val parsed = parse(kind, rule, data.body, data.baseUrl)
@@ -95,7 +102,10 @@ class RuleReviewCardRepository(
             "invalid_payload", "wrong_kind", "missing_index_rule", "invalid_index", "site_id_limit",
             "chapter_limit", "response_limit", "response_unavailable")
 
-        /** Reads at most limit + 1 decompressed bytes, rejecting before any large String is formed. */
+        /**
+         * 从响应流最多探读上限加 1 个字节，在创建大字符串前拒绝超过 2 MiB 的正文。
+         * 恰好等于上限时仍读取一次以确认结束；本方法不关闭流，由调用方管理响应生命周期。
+         */
         fun readBounded(stream: InputStream): ByteArray {
             val output = ByteArrayOutputStream()
             val buffer = ByteArray(8192)

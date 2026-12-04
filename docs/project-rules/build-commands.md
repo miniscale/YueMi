@@ -74,11 +74,16 @@ product flavors 维度为 "app"：
 - SDK 级别：minSdk 23 / targetSdk 37 / compileSdk 37 / JVM 17 toolchain。
 - `coreLibraryDesugaring` 已开启。JDK/toolchain 版本、语言特性转换与 Java API 回填是不同维度；不能据此认为全部 Java 17 API 都能运行于 API 23。新增 API 调用先对照 [API 兼容规范](./api-compat-rules.md) 与实际 desugaring 支持范围。
 - debug/release 两种构建类型均追加 `applicationIdSuffix`（`.debug` / `.release`），所以安装包如 `io.legado.app.yuedu.debug`，不是裸 flavor id。
-- Release：`minifyEnabled` + `shrinkResources` + ProGuard（`app/proguard-rules.pro`、`app/cronet-proguard-rules.pro`）；Debug：不混淆。
+- Release：`minifyEnabled` + `shrinkResources` + ProGuard（`app/proguard-rules.pro`、`app/cronet-proguard-rules.pro`），启用 `android.r8.optimizedResourceShrinking=true`，联合分析代码与资源可达性；Debug：不混淆。
+- 无签名凭据时可用 `:app:optimizeAppMaxReleaseResources` 验证 Release R8、资源转换及 AAPT2 优化；它不生成可安装的 Release APK。对比 `-Pandroid.r8.optimizedResourceShrinking=false/true` 时逐轮保存 DEX 和 `optimized_processed_res`，用 `aapt2 dump resources` 检查按名称加载的资源及其引用内容。现有 9 个启动图标同时由 Manifest 静态引用；新增仅动态引用的资源须按实际用途补精确保留规则，不要全量保留资源。
 
 ## 版本与 SDK
 
 - 所有依赖版本统一在 `gradle/libs.versions.toml`，在 Groovy `build.gradle` 中按 `libs.xxx` 引用，禁止硬编码版本号。
-- 主版本速览：Kotlin 2.3.10、Hilt 2.59、OkHttp 5.3.2、Room 2.8.4、Coroutines 1.10.2、Compose BOM 2026.08.00、JS 引擎 HtmlUnit core-js 5.3.0-legado.4-android21.1（`third_party/maven` 离线产物，换版本时须同步 `modules/rhino/consumer-rules.pro` 的 keep 包名）。
+- EPUB 导出 JVM 回归使用 `net.sf.kxml:kxml2:2.3.0`（版本目录 `kxml2`），仅以 app `testImplementation(libs.kxml2)` 引入真实 XML 序列化器；不进入生产 APK。测试依赖提供真实 XML 工厂与序列化器，不对工厂插桩，保留实际 EPUB writer，并解析导出的 OPF/NCX 校验文档和章节引用。
+- 主版本速览：AGP 9.2.1 / Gradle 9.4.1、Kotlin（含 Compose 编译插件）2.3.21、KSP 2.3.6、Hilt 2.59.2、Fragment 1.9.1、Glide 5.0.9（Compose 接入保持 1.0.0-beta08）、OkHttp 5.3.2、Room 2.8.5、Coroutines 1.10.2、Compose BOM 2026.08.00、Turbine（仅测试）1.2.1、JS 引擎 HtmlUnit core-js 5.3.0-legado.4-android21.1（`third_party/maven` 离线产物，换版本时须同步 `modules/rhino/consumer-rules.pro` 的 keep 包名）。
+- Hilt 的 Gradle 插件、运行库、编译器均引用版本目录中的 `hilt`，根项目与 app 使用同一个插件 alias。`android.builtInKotlin=false` / `android.newDsl=false` 保持现有 Kotlin 插件和旧 Variant API 的行为。
+- 保守更新边界：[Gson 2.15.0 起最低 API 24](https://github.com/google/gson/blob/gson-parent-2.15.0/README.md#minimum-android-api-level)，与本项目 minSdk 23 不兼容；Jsoup、HtmlUnit 定制脚本引擎及版本目录中明确锁定的依赖不能仅按“有新版”直接升级。[Kotlin 2.3.21 的官方完整测试范围](https://kotlinlang.org/docs/gradle-configure-project.html)上限为 Gradle 9.3 / AGP 9.0，当前构建组合超出该范围，升级后必须实测单测、构建、Release R8 和全量 lint，不能把版本可解析等同于官方完整支持。
 - 全局原图查看使用 `com.davemorrissey.labs:subsampling-scale-image-view-androidx:3.10.0`（版本目录 `subsamplingScaleImageView`），提供原生分块解码与缩放手势；该 AAR 的 minSdk 为 14，无 native `.so`，兼容本项目 minSdk 23。原图下载继续由 Glide 管理。
+- Glide 暂用 5.0.9：5.0.10 的传递 Kotlin 2.4 元数据在当前 Hilt 2.59.2 的 Java 编译处理阶段触发 `Provided Metadata instance has version 2.4.0, while maximum supported version is 2.3.0`；不能跳过元数据检查或强制降传递依赖来掩盖兼容问题。后续升级须一并核对 Kotlin / Hilt 元数据支持。
 - 新增依赖时同步更新本目录与相关规则文档（见 project-rules README 索引）。

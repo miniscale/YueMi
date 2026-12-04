@@ -1,13 +1,13 @@
 package io.legado.app.model
 
 /**
- * Reader-only display decisions. Hiding is independent of legacy SVG conversion; unidentifiable
- * images remain on the original image path rather than guessing a card type from their content.
+ * 阅读页卡片显示策略；隐藏开关与旧 SVG 转原生开关相互独立。
+ * 无法识别的普通图片保留原图；专用 native 载体即使数据损坏仍走原生处理路径，避免交给网络链路。
  */
 object NativeReviewCardDisplayPolicy {
     enum class Mode { HIDDEN, NATIVE, ORIGINAL }
 
-    /** Removes only identified hidden cards before wrapping/highlighting; null removes their empty paragraph. */
+    /** 在换行和高亮前移除已识别且被隐藏的卡片；实际移除后若剩余内容全空白则返回 null，未移除时原样返回。 */
     fun filterHidden(content: String, visibleKinds: Set<String>, convertLegacySvg: Boolean): String? {
         val matcher = io.legado.app.constant.AppPattern.imgPattern.matcher(content)
         val output = StringBuffer()
@@ -24,6 +24,7 @@ object NativeReviewCardDisplayPolicy {
         return output.toString().takeUnless { it.isBlank() }
     }
 
+    /** 已识别类型优先应用隐藏设置；native 载体始终由原生路径承接，旧 SVG 按转换开关分流。 */
     fun resolve(rawSrc: String, visibleKinds: Set<String>, convertLegacySvg: Boolean): Mode {
         val nativeSource = NativeReviewCard.isNativeSource(rawSrc)
         val card = NativeReviewCard.parse(rawSrc)

@@ -33,12 +33,15 @@ internal data class RegexEvaluation(
 )
 
 /**
- * Collects bounded debug results with one compilation and one matching pass.
+ * 以一次编译和一次匹配遍历收集有界的调试结果。
  *
- * Android converts matcher inputs to String before entering native ICU, so a CharSequence
- * guard or coroutine timeout cannot stop an individual native find(). Cancellation is checked
- * between calls; the shared executor retains its slot until the native call actually returns.
- * Replacement is literal, matching this screen's intent rather than interpreting group references.
+ * 输入会在进入原生 ICU 前由 Android 转换为 String，因此 CharSequence 守卫或协程超时都无法中断单次原生 `find()` 调用。
+ * 取消状态只在各次原生调用之间检查；共享执行器会一直占用工作槽，直到原生调用实际返回。
+ * 替换文本按字面量处理，符合此页面的用途，不解析捕获组引用。
+ * 输入、模式、替换文本、匹配数、捕获组数、结果字符总数及替换预览均有各自上限；匹配/捕获文本按 UTF-16 长度累计。
+ *
+ * @return 匹配列表，以及有匹配且替换文本非空时生成的字面量替换预览；其他情况预览为 `null`，空替换不表示删除。
+ * @throws IllegalArgumentException 模式为空、任一限制被超过，或正则运算发生栈溢出。其他异常（含取消）继续向外传播。
  */
 internal fun evaluateRegexTest(
     request: RegexTestRequest,
@@ -65,7 +68,7 @@ internal fun evaluateRegexTest(
         checkCancellation()
         return RegexEvaluation(matches, replacedText)
     } catch (error: StackOverflowError) {
-        // Only this regex-specific failure is recoverable; never catch all VM errors.
+        // 只将正则运算可能导致的栈溢出转换为可提示错误，不捕获其他 VM 错误。
         throw IllegalArgumentException("正则表达式过于复杂，已耗尽调用栈，请简化后重试", error)
     }
 }
@@ -119,7 +122,7 @@ private fun collectRegexMatches(
         var startIndex = 0
         while (true) {
             checkCancellation()
-            // Preserve the existing literal mode's case-sensitive semantics.
+            // 字面量模式沿用既有的区分大小写语义。
             val start = request.input.indexOf(request.pattern, startIndex)
             if (start < 0) break
             checkMatchCount()
@@ -141,7 +144,7 @@ private fun buildLiteralReplacement(
         checkCancellation()
         outputLength += request.replacement.length.toLong() - (match.end - match.start)
     }
-    // Measure before allocating or appending: zero-width replacements can multiply the output.
+    // 分配或追加前先估算结果长度：零宽匹配会让替换文本按匹配次数重复扩张。
     require(outputLength <= MAX_DEBUG_REGEX_PREVIEW) {
         "替换预览超过 $MAX_DEBUG_REGEX_PREVIEW 字符，请缩小范围"
     }
@@ -157,7 +160,7 @@ private fun buildLiteralReplacement(
     return builder.toString()
 }
 
-/** Compatibility entry point for the existing match-limit regression tests. */
+/** 兼容入口，供既有的匹配数量上限回归测试调用。 */
 internal fun findMatches(
     input: String,
     pattern: String,

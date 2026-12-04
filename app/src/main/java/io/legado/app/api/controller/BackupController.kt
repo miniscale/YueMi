@@ -1,13 +1,20 @@
 package io.legado.app.api.controller
 
+import android.content.SharedPreferences
 import fi.iki.elonen.NanoHTTPD
 import io.legado.app.api.ReturnData
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
 import io.legado.app.help.DirectLinkUpload
+import io.legado.app.help.config.NativeReviewCardSettings
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.config.ThemeConfig
 import io.legado.app.help.storage.Backup
+import io.legado.app.help.config.AppConfig
+import io.legado.app.help.config.LocalConfig
+import io.legado.app.help.storage.BackupExportSecurity
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import io.legado.app.help.storage.BackupAES
 import io.legado.app.help.storage.BookCacheSelectorConfig
 import io.legado.app.model.BookCover
@@ -191,127 +198,152 @@ object BackupController {
      * 独立于Backup.backupLocked，自行控制备份和打包流程；文件留待下次备份开始时清理
      */
     private suspend fun executeWebBackup(): File? {
-        val aes = BackupAES()
+        val password = LocalConfig.password
+        val encryptWhole = AppConfig.backupEncrypt
+        BackupExportSecurity.checkPassword(
+            listOf("servers.json", "config.xml"), encryptWhole, password,
+            hasServers = appDb.serverDao.all.isNotEmpty(),
+            hasWebDavPassword = !appCtx.defaultSharedPreferences
+                .getString(PreferKey.webDavPassword, "").isNullOrEmpty(),
+        )
+        val aes = BackupAES(password.orEmpty())
+        val tempZip = File(appCtx.externalFiles.absolutePath, "web_backup_tmp.zip")
+        var completed = false
         FileUtils.delete(webBackupPath)
+        FileUtils.delete(tempZip)
+        try {
+            withContext(Dispatchers.IO) {
+                // 导出数据库数据到JSON文件
+                writeListToJson(appDb.bookDao.all, "bookshelf.json", webBackupPath)
+                writeListToJson(appDb.bookmarkDao.all, "bookmark.json", webBackupPath)
+                writeListToJson(appDb.bookGroupDao.all, "bookGroup.json", webBackupPath)
+                writeListToJson(appDb.bookSourceDao.all, "bookSource.json", webBackupPath)
+                writeListToJson(appDb.rssSourceDao.all, "rssSources.json", webBackupPath)
+                writeListToJson(appDb.rssStarDao.all, "rssStar.json", webBackupPath)
+                writeListToJson(appDb.replaceRuleDao.all, "replaceRule.json", webBackupPath)
+                FileUtils.createFileIfNotExist(webBackupPath + File.separator + HighlightRuleStore.backupFileName)
+                    .writeText(GSON.toJson(HighlightRuleStore.backupData(appCtx)))
+                writeListToJson(Backup.mergeReadRecordsForLegacyCompat(appDb.readRecordDao.all), "readRecord.json", webBackupPath) // 导出readRecord.json 进行备份时，将相同 bookName 的多条记录合并为一条记录，readTime 取 SUM，bookAuthor 取非空值。这样 原始项目恢复 Max 备份后阅读时长计算正确
+                writeListToJson(appDb.readRecordDao.getAllDetailsList(), "readRecordDetail.json", webBackupPath)
+                writeListToJson(appDb.readRecordDao.getAllSessionsList(), "readRecordSession.json", webBackupPath)
+                writeListToJson(appDb.searchKeywordDao.all, "searchHistory.json", webBackupPath)
+                writeListToJson(appDb.txtTocRuleDao.all, "txtTocRule.json", webBackupPath)
+                writeListToJson(appDb.httpTTSDao.all, "httpTTS.json", webBackupPath)
+                writeListToJson(appDb.keyboardAssistsDao.all, "keyboardAssists.json", webBackupPath)
+                writeListToJson(appDb.dictRuleDao.all, "dictRule.json", webBackupPath)
 
-        withContext(Dispatchers.IO) {
-            // 导出数据库数据到JSON文件
-            writeListToJson(appDb.bookDao.all, "bookshelf.json", webBackupPath)
-            writeListToJson(appDb.bookmarkDao.all, "bookmark.json", webBackupPath)
-            writeListToJson(appDb.bookGroupDao.all, "bookGroup.json", webBackupPath)
-            writeListToJson(appDb.bookSourceDao.all, "bookSource.json", webBackupPath)
-            writeListToJson(appDb.rssSourceDao.all, "rssSources.json", webBackupPath)
-            writeListToJson(appDb.rssStarDao.all, "rssStar.json", webBackupPath)
-            writeListToJson(appDb.replaceRuleDao.all, "replaceRule.json", webBackupPath)
-            FileUtils.createFileIfNotExist(webBackupPath + File.separator + HighlightRuleStore.backupFileName)
-                .writeText(GSON.toJson(HighlightRuleStore.backupData(appCtx)))
-            writeListToJson(Backup.mergeReadRecordsForLegacyCompat(appDb.readRecordDao.all), "readRecord.json", webBackupPath) // 导出readRecord.json 进行备份时，将相同 bookName 的多条记录合并为一条记录，readTime 取 SUM，bookAuthor 取非空值。这样 原始项目恢复 Max 备份后阅读时长计算正确
-            writeListToJson(appDb.readRecordDao.getAllDetailsList(), "readRecordDetail.json", webBackupPath)
-            writeListToJson(appDb.readRecordDao.getAllSessionsList(), "readRecordSession.json", webBackupPath)
-            writeListToJson(appDb.searchKeywordDao.all, "searchHistory.json", webBackupPath)
-            writeListToJson(appDb.txtTocRuleDao.all, "txtTocRule.json", webBackupPath)
-            writeListToJson(appDb.httpTTSDao.all, "httpTTS.json", webBackupPath)
-            writeListToJson(appDb.keyboardAssistsDao.all, "keyboardAssists.json", webBackupPath)
-            writeListToJson(appDb.dictRuleDao.all, "dictRule.json", webBackupPath)
+                // 服务器配置加密存储
+                GSON.toJson(appDb.serverDao.all).let { json ->
+                    (if (json == "[]") json else aes.encryptBase64(json)).let {
+                        FileUtils.createFileIfNotExist(webBackupPath + File.separator + "servers.json")
+                            .writeText(it)
+                    }
+                }
 
-            // 服务器配置加密存储
-            GSON.toJson(appDb.serverDao.all).let { json ->
-                aes.runCatching {
-                    encryptBase64(json)
-                }.getOrDefault(json).let {
-                    FileUtils.createFileIfNotExist(webBackupPath + File.separator + "servers.json")
+                // 导出阅读配置
+                GSON.toJson(ReadBookConfig.getBackupConfigList()).let {
+                    FileUtils.createFileIfNotExist(webBackupPath + File.separator + ReadBookConfig.configFileName)
                         .writeText(it)
                 }
-            }
+                GSON.toJson(ReadBookConfig.getBackupShareConfig()).let {
+                    FileUtils.createFileIfNotExist(webBackupPath + File.separator + ReadBookConfig.shareConfigFileName)
+                        .writeText(it)
+                }
 
-            // 导出阅读配置
-            GSON.toJson(ReadBookConfig.getBackupConfigList()).let {
-                FileUtils.createFileIfNotExist(webBackupPath + File.separator + ReadBookConfig.configFileName)
-                    .writeText(it)
-            }
-            GSON.toJson(ReadBookConfig.getBackupShareConfig()).let {
-                FileUtils.createFileIfNotExist(webBackupPath + File.separator + ReadBookConfig.shareConfigFileName)
-                    .writeText(it)
-            }
+                // 导出主题配置
+                GSON.toJson(ThemeConfig.configList).let {
+                    FileUtils.createFileIfNotExist(webBackupPath + File.separator + ThemeConfig.configFileName)
+                        .writeText(it)
+                }
 
-            // 导出主题配置
-            GSON.toJson(ThemeConfig.configList).let {
-                FileUtils.createFileIfNotExist(webBackupPath + File.separator + ThemeConfig.configFileName)
-                    .writeText(it)
-            }
+                // 导出直链上传配置
+                DirectLinkUpload.getConfig()?.let {
+                    FileUtils.createFileIfNotExist(webBackupPath + File.separator + DirectLinkUpload.ruleFileName)
+                        .writeText(GSON.toJson(it))
+                }
 
-            // 导出直链上传配置
-            DirectLinkUpload.getConfig()?.let {
-                FileUtils.createFileIfNotExist(webBackupPath + File.separator + DirectLinkUpload.ruleFileName)
-                    .writeText(GSON.toJson(it))
-            }
+                // 导出封面规则配置
+                BookCover.getConfig()?.let {
+                    FileUtils.createFileIfNotExist(webBackupPath + File.separator + BookCover.configFileName)
+                        .writeText(GSON.toJson(it))
+                }
 
-            // 导出封面规则配置
-            BookCover.getConfig()?.let {
-                FileUtils.createFileIfNotExist(webBackupPath + File.separator + BookCover.configFileName)
-                    .writeText(GSON.toJson(it))
-            }
-
-            // 导出SharedPreferences配置
-            appCtx.getSharedPreferences(webBackupPath, "config")?.let { sp ->
-                val edit = sp.edit()
-                appCtx.defaultSharedPreferences.all.forEach { (key, value) ->
-                    when (key) {
-                        PreferKey.webDavPassword -> {
-                            edit.putString(
-                                key,
-                                aes.runCatching {
-                                    encryptBase64(value.toString())
-                                }.getOrDefault(value.toString()),
-                            )
+                // 导出SharedPreferences配置
+                appCtx.getSharedPreferences(webBackupPath, "config")?.let { sp ->
+                    val edit = sp.edit()
+                    appCtx.defaultSharedPreferences.all.forEach { (key, value) ->
+                        when (key) {
+                            PreferKey.webDavPassword -> {
+                                edit.putString(
+                                    key,
+                                    value.toString().let {
+                                        if (it.isEmpty()) it else aes.encryptBase64(it)
+                                    },
+                                )
+                            }
+                            else -> when (value) {
+                                is Int -> edit.putInt(key, value)
+                                is Boolean -> edit.putBoolean(key, value)
+                                is Long -> edit.putLong(key, value)
+                                is Float -> edit.putFloat(key, value)
+                                is String -> edit.putString(key, value)
+                            }
                         }
-                        else -> when (value) {
-                            is Int -> edit.putInt(key, value)
-                            is Boolean -> edit.putBoolean(key, value)
-                            is Long -> edit.putLong(key, value)
-                            is Float -> edit.putFloat(key, value)
-                            is String -> edit.putString(key, value)
+                    }
+                    commitMainConfigBackup(edit)
+                }
+
+                // 导出视频播放配置
+                appCtx.getSharedPreferences(webBackupPath, "videoConfig")?.let { sp ->
+                    sp.edit(commit = true) {
+                        appCtx.getSharedPreferences(VIDEO_PREF_NAME, android.content.Context.MODE_PRIVATE).all.forEach { (key, value) ->
+                            when (value) {
+                                is Int -> putInt(key, value)
+                                is Boolean -> putBoolean(key, value)
+                                is Long -> putLong(key, value)
+                                is Float -> putFloat(key, value)
+                                is String -> putString(key, value)
+                            }
                         }
                     }
                 }
-                edit.commit()
+
+                Backup.stageBackgroundImageFiles(webBackupPath)
+                Backup.stageHighlightRuleBackgroundFiles(webBackupPath)
+                Backup.stageBookCache(webBackupPath)
+                Backup.stageBookChapterForCache(webBackupPath)
             }
 
-            // 导出视频播放配置
-            appCtx.getSharedPreferences(webBackupPath, "videoConfig")?.let { sp ->
-                sp.edit(commit = true) {
-                    appCtx.getSharedPreferences(VIDEO_PREF_NAME, android.content.Context.MODE_PRIVATE).all.forEach { (key, value) ->
-                        when (value) {
-                            is Int -> putInt(key, value)
-                            is Boolean -> putBoolean(key, value)
-                            is Long -> putLong(key, value)
-                            is Float -> putFloat(key, value)
-                            is String -> putString(key, value)
-                        }
-                    }
+            // 打包ZIP
+            val backupDir = File(webBackupPath)
+            val files = backupDir.listFiles()?.toList() ?: return null
+            if (files.isEmpty()) return null
+
+            val paths = files.map { it.absolutePath }
+            if (ZipUtils.zipFiles(paths, tempZip.absolutePath)) {
+                val coroutineContext = currentCoroutineContext()
+                BackupExportSecurity.protectArchive(tempZip, encryptWhole, password) {
+                    coroutineContext.ensureActive()
                 }
+                completed = true
+                return tempZip
             }
 
-            Backup.stageBackgroundImageFiles(webBackupPath)
-            Backup.stageHighlightRuleBackgroundFiles(webBackupPath)
-            Backup.stageBookCache(webBackupPath)
-            Backup.stageBookChapterForCache(webBackupPath)
+            return null
+        } finally {
+            FileUtils.delete(webBackupPath)
+            if (!completed) FileUtils.delete(tempZip)
         }
+    }
 
-        // 打包ZIP
-        val backupDir = File(webBackupPath)
-        val files = backupDir.listFiles()?.toList() ?: return null
-        if (files.isEmpty()) return null
-
-        val paths = files.map { it.absolutePath }
-        val tempZip = File(appCtx.externalFiles.absolutePath, "web_backup_tmp.zip")
-        FileUtils.delete(tempZip)
-
-        if (ZipUtils.zipFiles(paths, tempZip.absolutePath)) {
-            return tempZip
+    /** 将独立存储的卡片快照与主配置一起落盘，读取或写入失败时中止备份。 */
+    internal fun commitMainConfigBackup(editor: SharedPreferences.Editor) {
+        val cardSettings = NativeReviewCardSettings.retryLoad()
+        check(NativeReviewCardSettings.loadError() == null) {
+            "卡片设置读取失败，未生成不完整的个人配置备份"
         }
-
-        return null
+        editor.putString(NativeReviewCardSettings.BACKUP_KEY, cardSettings.toJson())
+        check(editor.commit()) { "应用配置备份写入失败" }
     }
 
     /**
