@@ -203,7 +203,7 @@ class MoreConfigDialog : BasePrefDialogFragment() {
                 }
 
                 PreferKey.doublePageHorizontal -> {
-                    ChapterProvider.upLayout()
+                    ChapterProvider.upLayout(ReadBook.pageAnim())
                     ReadBook.loadContent(false)
                 }
 
@@ -222,7 +222,7 @@ class MoreConfigDialog : BasePrefDialogFragment() {
                 }
 
                 PreferKey.optimizeRender -> {
-                    ChapterProvider.upStyle()
+                    ChapterProvider.upStyle(ReadBook.pageAnim())
                     ReadBook.callBack?.upPageAnim(true)
                     ReadBook.loadContent(false)
                 }

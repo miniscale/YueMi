@@ -4,26 +4,19 @@ import androidx.annotation.Keep
 import com.script.rhino.ScriptPermission
 import com.script.rhino.ScriptPermissionPolicy
 import io.legado.app.help.http.api.CookieManagerInterface
-import io.legado.app.utils.NetworkUtils
 
 /**
  * 仅供脚本绑定的 Cookie 门面；原生网络栈继续使用 CookieStore。
  *
- * 原 getter 会裁剪并删除超长 Cookie。关闭删除权限时改为纯读取，不能借读取清理存储。
+ * getter 仅按完整 URL 读取，不裁剪或删除 Cookie，关闭删除权限时同样不能借读取清理存储。
  * 每次调用检查权限，已缓存的方法引用也不能保留旧授权。
  */
 @Keep
 object ScriptCookieStore : CookieManagerInterface {
     override fun getCookie(url: String): String {
         requirePermission(ScriptPermission.COOKIE_READ)
-        if (ScriptPermissionPolicy.check(ScriptPermission.COOKIE_DELETE)) {
-            return CookieStore.getCookie(url)
-        }
-        val domain = NetworkUtils.getSubDomain(url)
-        val cookies = CookieManager.mergeCookiesToMap(
-            CookieManager.getCookieNoSession(url), CookieManager.getSessionCookie(domain)
-        )
-        return CookieStore.mapToCookie(cookies).orEmpty()
+        // getter 已无删除副作用，所有权限分支共享完整 URL 匹配与多 Path 输出。
+        return CookieStore.getCookie(url)
     }
 
     fun getKey(url: String, key: String): String = cookieToMap(getCookie(url))[key].orEmpty()

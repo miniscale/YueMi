@@ -1,0 +1,86 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>阅读六项修复：示例数据</title>
+<div id="controls">示例数据 · 不连接设备 <button id="run">运行界面检查</button><button id="review">打开段评</button><button id="catalog">打开目录</button><span id="status">加载中</span></div><div id="app"></div><pre id="result"></pre>
+<script type="module">
+import { createApp, h, nextTick } from 'vue'
+import { createRouter, createMemoryHistory } from 'vue-router'
+import pinia, { useBookStore } from '/src/store/index.ts'
+import API from '/src/api/index.ts'
+import BookChapter from '/src/views/BookChapter.vue'
+import '/node_modules/element-plus/dist/index.css'
+const response = data => Promise.resolve({data:{isSuccess:true,data,errorMsg:''}})
+const bubble = `<img src='dp:1,{"click":"showBrowser(1)"}'>`
+const svg = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 100"><rect width="480" height="100" fill="#e6ecda"/><text x="20" y="60" font-family="sans-serif" font-size="30">示例神评论与作家说字体</text></svg>')
+API.getReadConfig = async () => ({readWidth:960,font:2,fontSize:26,infiniteLoading:false})
+API.getChapterList = () => response(Array.from({length:200},(_,index)=>({index,title:'示例目录第 '+(index+1)+' 章',url:'fixture-'+index})))
+API.getBookContent = (_url,index) => response('示例数据第 '+(index+1)+' 章'+bubble+'\n'+Array.from({length:36},(_,i)=>'段落 '+i+'：'+('正文用于验证分区与阅读位置。'.repeat(12))+(i===5?bubble:'')+(i===2?`\n<img src="${svg}">\n`:'')).join('\n'))
+API.getProxyImageUrl = () => 'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="12" fill="gray"/><text x="16" y="20" text-anchor="middle" font-size="12">3</text></svg>')
+API.getParagraphReviews = () => response({mode:'native',sessionId:'local-example',items:[{id:'example',userId:'example-user',userName:'示例读者',content:'示例段评正文保持完整。',audioSeconds:0,likes:0,replyCount:0,createdAt:'',location:'',badges:[],badgeDetails:[],replies:[],isGod:false,authorLiked:false,authorName:'',replyToName:'',replyToId:''}],hasMore:false,page:0,pageKey:'',quote:'示例原文'})
+API.saveReadConfig = value => {window.savedConfig=JSON.parse(JSON.stringify(value));return response('')}
+API.saveBookProgressWithBeacon = () => {}
+API.saveBookProgress = () => response('')
+sessionStorage.setItem('bookUrl','fixture-ui-fixes');sessionStorage.setItem('bookName','示例数据');sessionStorage.setItem('bookAuthor','示例作者');sessionStorage.setItem('chapterIndex','83');sessionStorage.setItem('chapterPos','0');sessionStorage.removeItem('isSeachBook')
+const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',component:BookChapter}]})
+window.vueErrors=[];const app=createApp({render:()=>h(BookChapter)});app.config.errorHandler=(error,_instance,info)=>{window.vueErrors.push({message:error.message,info});document.getElementById('status').textContent='运行异常：'+error.message};await router.push('/');await router.isReady();app.use(pinia).use(router).mount('#app')
+const store=useBookStore();window.store=store
+const flush=async()=>{await nextTick();await new Promise(r=>setTimeout(r,180))}
+const openReview=()=>document.querySelector('[data-review-source]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))
+const closeReview=()=>document.querySelector('.review-panel button[aria-label="关闭段评"]')?.click()
+const inViewport=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&r.left>=-1&&r.right<=innerWidth+1&&r.top>=-1&&r.bottom<=innerHeight+1}
+const hit=e=>{const r=e.getBoundingClientRect();const target=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return target===e||e.contains(target)}
+const toolState=()=>[...document.querySelectorAll('.tool-icon')].map(e=>({label:e.textContent.trim(),bounds:e.getBoundingClientRect().toJSON(),visible:inViewport(e),hit:hit(e)}))
+const waitPaint=async predicate=>{const start=performance.now(),samples=[];let stable=0;while(performance.now()-start<1800){await new Promise(resolve=>{const timer=setTimeout(resolve,50);requestAnimationFrame(()=>{clearTimeout(timer);resolve()})});const visible=predicate();samples.push({ms:Math.round(performance.now()-start),visible});stable=visible?stable+1:0;if(stable>=2)break}return samples}
+document.getElementById('review').onclick=openReview
+document.getElementById('catalog').onclick=()=>{store.popCataVisible=true}
+window.runChecks=async()=>{
+ const results=[]
+ document.getElementById('controls').style.visibility='hidden';document.getElementById('result').style.visibility='hidden'
+ const check=(ok,name,detail={})=>{results.push({name,pass:!!ok,...detail});if(!ok)throw Error(name)}
+ try {
+  closeReview();await flush()
+  check(store.readingBook.chapterIndex===83,'示例当前章节已载入')
+  document.querySelector('.title').click();await flush()
+  const icons=[...document.querySelectorAll('.reader-icon')]
+  check(icons.length===7 && icons.every(e=>e.querySelector('path')?.getAttribute('d')),'七个独立SVG工具图标')
+  check(toolState().every(item=>item.visible&&item.hit),'工具栏按钮均在视口内且中心点可命中',{tools:toolState()})
+  const cards=[...document.querySelectorAll('.chapter img.chapter-full')]
+  check(cards.length===1 && /font-family="kaiti"/i.test(decodeURIComponent(cards[0].src)),'自包含SVG卡片收到楷体',{font:cards[0]?.src.slice(0,130)})
+  for(const width of [640,960,2560]){
+   closeReview();store.config.readWidth=width;await flush();window.scrollTo(0,600);await flush()
+   const paragraphs=[...document.querySelectorAll('.chapter [data-chapterpos]')]
+   const anchor=paragraphs.find(p=>p.getBoundingClientRect().bottom>10)
+   const node=document.createTreeWalker(anchor,NodeFilter.SHOW_TEXT).nextNode(),range=document.createRange()
+    let low=0,high=node.length
+    while(low<high){const middle=(low+high)>>>1;range.setStart(node,middle);range.setEnd(node,middle+1);if(range.getBoundingClientRect().bottom>0)high=middle;else low=middle+1}
+    range.setStart(node,low);range.setEnd(node,low+1)
+    const position=()=>range.getBoundingClientRect().top
+    const before=position()
+   openReview();await flush()
+   const pane=document.querySelector('.review-panel').getBoundingClientRect()
+   const reader=document.querySelector(innerWidth>=1220?'.chapter':'.chapter-wrapper').getBoundingClientRect()
+   check(innerWidth>=1220 ? reader.right<=pane.left+1 : reader.bottom<=pane.top+1,'段评与正文分区不重叠 '+width,{reader:{left:reader.left,right:reader.right,top:reader.top,bottom:reader.bottom},panel:{left:pane.left,top:pane.top}})
+   check(Math.abs(position()-before)<3,'打开段评保留当前阅读字符 '+width,{before,after:position()})
+   check(document.documentElement.scrollWidth<=innerWidth+1,'段评打开无水平溢出 '+width)
+   closeReview();await flush();check(Math.abs(position()-before)<3,'关闭段评保留阅读字符 '+width)
+   check(store.config.readWidth===width,'分区不改阅读宽度偏好 '+width)
+  }
+  store.popCataVisible=true;await flush()
+   const locate=[...document.querySelectorAll('button')].find(b=>b.textContent.includes('定位当前章节'))
+   check(!!locate,'目录提供定位当前章节按钮')
+   const list=document.querySelector('.cata-wrapper .data-wrapper').parentElement
+   const currentChapter=()=>[...list.querySelectorAll('[role="button"]')].find(b=>b.textContent.trim()==='示例目录第 84 章')
+   const currentVisible=()=>{const item=currentChapter();const row=item?.getBoundingClientRect();const area=list.getBoundingClientRect();return !!row&&inViewport(item)&&row.left>=area.left-1&&row.right<=area.right+1&&row.bottom<=area.bottom+1&&row.top>=area.top-1&&hit(item)}
+   check(inViewport(list)&&inViewport(locate)&&hit(locate),'目录列表与定位按钮完整在视口内且可点击',{area:list.getBoundingClientRect().toJSON(),button:locate.getBoundingClientRect().toJSON()})
+    const openingFrames=await waitPaint(currentVisible)
+    check(currentVisible(),'打开目录默认定位当前章节',{frames:openingFrames})
+   list.scrollTop=0;list.dispatchEvent(new Event('scroll'));const manualFrames=await waitPaint(()=>list.scrollTop===0&&!currentVisible())
+   check(list.scrollTop===0&&!currentVisible(),'手动滚动目录不被更新抢回',{scrollTop:list.scrollTop,frames:manualFrames})
+   locate.click();const locateFrames=await waitPaint(()=>list.scrollTop>0&&currentVisible());check(list.scrollTop>0&&currentVisible(),'点击目录定位按钮回到当前章节',{scrollTop:list.scrollTop,area:list.getBoundingClientRect().toJSON(),row:currentChapter()?.getBoundingClientRect().toJSON()||null,first:[...list.querySelectorAll('[role="button"]')].slice(0,4).map(e=>e.textContent.trim()),frames:locateFrames})
+   check(store.readingBook.chapterIndex===83,'定位不切换当前章节')
+   check(window.vueErrors.length===0,'Vue运行期无异常',{errors:window.vueErrors})
+ }catch(error){results.push({name:'执行异常',pass:false,error:error.message})}
+ for (const id of ['controls','result']) document.getElementById(id).style.visibility='visible'
+ window.checkResults=results;document.getElementById('result').replaceChildren(...results.map(result=>{const line=document.createElement('p');line.textContent=JSON.stringify(result);return line}));document.getElementById('status').textContent=results.every(r=>r.pass===true)?'检查通过':'检查失败';try {const saved=await fetch('/__reader-ui-result',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scope:'example-data-only',viewport:{width:innerWidth,height:innerHeight},results,vueErrors:window.vueErrors})});window.evidenceSaved=saved.ok?await saved.json():{error:saved.status}}catch(error){window.evidenceSaved={error:error.message}};return results
+}
+document.getElementById('run').onclick=window.runChecks
+window.ready=true;document.getElementById('status').textContent='就绪';if(new URLSearchParams(location.search).get('suite')==='anchor') await import('./reader-ui-anchor-checks.mjs'); else setTimeout(() => window.runChecks(),800)
+</script><style>html,body{margin:0}#controls{position:fixed;right:4px;top:4px;z-index:5000;font:12px sans-serif;background:#fff8;padding:4px}#result{position:fixed;left:4px;bottom:4px;z-index:5000;max-height:140px;max-width:96vw;overflow:auto;font:11px monospace;background:#fffd;margin:0}</style></html>

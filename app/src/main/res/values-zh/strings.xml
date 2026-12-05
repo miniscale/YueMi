@@ -739,6 +739,14 @@
     <string name="export_selection">导出所选</string>
     <string name="export">导出</string>
     <string name="load_toc">加载目录</string>
+    <string name="change_source_migrate_dialog_title">迁移已缓存章节</string>
+    <string name="change_source_migrate_summary">这本书已有 %1$d 个章节的正文缓存。选好处理方式后点「确定」开始换源。</string>
+    <string name="change_source_migrate_none">不迁移</string>
+    <string name="change_source_migrate_none_desc">旧缓存留在原书源名下，换源后这些章节需要重新下载。</string>
+    <string name="change_source_migrate_index">按章节序号迁移</string>
+    <string name="change_source_migrate_index_desc">按「第几章」的顺序一一对应，不看标题。适合同一本书两边目录顺序一致；两边章数或开篇不同会错位，可能串章。</string>
+    <string name="change_source_migrate_title">按章节标题迁移</string>
+    <string name="change_source_migrate_title_desc">忽略「第1章」「第一章」这类写法差异后比对标题，标题对不上的不迁移，最稳妥；但标题改动大的章节会漏迁。</string>
     <string name="load_info">加载详情页</string>
     <string name="tts">TTS</string>
     <string name="web_dav_pw">WebDav 密码</string>
@@ -2010,6 +2018,14 @@
     <string name="bcs_selected_count">已选 %d 本</string>
     <string name="bcs_total_size">总大小: %s</string>
     <string name="bcs_deselect_all">取消全选</string>
+    <string name="bcs_all_groups">全部分组</string>
+    <string name="bcs_group_load_error">分组加载失败，仍可选择全部缓存书籍</string>
+    <string name="bcs_clear_selection">清空全部</string>
+    <string name="bcs_visible_count">当前显示 %d 本</string>
+    <string name="bcs_select_visible">全选当前</string>
+    <string name="bcs_deselect_visible">取消当前</string>
+    <string name="bcs_search_hint">搜索书名或作者</string>
+    <string name="bcs_no_matching_books">当前筛选下没有已缓存书籍</string>
 
     <!-- TTS Debug -->
     <string name="play_audio">播放音频</string>
@@ -2794,4 +2810,19 @@
     <string name="auto_task_book_update_title">%1$s 有更新</string>
     <string name="auto_task_book_update_content">新章节：%1$d  最新：%2$s</string>
     <string name="auto_task_book_update_content_count">新章节：%1$d</string>
+
+    <!-- 视频播放器控制 -->
+    <string name="video_danmaku">弹幕</string>
+    <string name="video_aspect_ratio">画面比例</string>
+    <string name="video_aspect_default">自适应</string>
+    <string name="video_aspect_16_9">16:9</string>
+    <string name="video_aspect_4_3">4:3</string>
+    <string name="video_aspect_fill">铺满</string>
+    <string name="video_size">画面大小</string>
+    <string name="video_reset_screen">还原屏幕</string>
+    <string name="video_rotate_screen">旋转屏幕</string>
+    <string name="prev_episode">上一集</string>
+    <string name="video_paused">已暂停</string>
+    <string name="video_playing">播放中</string>
+    <string name="video_quick_jump_minutes">%+d分</string>
 </resources>

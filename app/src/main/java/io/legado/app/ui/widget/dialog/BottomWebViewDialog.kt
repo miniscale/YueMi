@@ -589,7 +589,7 @@ class BottomWebViewDialog() :
         source?.let { source ->
             (activity as? AppCompatActivity)?.let { currentActivity ->
                 val webJsExtensions =
-                    WebJsExtensions(source, currentActivity, currentWebView, bookType, callback = this)
+                    WebJsExtensions(source, currentActivity, currentWebView, bookType, callback = this, host = io.legado.app.ui.web.ActivityScriptBridgeHost(currentActivity, source, bookType))
                 currentWebView.addJavascriptInterface(webJsExtensions, nameJava)
             }
             currentWebView.addJavascriptInterface(source, nameSource)

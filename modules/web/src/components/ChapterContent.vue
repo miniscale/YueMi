@@ -16,6 +16,7 @@
 <script setup lang="ts">
 import { replaceChapterImageTags, parseReviewSource } from '@/utils/paragraphReview.js'
 import { renderChapterHtml } from '@/utils/chapterHtml'
+import { releaseReadingFontSubsets } from '@/utils/readingFont.js'
 import API from '@api'
 import jump from '@/plugins/jump'
 import type { webReadConfig } from '@/web'
@@ -34,9 +35,12 @@ const props = defineProps<{
   fontSize: string
 }>()
 
+const cardFontScope = Symbol('chapter-card-font')
+watch(() => [props.chapterIndex, props.contents, props.fontFamily, bookUrl.value],
+  () => releaseReadingFontSubsets(cardFontScope))
 const replaceImage = (content: string) => renderChapterHtml(content,
   (src: string, full: boolean) => API.getProxyImageUrl(bookUrl.value, src,
-    full ? readWidth.value : store.config.fontSize * 2))
+    full ? readWidth.value : store.config.fontSize * 2), props.fontFamily, cardFontScope)
 const openReview = (event: Event) => {
   const target = event.target
   if (!(target instanceof HTMLImageElement) || !target.dataset.reviewSource) return
@@ -117,6 +121,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  releaseReadingFontSubsets(cardFontScope)
   intersectionObserver?.disconnect()
   intersectionObserver = null
 })

@@ -22,27 +22,24 @@ import io.legado.app.data.entities.BookChapter
 import io.legado.app.help.book.BookContent
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.ChapterTitleSplitter
-import io.legado.app.help.book.getBookSource
-import io.legado.app.help.config.AppConfig
-import io.legado.app.help.config.BubblePackageManager
-import io.legado.app.help.config.ReadBookConfig
+import io.legado.app.help.book.isEpub
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.model.ImageProvider
 import io.legado.app.model.NativeReviewCard
 import io.legado.app.model.NativeReviewAvatarCache
 import io.legado.app.model.NativeReviewCardRenderer
 import io.legado.app.model.NativeReviewCardDisplayPolicy
-import io.legado.app.help.config.NativeReviewCardSettings
 import io.legado.app.model.ParagraphBubbleTemplate
 import io.legado.app.model.NativeReviewCardHtml
 import io.legado.app.model.ParagraphBubbleRenderer
-import io.legado.app.model.ReadBook
+import io.legado.app.model.ReaderVideo
+import io.legado.app.model.ReaderVideoParser
 import io.legado.app.ui.book.read.page.entities.TextChapter
 import io.legado.app.ui.book.read.page.entities.TextLine
 import io.legado.app.ui.book.read.page.entities.TextPage
 import io.legado.app.ui.book.read.page.entities.column.ImageColumn
 import io.legado.app.ui.book.read.page.entities.column.TextColumn
-import io.legado.app.utils.dpToPx
+import io.legado.app.ui.book.read.page.entities.column.VideoColumn
 import io.legado.app.utils.fastSum
 import io.legado.app.utils.getTextWidthsCompat
 import io.legado.app.utils.splitNotBlank
@@ -89,12 +86,10 @@ import io.legado.app.model.analyzeRule.AnalyzeUrl.Companion.paramPattern
 import io.legado.app.ui.book.read.page.entities.column.BaseColumn
 import io.legado.app.ui.book.read.page.entities.column.TextBaseColumn
 import io.legado.app.ui.book.read.config.highlight.HighlightRule
-import io.legado.app.ui.book.read.config.highlight.HighlightRuleRepository
 import io.legado.app.ui.book.read.config.highlight.HighlightRuleStyle
 import io.legado.app.ui.book.read.page.provider.ChapterProvider.reviewChar
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonObject
-import splitties.init.appCtx
 import io.legado.app.model.analyzeRule.AnalyzeRule.Companion.setChapter
 import io.legado.app.model.analyzeRule.AnalyzeRule.Companion.setCoroutineContext
 
@@ -115,38 +110,38 @@ class TextChapterLayout(
     private val textPages: ArrayList<TextPage>,
     private val book: Book,
     bookContent: BookContent,
+    private val layoutContext: LayoutContext,
 ) {
 
     @Volatile
     private var listener: LayoutProgressListener? = textChapter
 
-    private val paddingLeft = ChapterProvider.paddingLeft
-    private val paddingRight = ChapterProvider.paddingRight
-    private val paddingTop = ChapterProvider.paddingTop
+    private val paddingLeft = layoutContext.paddingLeft
+    private val paddingRight = layoutContext.paddingRight
+    private val paddingTop = layoutContext.paddingTop
 
-    private val titlePaint = ChapterProvider.titlePaint
-    private val titlePaintTextHeight = ChapterProvider.titlePaintTextHeight
-    private val titlePaintFontMetrics = ChapterProvider.titlePaintFontMetrics
-    // 标题分段后次行用的画笔，字号可单独设置
-    private val titleSubPaint = ChapterProvider.titleSubPaint
-    private val titleSubPaintTextHeight = ChapterProvider.titleSubPaintTextHeight
-    private val titleSubPaintFontMetrics = ChapterProvider.titleSubPaintFontMetrics
+    private val titlePaint = layoutContext.titlePaint
+    private val titlePaintTextHeight = layoutContext.titlePaintTextHeight
+    private val titlePaintFontMetrics = layoutContext.titlePaintFontMetrics
+    // 首排与续排都使用本任务的次标题画笔。
+    private val titleSubPaint = layoutContext.titleSubPaint
+    private val titleSubPaintTextHeight = layoutContext.titleSubPaintTextHeight
+    private val titleSubPaintFontMetrics = layoutContext.titleSubPaintFontMetrics
 
-    private val contentPaint = ChapterProvider.contentPaint
-    // 固定同一份不可变配置快照，保证测量、头像和懒加载续页使用一致的卡片样式。
-    private val nativeReviewSettings = NativeReviewCardSettings.current()
+    private val contentPaint = layoutContext.contentPaint
+    private val nativeReviewSettings = layoutContext.nativeReviewSettings
     private val reviewCharWidth by lazy { contentPaint.measureText(srcReplaceStr) * 1.5556f }
 
     // 高亮规则字体测宽专用画笔，参数在每次使用前按当前排版画笔设置
     private val highlightFontPaint = TextPaint().apply { isAntiAlias = true }
-    private val contentPaintTextHeight = ChapterProvider.contentPaintTextHeight
-    private val contentPaintFontMetrics = ChapterProvider.contentPaintFontMetrics
+    private val contentPaintTextHeight = layoutContext.contentPaintTextHeight
+    private val contentPaintFontMetrics = layoutContext.contentPaintFontMetrics
 
-    private val titleTopSpacing = ChapterProvider.titleTopSpacing
-    private val titleBottomSpacing = ChapterProvider.titleBottomSpacing
-    private val lineSpacingExtra = ChapterProvider.lineSpacingExtra
-    private val titleLineSpacing = ChapterProvider.titleLineSpacing
-    private val paragraphSpacing = ChapterProvider.paragraphSpacing
+    private val titleTopSpacing = layoutContext.titleTopSpacing
+    private val titleBottomSpacing = layoutContext.titleBottomSpacing
+    private val lineSpacingExtra = layoutContext.lineSpacingExtra
+    private val titleLineSpacing = layoutContext.titleLineSpacing
+    private val paragraphSpacing = layoutContext.paragraphSpacing
 
     /** 九宫格适配方式的取值（与 HighlightRule.bgImageFit / TextLine.drawNineSlice 口径一致） */
     private val bgImageFitNine = 3
@@ -171,28 +166,28 @@ class TextChapterLayout(
      */
     private var columnIndentExtra: Float = 0f
 
-    private val visibleHeight = ChapterProvider.visibleHeight
-    private val visibleWidth = ChapterProvider.visibleWidth
+    private val visibleHeight = layoutContext.visibleHeight
+    private val visibleWidth = layoutContext.visibleWidth
 
-    private val viewWidth = ChapterProvider.viewWidth
-    private val doublePage = ChapterProvider.doublePage
-    private val indentCharWidth = ChapterProvider.indentCharWidth
+    private val viewWidth = layoutContext.viewWidth
+    private val doublePage = layoutContext.doublePage
+    private val indentCharWidth = layoutContext.indentCharWidth
     private val stringBuilder = StringBuilder()
 
-    private val paragraphIndent = ReadBookConfig.paragraphIndent
-    private val titleMode = ReadBookConfig.titleMode
-    private val useZhLayout = ReadBookConfig.useZhLayout
-    private val allowPunctAtLineStart = ReadBookConfig.allowPunctAtLineStart
-    private val isMiddleTitle = ReadBookConfig.isMiddleTitle
-    private val isRightTitle = ReadBookConfig.isRightTitle
-    private val textFullJustify = ReadBookConfig.textFullJustify
-    private val adaptSpecialStyle = AppConfig.adaptSpecialStyle
+    private val paragraphIndent = layoutContext.paragraphIndent
+    private val titleMode = layoutContext.titleMode
+    private val useZhLayout = layoutContext.useZhLayout
+    private val allowPunctAtLineStart = layoutContext.allowPunctAtLineStart
+    private val isMiddleTitle = layoutContext.isMiddleTitle
+    private val isRightTitle = layoutContext.isRightTitle
+    private val textFullJustify = layoutContext.textFullJustify
+    private val adaptSpecialStyle = layoutContext.adaptSpecialStyle
 
     // 保留空行：ContentProcessor 会为空行放进空段落，这里给它一个等高的空行
-    private val keepBlankLine = AppConfig.keepBlankLine
-    private val pageAnim = book.getPageAnim()
+    private val keepBlankLine = layoutContext.keepBlankLine
+    private val pageAnim = layoutContext.pageAnim
     private val compiledHighlightRules by lazy {
-        HighlightRuleRepository.loadEnabledRules(appCtx).mapNotNull { rule ->
+        layoutContext.highlightRules.mapNotNull { rule ->
             kotlin.runCatching {
                 CompiledHighlightRule(
                     rule = rule,
@@ -205,6 +200,8 @@ class TextChapterLayout(
     private var pendingTextPage = TextPage()
 
     private val bookChapter inline get() = textChapter.chapter
+    // EPUB 的媒体路径已经按 XHTML 资源基址解析，不能再次拼接章节目录。
+    private val videoBaseUrl by lazy { if (book.isEpub) null else bookChapter.getAbsoluteURL() }
     private val displayTitle inline get() = textChapter.title
     private val chaptersSize inline get() = textChapter.chaptersSize
 
@@ -229,7 +226,7 @@ class TextChapterLayout(
             executeContext = IO,
         ) {
             launch {
-                val bookSource = book.getBookSource() ?: return@launch
+                val bookSource = layoutContext.bookSource ?: return@launch
                 BookHelp.saveImages(bookSource, book, bookChapter, bookContent.toString())
             }
             getTextChapter(book, bookChapter, displayTitle, bookContent)
@@ -284,8 +281,8 @@ class TextChapterLayout(
     }
 
     private suspend fun appendContentInternal(newContents: List<String>) {
-        val processedContents = preprocessBubbleJs(newContents)
-        val imageStyle = book.getImageStyle()
+        val processedContents = splitReaderVideoBlocks(preprocessBubbleJs(newContents), videoBaseUrl, adaptSpecialStyle)
+        val imageStyle = layoutContext.imageStyle
         val isTextImageStyle = imageStyle.equals(Book.imgStyleText, true)
         val bodyHighlightStyles = buildBodyHighlightStyles(processedContents)
 
@@ -330,7 +327,7 @@ class TextChapterLayout(
         )
 
         val textPage = pendingTextPage
-        val endPadding = 20.dpToPx()
+        val endPadding = layoutContext.endPadding
         val durYPadding = durY + endPadding
         if (textPage.height < durYPadding) {
             textPage.height = durYPadding
@@ -363,8 +360,20 @@ class TextChapterLayout(
         val sb = StringBuffer()
         var isSetTypedImage = false
         var wordCount = 0
+        val lastContentIndex = lastReaderVideoContentIndex(contents, adaptSpecialStyle, keepBlankLine)
         for ((contentIndex, content) in contents.withIndex()) {
             currentCoroutineContext().ensureActive()
+            val video = ReaderVideoParser.parse(content, videoBaseUrl)
+            if (video != null) {
+                val terminal = contentIndex == lastContentIndex
+                setTypeVideo(video, terminal)
+                pendingTextPage.lines.lastOrNull()?.isParagraphEnd = true
+                stringBuilder.finishParagraphText()
+                isSetTypedImage = false
+                // 已把尾部空白分配给视频，不能再将空段落挤到下一页。
+                if (terminal) break
+                continue
+            }
             if (adaptSpecialStyle) {
                 val text = content.trim()
                 if (text == "[newpage]") {
@@ -529,7 +538,7 @@ class TextChapterLayout(
         // 只借 calcTextLinePosition 算好行在章节/页面里的字符位置，段落号随后归零
         calcTextLinePosition(textPages, textLine, stringBuilder.length)
         textLine.paragraphNum = 0
-        textLine.upTopBottom(durY, contentPaintTextHeight, contentPaintFontMetrics)
+        textLine.upLayoutTopBottom(durY, contentPaintTextHeight, contentPaintFontMetrics)
         val textPage = pendingTextPage
         textPage.addLine(textLine)
         durY += contentPaintTextHeight * lineSpacingExtra
@@ -569,20 +578,20 @@ class TextChapterLayout(
             textSize = android.util.TypedValue.applyDimension(
                 android.util.TypedValue.COMPLEX_UNIT_SP,
                 nativeReviewSettings.legacyTextSize.toFloat(),
-                appCtx.resources.displayMetrics,
+                layoutContext.displayMetrics,
             )
         }
         val width = visibleWidth
         val height = visibleHeight.toInt().coerceAtLeast(1)
-        val textColor = ReadBookConfig.textColor
-        val bgColor = ReadBookConfig.bgMeanColor
-        val night = AppConfig.isNightTheme
+        val textColor = layoutContext.textColor
+        val bgColor = layoutContext.bgColor
+        val night = layoutContext.night
         // 先拒绝版面容不下的卡片，再按需联网加载头像；两次测量沿用同一主题与字体快照。
         val geometry = NativeReviewCardRenderer.prepare(
             rawSrc, width, height, paint, textColor, bgColor, template, isNightTheme = night,
             typography = nativeReviewSettings.typography,
-            scaledDensity = appCtx.resources.displayMetrics.scaledDensity,
-            density = appCtx.resources.displayMetrics.density,
+            scaledDensity = layoutContext.displayMetrics.scaledDensity,
+            density = layoutContext.displayMetrics.density,
         ) ?: return null
         val avatarUrls = if (template.avatarVisibleFor(card.kind)) {
             when (card) {
@@ -595,12 +604,12 @@ class TextChapterLayout(
         val plan = if (avatarBitmaps.isEmpty()) geometry else NativeReviewCardRenderer.prepare(
             rawSrc, width, height, paint, textColor, bgColor, template, avatarBitmaps, night,
             typography = nativeReviewSettings.typography,
-            scaledDensity = appCtx.resources.displayMetrics.scaledDensity,
-            density = appCtx.resources.displayMetrics.density,
+            scaledDensity = layoutContext.displayMetrics.scaledDensity,
+            density = layoutContext.displayMetrics.density,
         ) ?: return null
         // 纯原生元数据没有 SVG 载体，导出时由 ImageProvider 延迟渲染；仅为有载体的来源缓存原图。
         if (!NativeReviewCard.isNativeSource(rawSrc)) {
-            ImageProvider.cacheImage(book, rawSrc, ReadBook.bookSource)
+            ImageProvider.cacheImage(book, rawSrc, layoutContext.bookSource)
         }
         val click = options["pclick"]?.takeIf { it.isNotBlank() }
             ?: options["click"]?.takeIf { it.isNotBlank() }
@@ -664,9 +673,9 @@ class TextChapterLayout(
         val isBubble = ParagraphBubbleRenderer.isBubbleSrc(imgSrc)
         var style: String? = if (isBubble) "TEXT" else null
         var click: String? = if (isBubble) bubbleResult.click else null
-        var imgSize = ImageProvider.getImageSize(book, imgSrc, ReadBook.bookSource)
+        var imgSize = ImageProvider.getImageSize(book, imgSrc, layoutContext.bookSource)
         // 气泡 URL 走软件渲染，跳过 isGif 检测避免无意义判断
-        val isAnimated = if (isBubble) false else ImageProvider.isGif(book, imgSrc, ReadBook.bookSource)
+        val isAnimated = if (isBubble) false else ImageProvider.isGif(book, imgSrc, layoutContext.bookSource)
         val urlMatcher = paramPattern.matcher(imgSrc)
         if (urlMatcher.find()) {
             var width: String? = null
@@ -703,6 +712,12 @@ class TextChapterLayout(
         return ResolvedImage(imgSrc, finalStyle, imgSize, click, isAnimated)
     }
 
+    private fun TextLine.upLayoutTopBottom(y: Float, textHeight: Float, metrics: Paint.FontMetrics) {
+        lineTop = paddingTop + y
+        lineBottom = lineTop + textHeight
+        lineBase = lineBottom - metrics.descent
+    }
+
     private fun onPageCompleted() {
         val textPage = pendingTextPage
         textPage.index = textPages.size
@@ -713,7 +728,10 @@ class TextChapterLayout(
         textPage.paddingTop = paddingTop
         textPage.isCompleted = true
         textPage.textChapter = textChapter
-        textPage.upLinesPosition()
+        textPage.upLinesPosition(
+            layoutContext.textBottomJustify, contentPaintTextHeight, lineSpacingExtra,
+            visibleHeight, paddingTop + visibleHeight,
+        )
         textPage.upRenderHeight()
         textPages.add(textPage)
         if (!textPage.isResumed) {
@@ -764,8 +782,8 @@ class TextChapterLayout(
         displayTitle: String,
         bookContent: BookContent,
     ) {
-        val contents = preprocessBubbleJs(bookContent.textList)
-        val imageStyle = book.getImageStyle()
+        val contents = splitReaderVideoBlocks(preprocessBubbleJs(bookContent.textList), videoBaseUrl, adaptSpecialStyle)
+        val imageStyle = layoutContext.imageStyle
         val isSingleImageStyle = imageStyle.equals(Book.imgStyleSingle, true)
 
         if (titleMode != 2 || bookChapter.isVolume || contents.isEmpty()) {
@@ -775,8 +793,8 @@ class TextChapterLayout(
             // 朗读标题仍用未分段的标题，替换规则与正文首行去重的判断对象也不会被改动
             val showTitle = ChapterTitleSplitter.split(
                 displayTitle,
-                ReadBookConfig.titleSplitMode,
-                ReadBookConfig.titleSplitValue,
+                layoutContext.titleSplitMode,
+                layoutContext.titleSplitValue,
             )
             // 只有本次分段真正切出了多行，标题各行之间才改用独立的标题行距（不跟随正文行距段距）。
             // 用 showTitle != displayTitle 判定而非单纯看行数：书源自带的换行标题在未开启
@@ -854,7 +872,7 @@ class TextChapterLayout(
         bookChapter.wordCount = chapterWordCount
         appDb.bookChapterDao.upWordCount(bookChapter.bookUrl, bookChapter.url, chapterWordCount)
         val textPage = pendingTextPage
-        val endPadding = 20.dpToPx()
+        val endPadding = layoutContext.endPadding
         val durYPadding = durY + endPadding
         if (textPage.height < durYPadding) {
             textPage.height = durYPadding
@@ -869,6 +887,46 @@ class TextChapterLayout(
         durY = 0f
         absStartX = paddingLeft
         onCompleted()
+    }
+
+    private suspend fun setTypeVideo(video: ReaderVideo, terminal: Boolean) {
+        video.poster?.let { poster ->
+            try {
+                ImageProvider.cacheImage(book, poster, layoutContext.bookSource)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 封面失败不阻断正文或视频播放，仍显示可点击的播放占位。
+                AppLog.put("视频封面加载失败: ${e.localizedMessage}", e)
+            }
+        }
+        val geometry = readerVideoGeometry(
+            contentWidth = visibleWidth.toFloat(),
+            contentHeight = visibleHeight.toFloat(),
+            usedHeight = durY,
+            paragraphSpacing = contentPaintTextHeight * paragraphSpacing / 10f,
+            terminal = terminal,
+            scrolling = pageAnim == PageAnim.scrollPageAnim,
+        )
+        if (geometry.breakBefore) prepareNextPageIfNeed()
+        val height = geometry.height
+        val line = TextLine(isImage = true).apply {
+            text = " "
+            lineTop = durY + paddingTop
+            lineBottom = lineTop + height
+            isLeftLine = !doublePage || absStartX < viewWidth / 2
+        }
+        calcTextLinePosition(textPages, line, stringBuilder.length)
+        line.addColumn(VideoColumn(
+            start = absStartX.toFloat(),
+            end = absStartX + visibleWidth.toFloat(),
+            video = video,
+            baseUrl = videoBaseUrl.orEmpty(),
+            key = "${book.bookUrl}#${bookChapter.index}#${line.chapterPosition}#${video.src}",
+        ))
+        stringBuilder.append(' ')
+        pendingTextPage.addLine(line)
+        durY += height + geometry.spacingAfter
     }
 
     /**
@@ -1009,7 +1067,7 @@ class TextChapterLayout(
         // 命中字距：同样挂到字符自身的推进宽度上，StaticLayout 断行与两端对齐才按真实宽度算；
         // 留白量另存一份，建列时从列范围里剥掉（背景不跟着变宽）
         applyMatchLetterSpacing(spanned)
-        val textColor = ReadBookConfig.textColor
+        val textColor = layoutContext.textColor
         if (textPaint.color != textColor) {
             textPaint.color = textColor
         }
@@ -1054,7 +1112,7 @@ class TextChapterLayout(
             val mLineBottom = staticLayout.getLineBottom(lineIndex).toFloat()
             val lineHeight = mLineBottom - mLineTop
             prepareNextPageIfNeed(durY + lineHeight)
-            textLine.upTopBottom(durY, lineHeight, textPaint.fontMetrics) // y坐标
+            textLine.upLayoutTopBottom(durY, lineHeight, textPaint.fontMetrics) // y坐标
 
             val columns = mutableListOf<BaseColumn>()
             var charIndex = lineStart
@@ -1125,8 +1183,8 @@ class TextChapterLayout(
                             listOfNotNull(urlOption["pclick"]?.takeIf { it.isNotBlank() }, urlOption["click"]?.takeIf { it.isNotBlank() }).firstOrNull()
                         }
                         val effectiveSrc = if (isForcedBubble) forcedBubbleSrc else source
-                        var imgSize = ImageProvider.getImageSize(book, effectiveSrc, ReadBook.bookSource)
-                        val isAnimated = if (isForcedBubble) false else ImageProvider.isGif(book, source, ReadBook.bookSource)
+                        var imgSize = ImageProvider.getImageSize(book, effectiveSrc, layoutContext.bookSource)
+                        val isAnimated = if (isForcedBubble) false else ImageProvider.isGif(book, source, layoutContext.bookSource)
                         width?.takeIf { imgSize.width > 0 }?.let { value ->
                             if (value.endsWith("%")) {
                                 value.dropLast(1).toIntOrNull()?.let { percentage ->
@@ -1152,7 +1210,7 @@ class TextChapterLayout(
                             "TEXT" -> {
                                 val renderSrc = if (isForcedBubble) forcedBubbleSrc else source
                                 if (!ParagraphBubbleRenderer.isBubbleSrc(renderSrc)) {
-                                    ImageProvider.cacheImage(book, renderSrc, ReadBook.bookSource)
+                                    ImageProvider.cacheImage(book, renderSrc, layoutContext.bookSource)
                                 }
                                 columns.add(
                                     ImageColumn(
@@ -1191,8 +1249,8 @@ class TextChapterLayout(
                                 ),
                             )
                         } else {
-                            val imgSize = ImageProvider.getImageSize(book, source, ReadBook.bookSource)
-                            val isAnimated = ImageProvider.isGif(book, source, ReadBook.bookSource)
+                            val imgSize = ImageProvider.getImageSize(book, source, layoutContext.bookSource)
+                            val isAnimated = ImageProvider.isGif(book, source, layoutContext.bookSource)
                             setTypeImage(
                                 book,
                                 source,
@@ -1583,7 +1641,11 @@ class TextChapterLayout(
         val imgSb = StringBuffer()
         contents.forEachIndexed { index, content ->
             starts.add(fullText.length)
-            val text = content.replace(srcReplaceChar, srcReplacementChar)
+            val text = if (ReaderVideoParser.parse(content) != null) {
+                " "
+            } else {
+                content.replace(srcReplaceChar, srcReplacementChar)
+            }
             imgSb.setLength(0)
             val matcher = AppPattern.imgPattern.matcher(text)
             while (matcher.find()) {
@@ -2038,7 +2100,7 @@ class TextChapterLayout(
             calcTextLinePosition(textPages, textLine, stringBuilder.length)
             stringBuilder.append(lineText)
             // 上留白把整行下移，下留白加在行后：命中行与上下行之间留出空白，行盒本身高度不变
-            textLine.upTopBottom(durY + highlightLineTop, textHeight, fontMetrics)
+            textLine.upLayoutTopBottom(durY + highlightLineTop, textHeight, fontMetrics)
             textLine.useTitleLineSpacing = useTitleLineSpacing
             val textPage = pendingTextPage
             textPage.addLine(textLine)
@@ -2358,9 +2420,9 @@ class TextChapterLayout(
                 val click = clickList?.removeFirst()
                 val isBubble = ParagraphBubbleRenderer.isBubbleSrc(src)
                 if (!isBubble) {
-                    ImageProvider.cacheImage(book, src, ReadBook.bookSource)
+                    ImageProvider.cacheImage(book, src, layoutContext.bookSource)
                 }
-                val isAnimated = if (isBubble) false else ImageProvider.isGif(book, src, ReadBook.bookSource)
+                val isAnimated = if (isBubble) false else ImageProvider.isGif(book, src, layoutContext.bookSource)
                 ImageColumn(
                     start = absStartX + xStart,
                     end = absStartX + xEnd,
@@ -2862,8 +2924,8 @@ class TextChapterLayout(
     /** 判断规则是否对当前文本生效，同时检查书籍作用域、排版作用域、主题作用域和标题/正文作用域 */
     private fun HighlightRule.appliesTo(isTitle: Boolean, bookName: String, bookOrigin: String): Boolean {
         if (!matchesScope(bookName, bookOrigin)) return false
-        if (!matchesLayout(ReadBookConfig.durConfig.name)) return false
-        if (!matchesTheme(AppConfig.isNightTheme)) return false
+        if (!matchesLayout(layoutContext.layoutName)) return false
+        if (!matchesTheme(layoutContext.night)) return false
         return when (targetScope) {
             HighlightRule.TARGET_TITLE -> isTitle
             HighlightRule.TARGET_BODY -> !isTitle
@@ -2885,7 +2947,7 @@ class TextChapterLayout(
     /**
      * 尝试将非气泡图片源转换为 bubble://paragraph URL，同时保留原始 click 脚本。
      *
-     * 当 [AppConfig.forceSoftwareParagraphBubble] 开启时，检测图片源是否为段评入口
+     * 当本次排版的强制软件气泡开关开启时，检测图片源是否为段评入口
      * （如内联 SVG、特定 type/click 等），如果是则转换为软件气泡 URL，
      * 并将原始 option 中的 click/pclick 脚本保留到结果中。
      *
@@ -2896,11 +2958,11 @@ class TextChapterLayout(
         if (NativeReviewCard.hasMetadata(src)) return ForcedBubbleResult(src, null)
         // 1. dp: 协议 —— 由独立的 dpProtocolEnabled 控制（默认开启，无需打开强制软件气泡）
         if (src.startsWith(PARAGRAPH_BUBBLE_PREFIX, ignoreCase = true)) {
-            if (!AppConfig.dpProtocolEnabled) return ForcedBubbleResult(src, null)
+            if (!layoutContext.dpProtocolEnabled) return ForcedBubbleResult(src, null)
             return parseParagraphBubble(src)
         }
         // 2. 其他强制软件气泡 —— 由 forceSoftwareParagraphBubble 控制
-        if (!AppConfig.forceSoftwareParagraphBubble) return ForcedBubbleResult(src, null)
+        if (!layoutContext.forceSoftwareParagraphBubble) return ForcedBubbleResult(src, null)
         if (ParagraphBubbleRenderer.isBubbleSrc(src)) return ForcedBubbleResult(src, null)
         val urlMatcher = paramPattern.matcher(src)
         if (!urlMatcher.find()) return ForcedBubbleResult(src, null)
@@ -3073,7 +3135,7 @@ class TextChapterLayout(
             )
         }
         // js 可能返回 dp: 协议结果，forceSoftwareParagraphBubble 关闭时仍需执行。
-        val source = ReadBook.bookSource ?: return visible
+        val source = layoutContext.bookSource ?: return visible
         val jsSemaphore = Semaphore(BUBBLE_JS_MAX_CONCURRENCY)
         return coroutineScope {
             visible.map { content ->
@@ -3121,7 +3183,7 @@ class TextChapterLayout(
                 val isDpResult = newRenderSrc.trimStart()
                     .startsWith(PARAGRAPH_BUBBLE_PREFIX, ignoreCase = true)
                 // 开关关闭时只接受 dp: 协议结果；开关打开时全部接受
-                if (!AppConfig.forceSoftwareParagraphBubble && !isDpResult) continue
+                if (!layoutContext.forceSoftwareParagraphBubble && !isDpResult) continue
                 val urlMatcher = paramPattern.matcher(originalSrc)
                 if (urlMatcher.find()) {
                     val optionStr = originalSrc.substring(urlMatcher.end())

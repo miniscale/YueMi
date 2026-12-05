@@ -5,6 +5,17 @@ import vm from 'node:vm'
 import ts from 'typescript'
 import { createPinia, defineStore } from 'pinia'
 
+// 目录测试加载真实配色模块，仅替换 Node 不支持的图片资源导入。
+const themeExports = {}
+const themeSource = readFileSync(new URL('../src/config/themeConfig.ts', import.meta.url), 'utf8')
+vm.runInNewContext(ts.transpile(themeSource, { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }), {
+  exports: themeExports,
+  require: name => {
+    if (name.endsWith('.png')) return 'texture.png'
+    throw Error(`Unexpected theme import ${name}`)
+  },
+})
+
 function createHarness() {
   const requests = [], messages = []
   const modules = {
@@ -12,6 +23,7 @@ function createHarness() {
     '@api': { default: { getChapterList: url => new Promise((resolve, reject) => requests.push({ url, resolve, reject })) } },
     'element-plus/es': { ElMessage: { info: value => messages.push(value), error: value => messages.push(value) } },
     '@/utils/readingConfig': { normalizeReadingConfig: value => value || {} },
+    '@/config/themeConfig': themeExports,
   }
   const source = readFileSync(new URL('../src/store/bookStore.ts', import.meta.url), 'utf8')
   const compiled = ts.transpile(source, { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 })

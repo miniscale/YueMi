@@ -1,124 +1,77 @@
 package io.legado.app.ui.book.cacheSelector.components
 
-import androidx.compose.foundation.border
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
-import com.bumptech.glide.integration.compose.GlideImage
-import io.legado.app.R
-import io.legado.app.ui.book.cacheSelector.BookCacheItem
-import io.legado.app.ui.book.cacheSelector.cacheSelectorTintContainerColor
 import io.legado.app.model.BookCover
-import io.legado.app.help.config.AppConfig
+import io.legado.app.ui.book.cacheSelector.BookCacheItem
+import io.legado.app.ui.theme.AppDimens
+import io.legado.app.ui.theme.composePanelShape
+import io.legado.app.ui.theme.pageCardContainerColor
+import io.legado.app.ui.widget.components.AppBookCover
 
-@OptIn(ExperimentalGlideComposeApi::class)
+/** 缓存书籍选择行，整行共享复选语义，避免封面与复选框形成重复焦点。 */
 @Composable
 fun BookCacheItemCard(
     item: BookCacheItem,
     onToggleSelect: () -> Unit,
     accentColor: Color
 ) {
-    val shape = RoundedCornerShape(12.dp)
-    val borderColor = if (item.isSelected) {
-        accentColor.copy(alpha = 0.55f)
-    } else {
-        MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
-    }
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, borderColor, shape)
-            .clickable { onToggleSelect() },
-        shape = shape,
-        colors = CardDefaults.cardColors(
-            containerColor = if (item.isSelected) {
-                cacheSelectorTintContainerColor(accentColor)
-            } else {
-                MaterialTheme.colorScheme.surface
-            }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = composePanelShape(),
+        color = if (item.isSelected) MaterialTheme.colorScheme.secondaryContainer else pageCardContainerColor(),
+        border = BorderStroke(
+            AppDimens.manageCardBorderWidth,
+            if (item.isSelected) accentColor else MaterialTheme.colorScheme.outlineVariant
         )
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .semantics(mergeDescendants = true) {}
+                .toggleable(value = item.isSelected, role = Role.Checkbox, onValueChange = { onToggleSelect() })
+                .padding(AppDimens.manageCardPadding),
+            horizontalArrangement = Arrangement.spacedBy(AppDimens.manageCardPadding),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 封面
-            Box(
-                modifier = Modifier
-                    .size(48.dp, 68.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .then(
-                        if (AppConfig.bookCoverShadow) Modifier.background(MaterialTheme.colorScheme.surfaceVariant)
-                        else Modifier
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                val coverUrl = BookCover.getDisplayCover(item.book)
-                if (!coverUrl.isNullOrEmpty()) {
-                    GlideImage(
-                        model = coverUrl,
-                        contentDescription = item.book.name,
-                        modifier = Modifier
-                            .size(48.dp, 68.dp)
-                            .clip(RoundedCornerShape(6.dp)),
-                        contentScale = ContentScale.Crop
-                    ) {
-                        it.load(coverUrl)
-                            .placeholder(R.drawable.image_cover_default)
-                            .error(R.drawable.image_cover_default)
-                    }
-                } else {
-                    Text(
-                        text = item.book.name.firstOrNull()?.toString() ?: "?",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            Spacer(Modifier.width(12.dp))
-
-            // 书名 + 作者
+            AppBookCover(
+                modifier = Modifier.size(AppDimens.manageCoverWidth, AppDimens.manageCoverHeight),
+                name = item.book.name,
+                author = item.book.getRealAuthor(),
+                coverPath = BookCover.getDisplayCover(item.book),
+                galleryIdentity = item.book.bookUrl,
+                sourceOrigin = item.book.origin,
+                contentDescription = null
+            )
             Column(
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(AppDimens.manageCardTitleSpacing)
             ) {
                 Text(
                     text = item.book.name,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(4.dp))
                 Text(
                     text = item.book.getRealAuthor(),
                     style = MaterialTheme.typography.bodySmall,
@@ -126,24 +79,15 @@ fun BookCacheItemCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Text(
+                    text = item.formattedSize,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = accentColor
+                )
             }
-
-            Spacer(Modifier.width(8.dp))
-
-            // 缓存大小
-            Text(
-                text = item.formattedSize,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                color = accentColor
-            )
-
-            Spacer(Modifier.width(4.dp))
-
-            // 选择框
             Checkbox(
                 checked = item.isSelected,
-                onCheckedChange = { onToggleSelect() },
+                onCheckedChange = null,
                 colors = CheckboxDefaults.colors(
                     checkedColor = accentColor,
                     uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant

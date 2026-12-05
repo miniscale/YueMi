@@ -3,6 +3,7 @@ package me.ag2s.epublib.domain;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.Reader;
 import java.io.Serializable;
 
@@ -159,6 +160,22 @@ public class Resource implements Serializable {
      */
     public InputStream getInputStream() throws IOException {
         return new ByteArrayInputStream(getData());
+    }
+
+    /**
+     * 流式写出资源，避免延迟资源经 getData() 全量驻留内存。
+     * 输入流由本方法关闭；输出流仍由调用方持有，读写及关闭失败均向上传播。
+     *
+     * @param output 目标流
+     * @throws IOException 资源打开、复制或输入流关闭失败
+     */
+    public void writeTo(OutputStream output) throws IOException {
+        try (InputStream input = getInputStream()) {
+            if (input == null) {
+                throw new IOException("Could not open resource: " + getHref());
+            }
+            IOUtil.copy(input, output);
+        }
     }
 
     /**

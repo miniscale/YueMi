@@ -141,6 +141,7 @@ object BackupFileValidator {
                     )
                 }
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 ValidationResult(
                     fileName = fileName,
                     state = ValidationState.ERROR,
@@ -164,7 +165,7 @@ object BackupFileValidator {
             var actualJsonText = jsonText
             if (fileName == "servers.json" && !jsonText.isJsonArray()) {
                 val aes = BackupAES()
-                actualJsonText = aes.runCatching { decryptStr(jsonText) }.getOrDefault(jsonText)
+                actualJsonText = aes.decryptStr(jsonText)
             }
 
             if (!actualJsonText.isJsonArray()) {
@@ -187,6 +188,7 @@ object BackupFileValidator {
                 message = "格式正确",
             )
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             ValidationResult(
                 fileName = fileName,
                 state = ValidationState.ERROR,
@@ -214,6 +216,7 @@ object BackupFileValidator {
                 message = "格式正确",
             )
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             ValidationResult(
                 fileName = fileName,
                 state = ValidationState.ERROR,
@@ -273,6 +276,7 @@ object BackupFileValidator {
                 )
             }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             ValidationResult(
                 fileName = fileName,
                 state = ValidationState.ERROR,
@@ -305,6 +309,7 @@ object BackupFileValidator {
             else -> ValidationResult(fileName, ValidationState.VALID, "格式正确")
         }
     } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
         ValidationResult(
             fileName = fileName,
             state = ValidationState.ERROR,
@@ -330,6 +335,7 @@ object BackupFileValidator {
             )
         }
     } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
         ValidationResult("", ValidationState.ERROR, "格式无效", e.message ?: "")
     }
 
@@ -381,6 +387,7 @@ object BackupFileValidator {
                 )
             }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             ValidationResult(
                 fileName = "",
                 state = ValidationState.ERROR,

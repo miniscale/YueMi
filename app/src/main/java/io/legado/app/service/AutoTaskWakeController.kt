@@ -196,8 +196,6 @@ internal class AutoTaskWakeController(
         // 因此需要重新安装，不能直接信任。
         val pendingFuture = listOf(state.primaryAt, state.recoveryAt).any { it > time }
         if (pendingFuture && !state.installing) {
-            log("alarm.repair_skipped", "reason=$reason why=plan_pending primaryAt=${state.primaryAt} " +
-                "recoveryAt=${state.recoveryAt} needsRecovery=${state.needsRecovery}")
             return false
         }
         val latest = maxOf(state.primaryAt, state.recoveryAt)
@@ -206,7 +204,6 @@ internal class AutoTaskWakeController(
         // 仅在没有可依赖的闹钟时修复：计划未知、安装失败，或计划已完全超出宽限期。
         // 仍处于宽限期内的闹钟可能尚会投递。
         if (!absent && !expired && !state.needsRecovery && !state.installing) {
-            log("alarm.repair_skipped", "reason=$reason why=within_grace latest=$latest")
             return false
         }
         if (lastRepairAt?.let { time - it in 0 until REPAIR_THROTTLE_MS } == true) {

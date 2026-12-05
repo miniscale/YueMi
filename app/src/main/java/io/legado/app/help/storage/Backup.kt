@@ -54,6 +54,8 @@ import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.Cache
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.help.book.BookHelp
+import io.legado.app.help.book.BookCacheSnapshot
+import io.legado.app.help.book.CacheManifestHelper
 import io.legado.app.model.VideoPlay.VIDEO_PREF_NAME
 import io.legado.app.ui.book.read.config.highlight.HighlightRuleStore
 import io.legado.app.ui.book.read.websearch.SearchEngineHelper
@@ -548,301 +550,214 @@ object Backup {
         val now = System.currentTimeMillis()
         LocalConfig.lastBackup = now
         LocalConfig.lastBackupAttempt = now
-        val aes = BackupAES()
-        FileUtils.delete(backupPath)
-
         val selectedFiles = BackupSelectorConfig.getSelectedFileNames(scope)
-
-        // 导出数据库数据到JSON文件
-        if (selectedFiles.contains("bookshelf.json")) {
-            writeListToJson(appDb.bookDao.all, "bookshelf.json", backupPath, onProgress)
-        }
-        if (selectedFiles.contains("bookmark.json")) {
-            writeListToJson(appDb.bookmarkDao.all, "bookmark.json", backupPath, onProgress)
-        }
-        if (selectedFiles.contains("bookGroup.json")) {
-            writeListToJson(appDb.bookGroupDao.all, "bookGroup.json", backupPath, onProgress)
-        }
-        if (selectedFiles.contains("bookSource.json")) {
-            writeListToJson(appDb.bookSourceDao.all, "bookSource.json", backupPath, onProgress)
-        }
-        if (selectedFiles.contains("rssSources.json")) {
-            writeListToJson(appDb.rssSourceDao.all, "rssSources.json", backupPath, onProgress)
-        }
-        if (selectedFiles.contains("rssStar.json")) {
-            writeListToJson(appDb.rssStarDao.all, "rssStar.json", backupPath, onProgress)
-        }
-        if (selectedFiles.contains("sourceSub.json")) {
-            writeListToJson(appDb.ruleSubDao.all, "sourceSub.json", backupPath, onProgress)
-        }
-        if (selectedFiles.contains("webSearchEngines.json")) {
-            onProgress?.invoke(BackupInfoHelper.getDisplayName("webSearchEngines.json"))
-            val engines = SearchEngineHelper.loadSearchEngines(appCtx)
-            FileUtils.createFileIfNotExist(backupPath + File.separator + "webSearchEngines.json")
-                .writeText(GSON.toJson(engines))
-        }
-        if (selectedFiles.contains("replaceRule.json")) {
-            writeListToJson(appDb.replaceRuleDao.all, "replaceRule.json", backupPath, onProgress)
-        }
-        if (selectedFiles.contains(HighlightRuleStore.backupFileName)) {
-            onProgress?.invoke(BackupInfoHelper.getDisplayName(HighlightRuleStore.backupFileName))
-            FileUtils.createFileIfNotExist(backupPath + File.separator + HighlightRuleStore.backupFileName)
-                .writeText(GSON.toJson(HighlightRuleStore.backupData(appCtx)))
-        }
-        if (selectedFiles.contains("bookChapter.json")) {
-            onProgress?.invoke(BackupInfoHelper.getDisplayName("bookChapter.json"))
-            stageBookChapters(backupPath)
-        }
-        if (selectedFiles.contains("readRecord.json")) {
-            writeListToJson(mergeReadRecordsForLegacyCompat(appDb.readRecordDao.all), "readRecord.json", backupPath, onProgress)
-        }
-        if (selectedFiles.contains("readRecordDetail.json")) {
-            writeListToJson(appDb.readRecordDao.getAllDetailsList(), "readRecordDetail.json", backupPath, onProgress)
-        }
-        if (selectedFiles.contains("readRecordSession.json")) {
-            writeListToJson(appDb.readRecordDao.getAllSessionsList(), "readRecordSession.json", backupPath, onProgress)
-        }
-        if (selectedFiles.contains("searchHistory.json")) {
-            writeListToJson(appDb.searchKeywordDao.all, "searchHistory.json", backupPath, onProgress)
-        }
-        if (selectedFiles.contains("txtTocRule.json")) {
-            writeListToJson(appDb.txtTocRuleDao.all, "txtTocRule.json", backupPath, onProgress)
-        }
-        if (selectedFiles.contains("httpTTS.json")) {
-            writeListToJson(appDb.httpTTSDao.all, "httpTTS.json", backupPath, onProgress)
-        }
-        if (selectedFiles.contains("keyboardAssists.json")) {
-            writeListToJson(appDb.keyboardAssistsDao.all, "keyboardAssists.json", backupPath, onProgress)
-        }
-        if (selectedFiles.contains("dictRule.json")) {
-            writeListToJson(appDb.dictRuleDao.all, "dictRule.json", backupPath, onProgress)
-        }
-        if (selectedFiles.contains("homepage.json")) {
-            onProgress?.invoke(BackupInfoHelper.getDisplayName("homepage.json"))
-            val data = mapOf(
-                "modules" to appDb.homepageModuleDao.all,
-                "customSets" to appDb.homepageCustomSetDao.all
-            )
-            FileUtils.createFileIfNotExist(backupPath + File.separator + "homepage.json")
-                .writeText(GSON.toJson(data))
-        }
-        if (selectedFiles.contains(CoverGalleryRepository.backupDirName)) {
-            onProgress?.invoke(BackupInfoHelper.getDisplayName(CoverGalleryRepository.backupDirName))
-            stageCoverGallery(backupPath)
-        }
-
-        // 服务器配置需要加密存储
-        if (selectedFiles.contains("servers.json")) {
-            onProgress?.invoke(BackupInfoHelper.getDisplayName("servers.json"))
-            GSON.toJson(appDb.serverDao.all).let { json ->
-                aes.runCatching {
-                    encryptBase64(json)
-                }.getOrDefault(json).let {
-                    FileUtils.createFileIfNotExist(backupPath + File.separator + "servers.json")
-                        .writeText(it)
-                }
-            }
-        }
-
-        currentCoroutineContext().ensureActive()
-
-        // 导出阅读配置
-        if (selectedFiles.contains(ReadBookConfig.configFileName)) {
-            onProgress?.invoke(BackupInfoHelper.getDisplayName(ReadBookConfig.configFileName))
-            GSON.toJson(ReadBookConfig.getBackupConfigList()).let {
-                FileUtils.createFileIfNotExist(backupPath + File.separator + ReadBookConfig.configFileName)
-                    .writeText(it)
-            }
-        }
-        if (selectedFiles.contains(ReadBookConfig.shareConfigFileName)) {
-            onProgress?.invoke(BackupInfoHelper.getDisplayName(ReadBookConfig.shareConfigFileName))
-            GSON.toJson(ReadBookConfig.getBackupShareConfig()).let {
-                FileUtils.createFileIfNotExist(backupPath + File.separator + ReadBookConfig.shareConfigFileName)
-                    .writeText(it)
-            }
-        }
-
-        // 导出主题配置
-        if (selectedFiles.contains(ThemeConfig.configFileName)) {
-            onProgress?.invoke(BackupInfoHelper.getDisplayName(ThemeConfig.configFileName))
-            GSON.toJson(ThemeConfig.configList).let {
-                FileUtils.createFileIfNotExist(backupPath + File.separator + ThemeConfig.configFileName)
-                    .writeText(it)
-            }
-        }
-
-        // 导出直链上传配置
-        if (selectedFiles.contains(DirectLinkUpload.ruleFileName)) {
-            onProgress?.invoke(BackupInfoHelper.getDisplayName(DirectLinkUpload.ruleFileName))
-            DirectLinkUpload.getConfig()?.let {
-                FileUtils.createFileIfNotExist(backupPath + File.separator + DirectLinkUpload.ruleFileName)
-                    .writeText(GSON.toJson(it))
-            }
-        }
-
-        // 导出封面规则配置
-        if (selectedFiles.contains(BookCover.configFileName)) {
-            onProgress?.invoke(BackupInfoHelper.getDisplayName(BookCover.configFileName))
-            BookCover.getConfig()?.let {
-                FileUtils.createFileIfNotExist(backupPath + File.separator + BookCover.configFileName)
-                    .writeText(GSON.toJson(it))
-            }
-        }
-
-        currentCoroutineContext().ensureActive()
-
-        // 导出SharedPreferences配置（应用主配置）
-        if (selectedFiles.contains("config.xml")) {
-            onProgress?.invoke(BackupInfoHelper.getDisplayName("config.xml"))
-            appCtx.getSharedPreferences(backupPath, "config")?.let { sp ->
-                val edit = sp.edit()
-                edit.clear()
-                appCtx.defaultSharedPreferences.all.forEach { (key, value) ->
-                    if (BackupConfig.keyIsNotIgnore(key)) {
-                        when (key) {
-                            // WebDav密码需要加密存储
-                            PreferKey.webDavPassword -> {
-                                edit.putString(key, aes.runCatching {
-                                    encryptBase64(value.toString())
-                                }.getOrDefault(value.toString()))
-                            }
-
-                            else -> when (value) {
-                                is Int -> edit.putInt(key, value)
-                                is Boolean -> edit.putBoolean(key, value)
-                                is Long -> edit.putLong(key, value)
-                                is Float -> edit.putFloat(key, value)
-                                is String -> edit.putString(key, value)
-                            }
-                        }
-                    }
-                }
-                // 独立 SSOT 随完整个人配置备份；主题分享和私有草稿不走此载荷。
-                val cardSettings = NativeReviewCardSettings.retryLoad()
-                check(NativeReviewCardSettings.loadError() == null) {
-                    "卡片设置读取失败，未生成不完整的个人配置备份"
-                }
-                edit.putString(NativeReviewCardSettings.BACKUP_KEY, cardSettings.toJson())
-                check(edit.commit()) { "应用配置备份写入失败" }
-            }
-        }
-
-        currentCoroutineContext().ensureActive()
-
-        // 导出视频播放配置
-        if (selectedFiles.contains("videoConfig.xml")) {
-            onProgress?.invoke(BackupInfoHelper.getDisplayName("videoConfig.xml"))
-            appCtx.getSharedPreferences(backupPath, "videoConfig")?.let { sp ->
-                sp.edit(commit = true) {
-                    clear()
-                    appCtx.getSharedPreferences(VIDEO_PREF_NAME, Context.MODE_PRIVATE).all.forEach { (key, value) ->
-                        when (value) {
-                            is Int -> putInt(key, value)
-                            is Boolean -> putBoolean(key, value)
-                            is Long -> putLong(key, value)
-                            is Float -> putFloat(key, value)
-                            is String -> putString(key, value)
-                        }
-                    }
-                }
-            }
-        }
-
-        currentCoroutineContext().ensureActive()
-
-        // 打包成ZIP文件
-        if (selectedFiles.contains("bg")) {
-            onProgress?.invoke(BackupInfoHelper.getDisplayName("backgroundImages"))
-            stageBackgroundImageFiles(backupPath)
-        }
-        if (selectedFiles.contains(HighlightRuleStore.backupFileName)) {
-            stageHighlightRuleBackgroundFiles(backupPath)
-        }
-        if (selectedFiles.contains(runtimeSourceCacheFileName)) {
-            onProgress?.invoke(BackupInfoHelper.getDisplayName(runtimeSourceCacheFileName))
-            stageRuntimeSourceCaches(backupPath)
-        }
-        if (selectedFiles.contains(bookCacheFolderName)) {
-            onProgress?.invoke(BackupInfoHelper.getDisplayName(bookCacheFolderName))
-            stageBookCache(backupPath)
-            // 备份书籍缓存时，同时备份对应书籍的章节目录
-            stageBookChapterForCache(backupPath, onProgress)
-        }
-
-        currentCoroutineContext().ensureActive()
-
-        // 清单最后写，保证记录的就是实际要打包的内容
-        writeManifest(backupPath, scope)
-
-        val zipFileName = getNowZipFileName()
-        val paths = getBackupPaths()
-        FileUtils.delete(zipFilePath)
-        FileUtils.delete(zipFilePath.replace("tmp_", ""))
-
-        // 根据配置决定使用固定文件名还是带日期的文件名
-        val backupFileName = if (AppConfig.onlyLatestBackup) {
-            getLatestZipFileName()
-        } else {
-            zipFileName
-        }
-
-        onProgress?.invoke(BackupInfoHelper.getDisplayName("zip"))
-        if (ZipUtils.zipFiles(paths, zipFilePath)) {
-            onProgress?.invoke(BackupInfoHelper.getDisplayName("copyBackup"))
-            // 复制到目标目录（云端专用打包不写本地）
-            if (copyToLocal) {
-                when {
-                    path.isNullOrBlank() -> {
-                        copyBackup(context.getExternalFilesDir(null)!!, backupFileName)
-                    }
-
-                    path.isContentScheme() -> {
-                        copyBackup(context, path.toUri(), backupFileName)
-                    }
-
-                    else -> {
-                        copyBackup(File(path), backupFileName)
-                    }
-                }
-                LocalConfig.lastLocalBackupSuccess = System.currentTimeMillis()
-                if (!path.isNullOrBlank() && !path.isContentScheme()) {
-                    cleanupLocalBackups(
-                        path = path,
-                        keep = AppConfig.backupKeepCount,
-                        onlyLatest = AppConfig.onlyLatestBackup,
-                    )
-                }
-            }
-
-            // 上传到WebDav云端（仅本地模式时跳过）
-            if (!localOnly) {
-                try {
-                    onProgress?.invoke(BackupInfoHelper.getDisplayName("webDavBackup"))
-                    AppWebDav.backUpWebDav(zipFileName)
-                    LocalConfig.lastCloudBackupSuccess = System.currentTimeMillis()
-                    LocalConfig.backupRetryCount = 0
-                } catch (e: Exception) {
-                    LocalConfig.backupRetryCount = LocalConfig.backupRetryCount + 1
-                    AppLog.put("上传备份至webdav失败\n$e", e)
-                }
-            }
-        }
-
-        // 清理临时文件
-        onProgress?.invoke(BackupInfoHelper.getDisplayName("clearBackupCache"))
+        val password = LocalConfig.password
+        val encryptWhole = AppConfig.backupEncrypt
+        BackupExportSecurity.checkPassword(
+            selectedFiles, encryptWhole, password,
+            hasServers = appDb.serverDao.all.isNotEmpty(),
+            hasWebDavPassword = !appCtx.defaultSharedPreferences
+                .getString(PreferKey.webDavPassword, "").isNullOrEmpty(),
+        )
+        val aes = BackupAES(password.orEmpty())
         FileUtils.delete(backupPath)
-        FileUtils.delete(zipFilePath)
+        try {
+            // 导出数据库数据到JSON文件
+            BackupItemCatalog.stage(selectedFiles, backupPath, password, emitEmpty = false, onProgress = onProgress)
 
-        currentCoroutineContext().ensureActive()
-
-        // 上传背景图片到WebDav（仅本地模式时跳过，且需本次备份包含背景图片）
-        if (!localOnly && selectedFiles.contains("bg")) {
-            try {
-                onProgress?.invoke(BackupInfoHelper.getDisplayName("webDavBackgroundImages"))
-                AppWebDav.upBgs(getBackgroundImageFiles().toTypedArray())
-            } catch (e: Exception) {
-                AppLog.put("上传背景图片至webdav失败\n${e.localizedMessage}", e)
+            if (selectedFiles.contains("sourceSub.json")) {
+                writeListToJson(appDb.ruleSubDao.all, "sourceSub.json", backupPath, onProgress)
             }
+            if (selectedFiles.contains("webSearchEngines.json")) {
+                onProgress?.invoke(BackupInfoHelper.getDisplayName("webSearchEngines.json"))
+                val engines = SearchEngineHelper.loadSearchEngines(appCtx)
+                FileUtils.createFileIfNotExist(backupPath + File.separator + "webSearchEngines.json")
+                    .writeText(GSON.toJson(engines))
+            }
+
+            if (selectedFiles.contains("bookChapter.json")) {
+                onProgress?.invoke(BackupInfoHelper.getDisplayName("bookChapter.json"))
+                stageBookChapters(backupPath)
+            }
+
+            if (selectedFiles.contains("homepage.json")) {
+                onProgress?.invoke(BackupInfoHelper.getDisplayName("homepage.json"))
+                val data = mapOf(
+                    "modules" to appDb.homepageModuleDao.all,
+                    "customSets" to appDb.homepageCustomSetDao.all
+                )
+                FileUtils.createFileIfNotExist(backupPath + File.separator + "homepage.json")
+                    .writeText(GSON.toJson(data))
+            }
+            if (selectedFiles.contains(CoverGalleryRepository.backupDirName)) {
+                onProgress?.invoke(BackupInfoHelper.getDisplayName(CoverGalleryRepository.backupDirName))
+                stageCoverGallery(backupPath)
+            }
+
+            currentCoroutineContext().ensureActive()
+
+            // 导出SharedPreferences配置（应用主配置）
+            if (selectedFiles.contains("config.xml")) {
+                onProgress?.invoke(BackupInfoHelper.getDisplayName("config.xml"))
+                appCtx.getSharedPreferences(backupPath, "config")?.let { sp ->
+                    val edit = sp.edit()
+                    edit.clear()
+                    appCtx.defaultSharedPreferences.all.forEach { (key, value) ->
+                        if (BackupConfig.keyIsNotIgnore(key)) {
+                            when (key) {
+                                // WebDav密码需要加密存储
+                                PreferKey.webDavPassword -> {
+                                    edit.putString(key, value.toString().let {
+                                        if (it.isEmpty()) it else aes.encryptBase64(it)
+                                    })
+                                }
+
+                                else -> when (value) {
+                                    is Int -> edit.putInt(key, value)
+                                    is Boolean -> edit.putBoolean(key, value)
+                                    is Long -> edit.putLong(key, value)
+                                    is Float -> edit.putFloat(key, value)
+                                    is String -> edit.putString(key, value)
+                                }
+                            }
+                        }
+                    }
+                    // 独立 SSOT 随完整个人配置备份；主题分享和私有草稿不走此载荷。
+                    val cardSettings = NativeReviewCardSettings.retryLoad()
+                    check(NativeReviewCardSettings.loadError() == null) {
+                        "卡片设置读取失败，未生成不完整的个人配置备份"
+                    }
+                    edit.putString(NativeReviewCardSettings.BACKUP_KEY, cardSettings.toJson())
+                    check(edit.commit()) { "应用配置备份写入失败" }
+                }
+            }
+
+            currentCoroutineContext().ensureActive()
+
+            // 导出视频播放配置
+            if (selectedFiles.contains("videoConfig.xml")) {
+                onProgress?.invoke(BackupInfoHelper.getDisplayName("videoConfig.xml"))
+                appCtx.getSharedPreferences(backupPath, "videoConfig")?.let { sp ->
+                    sp.edit(commit = true) {
+                        clear()
+                        appCtx.getSharedPreferences(VIDEO_PREF_NAME, Context.MODE_PRIVATE).all.forEach { (key, value) ->
+                            when (value) {
+                                is Int -> putInt(key, value)
+                                is Boolean -> putBoolean(key, value)
+                                is Long -> putLong(key, value)
+                                is Float -> putFloat(key, value)
+                                is String -> putString(key, value)
+                            }
+                        }
+                    }
+                }
+            }
+
+            currentCoroutineContext().ensureActive()
+
+            // 打包成ZIP文件
+            if (selectedFiles.contains("bg")) {
+                onProgress?.invoke(BackupInfoHelper.getDisplayName("backgroundImages"))
+                stageBackgroundImageFiles(backupPath)
+            }
+            if (selectedFiles.contains(HighlightRuleStore.backupFileName)) {
+                stageHighlightRuleBackgroundFiles(backupPath)
+            }
+            if (selectedFiles.contains(runtimeSourceCacheFileName)) {
+                onProgress?.invoke(BackupInfoHelper.getDisplayName(runtimeSourceCacheFileName))
+                stageRuntimeSourceCaches(backupPath)
+            }
+            if (selectedFiles.contains(bookCacheFolderName)) {
+                onProgress?.invoke(BackupInfoHelper.getDisplayName(bookCacheFolderName))
+                stageBookCache(backupPath)
+                // 备份书籍缓存时，同时备份对应书籍的章节目录
+                stageBookChapterForCache(backupPath, onProgress)
+            }
+
+            currentCoroutineContext().ensureActive()
+
+            // 清单最后写，保证记录的就是实际要打包的内容
+            writeManifest(backupPath, scope, encryptWhole)
+
+            val zipFileName = getNowZipFileName()
+            val paths = getBackupPaths()
+            FileUtils.delete(zipFilePath)
+            FileUtils.delete(zipFilePath.replace("tmp_", ""))
+
+            // 根据配置决定使用固定文件名还是带日期的文件名
+            val backupFileName = if (AppConfig.onlyLatestBackup) {
+                getLatestZipFileName()
+            } else {
+                zipFileName
+            }
+
+            onProgress?.invoke(BackupInfoHelper.getDisplayName("zip"))
+            if (ZipUtils.zipFiles(paths, zipFilePath)) {
+                val coroutineContext = currentCoroutineContext()
+                BackupExportSecurity.protectArchive(File(zipFilePath), encryptWhole, password) {
+                    coroutineContext.ensureActive()
+                }
+                onProgress?.invoke(BackupInfoHelper.getDisplayName("copyBackup"))
+                // 复制到目标目录（云端专用打包不写本地）
+                if (copyToLocal) {
+                    when {
+                        path.isNullOrBlank() -> {
+                            copyBackup(context.getExternalFilesDir(null)!!, backupFileName)
+                        }
+
+                        path.isContentScheme() -> {
+                            copyBackup(context, path.toUri(), backupFileName)
+                        }
+
+                        else -> {
+                            copyBackup(File(path), backupFileName)
+                        }
+                    }
+                    LocalConfig.lastLocalBackupSuccess = System.currentTimeMillis()
+                    if (!path.isNullOrBlank() && !path.isContentScheme()) {
+                        cleanupLocalBackups(
+                            path = path,
+                            keep = AppConfig.backupKeepCount,
+                            onlyLatest = AppConfig.onlyLatestBackup,
+                        )
+                    }
+                }
+
+                // 上传到WebDav云端（仅本地模式时跳过）
+                if (!localOnly) {
+                    try {
+                        onProgress?.invoke(BackupInfoHelper.getDisplayName("webDavBackup"))
+                        AppWebDav.backUpWebDav(zipFileName)
+                        LocalConfig.lastCloudBackupSuccess = System.currentTimeMillis()
+                        LocalConfig.backupRetryCount = 0
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        LocalConfig.backupRetryCount = LocalConfig.backupRetryCount + 1
+                        AppLog.put("上传备份至webdav失败\n$e", e)
+                    }
+                }
+            }
+
+            // 清理临时文件
+            onProgress?.invoke(BackupInfoHelper.getDisplayName("clearBackupCache"))
+            FileUtils.delete(backupPath)
+            FileUtils.delete(zipFilePath)
+
+            currentCoroutineContext().ensureActive()
+
+            // 上传背景图片到WebDav（仅本地模式时跳过，且需本次备份包含背景图片）
+            if (!localOnly && selectedFiles.contains("bg")) {
+                try {
+                    onProgress?.invoke(BackupInfoHelper.getDisplayName("webDavBackgroundImages"))
+                    AppWebDav.upBgs(getBackgroundImageFiles().toTypedArray())
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    AppLog.put("上传背景图片至webdav失败\n${e.localizedMessage}", e)
+                }
+            }
+        } finally {
+            FileUtils.delete(backupPath)
+            FileUtils.delete(zipFilePath)
         }
     }
 
@@ -1020,31 +935,28 @@ object Backup {
             
             // 获取书籍的章节列表
             val chapterList = appDb.bookChapterDao.getChapterList(book.bookUrl)
-            val chapterMap = chapterList.associateBy { it.index }
             
-            // 收集章节缓存信息
-            val chapterCacheInfos = mutableListOf<ChapterCacheInfo>()
-            bookFolder.listFiles()?.forEach { file ->
-                if (file.isFile && file.name.endsWith(".nb")) {
-                    val chapterInfo = parseChapterFileName(file.name, chapterMap)
-                    if (chapterInfo != null) {
-                        chapterCacheInfos.add(chapterInfo)
-                    }
-                }
+            val targetBookDir = File(targetCacheDir, folderName).createFolderIfNotExist()
+            val snapshot = BookCacheSnapshot.materialize(
+                bookFolder,
+                targetBookDir,
+                chapterList,
+                CacheManifestHelper.read(book),
+            )
+            if (snapshot.size <= 0L && snapshot.chapters.isEmpty()) {
+                targetBookDir.deleteRecursively()
+                LogUtils.d(TAG, "没有可备份的完整缓存: ${book.name}")
+                return@forEach
             }
-            
             bookCacheIndexList.add(BookCacheIndex(
                 bookUrl = book.bookUrl,
                 bookName = book.name,
                 author = book.author ?: "",
                 folderName = folderName,
-                chapters = chapterCacheInfos.sortedBy { it.index }
+                chapters = snapshot.chapters,
             ))
-            
-            val targetBookDir = File(targetCacheDir, folderName).createFolderIfNotExist()
-            bookFolder.copyRecursively(targetBookDir, overwrite = true)
             bookCacheBooks.add(book)
-            LogUtils.d(TAG, "备份书籍缓存: ${book.name} -> $folderName, 章节数: ${chapterCacheInfos.size}")
+            LogUtils.d(TAG, "备份书籍缓存: ${book.name} -> $folderName, 章节数: ${snapshot.chapters.size}")
         }
         
         if (bookCacheIndexList.isNotEmpty()) {
@@ -1137,7 +1049,7 @@ object Backup {
     /**
      * 写入备份清单。必须在所有内容都 stage 完成后调用。
      */
-    private fun writeManifest(rootPath: String, scope: BackupSelectorConfig.Scope) {
+    private fun writeManifest(rootPath: String, scope: BackupSelectorConfig.Scope, encrypted: Boolean) {
         val root = File(rootPath)
         val entries = root.listFiles()
             ?.sortedBy { it.name }
@@ -1167,7 +1079,7 @@ object Backup {
             deviceName = AppConfig.webDavDeviceName.orEmpty(),
             scope = scope.key,
             policyHint = BackupManifest.POLICY_MERGE,
-            encrypted = false,
+            encrypted = encrypted,
             entries = entries,
         )
         BackupManifest.write(File(root, BackupManifest.FILE_NAME), manifest)
@@ -1179,6 +1091,12 @@ object Backup {
      * 快照本身是合法备份包（带 manifest），可直接通过恢复流程回滚。
      */
     suspend fun createSnapshot(onProgress: ((String) -> Unit)? = null): File? {
+        val password = LocalConfig.password
+        val encryptWhole = AppConfig.backupEncrypt
+        BackupExportSecurity.checkPassword(
+            listOf("servers.json"), encryptWhole, password,
+            hasServers = appDb.serverDao.all.isNotEmpty(),
+        )
         // 调用方（Restore）已持有 workMutex，这里不能再取锁（Mutex 不可重入）
         return run {
             val staging = appCtx.filesDir.getFile("pre_restore_stage")
@@ -1186,6 +1104,7 @@ object Backup {
             staging.createFolderIfNotExist()
             val stagingPath = staging.absolutePath
             var result: File? = null
+            var pendingTarget: File? = null
             try {
                 writeListToJson(appDb.bookDao.all, "bookshelf.json", stagingPath, onProgress)
                 writeListToJson(appDb.bookmarkDao.all, "bookmark.json", stagingPath, onProgress)
@@ -1218,28 +1137,54 @@ object Backup {
                 }
                 writeListToJson(chapters, "bookChapter.json", stagingPath, onProgress)
                 GSON.toJson(appDb.serverDao.all).let { json ->
-                    val text = BackupAES().runCatching { encryptBase64(json) }.getOrDefault(json)
+                    val text = if (json == "[]") json else BackupAES(password.orEmpty()).encryptBase64(json)
                     File(staging, "servers.json").writeText(text)
                 }
-                writeManifest(stagingPath, BackupSelectorConfig.Scope.Local)
+                writeManifest(stagingPath, BackupSelectorConfig.Scope.Local, encryptWhole)
 
                 val snapshotDir = appCtx.externalFiles.getFile("pre_restore")
                     .createFolderIfNotExist()
                 val name = "pre_restore-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
                     .format(Date(System.currentTimeMillis()))}.zip"
-                val target = File(snapshotDir, name)
+                val target = File.createTempFile(name.removeSuffix(".zip") + "-", ".zip", snapshotDir)
+                pendingTarget = target
                 // 打包 staging 的直接子项，保证文件位于包根目录（否则解压后多一层目录）
                 val paths = staging.listFiles()?.mapTo(arrayListOf()) { it.absolutePath }
                     ?: arrayListOf()
                 if (ZipUtils.zipFiles(paths, target.absolutePath)) {
+                    try {
+                        val coroutineContext = currentCoroutineContext()
+                        BackupExportSecurity.protectArchive(target, encryptWhole, password) {
+                            coroutineContext.ensureActive()
+                        }
+                    } catch (error: Throwable) {
+                        target.delete()
+                        throw error
+                    }
+                    check(validateSnapshot(target)) { "恢复前快照校验失败" }
                     pruneSnapshots(snapshotDir)
                     LogUtils.d(TAG, "恢复前快照已生成: ${target.absolutePath}")
                     result = target
                 }
             } finally {
+                if (pendingTarget != result) pendingTarget?.delete()
                 FileUtils.delete(staging)
             }
             result
+        }
+    }
+
+    /** 对加密快照先认证解密到私有临时文件，校验完成后立即清理明文。 */
+    internal suspend fun validateSnapshot(snapshot: File): Boolean {
+        if (!snapshot.isFile || snapshot.length() == 0L) return false
+        if (!BackupCrypto.isEncrypted(snapshot)) return SnapshotArchiveValidator.validate(snapshot)
+        val temporary = File.createTempFile("snapshot-check-", ".zip", appCtx.cacheDir)
+        try {
+            val scope = currentCoroutineContext()
+            BackupCrypto.decrypt(snapshot, temporary, LocalConfig.password.orEmpty()) { scope.ensureActive() }
+            return SnapshotArchiveValidator.validate(temporary)
+        } finally {
+            temporary.delete()
         }
     }
 

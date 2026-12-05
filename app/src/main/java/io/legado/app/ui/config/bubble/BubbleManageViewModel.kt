@@ -35,6 +35,7 @@ import java.io.FileOutputStream
 class BubbleManageViewModel @JvmOverloads constructor(
     application: Application,
     private val nativeReviewCardSettings: NativeReviewCardSettings = AppConfigNativeReviewCardSettings(),
+    private val bubbleRenderingSettings: BubbleRenderingSettings = AppConfigBubbleRenderingSettings(),
 ) : BaseViewModel(application) {
 
     private val _items = MutableStateFlow<List<BubblePackageManager.Entry>>(emptyList())
@@ -48,6 +49,17 @@ class BubbleManageViewModel @JvmOverloads constructor(
 
     private val _urlHistory = MutableStateFlow<List<String>>(emptyList())
     val urlHistory: StateFlow<List<String>> = _urlHistory.asStateFlow()
+
+    private val _forceSoftwareBubble = MutableStateFlow(bubbleRenderingSettings.forceSoftwareBubble)
+    val forceSoftwareBubble: StateFlow<Boolean> = _forceSoftwareBubble.asStateFlow()
+
+    /** 开关持久化后复用 Activity 的清图与阅读重排事件。 */
+    fun setForceSoftwareBubble(enabled: Boolean) {
+        if (bubbleRenderingSettings.forceSoftwareBubble == enabled) return
+        bubbleRenderingSettings.forceSoftwareBubble = enabled
+        _forceSoftwareBubble.value = enabled
+        _events.trySend(BubbleEvent.ReaderConfigChanged)
+    }
 
     private val _nativeReviewCardEnabled by lazy { MutableStateFlow(nativeReviewCardSettings.enabled) }
     val nativeReviewCardEnabled: StateFlow<Boolean> get() = _nativeReviewCardEnabled.asStateFlow()
@@ -101,6 +113,7 @@ class BubbleManageViewModel @JvmOverloads constructor(
             _items.value = BubblePackageManager.loadEntries()
             _activeDirName.value = BubblePackageManager.activeDirName()
             _urlHistory.value = loadCachedUrls()
+            _forceSoftwareBubble.value = bubbleRenderingSettings.forceSoftwareBubble
         }
     }
 

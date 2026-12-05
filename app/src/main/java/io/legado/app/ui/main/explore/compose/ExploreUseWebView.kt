@@ -194,7 +194,7 @@ private fun createExploreWebHost(
     }
     webView.addJavascriptInterface(WebCacheManager, nameCache)
     webView.addJavascriptInterface(source as BaseSource, nameSource)
-    webView.addJavascriptInterface(WebJsExtensions(source, activity, webView), nameJava)
+    webView.addJavascriptInterface(WebJsExtensions(source, activity, webView, host = io.legado.app.ui.web.ActivityScriptBridgeHost(activity, source)), nameJava)
     container.addView(webView)
     val baseUrl = source.bookSourceUrl.takeIf { it.startsWith("http", true) }
     webView.loadDataWithBaseURL(baseUrl, html, "text/html", "utf-8", baseUrl)

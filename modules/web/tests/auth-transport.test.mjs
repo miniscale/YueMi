@@ -4,6 +4,18 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import ts from 'typescript'
 
+test('every dispatched HTTP API including bookshelf groups passes the shared authorization guard', () => {
+  const server = readFileSync(new URL('../../../app/src/main/java/io/legado/app/web/HttpServer.kt', import.meta.url), 'utf8')
+  const protectedPaths = new Set([...server.match(/private val apiPaths = setOf\(([\s\S]*?)\n    \)/)[1].matchAll(/"(\/[^"]+)"/g)].map(match => match[1]))
+  const dispatchedPaths = [...server.matchAll(/"(\/[^"]+)"\s*->\s*\w+Controller\./g)].map(match => match[1])
+  assert.ok(dispatchedPaths.includes('/getBookshelfGroups'))
+  for (const path of dispatchedPaths) assert.ok(protectedPaths.has(path), `${path} must require authorization`)
+  for (const method of ['GET', 'POST']) {
+    const body = server.slice(server.indexOf(`Method.${method} ->`))
+    assert.match(body, /^Method\.\w+ -> \{\s*if \(isApiRequest\(uri\)\) \{\s*val authResponse = checkAuth\(session\)\s*if \(authResponse != null\) return authResponse/)
+  }
+})
+
 function loadModule(path, imports, globals = {}) {
   const exports = {}
   const source = readFileSync(new URL('../src/' + path, import.meta.url), 'utf8')

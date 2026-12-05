@@ -59,7 +59,7 @@
 | Toast       | Toast是否开启（`TOAST`）                  | 关闭后脚本 Toast 静默，不弹出提示            |
 | Toast       | 允许长时间 Toast（`LONG_TOAST`）          | 关闭后将脚本长提示改为短提示；仍需开启 Toast |
 
-- `cookie.setWebCookie` 会先删除会话（session）Cookie，因此必须同时开启 Cookie写入和 Cookie删除。
+- `cookie.setWebCookie` 不再清空 WebView 会话；当前脚本权限检查仍要求同时开启 Cookie写入和 Cookie删除。
 - 关闭 Cookie删除时，脚本的 Cookie getter 仅做纯读取，不再自动清理 Cookie；将 `cookie.setCookie` 的值设为空来删除 Cookie，也需要 Cookie删除权限。
 - Book 权限也会检查变量 map、ReadConfig 及脚本已缓存的相关引用；修改开关会约束这些引用的后续调用，但不会收回脚本已经读取到的字符串等值。
 
@@ -653,6 +653,8 @@ source.refreshJSLib();
 ```
 
 ## cookie对象的部分可用函数
+
+URL 参数须使用完整 HTTP(S) URL。自动 Cookie 按域名、路径、HTTPS 和过期时间选择，同名不同路径可共存；旧版扁平 Cookie 与旧缓存不再读取，升级后需要重新登录。`setCookie` / `replaceCookie` 的 HTTP 手工值只对原协议、原主机全部路径在当前进程内有效，重启后需重新设置；向 WebView 导出时保留手工兼容，将匹配值写成当前主机的 `Path=/` 会话项，HTTPS 时附加 Secure，同名手工值优先。`setWebCookie` 独立写入 WebView，不自动写入 HTTP Cookie 库。WebView 登录态也不再通过无属性字符串自动回流 HTTP。完整迁移与作用域说明见[网络请求机制](网络请求机制.md)。
 
 ```js
 获取全部cookie

@@ -3,7 +3,6 @@ package io.legado.app.help.http
 import com.chuckerteam.chucker.api.ChuckerInterceptor
 import io.legado.app.BuildConfig
 import io.legado.app.constant.AppConst
-import io.legado.app.help.CacheManager
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.glide.progress.ProgressManager.LISTENER
 import io.legado.app.help.glide.progress.ProgressResponseBody
@@ -38,14 +37,8 @@ val cookieJar by lazy {
 
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
             if (cookies.isEmpty()) return
-            //临时保存 书源启用cookie选项再添加到数据库
-            val cookieBuilder = StringBuilder()
-            cookies.forEachIndexed { index, cookie ->
-                if (index > 0) cookieBuilder.append(";")
-                cookieBuilder.append(cookie.name).append('=').append(cookie.value)
-            }
-            val domain = NetworkUtils.getSubDomain(url.toString())
-            CacheManager.putMemory("${domain}_cookieJar", cookieBuilder.toString())
+            // 此接口无书源启用标志，不缓存无法证明来源的扁平请求头。
+            // 启用 Cookie 的响应统一由 CookieManager.saveResponse 保留完整属性。
         }
 
     }
@@ -83,7 +76,7 @@ val okHttpClient: OkHttpClient by lazy {
         }
         .addNetworkInterceptor { chain ->
             var request = chain.request()
-            val enableCookieJar = request.header(cookieJarHeader) != null
+            val enableCookieJar = CookieManager.isEnabled(request)
 
             if (enableCookieJar) {
                 val requestBuilder = request.newBuilder()

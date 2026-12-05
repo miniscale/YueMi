@@ -29,17 +29,20 @@ object CacheManifestHelper {
 
     fun manifestFile(book: Book): File = File(BookHelp.getCacheDir(book), MANIFEST_FILE_NAME)
 
-    fun hasManifest(cacheDir: File): Boolean = File(cacheDir, MANIFEST_FILE_NAME).isFile
+    fun hasManifest(cacheDir: File): Boolean = File(cacheDir, MANIFEST_FILE_NAME).isFile ||
+        rebuildManagedManifest(cacheDir) != null
 
     fun read(book: Book): CacheBookManifest? = read(manifestFile(book))
 
     /**
-     * 读取并按路径、修改时间和长度复用清单快照；文件缺失、解析失败或章节类型异常时返回 null。
-     * 解析在锁外进行，通过代际校验防止失效之前开始的读取重新写回旧快照。
+     * 读取并按磁盘签名、托管缓存代际复用清单快照。缺少清单时仅从完整校验的托管记录重建内存视图，
+     * 不自动落盘；目录/损坏记录不能因此变成可管理书籍。磁盘解析在锁外进行。
      */
     fun read(file: File): CacheBookManifest? {
-        val generation = synchronized(manifestMemoLock) { memoGeneration }
+        val memoVersion = synchronized(manifestMemoLock) { memoGeneration }
         val path = file.absolutePath
+        val cacheDir = file.parentFile ?: return null
+        val managedGeneration = ManagedChapterCache.generation(cacheDir)
         if (!file.isFile) {
             synchronized(manifestMemoLock) {
                 manifestMemo.remove(path)?.let {
@@ -47,14 +50,16 @@ object CacheManifestHelper {
                     memoGeneration++
                 }
             }
-            return null
+            return rebuildManagedManifest(cacheDir)
         }
         val modified = file.lastModified()
         val length = file.length()
         synchronized(manifestMemoLock) {
-            if (generation == memoGeneration) {
+            if (memoVersion == memoGeneration) {
                 manifestMemo[path]?.let { entry ->
-                    if (entry.modified == modified && entry.length == length) return entry.manifest
+                    if (entry.modified == modified && entry.length == length &&
+                        entry.managedGeneration == managedGeneration
+                    ) entry.manifest?.let { return it }
                 }
             }
         }
@@ -64,13 +69,54 @@ object CacheManifestHelper {
             // 清单字段靠 GSON 反射按名字匹配，混淆包里字段被混淆（见 proguard-rules 的保留规则）
             // 会反序列化出 LinkedTreeMap 之类的坏数据；在这里摸一遍就地失败成 null（当没有清单），
             // 避免到迭代时才 ClassCastException 崩溃；这里只验证可访问性，不拒绝负序号
-            ?.takeIf { parsed ->
-                runCatching { parsed.chapters.forEach { it.index >= 0 } }.isSuccess
-            }
-        if (file.isFile && file.lastModified() == modified && file.length() == length) {
-            rememberMemo(path, modified, length, manifest, generation)
+            ?.takeIf { parsed -> runCatching { parsed.chapters.forEach { it.index >= 0 } }.isSuccess }
+        if (file.isFile && file.lastModified() == modified && file.length() == length &&
+            ManagedChapterCache.generation(cacheDir) == managedGeneration
+        ) {
+            rememberMemo(path, modified, length, managedGeneration, manifest, memoVersion)
         }
-        return manifest
+        return manifest ?: rebuildManagedManifest(cacheDir)
+    }
+
+    private fun rebuildManagedManifest(cacheDir: File): CacheBookManifest? {
+        val generation = ManagedChapterCache.generation(cacheDir)
+        val entries = ManagedChapterCache.entries(cacheDir)
+        if (entries.isEmpty()) return null
+        val identity = entries.asSequence().map { it.metadata.bookJson }
+            .firstOrNull { it.isNotBlank() } ?: return null
+        val book = runCatching { Book.Converters.readConfigGson.fromJson(identity, Book::class.java) }.getOrNull()
+            ?.takeIf { it.bookUrl.isNotBlank() } ?: return null
+        val chapters = entries.asSequence()
+            .filter { it.kind == ManagedChapterCache.Kind.TEXT && it.metadata.chapterUrl.isNotBlank() }
+            .distinctBy { it.metadata.chapterUrl }
+            .map { entry ->
+                CacheChapterManifest(
+                    index = entry.metadata.index,
+                    title = entry.metadata.title,
+                    url = entry.metadata.chapterUrl,
+                    cached = true,
+                )
+            }
+            .sortedBy { it.index }
+            .toList()
+        if (ManagedChapterCache.generation(cacheDir) != generation) return null
+        return CacheBookManifest(
+            bookUrl = book.bookUrl,
+            tocUrl = book.tocUrl,
+            origin = book.origin,
+            originName = book.originName,
+            name = book.name,
+            author = book.author,
+            kind = book.kind,
+            coverUrl = book.coverUrl,
+            intro = book.intro,
+            type = book.type,
+            folderName = cacheDir.name,
+            latestChapterTitle = book.latestChapterTitle,
+            totalChapterNum = maxOf(book.totalChapterNum, chapters.size),
+            updatedAt = 0L,
+            chapters = chapters,
+        )
     }
 
     /**
@@ -83,6 +129,7 @@ object CacheManifestHelper {
     private data class ManifestMemoEntry(
         val modified: Long,
         val length: Long,
+        val managedGeneration: ManagedChapterCache.Generation,
         val manifest: CacheBookManifest?,
         val weight: Long,
     )
@@ -94,6 +141,7 @@ object CacheManifestHelper {
         path: String,
         modified: Long,
         length: Long,
+        managedGeneration: ManagedChapterCache.Generation,
         manifest: CacheBookManifest?,
         generation: Long,
     ) {
@@ -104,7 +152,7 @@ object CacheManifestHelper {
             if (generation != memoGeneration) return
             manifestMemo.remove(path)?.let { memoWeight -= it.weight }
             if (weight > MAX_MEMO_WEIGHT) return
-            manifestMemo[path] = ManifestMemoEntry(modified, length, manifest, weight)
+            manifestMemo[path] = ManifestMemoEntry(modified, length, managedGeneration, manifest, weight)
             memoWeight += weight
             val iterator = manifestMemo.entries.iterator()
             while (memoWeight > MAX_MEMO_WEIGHT && iterator.hasNext()) {
@@ -159,11 +207,27 @@ object CacheManifestHelper {
         chapters: List<BookChapter>,
         isChapterCached: (BookChapter) -> Boolean,
     ): CacheBookManifest? {
-        invalidateMemo(manifestFile(book))
-        val realChapters = chapters.filterNot { it.isVolume }
-        val cachedByIndex = realChapters.associate { it.index to isChapterCached(it) }
-        val cachedCount = cachedByIndex.values.count { it }
         val file = manifestFile(book)
+        val cacheDir = file.parentFile ?: return null
+        val expectedGeneration = ManagedChapterCache.generation(cacheDir)
+        val bookSnapshot = book.copy()
+        val realChapters = chapters.filterNot { it.isVolume }.map { it.copy() }
+        // 判定回调可能读媒体缓存；先在生命周期锁外计算，再在提交前核验代际。
+        val cachedByIndex = realChapters.associate { it.index to isChapterCached(it) }
+        return ManagedChapterCache.withLock {
+            if (ManagedChapterCache.generation(cacheDir) != expectedGeneration) return@withLock null
+            persistManifest(bookSnapshot, realChapters, cachedByIndex, file)
+        }
+    }
+
+    private fun persistManifest(
+        book: Book,
+        realChapters: List<BookChapter>,
+        cachedByIndex: Map<Int, Boolean>,
+        file: File,
+    ): CacheBookManifest? {
+        invalidateMemo(file)
+        val cachedCount = cachedByIndex.values.count { it }
         // 没有已缓存章节时才删清单，且必须确认缓存目录真的空了：
         // 目录里还有内容说明缓存仍在（只是文件名对不上章节，比如书名/章节变动过），
         // 这份清单是"这本书还有缓存"的唯一凭据，删了就再也管不到它
@@ -230,49 +294,62 @@ object CacheManifestHelper {
      */
     fun refresh(
         book: Book,
-        chapters: List<BookChapter> = appDb.bookChapterDao.getChapterList(book.bookUrl),
+        chapters: List<BookChapter>? = null,
     ): CacheBookManifest? {
+        val expectedGeneration = ManagedChapterCache.generation(BookHelp.getCacheDir(book))
+        val bookSnapshot = book.copy()
+        val chapterSnapshot = (chapters ?: appDb.bookChapterDao.getChapterList(bookSnapshot.bookUrl))
+            .map { it.copy() }
+        return refresh(bookSnapshot, chapterSnapshot, expectedGeneration)
+    }
+
+    /** 已有异步迁移时传入启动前票据，避免删除后旧任务获取新票据并重建目录。 */
+    internal fun refresh(
+        book: Book,
+        chapters: List<BookChapter>,
+        expectedGeneration: ManagedChapterCache.Generation,
+    ): CacheBookManifest? {
+        val bookSnapshot = book.copy()
+        val chapterSnapshot = chapters.map { it.copy() }
+        val cacheDir = BookHelp.getCacheDir(bookSnapshot)
+        val file = File(cacheDir, MANIFEST_FILE_NAME)
         return runCatching {
-            if (chapters.isEmpty()) {
-                // 章节表里没有记录（多半是书已从书架删除、只剩缓存）：
-                // 缓存目录还在就保留清单，否则缓存管理页再也列不出这本书
-                if (!BookHelp.getCacheDir(book).hasContent()) {
-                    delete(book)
-                }
-                return@runCatching null
+            val oldManifest = read(bookSnapshot)
+            val textManifest = oldManifest ?: CacheBookManifest()
+            // 媒体引擎可能访问数据库；先在文件生命周期锁外物化地址及判定。
+            val mediaUrls = if (bookSnapshot.isAudio || bookSnapshot.isVideo) {
+                chapterSnapshot.associate { it.index to cachedMediaUrl(bookSnapshot, it, oldManifest) }
+            } else emptyMap()
+            val manifestChapters = chapterSnapshot.filterNot { it.isVolume }.map { chapter ->
+                mediaUrls[chapter.index]?.let { chapter.copy(resourceUrl = it) } ?: chapter
             }
-            val cacheNames = if (book.isAudio || book.isVideo) {
-                emptySet()
-            } else {
-                BookHelp.getCacheDir(book).list()?.toSet().orEmpty()
-            }
-            // 本轮要覆盖的那份清单就是旧清单，用它补回"缓存时用的那个地址"
-            val oldManifest = read(book)
-            // 清单要记的是"缓存按哪个地址存的"：章节表里的地址可能已被新解析结果覆盖、或被目录刷新清空，
-            // 直接记它就会把这个地址弄丢（之后既读不到缓存、点使用缓存也救不回来）。
-            // 同一章判定两次要花掉两遍缓存查询，这里按序号记一份结果
-            val cachedUrlByIndex = HashMap<Int, String?>()
-            val cachedUrlOf: (BookChapter) -> String? = { chapter ->
-                // getOrPut 会把已记下的 null 当作缺项；未缓存章节也只核对一次。
-                if (!cachedUrlByIndex.containsKey(chapter.index)) {
-                    cachedUrlByIndex[chapter.index] = cachedMediaUrl(book, chapter, oldManifest)
+            ManagedChapterCache.withLock {
+                if (ManagedChapterCache.generation(cacheDir) != expectedGeneration) return@withLock null
+                if (manifestChapters.isEmpty()) {
+                    if (!cacheDir.hasContent()) delete(bookSnapshot)
+                    return@withLock null
                 }
-                cachedUrlByIndex[chapter.index]
-            }
-            val manifestChapters = if (book.isAudio || book.isVideo) {
-                chapters.map { chapter ->
-                    cachedUrlOf(chapter)?.let { chapter.copy(resourceUrl = it) } ?: chapter
+                val names = cacheDir.list()?.toSet().orEmpty()
+                // 托管条目只枚举/校验一次；不为每一章重扫整书和重复计算摘要。
+                val managed = if (bookSnapshot.isLocal || bookSnapshot.isAudio || bookSnapshot.isVideo) {
+                    emptyList()
+                } else ManagedChapterCache.entries(cacheDir, ManagedChapterCache.Kind.TEXT)
+                val managedByUrl = managed.filter { it.metadata.chapterUrl.isNotBlank() }
+                    .groupBy { it.metadata.chapterUrl }
+                val managedByName = managed.associateBy { it.logicalName }
+                val cachedByIndex = manifestChapters.associate { chapter ->
+                    val cached = when {
+                        bookSnapshot.isLocal -> false
+                        bookSnapshot.isAudio || bookSnapshot.isVideo -> mediaUrls[chapter.index] != null
+                        else -> legacyCachedTextFileName(bookSnapshot, chapter, textManifest, names) != null ||
+                            managedByUrl.containsKey(chapter.url) ||
+                            managedByName[chapter.getFileName()]?.let {
+                                it.metadata.chapterUrl.isEmpty() || it.metadata.chapterUrl == chapter.url
+                            } == true
+                    }
+                    chapter.index to cached
                 }
-            } else {
-                chapters
-            }
-            write(book, manifestChapters) { chapter ->
-                when {
-                    book.isLocal -> false
-                    book.isAudio || book.isVideo -> cachedUrlOf(chapter) != null
-                    // 文本/漫画的缓存文件名 = 章节序号 + 标题 md5，只与章节自身有关
-                    else -> cacheNames.contains(chapter.getFileName())
-                }
+                persistManifest(bookSnapshot, manifestChapters, cachedByIndex, file)
             }
         }.onFailure {
             AppLog.put("刷新缓存清单失败 ${book.name}\n${it.localizedMessage}", it)
@@ -286,12 +363,12 @@ object CacheManifestHelper {
         book: Book,
         chapters: List<BookChapter>? = null,
     ) {
+        val expectedGeneration = ManagedChapterCache.generation(BookHelp.getCacheDir(book))
+        val bookSnapshot = book.copy()
+        val chapterSnapshot = chapters?.map { it.copy() }
         globalExecutor.execute {
-            if (chapters == null) {
-                refresh(book)
-            } else {
-                refresh(book, chapters)
-            }
+            val loaded = chapterSnapshot ?: appDb.bookChapterDao.getChapterList(bookSnapshot.bookUrl)
+            refresh(bookSnapshot, loaded, expectedGeneration)
         }
     }
 
@@ -390,17 +467,39 @@ object CacheManifestHelper {
         manifest: CacheBookManifest? = null,
         cacheNames: Set<String>? = null,
     ): String? {
+        legacyCachedTextFileName(book, chapter, manifest, cacheNames)?.let { return it }
+        val cacheDir = BookHelp.getCacheDir(book)
+        val currentName = chapter.getFileName()
+        val historicalNames = historicalTextNames(manifest ?: read(book), chapter)
+        return ManagedChapterCache.findText(cacheDir, currentName, chapter.url, historicalNames)
+            ?.let { currentName }
+    }
+
+    /** 纯传统解析内核；不得回调正文 resolver，避免托管回退和清单解析互相递归。 */
+    internal fun legacyCachedTextFileName(
+        book: Book,
+        chapter: BookChapter,
+        manifest: CacheBookManifest? = null,
+        cacheNames: Set<String>? = null,
+    ): String? {
+        val cacheDir = BookHelp.getCacheDir(book)
         val fileName = chapter.getFileName()
-        // 绝大多数书的标题没被目录刷新改过：按当前章节算出的文件名直接命中，
-        // 不必解析清单、也不必列目录——逐章判定的热路径上，这两步会让大书退化成上千次 IO
-        if (File(BookHelp.getCacheDir(book), fileName).isFile) return fileName
-        val names = cacheNames ?: BookHelp.getCacheDir(book).list()?.toSet().orEmpty()
-        if (names.contains(fileName)) return fileName
-        // 命中不了才动用清单：标题/序号被目录刷新改过时，按缓存当时的名字再算一遍
-        val recorded = manifestChapter(manifest ?: read(book), chapter)
-            ?.takeIf { it.cached }
-            ?: return null
-        return toChapter(recorded, chapter.bookUrl).getFileName().takeIf { names.contains(it) }
+        // 空文件、目录和读错误都必须交给传统读取路径，不能被解释成托管 miss。
+        if (File(cacheDir, fileName).exists()) return fileName
+        val names = cacheNames ?: cacheDir.list()?.toSet().orEmpty()
+        if (fileName in names) return fileName
+        val history = manifest ?: if (cacheNames == null) read(book) else null
+        return historicalTextNames(history, chapter)
+            .firstOrNull { it in names || File(cacheDir, it).exists() }
+    }
+
+    /** 文本历史按 URL 定位，不拿刷新后已属于另一章的旧序号串章。 */
+    internal fun historicalTextNames(manifest: CacheBookManifest?, chapter: BookChapter): List<String> {
+        val recorded = if (chapter.url.isNotBlank()) manifest?.findChapterByUrl(chapter.url) else {
+            manifestChapter(manifest, chapter)
+        }
+        return recorded?.takeIf { it.cached }
+            ?.let { listOf(toChapter(it, chapter.bookUrl).getFileName()) }.orEmpty()
     }
 
     /**
@@ -449,8 +548,12 @@ object CacheManifestHelper {
         manifest: CacheBookManifest? = null,
     ): File? {
         val dir = BookHelp.getCacheDir(book)
-        val name = cachedTextFileName(book, chapter, manifest) ?: return null
-        return File(dir, name)
+        return ManagedChapterCache.withLock {
+            legacyCachedTextFileName(book, chapter, manifest)?.let { return@withLock File(dir, it) }
+            ManagedChapterCache.findText(
+                dir, chapter.getFileName(), chapter.url, historicalTextNames(manifest ?: read(book), chapter),
+            )?.file
+        }
     }
 
     /**
@@ -562,7 +665,10 @@ object CacheManifestHelper {
  */
 private fun File?.hasContent(): Boolean {
     if (this == null || !isDirectory) return false
-    return listFiles()?.any { it.name != CacheManifestHelper.MANIFEST_FILE_NAME } == true
+    val hasLegacyContent = listFiles()?.any {
+        it.name != CacheManifestHelper.MANIFEST_FILE_NAME && it.name != ManagedChapterCache.DIRECTORY_NAME
+    } == true
+    return hasLegacyContent || ManagedChapterCache.entries(this).isNotEmpty()
 }
 
 /**
@@ -594,6 +700,8 @@ data class CacheBookManifest(
     /** 序号优先、URL 兜底；重复 key 保留清单中的第一条，与原 firstOrNull 语义一致。 */
     internal fun findChapter(index: Int, url: String): CacheChapterManifest? =
         chapterLookup.byIndex[index] ?: chapterLookup.byUrl[url]
+
+    internal fun findChapterByUrl(url: String): CacheChapterManifest? = chapterLookup.byUrl[url]
 
     private class ChapterLookup(chapters: List<CacheChapterManifest>) {
         val byIndex = HashMap<Int, CacheChapterManifest>()

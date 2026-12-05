@@ -12,6 +12,8 @@
 | 文件                                                               | 讲什么                                                                                               | 什么时候读                                                                |
 | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | [Web服务代码架构.md](./Web服务代码架构.md)                         | 内置 HTTP/WebSocket 服务的代码结构与路由                                                             | 改 `web/`、`api/` 或 WebSocket 端点前                                     |
+| [数据安全与恢复边界.md](./数据安全与恢复边界.md)                   | 简介脚本隔离、主题包预算、恢复快照、编辑事务与缓存补偿、备份映射和时间线索引                         | 修改这些边界或运行对应回归时                                              |
+| [backup-encryption.md](./backup-encryption.md)                     | LGBK2/LGBF2 备份加密布局、KDF 兼容边界、旧格式只读和三出口密码策略                                   | 改备份加密、敏感字段、恢复兼容或导出入口时                                |
 | [cookie-management-design.md](./cookie-management-design.md)       | Cookie 管理设计（存储、作用域、随请求携带）                                                          | 动网络层 Cookie 逻辑、排查登录态问题时                                    |
 | [cache-management.md](./cache-management.md)                       | 文件缓存容量与并发、内存有效期、正则编译模式隔离及回归验证                                           | 修改 `ACache`、`CacheManager` 或 `RegexCache` 时                          |
 | [audio-playback-concurrency.md](./audio-playback-concurrency.md)   | 音频播放选择 key、URL 加载去重、播放器绑定、进度保存与旧请求隔离                                     | 修改 `AudioPlay`、`AudioPlayService` 或音频进度回归测试时                 |

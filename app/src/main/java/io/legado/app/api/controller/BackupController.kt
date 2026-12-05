@@ -5,11 +5,9 @@ import fi.iki.elonen.NanoHTTPD
 import io.legado.app.api.ReturnData
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
-import io.legado.app.help.DirectLinkUpload
 import io.legado.app.help.config.NativeReviewCardSettings
-import io.legado.app.help.config.ReadBookConfig
-import io.legado.app.help.config.ThemeConfig
 import io.legado.app.help.storage.Backup
+import io.legado.app.help.storage.BackupItemCatalog
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.LocalConfig
 import io.legado.app.help.storage.BackupExportSecurity
@@ -17,7 +15,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import io.legado.app.help.storage.BackupAES
 import io.legado.app.help.storage.BookCacheSelectorConfig
-import io.legado.app.model.BookCover
 import io.legado.app.model.VideoPlay.VIDEO_PREF_NAME
 import io.legado.app.ui.book.read.config.highlight.HighlightRuleStore
 import io.legado.app.utils.FileUtils
@@ -28,8 +25,6 @@ import io.legado.app.utils.defaultSharedPreferences
 import io.legado.app.utils.externalFiles
 import io.legado.app.utils.getFile
 import io.legado.app.utils.getSharedPreferences
-import io.legado.app.utils.outputStream
-import io.legado.app.utils.writeToOutputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -68,17 +63,15 @@ object BackupController {
         val items: List<BackupItemInfo>,
     )
 
-    private data class BackupItemDef(
-        val fileName: String,
-        val displayName: String,
-        val description: String,
-        val counter: () -> Int,
-    )
+    internal data class CompletedWebBackup(val archive: File, val overview: BackupOverview)
 
-    private data class ConfigItemDef(
-        val fileName: String,
-        val displayName: String,
-        val description: String,
+    /** 清理暂存目录前固定条目大小；总大小使用最终下载文件，包含整包加密开销。 */
+    internal fun captureBackupResult(
+        archive: File,
+        createOverview: () -> BackupOverview,
+    ): CompletedWebBackup = CompletedWebBackup(
+        archive,
+        createOverview().copy(totalSize = archive.length()),
     )
 
     /** Web备份专用临时目录 */
@@ -163,11 +156,12 @@ object BackupController {
     private fun startBackup(flight: InFlightBackup) {
         backupScope.launch {
             try {
-                flight.zipFile = executeWebBackup()
-                if (flight.zipFile == null) {
+                val result = executeWebBackup()
+                flight.zipFile = result?.archive
+                if (result == null) {
                     flight.error.set(RuntimeException("ZIP打包失败"))
                 } else {
-                    cachedBackupOverview = generateBackupOverview()
+                    cachedBackupOverview = result.overview
                 }
             } catch (e: Throwable) {
                 flight.error.set(e)
@@ -197,7 +191,7 @@ object BackupController {
      * 执行Web备份，返回打包好的ZIP临时文件
      * 独立于Backup.backupLocked，自行控制备份和打包流程；文件留待下次备份开始时清理
      */
-    private suspend fun executeWebBackup(): File? {
+    private suspend fun executeWebBackup(): CompletedWebBackup? {
         val password = LocalConfig.password
         val encryptWhole = AppConfig.backupEncrypt
         BackupExportSecurity.checkPassword(
@@ -213,60 +207,7 @@ object BackupController {
         FileUtils.delete(tempZip)
         try {
             withContext(Dispatchers.IO) {
-                // 导出数据库数据到JSON文件
-                writeListToJson(appDb.bookDao.all, "bookshelf.json", webBackupPath)
-                writeListToJson(appDb.bookmarkDao.all, "bookmark.json", webBackupPath)
-                writeListToJson(appDb.bookGroupDao.all, "bookGroup.json", webBackupPath)
-                writeListToJson(appDb.bookSourceDao.all, "bookSource.json", webBackupPath)
-                writeListToJson(appDb.rssSourceDao.all, "rssSources.json", webBackupPath)
-                writeListToJson(appDb.rssStarDao.all, "rssStar.json", webBackupPath)
-                writeListToJson(appDb.replaceRuleDao.all, "replaceRule.json", webBackupPath)
-                FileUtils.createFileIfNotExist(webBackupPath + File.separator + HighlightRuleStore.backupFileName)
-                    .writeText(GSON.toJson(HighlightRuleStore.backupData(appCtx)))
-                writeListToJson(Backup.mergeReadRecordsForLegacyCompat(appDb.readRecordDao.all), "readRecord.json", webBackupPath) // 导出readRecord.json 进行备份时，将相同 bookName 的多条记录合并为一条记录，readTime 取 SUM，bookAuthor 取非空值。这样 原始项目恢复 Max 备份后阅读时长计算正确
-                writeListToJson(appDb.readRecordDao.getAllDetailsList(), "readRecordDetail.json", webBackupPath)
-                writeListToJson(appDb.readRecordDao.getAllSessionsList(), "readRecordSession.json", webBackupPath)
-                writeListToJson(appDb.searchKeywordDao.all, "searchHistory.json", webBackupPath)
-                writeListToJson(appDb.txtTocRuleDao.all, "txtTocRule.json", webBackupPath)
-                writeListToJson(appDb.httpTTSDao.all, "httpTTS.json", webBackupPath)
-                writeListToJson(appDb.keyboardAssistsDao.all, "keyboardAssists.json", webBackupPath)
-                writeListToJson(appDb.dictRuleDao.all, "dictRule.json", webBackupPath)
-
-                // 服务器配置加密存储
-                GSON.toJson(appDb.serverDao.all).let { json ->
-                    (if (json == "[]") json else aes.encryptBase64(json)).let {
-                        FileUtils.createFileIfNotExist(webBackupPath + File.separator + "servers.json")
-                            .writeText(it)
-                    }
-                }
-
-                // 导出阅读配置
-                GSON.toJson(ReadBookConfig.getBackupConfigList()).let {
-                    FileUtils.createFileIfNotExist(webBackupPath + File.separator + ReadBookConfig.configFileName)
-                        .writeText(it)
-                }
-                GSON.toJson(ReadBookConfig.getBackupShareConfig()).let {
-                    FileUtils.createFileIfNotExist(webBackupPath + File.separator + ReadBookConfig.shareConfigFileName)
-                        .writeText(it)
-                }
-
-                // 导出主题配置
-                GSON.toJson(ThemeConfig.configList).let {
-                    FileUtils.createFileIfNotExist(webBackupPath + File.separator + ThemeConfig.configFileName)
-                        .writeText(it)
-                }
-
-                // 导出直链上传配置
-                DirectLinkUpload.getConfig()?.let {
-                    FileUtils.createFileIfNotExist(webBackupPath + File.separator + DirectLinkUpload.ruleFileName)
-                        .writeText(GSON.toJson(it))
-                }
-
-                // 导出封面规则配置
-                BookCover.getConfig()?.let {
-                    FileUtils.createFileIfNotExist(webBackupPath + File.separator + BookCover.configFileName)
-                        .writeText(GSON.toJson(it))
-                }
+                BackupItemCatalog.stage(BackupItemCatalog.webFileNames, webBackupPath, password, emitEmpty = true)
 
                 // 导出SharedPreferences配置
                 appCtx.getSharedPreferences(webBackupPath, "config")?.let { sp ->
@@ -325,8 +266,9 @@ object BackupController {
                 BackupExportSecurity.protectArchive(tempZip, encryptWhole, password) {
                     coroutineContext.ensureActive()
                 }
+                val result = captureBackupResult(tempZip, ::generateBackupOverview)
                 completed = true
-                return tempZip
+                return result
             }
 
             return null
@@ -347,80 +289,13 @@ object BackupController {
     }
 
     /**
-     * 将列表数据写入JSON文件
-     */
-    private suspend fun writeListToJson(list: List<Any>, fileName: String, path: String) {
-        withContext(Dispatchers.IO) {
-            val file = FileUtils.createFileIfNotExist(path + File.separator + fileName)
-            file.outputStream().buffered().use {
-                GSON.writeToOutputStream(it, list)
-            }
-        }
-    }
-
-    /**
      * 生成备份概览信息
      */
     private fun generateBackupOverview(): BackupOverview {
         val items = mutableListOf<BackupItemInfo>()
         var totalSize = 0L
 
-        val backupItems = listOf(
-            BackupItemDef(HighlightRuleStore.backupFileName, "高亮规则", "阅读高亮规则和分组配置") {
-                HighlightRuleStore.load(appCtx).size
-            },
-            BackupItemDef("bookshelf.json", "书架书籍", "书架上的所有书籍信息") {
-                appDb.bookDao.allBookCount
-            },
-            BackupItemDef("bookmark.json", "书签", "书籍阅读书签") {
-                appDb.bookmarkDao.count
-            },
-            BackupItemDef("bookGroup.json", "书籍分组", "书架分组信息") {
-                appDb.bookGroupDao.count
-            },
-            BackupItemDef("bookSource.json", "书源", "网络小说书源") {
-                appDb.bookSourceDao.allCount()
-            },
-            BackupItemDef("rssSources.json", "订阅源", "订阅源") {
-                appDb.rssSourceDao.size
-            },
-            BackupItemDef("rssStar.json", "订阅收藏", "订阅收藏内容") {
-                appDb.rssStarDao.count
-            },
-            BackupItemDef("replaceRule.json", "替换规则", "正文替换净化规则") {
-                appDb.replaceRuleDao.count
-            },
-            BackupItemDef("readRecord.json", "阅读记录", "阅读时长统计记录") {
-                appDb.readRecordDao.count
-            },
-            BackupItemDef("readRecordDetail.json", "阅读详情", "每本书每天的阅读统计") {
-                appDb.readRecordDao.getDetailsCount()
-            },
-            BackupItemDef("readRecordSession.json", "阅读时段", "时间线视图的阅读会话记录") {
-                appDb.readRecordDao.getSessionsCount()
-            },
-            BackupItemDef("searchHistory.json", "搜索历史", "搜索关键词历史") {
-                appDb.searchKeywordDao.count
-            },
-            BackupItemDef("txtTocRule.json", "TXT目录规则", "本地TXT目录解析规则") {
-                appDb.txtTocRuleDao.count
-            },
-            BackupItemDef("httpTTS.json", "TTS配置", "在线朗读引擎配置") {
-                appDb.httpTTSDao.count
-            },
-            BackupItemDef("keyboardAssists.json", "键盘辅助", "键盘快捷输入配置") {
-                appDb.keyboardAssistsDao.count
-            },
-            BackupItemDef("dictRule.json", "词典规则", "长按查词规则") {
-                appDb.dictRuleDao.count
-            },
-            BackupItemDef("servers.json", "服务器配置", "远程服务器配置（加密）") {
-                appDb.serverDao.count
-            },
-            BackupItemDef("runtimeSourceCache.json", "书源运行数据", "书源登录信息和运行变量") {
-                appDb.cacheDao.getRuntimeSourceCacheCount(System.currentTimeMillis())
-            },
-        )
+        val backupItems = BackupItemCatalog.items.filter { !it.config }
 
         backupItems.forEach { item ->
             val count = item.counter()
@@ -487,14 +362,9 @@ object BackupController {
             )
         }
 
-        val configItems = listOf(
-            ConfigItemDef(ReadBookConfig.configFileName, "阅读样式配置", "阅读界面样式配置"),
-            ConfigItemDef(ReadBookConfig.shareConfigFileName, "共享阅读配置", "跨设备共享的阅读配置"),
-            ConfigItemDef(ThemeConfig.configFileName, "主题配置", "界面主题样式配置"),
-            ConfigItemDef(BookCover.configFileName, "封面规则", "自定义封面生成规则"),
-            ConfigItemDef(DirectLinkUpload.ruleFileName, "直链上传配置", "直链上传规则配置"),
-            ConfigItemDef("config.xml", "应用设置", "应用程序偏好设置"),
-            ConfigItemDef("videoConfig.xml", "视频配置", "视频播放器设置"),
+        val configItems = BackupItemCatalog.items.filter { it.config } + listOf(
+            BackupItemCatalog.Item("config.xml", "应用设置", "应用程序偏好设置", config = true) { 1 },
+            BackupItemCatalog.Item("videoConfig.xml", "视频配置", "视频播放器设置", config = true) { 1 },
         )
 
         configItems.forEach { item ->

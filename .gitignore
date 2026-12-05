@@ -68,3 +68,9 @@ node_modules/
 *.aab
 *.apks
 /docs/logistics/latest.md
+# Local permission recovery snapshots and extracted dependency sources.
+/.permission-recovery/
+/META-INF/
+/tv/
+/compileSdk
+/本项目的编译期是

@@ -11,6 +11,7 @@ import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.BookSourcePart
 import io.legado.app.exception.NoStackTraceException
+import io.legado.app.help.book.migrateToWithCache
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.help.http.decompressed
@@ -109,7 +110,7 @@ class BookshelfViewModel(application: Application) : BaseViewModel(application) 
                     val dbBook = appDb.bookDao.getBook(it.name, it.author)
                     if (dbBook != null) {
                         val toc = WebBook.getChapterListAwait(bookSource, it).getOrThrow()
-                        dbBook.migrateTo(it, toc)
+                        dbBook.migrateToWithCache(it, toc)
                         appDb.bookDao.insert(it)
                         appDb.bookChapterDao.insert(*toc.toTypedArray())
                     } else {

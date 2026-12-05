@@ -9,6 +9,7 @@ import io.legado.app.help.book.isAudio
 import io.legado.app.help.book.isVideo
 import io.legado.app.help.config.AppConfig
 import io.legado.app.utils.HtmlFormatter
+import io.legado.app.model.ReaderVideoParser
 import io.legado.app.model.analyzeRule.AnalyzeRule
 import io.legado.app.model.analyzeRule.AnalyzeRule.Companion.setToastRuleType
 import io.legado.app.model.analyzeRule.AnalyzeUrl
@@ -24,7 +25,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import org.apache.commons.text.StringEscapeUtils
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -205,14 +205,14 @@ class LazyContentManager(
                         if (AppConfig.adaptSpecialStyle) {
                             content = AppPattern.useHtmlRegex.replace(content) { matchResult ->
                                 val placeholder = "{usehtml_${useHtmlMap.size}}"
-                                useHtmlMap[placeholder] = matchResult.value
+                                useHtmlMap[placeholder] = ReaderVideoParser.normalizeHtml(matchResult.value, rUrl?.toString())
                                 placeholder
                             }
                         }
                         // 保留空行：网页正文的连续换行在这里决定留不留（关闭该开关时会被压平）
                         content = HtmlFormatter.formatKeepImg(content, rUrl, AppConfig.keepBlankLine)
                         if (content.indexOf('&') > -1) {
-                            content = StringEscapeUtils.unescapeHtml4(content)
+                            content = HtmlFormatter.unescapeHtmlKeepVideo(content)
                         }
                         useHtmlMap.forEach { (placeholder, originalContent) ->
                             content = content.replace(placeholder, originalContent)

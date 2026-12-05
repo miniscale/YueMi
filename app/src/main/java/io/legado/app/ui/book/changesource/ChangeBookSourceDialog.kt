@@ -6,6 +6,8 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageButton
+import android.widget.RadioButton
+import android.widget.TextView
 import androidx.appcompat.widget.SearchView
 import androidx.appcompat.widget.Toolbar
 import androidx.core.os.bundleOf
@@ -25,8 +27,11 @@ import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.SearchBook
 import io.legado.app.databinding.DialogBookChangeSourceBinding
+import io.legado.app.help.book.SourceChangeCacheMigrator
+import io.legado.app.help.book.canMigrateChapterCache
 import io.legado.app.help.book.isWebFile
 import io.legado.app.help.config.AppConfig
+import io.legado.app.lib.dialogs.AndroidAlertBuilder
 import io.legado.app.lib.dialogs.alert
 import io.legado.app.lib.theme.eInkGrayscale
 import io.legado.app.lib.theme.elevation
@@ -337,22 +342,77 @@ class ChangeBookSourceDialog() :
     override fun changeTo(searchBook: SearchBook) {
         val oldBookType = callBack?.oldBook?.type ?: 0
         if (searchBook.sameBookTypeLocal(oldBookType)) {
-            changeSource(searchBook) {
-                dismissAllowingStateLoss()
-            }
+            askMigrateModeThenChange(searchBook)
         } else {
             alert(
                 titleResource = R.string.book_type_different,
                 messageResource = R.string.soure_change_source,
             ) {
-                okButton {
-                    changeSource(searchBook) {
-                        dismissAllowingStateLoss()
-                    }
-                }
+                okButton { askMigrateModeThenChange(searchBook) }
                 cancelButton()
             }
         }
+    }
+
+    /**
+     * 换源前先问一句旧缓存怎么办
+     *
+     * 选完书源才知道要换哪本、也才知道旧缓存要不要迁；没有可迁的缓存（没缓存过、漫画/音视频/本地书）
+     * 就直接换，不拿这个弹窗打扰用户。
+     */
+    private fun askMigrateModeThenChange(searchBook: SearchBook) {
+        val oldBook = callBack?.oldBook
+        val targetBook = viewModel.bookMap[searchBook.primaryStr()] ?: searchBook.toBook()
+        if (oldBook == null || !oldBook.canMigrateChapterCache() || !targetBook.canMigrateChapterCache()) {
+            changeSource(searchBook) { dismissAllowingStateLoss() }
+            return
+        }
+        viewModel.executeLazy {
+            SourceChangeCacheMigrator.cachedChapters(oldBook).size
+        }.onSuccess { cachedCount ->
+            if (!isAdded) return@onSuccess
+            if (cachedCount <= 0) {
+                changeSource(searchBook) { dismissAllowingStateLoss() }
+            } else {
+                showMigrateModeDialog(cachedCount) {
+                    changeSource(searchBook) { dismissAllowingStateLoss() }
+                }
+            }
+        }.onError {
+            AppLog.put("换源检查缓存失败\n${it.localizedMessage}", it, true)
+        }.start()
+    }
+
+    /**
+     * 迁移方式三选一，确认后才开始换源；选过的项记在 AppConfig 里，下次进来默认选中
+     */
+    private fun showMigrateModeDialog(cachedCount: Int, onConfirm: () -> Unit) {
+        val ctx = context ?: return
+        val view = layoutInflater.inflate(R.layout.dialog_change_source_migrate, null)
+        view.findViewById<TextView>(R.id.tv_migrate_summary)?.text =
+            getString(R.string.change_source_migrate_summary, cachedCount)
+        val radios = listOf(
+            view.findViewById<RadioButton>(R.id.rb_migrate_none),
+            view.findViewById<RadioButton>(R.id.rb_migrate_index),
+            view.findViewById<RadioButton>(R.id.rb_migrate_title),
+        )
+        // 三个按钮不在同一个 RadioGroup 里（各自下面还有说明文字），互斥要自己维护
+        radios.forEach { radio ->
+            radio.setOnClickListener {
+                radios.forEach { it.isChecked = it === radio }
+            }
+        }
+        radios.getOrNull(AppConfig.changeSourceMigrateMode)?.isChecked = true
+        AndroidAlertBuilder(ctx).apply {
+            setTitle(R.string.change_source_migrate_dialog_title)
+            setCustomView(view)
+            okButton {
+                AppConfig.changeSourceMigrateMode = radios.indexOfFirst { it.isChecked }
+                    .coerceAtLeast(SourceChangeCacheMigrator.MODE_NONE)
+                onConfirm()
+            }
+            cancelButton()
+        }.show()
     }
 
     override val oldBookUrl: String?

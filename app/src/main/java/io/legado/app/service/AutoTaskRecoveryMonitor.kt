@@ -43,7 +43,8 @@ internal object AutoTaskRecoveryMonitor {
                     val awakeGap = uptime - previousUptime
                     previousElapsed = elapsed
                     previousUptime = uptime
-                    if (gap > INTERVAL_MS + 30_000) {
+                    // 休眠期间不计入挂起时间，避免正常唤醒触发恢复检查。
+                    if (awakeGap > INTERVAL_MS + RESUME_GRACE_MS) {
                         AutoTaskDiagnostics.record("monitor", "recovery.execution_resumed",
                             "elapsedGapMs=$gap awakeGapMs=$awakeGap")
                         AutoTaskScheduler.requestBackgroundReconcile(app, "execution_resumed")
@@ -55,4 +56,5 @@ internal object AutoTaskRecoveryMonitor {
     }
 
     private const val INTERVAL_MS = 60_000L
+    private const val RESUME_GRACE_MS = 30_000L
 }

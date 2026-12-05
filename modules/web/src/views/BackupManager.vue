@@ -3,6 +3,7 @@
     <div class="backup-card">
       <h1 class="title">数据备份</h1>
       <p class="subtitle">一键备份您的所有阅读数据</p>
+      <p class="backup-hint">导出前请检查手机端备份设置：关闭整包加密时，书源、脚本等自行保存的凭据仍可能明文包含在备份中。建议先设置备份密码并开启整包加密；包含非空服务器配置或 WebDAV 密码时必须先设置备份密码。</p>
       <el-button @click="connection.authSettingsVisible = true">连接与令牌</el-button>
 
       <button

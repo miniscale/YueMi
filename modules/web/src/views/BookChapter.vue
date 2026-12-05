@@ -2,13 +2,13 @@
   <div
     class="chapter-wrapper"
     :style="bodyTheme"
-    :class="{ night: isNight, day: !isNight }"
+    :class="{ night: isNight, day: !isNight, 'review-open': !!activeReview, 'review-stacked': stackedReview }"
     @click="showToolBar = !showToolBar"
   >
     <div class="tool-bar" :style="leftBarTheme">
       <div class="tools">
         <el-popover
-          placement="right"
+          :placement="miniInterface ? 'bottom-start' : 'right'"
           :width="popupWidth"
           trigger="click"
           :show-arrow="false"
@@ -18,7 +18,7 @@
           <PopCatalog @getContent="getContent" class="popup" />
           <template #reference>
             <div class="tool-icon" :class="{ 'no-point': false }">
-              <div class="iconfont">&#58905;</div>
+              <ReaderIcon name="catalog" />
               <div class="icon-text">目录</div>
             </div>
           </template>
@@ -34,17 +34,17 @@
           <read-settings class="popup" @close="readSettingsVisible = false" />
           <template #reference>
             <div class="tool-icon" :class="{ 'no-point': noPoint }">
-              <div class="iconfont">&#58971;</div>
+              <ReaderIcon name="settings" />
               <div class="icon-text">设置</div>
             </div>
           </template>
         </el-popover>
         <div class="tool-icon" @click="toShelf">
-          <div class="iconfont">&#58892;</div>
+          <ReaderIcon name="shelf" />
           <div class="icon-text">书架</div>
         </div>
         <div class="tool-icon" :class="{ 'no-point': noPoint }" @click="toTop">
-          <div class="iconfont">&#58914;</div>
+          <ReaderIcon name="top" />
           <div class="icon-text">顶部</div>
         </div>
         <div
@@ -52,12 +52,12 @@
           :class="{ 'no-point': noPoint }"
           @click="toBottom"
         >
-          <div class="iconfont">&#58915;</div>
+          <ReaderIcon name="bottom" />
           <div class="icon-text">底部</div>
         </div>
       </div>
     </div>
-    <ParagraphReviewPanel v-if="activeReview" :key="`${store.readingBook.bookUrl}:${activeReview.chapterIndex}:${activeReview.paragraphId}`" class="review-panel" @click.stop :book-url="store.readingBook.bookUrl" :chapter-index="activeReview.chapterIndex" :paragraph-id="activeReview.paragraphId" :font-family="fontFamily" :font-size="store.config.reviewFontSize" @close="activeReview = null" />
+    <ParagraphReviewPanel v-if="activeReview" :key="`${store.readingBook.bookUrl}:${activeReview.chapterIndex}:${activeReview.paragraphId}`" class="review-panel" @click.stop :book-url="store.readingBook.bookUrl" :chapter-index="activeReview.chapterIndex" :paragraph-id="activeReview.paragraphId" :font-family="fontFamily" :font-size="store.config.reviewFontSize" :letter-spacing="store.config.reviewLetterSpacing" @close="activeReview = null" />
     <div class="read-bar" :style="rightBarTheme">
       <div class="tools">
         <div
@@ -65,7 +65,7 @@
           :class="{ 'no-point': noPoint }"
           @click="toPreChapter"
         >
-          <div class="iconfont">&#58920;</div>
+          <ReaderIcon name="previous" aria-label="上一章" />
           <span v-if="miniInterface">上一章</span>
         </div>
         <div
@@ -74,7 +74,7 @@
           @click="toNextChapter"
         >
           <span v-if="miniInterface">下一章</span>
-          <div class="iconfont">&#58913;</div>
+          <ReaderIcon name="next" aria-label="下一章" />
         </div>
       </div>
     </div>
@@ -111,6 +111,7 @@
 
 <script setup lang="ts">
 import jump from '@/plugins/jump'
+import ReaderIcon from '@/components/ReaderIcon.vue'
 import { readingOuterWidth } from '@/utils/readingConfig'
 import ParagraphReviewPanel from '@/components/ParagraphReviewPanel.vue'
 import settings, { resolveReadingTheme, readingThemeVariables } from '@/config/themeConfig'
@@ -122,10 +123,84 @@ import { isServiceNavigationPending } from '@/utils/serviceNavigation'
 
 const content = ref()
 const activeReview = ref<{ chapterIndex: number; paragraphId: string } | null>(null)
+const viewportWidth = ref(window.innerWidth)
+const stackedReview = computed(() => !!activeReview.value && viewportWidth.value < 1220)
 const onOpenReview = (index: number, paragraphId: string) => { activeReview.value = { chapterIndex: index, paragraphId } }
 // 章节请求期间的加载提示
 const { isLoading, loadingWrapper } = useLoading(content, '正在获取信息')
 const store = useBookStore()
+
+const captureVisibleTextAnchor = (element: HTMLElement) => {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+  const range = document.createRange()
+  let node: Node | null
+  while ((node = walker.nextNode())) {
+    if (!node.textContent?.length) continue
+    range.selectNodeContents(node)
+    const bounds = range.getBoundingClientRect()
+    if (bounds.bottom <= 0 || bounds.top >= window.innerHeight) continue
+    let low = 0
+    let high = node.textContent.length
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2)
+      range.setStart(node, middle)
+      range.setEnd(node, Math.min(middle + 1, node.textContent.length))
+      const rect = range.getBoundingClientRect()
+      if (rect.height > 0 && rect.bottom > 0) high = middle
+      else low = middle + 1
+    }
+    if (low < node.textContent.length) {
+      range.setStart(node, low)
+      range.setEnd(node, low + 1)
+      const rect = range.getBoundingClientRect()
+      if (rect.height > 0 && rect.bottom > 0) return { node, offset: low, top: rect.top }
+    }
+  }
+  return null
+}
+
+let retainedTextAnchor: ReturnType<typeof captureVisibleTextAnchor> = null
+const textAnchorTop = (anchor: NonNullable<typeof retainedTextAnchor>) => {
+  const range = document.createRange()
+  range.setStart(anchor.node, anchor.offset)
+  range.setEnd(anchor.node, anchor.offset + 1)
+  return range.getBoundingClientRect().top
+}
+watch(
+  () => [Boolean(activeReview.value), viewportWidth.value] as const,
+  async ([open, width], previous, onCleanup) => {
+    if (!open && !previous[0]) return
+    const container = content.value as HTMLElement | undefined
+    const viewport = container?.parentElement
+    if (!container || !viewport || !store.showContent) return
+    const anchor = Array.from(
+      container.querySelectorAll<HTMLElement>('[data-chapterpos]'),
+    ).find(paragraph => paragraph.getBoundingClientRect().bottom > 0)
+    if (!anchor) return
+    const anchorTop = anchor.getBoundingClientRect().top
+    // 没有手动滚动时复用上次字符，避免开关分区时行首变化造成逐次漂移。
+    const textAnchor = retainedTextAnchor?.node.isConnected &&
+      Math.abs(textAnchorTop(retainedTextAnchor) - retainedTextAnchor.top) < 2
+      ? retainedTextAnchor : captureVisibleTextAnchor(anchor)
+    const offsetFromAnchor = () => textAnchor?.node.isConnected
+      ? textAnchorTop(textAnchor) - textAnchor.top
+      : anchor.getBoundingClientRect().top - anchorTop
+    let cancelled = false
+    onCleanup(() => { cancelled = true })
+    // 分区 class 与宽度同批更新，在旧滚动容器失效前捕获字符坐标。
+    await nextTick()
+    if (cancelled || !anchor.isConnected) return
+    if (open && width < 1220) {
+      window.scrollTo(0, 0)
+      viewport.scrollTop += offsetFromAnchor()
+    } else {
+      window.scrollBy(0, offsetFromAnchor())
+    }
+    retainedTextAnchor = textAnchor?.node.isConnected
+      ? { ...textAnchor, top: textAnchorTop(textAnchor) } : null
+  },
+  { flush: 'pre' },
+)
 
 const {
   catalog,
@@ -211,8 +286,9 @@ const bodyColor = computed(() => readingTheme.value.body)
 const chapterColor = computed(() => readingTheme.value.content)
 const popupColor = computed(() => readingTheme.value.popup)
 
-const viewportWidth = ref(window.innerWidth)
-const actualReadWidth = computed(() => readingOuterWidth(store.config.readWidth, viewportWidth.value))
+// 桌面段评占用独立右栏；窄屏使用上下分区，正文宽度偏好不被覆盖。
+const readingViewportWidth = computed(() => viewportWidth.value - (activeReview.value && viewportWidth.value >= 1220 ? 440 : 0))
+const actualReadWidth = computed(() => readingOuterWidth(store.config.readWidth, readingViewportWidth.value))
 const readWidth = computed(() => (miniInterface.value ? viewportWidth.value : actualReadWidth.value - 130) + 'px')
 const popupWidth = computed(() => Math.min(640, viewportWidth.value - 32))
 const settingsWidth = computed(() => Math.min(520, viewportWidth.value - 32))
@@ -233,6 +309,7 @@ const showToolBar = ref(false)
 const leftBarTheme = computed(() => {
   return {
     background: popupColor.value,
+    left: (miniInterface.value ? 0 : readingViewportWidth.value / 2) + 'px',
     marginLeft: miniInterface.value
       ? 0
       : -(actualReadWidth.value / 2 + 68) + 'px',
@@ -242,6 +319,7 @@ const leftBarTheme = computed(() => {
 const rightBarTheme = computed(() => {
   return {
     background: popupColor.value,
+    right: (miniInterface.value ? 0 : viewportWidth.value - readingViewportWidth.value / 2) + 'px',
     marginRight: miniInterface.value
       ? 0
       : -(actualReadWidth.value / 2 + 52) + 'px',
@@ -252,7 +330,7 @@ const rightBarTheme = computed(() => {
 // 视口变化只更新布局，不覆盖用户保存的阅读宽度偏好。
 const onResize = () => {
   viewportWidth.value = window.innerWidth
-  store.setMiniInterface(window.innerWidth < 776)
+  store.setMiniInterface(window.innerWidth <= 776)
 }
 // 顶部底部跳转
 const top = ref()
@@ -590,7 +668,15 @@ onBeforeRouteLeave(async (to, from, next) => {
 
 <style lang="scss" scoped>
 .review-panel { position: fixed; right: 0; top: 0; width: min(440px, 100vw); height: 100dvh; z-index: 2100; }
-// 段评作为浮层显示，开关时保持正文宽度与滚动位置不变。
+// 与响应式宽度同步切换 class，使文字锚点能先于滚动容器重排捕获。
+.chapter-wrapper.review-open:not(.review-stacked) { padding-right: calc(440px + 4%); }
+.chapter-wrapper.review-stacked {
+  height: 52dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.review-stacked .review-panel { top: 52dvh; height: 48dvh; width: 100%; }
+.chapter-wrapper.review-stacked .read-bar { bottom: 48dvh; }
 
 
 
@@ -626,13 +712,7 @@ onBeforeRouteLeave(async (to, from, next) => {
         cursor: pointer;
         outline: none;
 
-        .iconfont {
-          font-family: iconfont;
-          width: 16px;
-          height: 16px;
-          font-size: 16px;
-          margin: 0 auto 6px;
-        }
+        .reader-icon { margin: 0 auto 6px; }
 
         .icon-text {
           font-size: 12px;
@@ -662,13 +742,7 @@ onBeforeRouteLeave(async (to, from, next) => {
         outline: none;
         margin-top: -1px;
 
-        .iconfont {
-          font-family: iconfont;
-          width: 16px;
-          height: 16px;
-          font-size: 16px;
-          margin: 0 auto 6px;
-        }
+        .reader-icon { margin: 0 auto 6px; }
       }
     }
   }

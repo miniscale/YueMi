@@ -16,7 +16,7 @@ class BubbleManageViewModelTest {
     @Test
     fun `气泡页构造不读取已经迁出的卡片配置`() {
         val settings = mockk<NativeReviewCardSettings>()
-        val viewModel = BubbleManageViewModel(mockk<Application>(), settings)
+        val viewModel = createViewModel(mockk<Application>(), settings)
 
         assertEquals(emptyList<BubblePackageManager.Entry>(), viewModel.items.value)
         verify { settings wasNot Called }
@@ -36,7 +36,7 @@ class BubbleManageViewModelTest {
             BubblePackageManager.Source.LOCAL,
             "custom",
         )
-        val viewModel = BubbleManageViewModel(mockk<Application>(), FakeNativeReviewCardSettings(true))
+        val viewModel = createViewModel(mockk<Application>(), FakeNativeReviewCardSettings(true))
 
         viewModel.startEdit(entry)
         viewModel.updateDraft { it.copy(audioBadgeSvgTemplate = "new-badge-svg") }
@@ -63,7 +63,7 @@ class BubbleManageViewModelTest {
         for (initialEnabled in listOf(false, true)) {
             val settings = FakeNativeReviewCardSettings(initialEnabled)
             val application = mockk<Application>()
-            val viewModel = BubbleManageViewModel(application, settings)
+            val viewModel = createViewModel(application, settings)
 
             viewModel.nativeReviewCardEnabled.test {
                 assertEquals(initialEnabled, awaitItem())
@@ -80,7 +80,7 @@ class BubbleManageViewModelTest {
     @Test
     fun `开启卡片持久化状态且只发送一个阅读配置变更事件`() = runTest {
         val settings = FakeNativeReviewCardSettings(false)
-        val viewModel = BubbleManageViewModel(mockk<Application>(), settings)
+        val viewModel = createViewModel(mockk<Application>(), settings)
 
         viewModel.nativeReviewCardEnabled.test {
             assertEquals(false, awaitItem())
@@ -99,7 +99,7 @@ class BubbleManageViewModelTest {
     @Test
     fun `关闭卡片持久化状态且只发送一个阅读配置变更事件`() = runTest {
         val settings = FakeNativeReviewCardSettings(true)
-        val viewModel = BubbleManageViewModel(mockk<Application>(), settings)
+        val viewModel = createViewModel(mockk<Application>(), settings)
 
         viewModel.nativeReviewCardEnabled.test {
             assertEquals(true, awaitItem())
@@ -119,7 +119,7 @@ class BubbleManageViewModelTest {
     fun `重复设置相同开关值不写入不发事件`() = runTest {
         for (initialEnabled in listOf(false, true)) {
             val settings = FakeNativeReviewCardSettings(initialEnabled)
-            val viewModel = BubbleManageViewModel(mockk<Application>(), settings)
+            val viewModel = createViewModel(mockk<Application>(), settings)
 
             viewModel.nativeReviewCardEnabled.test {
                 assertEquals(initialEnabled, awaitItem())
@@ -139,7 +139,7 @@ class BubbleManageViewModelTest {
     fun `重新创建读取变更后的持久化值且重复设置不新增事件`() = runTest {
         for (initialEnabled in listOf(false, true)) {
             val settings = FakeNativeReviewCardSettings(initialEnabled)
-            val viewModel = BubbleManageViewModel(mockk<Application>(), settings)
+            val viewModel = createViewModel(mockk<Application>(), settings)
             val changedEnabled = !initialEnabled
 
             viewModel.setNativeReviewCardEnabled(changedEnabled)
@@ -149,7 +149,7 @@ class BubbleManageViewModelTest {
                 expectNoEvents()
             }
 
-            val recreated = BubbleManageViewModel(mockk<Application>(), settings)
+            val recreated = createViewModel(mockk<Application>(), settings)
             recreated.nativeReviewCardEnabled.test {
                 assertEquals(changedEnabled, awaitItem())
             }
@@ -166,7 +166,7 @@ class BubbleManageViewModelTest {
         for (initialTextSize in listOf(10, 16, 24, 40)) {
             val settings = FakeNativeReviewCardSettings(true, initialTextSize)
             val application = mockk<Application>()
-            val viewModel = BubbleManageViewModel(application, settings)
+            val viewModel = createViewModel(application, settings)
 
             viewModel.nativeReviewCardTextSize.test {
                 assertEquals(initialTextSize, awaitItem())
@@ -182,7 +182,7 @@ class BubbleManageViewModelTest {
     fun `越界持久化字号读取时收敛且不回写`() = runTest {
         for ((stored, expected) in listOf(Int.MIN_VALUE to 10, Int.MAX_VALUE to 40)) {
             val settings = FakeNativeReviewCardSettings(true, stored)
-            val viewModel = BubbleManageViewModel(mockk<Application>(), settings)
+            val viewModel = createViewModel(mockk<Application>(), settings)
 
             assertEquals(expected, viewModel.nativeReviewCardTextSize.value)
             assertEquals(emptyList<Int>(), settings.textSizeWrites)
@@ -194,7 +194,7 @@ class BubbleManageViewModelTest {
     fun `调整字号持久化且开关两种状态都只发一个重排事件`() = runTest {
         for (enabled in listOf(false, true)) {
             val settings = FakeNativeReviewCardSettings(enabled)
-            val viewModel = BubbleManageViewModel(mockk<Application>(), settings)
+            val viewModel = createViewModel(mockk<Application>(), settings)
 
             viewModel.nativeReviewCardTextSize.test {
                 assertEquals(16, awaitItem())
@@ -216,7 +216,7 @@ class BubbleManageViewModelTest {
     @Test
     fun `字号写入收敛至边界且重复有效值不保存不发事件`() = runTest {
         val settings = FakeNativeReviewCardSettings(true)
-        val viewModel = BubbleManageViewModel(mockk<Application>(), settings)
+        val viewModel = createViewModel(mockk<Application>(), settings)
 
         viewModel.events.test {
             viewModel.setNativeReviewCardTextSize(16)
@@ -241,13 +241,13 @@ class BubbleManageViewModelTest {
     @Test
     fun `重新创建读取已保存字号且重复设置不新增事件`() = runTest {
         val settings = FakeNativeReviewCardSettings(true)
-        val viewModel = BubbleManageViewModel(mockk<Application>(), settings)
+        val viewModel = createViewModel(mockk<Application>(), settings)
         viewModel.setNativeReviewCardTextSize(25)
         viewModel.events.test {
             assertEquals(BubbleEvent.ReaderConfigChanged, awaitItem())
         }
 
-        val recreated = BubbleManageViewModel(mockk<Application>(), settings)
+        val recreated = createViewModel(mockk<Application>(), settings)
         assertEquals(25, recreated.nativeReviewCardTextSize.value)
         recreated.events.test {
             recreated.setNativeReviewCardTextSize(25)
@@ -259,7 +259,7 @@ class BubbleManageViewModelTest {
     @Test
     fun `字号弹窗打开取消不改配置不发事件`() = runTest {
         val settings = FakeNativeReviewCardSettings(true)
-        val viewModel = BubbleManageViewModel(mockk<Application>(), settings)
+        val viewModel = createViewModel(mockk<Application>(), settings)
 
         viewModel.showNativeReviewCardTextSizeDialog.test {
             assertEquals(false, awaitItem())
@@ -273,6 +273,104 @@ class BubbleManageViewModelTest {
         assertEquals(emptyList<Int>(), settings.textSizeWrites)
         viewModel.events.test { expectNoEvents() }
     }
+
+    @Test
+    fun `构造读取软件渲染持久化状态且不访问其他配置不发事件`() = runTest {
+        for (initialEnabled in listOf(false, true)) {
+            val application = mockk<Application>()
+            val cardSettings = mockk<NativeReviewCardSettings>()
+            val renderingSettings = FakeBubbleRenderingSettings(initialEnabled)
+            val viewModel = BubbleManageViewModel(application, cardSettings, renderingSettings)
+
+            viewModel.forceSoftwareBubble.test {
+                assertEquals(initialEnabled, awaitItem())
+                expectNoEvents()
+            }
+            assertEquals(emptyList<Boolean>(), renderingSettings.writes)
+            viewModel.events.test { expectNoEvents() }
+            verify { application wasNot Called }
+            verify { cardSettings wasNot Called }
+        }
+    }
+
+    @Test
+    fun `双向切换软件渲染保存状态且只发送一次阅读重排事件`() = runTest {
+        for (initialEnabled in listOf(false, true)) {
+            val cardSettings = mockk<NativeReviewCardSettings>()
+            val renderingSettings = FakeBubbleRenderingSettings(initialEnabled)
+            val viewModel = BubbleManageViewModel(mockk<Application>(), cardSettings, renderingSettings)
+            val changedEnabled = !initialEnabled
+
+            viewModel.forceSoftwareBubble.test {
+                assertEquals(initialEnabled, awaitItem())
+                viewModel.setForceSoftwareBubble(changedEnabled)
+                assertEquals(changedEnabled, awaitItem())
+                expectNoEvents()
+            }
+            assertEquals(changedEnabled, renderingSettings.forceSoftwareBubble)
+            assertEquals(listOf(changedEnabled), renderingSettings.writes)
+            viewModel.events.test {
+                assertEquals(BubbleEvent.ReaderConfigChanged, awaitItem())
+                expectNoEvents()
+            }
+            verify { cardSettings wasNot Called }
+        }
+    }
+
+    @Test
+    fun `重复设置相同软件渲染状态不保存不发事件`() = runTest {
+        for (initialEnabled in listOf(false, true)) {
+            val renderingSettings = FakeBubbleRenderingSettings(initialEnabled)
+            val viewModel = BubbleManageViewModel(
+                mockk<Application>(), mockk<NativeReviewCardSettings>(), renderingSettings,
+            )
+
+            viewModel.setForceSoftwareBubble(initialEnabled)
+            viewModel.setForceSoftwareBubble(initialEnabled)
+
+            assertEquals(initialEnabled, viewModel.forceSoftwareBubble.value)
+            assertEquals(emptyList<Boolean>(), renderingSettings.writes)
+            viewModel.events.test { expectNoEvents() }
+        }
+    }
+
+    @Test
+    fun `重新创建读取软件渲染保存状态且重复设置不新增事件`() = runTest {
+        for (initialEnabled in listOf(false, true)) {
+            val renderingSettings = FakeBubbleRenderingSettings(initialEnabled)
+            val viewModel = BubbleManageViewModel(
+                mockk<Application>(), mockk<NativeReviewCardSettings>(), renderingSettings,
+            )
+            val changedEnabled = !initialEnabled
+            viewModel.setForceSoftwareBubble(changedEnabled)
+            viewModel.events.test {
+                assertEquals(BubbleEvent.ReaderConfigChanged, awaitItem())
+                expectNoEvents()
+            }
+
+            val recreated = BubbleManageViewModel(
+                mockk<Application>(), mockk<NativeReviewCardSettings>(), renderingSettings,
+            )
+            assertEquals(changedEnabled, recreated.forceSoftwareBubble.value)
+            recreated.setForceSoftwareBubble(changedEnabled)
+            assertEquals(listOf(changedEnabled), renderingSettings.writes)
+            recreated.events.test { expectNoEvents() }
+        }
+    }
+
+    private fun createViewModel(application: Application, settings: NativeReviewCardSettings) =
+        BubbleManageViewModel(application, settings, FakeBubbleRenderingSettings(false))
+}
+
+/** 与 AppConfig 软件渲染适配器同步：setter 持久化，重建后读取最近保存的状态。 */
+private class FakeBubbleRenderingSettings(initialEnabled: Boolean) : BubbleRenderingSettings {
+    val writes = mutableListOf<Boolean>()
+
+    override var forceSoftwareBubble: Boolean = initialEnabled
+        set(value) {
+            writes += value
+            field = value
+        }
 }
 
 /** 与默认 AppConfig 适配器同步：setter 保存值，下一次 getter 返回最近保存值。 */

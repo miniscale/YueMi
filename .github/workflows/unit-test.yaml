@@ -46,8 +46,8 @@ jobs:
       - name: Run JVM Unit Tests
         run: |
           chmod +x gradlew
-          # 只跑 appMax 变体的 JVM 单测；androidTest 不进 PR CI（§16.4）
-          ./gradlew :app:testAppMaxDebugUnitTest --parallel --daemon
+          # appMax 与 EPUB 模块均执行 JVM 回归；androidTest 仍需设备。
+          ./gradlew :app:testAppMaxDebugUnitTest :modules:book:testDebugUnitTest --parallel --daemon
 
       - name: Upload Test Reports
         if: always()
@@ -57,4 +57,6 @@ jobs:
           path: |
             app/build/reports/tests/testAppMaxDebugUnitTest
             app/build/test-results/testAppMaxDebugUnitTest
+            modules/book/build/reports/tests/testDebugUnitTest
+            modules/book/build/test-results/testDebugUnitTest
           retention-days: 7

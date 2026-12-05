@@ -1,5 +1,10 @@
 package io.legado.app.help.book
 
+import android.content.Context
+import splitties.init.appCtx
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import com.google.gson.Gson
 import io.legado.app.constant.BookType
 import io.legado.app.data.entities.Book
@@ -132,18 +137,28 @@ class CacheManifestHelperTest {
     }
 
     @Test
-    fun `refresh remembers missing media URL through its write callback`() {
+    fun `refresh checks a missing media URL only once`() {
         every { CacheManifestHelper.read(book) } returns null
         every { CacheManifestHelper.cachedMediaUrl(book, any(), null) } returns null
-        every { CacheManifestHelper.write(book, any(), any()) } answers {
-            val isCached = thirdArg<(BookChapter) -> Boolean>()
-            assertFalse(isCached(chapter))
-            CacheBookManifest()
+        val cacheDir = java.nio.file.Files.createTempDirectory("media-manifest").toFile()
+        // 必须先隔离 appCtx，再触发 BookHelp 的目录静态初始化。
+        val context = mockk<Context>(relaxed = true)
+        mockkStatic("splitties.init.AppCtxKt")
+        every { appCtx } returns context
+        every { context.getExternalFilesDir(any()) } returns cacheDir
+        every { context.filesDir } returns cacheDir
+        mockkObject(BookHelp)
+        every { BookHelp.getCacheDir(any()) } returns cacheDir
+        try {
+            val refreshed = CacheManifestHelper.refresh(book, listOf(chapter))!!
+            assertEquals(0, refreshed.cachedChapterCount)
+            assertFalse(refreshed.chapters.single().cached)
+            verify(exactly = 1) { CacheManifestHelper.cachedMediaUrl(book, chapter, null) }
+        } finally {
+            unmockkObject(BookHelp)
+            unmockkStatic("splitties.init.AppCtxKt")
+            cacheDir.deleteRecursively()
         }
-
-        assertEquals(CacheBookManifest(), CacheManifestHelper.refresh(book, listOf(chapter)))
-
-        verify(exactly = 1) { CacheManifestHelper.cachedMediaUrl(book, chapter, null) }
     }
 
     private class CountingList<T>(private val values: List<T>) : AbstractList<T>() {

@@ -22,6 +22,13 @@ interface ServerDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insert(vararg server: Server)
 
+    /** 删除旧配置与插入新配置共用事务，插入 I/O 失败不得丢失旧记录。 */
+    @Transaction
+    fun replace(previousId: Long?, replacement: Server) {
+        previousId?.let { delete(it) }
+        insert(replacement)
+    }
+
     @Update(onConflict = OnConflictStrategy.REPLACE)
     fun update(vararg server: Server)
 

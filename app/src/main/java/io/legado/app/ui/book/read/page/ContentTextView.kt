@@ -153,6 +153,8 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : FrameLayout(cont
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        // 全屏 Dialog 切换系统栏会改变正文尺寸，不应释放正在迁移的播放器或重排正文。
+        if (videoCreated && inlineVideo.isChangingWindow) return
         releaseVideo()
         if (!isMainView) return
         ReadBook.upViewSize(w, h)

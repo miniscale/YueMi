@@ -390,6 +390,15 @@ class PageView(context: Context) : FrameLayout(context) {
         binding.contentTextView.selectAble = selectAble
     }
 
+    /** 判断页面坐标是否位于正文中可见的视频控件内。 */
+    fun isInlineVideoTouch(x: Float, y: Float): Boolean =
+        binding.contentTextView.isInlineVideoTouch(
+            x - binding.contentTextView.x - binding.vwRoot.x,
+            y - binding.contentTextView.y - binding.vwRoot.y,
+        )
+
+    fun releaseVideo() = binding.contentTextView.releaseVideo()
+
     /**
      * 优先处理页面内单击
      * @return true:已处理, false:未处理

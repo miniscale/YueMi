@@ -21,6 +21,7 @@ import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.BookSource
 import io.legado.app.databinding.ActivityAudioPlayBinding
 import io.legado.app.help.book.isAudio
+import io.legado.app.help.book.migrateToWithCache
 import io.legado.app.help.book.removeType
 import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.dialogs.alert
@@ -350,7 +351,7 @@ class AudioPlayActivity :
             AudioPlay.stop()
             lifecycleScope.launch {
                 withContext(IO) {
-                    AudioPlay.book?.migrateTo(book, toc)
+                    AudioPlay.book?.migrateToWithCache(book, toc)
                     book.removeType(BookType.updateError)
                     AudioPlay.book?.delete()
                     appDb.bookDao.insert(book)

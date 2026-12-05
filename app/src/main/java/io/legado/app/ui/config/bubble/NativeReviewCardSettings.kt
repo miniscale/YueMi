@@ -22,3 +22,17 @@ internal class AppConfigNativeReviewCardSettings : NativeReviewCardSettings {
             AppConfig.nativeReviewCardTextSize = value
         }
 }
+
+/** 气泡渲染的持久化配置，使状态测试无需初始化 Android 全局上下文。 */
+interface BubbleRenderingSettings {
+    var forceSoftwareBubble: Boolean
+}
+
+/** 保留软件渲染开关原有的 AppConfig 读取与保存行为。 */
+internal class AppConfigBubbleRenderingSettings : BubbleRenderingSettings {
+    override var forceSoftwareBubble: Boolean
+        get() = AppConfig.forceSoftwareParagraphBubble
+        set(value) {
+            AppConfig.forceSoftwareParagraphBubble = value
+        }
+}

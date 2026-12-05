@@ -3,7 +3,10 @@
     :class="{ 'cata-wrapper': true, visible: popCataVisible }"
     :style="popupTheme"
   >
-    <div class="title">目录</div>
+    <div class="catalog-heading">
+      <div class="title">目录</div>
+      <el-button size="small" @click="locateCurrentChapter" :disabled="!catalog.length">定位当前章节</el-button>
+    </div>
     <virtual-list
       style="height: 300px; overflow: auto"
       :class="{ night: isNight, day: !isNight }"
@@ -74,11 +77,17 @@ const virtualListIndex = computed(() => {
   // pc端 virtualListIitem有2个章节
   return Math.floor(index / 2)
 })
-onUpdated(() => {
-  // dom更新触发ResizeObserver，更新虚拟列表内部的sizes Map
-  if (!popCataVisible.value) return
-  virtualListRef.value.scrollToIndex(virtualListIndex.value)
-})
+const locateCurrentChapter = async () => {
+  await nextTick()
+  const list = virtualListRef.value
+  list?.scrollToIndex(virtualListIndex.value)
+  // 同帧往返滚动可能合并原生事件；定位动作主动同步虚拟区间，不监听普通组件更新。
+  list?.$el?.dispatchEvent(new Event('scroll'))
+}
+// 仅在打开目录或切换列数时定位，用户手动滚动目录不会被后续更新拉回。
+watch([popCataVisible, miniInterface], ([visible]) => {
+  if (visible) void locateCurrentChapter()
+}, { flush: 'post', immediate: true })
 
 // 点击加载对应章节内容
 const emit = defineEmits(['getContent'])
@@ -97,7 +106,13 @@ const gotoChapter = (chapter: BookChapter) => {
   margin: -16px;
   padding: 18px 0 24px 25px;
 
-  /* background: #ede7da url('../assets/imgs/themes/popup_1.png') repeat; */
+  .catalog-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding-right: 16px;
+  }
   .title {
     font-size: 18px;
     font-weight: 400;

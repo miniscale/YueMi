@@ -255,24 +255,34 @@ internal object RedThemeImporter {
         }
 
         // 读取 theme.json
-        val themeJson = zip.getInputStream(themeJsonEntry).bufferedReader().use { it.readText() }
+        val themeJson = zip.getInputStream(themeJsonEntry).use {
+            ThemeImportBudget.read(it, ApplicationThemeManager.maxManifestBytes).toString(Charsets.UTF_8)
+        }
         val redTheme = GSON.fromJsonObject<RedThemeV4>(themeJson).getOrThrow()
         val themeName = redTheme.name.ifBlank { "RED 主题" }
 
-        // 解压所有文件到临时目录
+        // 解压时按实际展开量计数；即使资源未被主题引用，也不能绕过包级预算。
         val unzipDir = temp.resolve("red_content_${System.currentTimeMillis()}").apply { mkdirs() }
         try {
+            var entryCount = 0
+            var expandedBytes = 0L
             zip.entries().asSequence().forEach { entry ->
+                entryCount++
+                require(entryCount <= ThemeImportBudget.MAX_ENTRIES) { "Theme package has too many entries" }
                 if (entry.isDirectory) return@forEach
                 val target = File(unzipDir, entry.name)
-                val canonicalTarget = unzipDir.canonicalPath
+                val canonicalTarget = unzipDir.canonicalPath + File.separator
                 val canonicalChild = target.canonicalPath
                 if (!canonicalChild.startsWith(canonicalTarget)) {
                     throw IllegalArgumentException(appCtx.getString(R.string.app_theme_invalid_format))
                 }
                 target.parentFile?.mkdirs()
                 zip.getInputStream(entry).use { input ->
-                    FileOutputStream(target).use { output -> input.copyTo(output) }
+                    FileOutputStream(target).use { output ->
+                        val remaining = ThemeImportBudget.MAX_TOTAL_BYTES - expandedBytes
+                        val limit = minOf(ThemeImportBudget.MAX_ENTRY_BYTES, remaining)
+                        expandedBytes += ThemeImportBudget.copy(input, output, limit)
+                    }
                 }
             }
 

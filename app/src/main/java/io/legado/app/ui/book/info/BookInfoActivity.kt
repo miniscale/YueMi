@@ -3,7 +3,6 @@ package io.legado.app.ui.book.info
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -14,9 +13,8 @@ import android.view.MotionEvent
 import android.view.ViewGroup
 import io.legado.app.ui.widget.text.ScrollTextView
 import android.view.textclassifier.TextClassifier
-import android.webkit.WebResourceRequest
 import android.webkit.WebView
-import android.webkit.WebViewClient
+import io.legado.app.help.webView.UntrustedHtmlWebView
 import android.widget.CheckBox
 import android.widget.LinearLayout
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,7 +30,6 @@ import io.legado.app.constant.BookType
 import io.legado.app.constant.EventBus
 import io.legado.app.constant.Theme
 import io.legado.app.data.appDb
-import io.legado.app.data.entities.BaseSource
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.BookSource
@@ -43,7 +40,6 @@ import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.AppWebDav
 import io.legado.app.help.GlideImageGetter
 import io.legado.app.help.TextViewTagHandler
-import io.legado.app.help.WebCacheManager
 import io.legado.app.help.book.addType
 import io.legado.app.help.book.getRemoteUrl
 import io.legado.app.lib.theme.EInkRender
@@ -57,15 +53,6 @@ import io.legado.app.help.book.removeType
 import io.legado.app.help.book.BookTagHelper
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.LocalConfig
-import io.legado.app.help.webView.PooledWebView
-import io.legado.app.help.webView.Scope
-import io.legado.app.help.webView.WebJsExtensions
-import io.legado.app.help.webView.WebJsExtensions.Companion.buildUseWebInjection
-import io.legado.app.help.webView.WebJsExtensions.Companion.nameCache
-import io.legado.app.help.webView.WebJsExtensions.Companion.nameJava
-import io.legado.app.help.webView.WebJsExtensions.Companion.nameSource
-import io.legado.app.help.webView.WebJsExtensions.Companion.wrapUseWebHtml
-import io.legado.app.help.webView.WebViewPool
 import io.legado.app.help.webView.WebViewPool.installInlineContentRefitOnTouch
 import io.legado.app.help.webView.WebViewPool.prepareForInlineContent
 import io.legado.app.help.webView.WebViewPool.scheduleInlineContentFit
@@ -292,7 +279,7 @@ class BookInfoActivity :
         view
     }
 
-    private var pooledWebView: PooledWebView? = null
+    private var introWebView: WebView? = null
 
     private val imgAvailableWidth by lazy {
         val textView = introTextView
@@ -657,49 +644,6 @@ class BookInfoActivity :
         }
     }
 
-    inner class CustomWebViewClient(
-        private val source: BaseSource?,
-    ) : WebViewClient() {
-        private val jsStr = buildUseWebInjection(source)
-        override fun shouldOverrideUrlLoading(
-            view: WebView?,
-            request: WebResourceRequest?,
-        ): Boolean {
-            request?.let {
-                val uri = it.url
-                return when (uri.scheme) {
-                    "http", "https" -> false
-                    "legado", "yuedu" -> {
-                        startActivity<OnLineImportActivity> {
-                            data = uri
-                        }
-                        true
-                    }
-
-                    else -> {
-                        binding.root.longSnackbar(R.string.jump_to_another_app, R.string.confirm) {
-                            openUrl(uri)
-                        }
-                        true
-                    }
-                }
-            }
-            return true
-        }
-        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-            super.onPageStarted(view, url, favicon)
-            view?.evaluateJavascript(jsStr, null)
-        }
-        override fun onPageFinished(view: WebView?, url: String?) {
-            super.onPageFinished(view, url)
-            view?.let {
-                scheduleInlineContentFit(it, afterLayout = {
-                    binding.tvIntroContainer.requestLayout()
-                })
-            }
-        }
-    }
-
     private fun showBookIntro(book: Book) {
         val intro = book.getDisplayIntro()
         if (intro?.startsWith("<useweb>") == true) {
@@ -709,16 +653,10 @@ class BookInfoActivity :
                 return
             }
             val rawHtml = intro.substring(8, lastIndex)
-            val source = viewModel.bookSource
-            // wrapUseWebHtml 会同步拼装 jsLib，URL 未命中缓存时内部 runBlocking 会阻塞主线程
-            // 因此先切 IO 拼装，完成后回主线程做 WebView 装配 + loadDataWithBaseURL
-            lifecycleScope.launch {
-                val html = withContext(IO) { wrapUseWebHtml(rawHtml, source) }
-                bindUseWebIntro(html, source)
-            }
+            bindUseWebIntro(rawHtml)
             return
         }
-        if (!initIntroView || pooledWebView != null) {
+        if (!initIntroView || introWebView != null) {
             destroyWeb()
             binding.tvIntroContainer.removeAllViews()
             binding.tvIntroContainer.addView(introTextView)
@@ -793,40 +731,19 @@ class BookInfoActivity :
         }
     }
 
-    /**
-     * 主线程执行 useweb 简介的 WebView 装配与内容加载。
-     *
-     * 前置假设：html 已经在 IO 线程拼装完成（参考 [showBookIntro] 的 <useweb> 分支），
-     * 本方法内不再触碰 SharedJsScope 相关的同步接口，避免主线程重新陷入 runBlocking。
-     */
-    private fun bindUseWebIntro(html: String, source: BookSource?) {
-        val pooledWebView = this.pooledWebView ?: let {
-            val pooledWebView = WebViewPool.acquire(this, Scope.INLINE)
-            val webView = pooledWebView.realWebView
-            webView.onResume()
-            prepareForInlineContent(webView)
-            installInlineContentRefitOnTouch(webView) {
+    /** 简介始终视为远端数据，使用独立且不安装原生桥的 WebView。 */
+    private fun bindUseWebIntro(html: String) {
+        val webView = introWebView ?: UntrustedHtmlWebView.create(this) {
+            scheduleInlineContentFit(it, afterLayout = {
                 binding.tvIntroContainer.requestLayout()
-            }
-            webView.webViewClient = CustomWebViewClient(source)
-            webView.addJavascriptInterface(WebCacheManager, nameCache)
-            source?.let {
-                webView.addJavascriptInterface(it as BaseSource, nameSource)
-                val webJsExtensions = WebJsExtensions(it, this, webView)
-                webView.addJavascriptInterface(webJsExtensions, nameJava)
-            }
-            pooledWebView
-        }
-        val webView = pooledWebView.realWebView
+            })
+        }.also { introWebView = it }
         prepareForInlineContent(webView)
         installInlineContentRefitOnTouch(webView) {
             binding.tvIntroContainer.requestLayout()
         }
-        if (initIntroView || this.pooledWebView == null) {
-            initIntroView = false
-            this.pooledWebView = pooledWebView
-            binding.tvIntroContainer.removeAllViews()
-        }
+        initIntroView = false
+        binding.tvIntroContainer.removeAllViews()
         (webView.parent as? ViewGroup)?.removeView(webView)
         binding.tvIntroContainer.addView(webView)
         val bookUrl = viewModel.getBook()?.bookUrl
@@ -1472,8 +1389,12 @@ class BookInfoActivity :
     }
 
     private fun destroyWeb() {
-        pooledWebView?.let { WebViewPool.release(it) }
-        pooledWebView = null
+        introWebView?.let {
+            (it.parent as? ViewGroup)?.removeView(it)
+            it.stopLoading()
+            it.destroy()
+        }
+        introWebView = null
     }
 
     private fun initAuthorOtherWorksView() = binding.run {

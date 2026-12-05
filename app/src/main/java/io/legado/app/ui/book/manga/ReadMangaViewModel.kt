@@ -16,6 +16,7 @@ import io.legado.app.help.AppWebDav
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.isLocalModified
+import io.legado.app.help.book.migrateToWithCache
 import io.legado.app.help.book.removeType
 import io.legado.app.help.book.simulatedTotalChapterNum
 import io.legado.app.help.config.AppConfig
@@ -241,7 +242,7 @@ class ReadMangaViewModel(application: Application) : BaseViewModel(application) 
         changeSourceCoroutine?.cancel()
         changeSourceCoroutine = execute {
             // 换源中
-            ReadManga.book?.migrateTo(book, toc)
+            ReadManga.book?.migrateToWithCache(book, toc)
             book.removeType(BookType.updateError)
             ReadManga.book?.delete()
             appDb.bookDao.insert(book)

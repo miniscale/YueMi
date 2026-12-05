@@ -1,6 +1,8 @@
 package io.legado.app.utils
 
+import io.legado.app.model.ReaderVideoParser
 import io.legado.app.model.analyzeRule.AnalyzeUrl
+import org.apache.commons.text.StringEscapeUtils
 import java.net.URL
 import java.util.regex.Pattern
 
@@ -114,13 +116,21 @@ object HtmlFormatter {
         )
     }
 
+    /** 正文实体解码不触碰视频属性，避免把属性引号和换行重新解码成 HTML 结构。 */
+    fun unescapeHtmlKeepVideo(html: String): String {
+        val videos = ReaderVideoParser.protect(html)
+        return videos.restore(StringEscapeUtils.unescapeHtml4(videos.text))
+    }
+
     fun formatKeepImg(
         html: String?,
         redirectUrl: URL? = null,
         keepBlankLine: Boolean = false,
     ): String {
         html ?: return ""
-        val keepImgHtml = format(html, notImgHtmlRegex, keepBlankLine)
+        // 先保护完整视频节点，避免 video/source 及其属性在通用 HTML 净化时丢失。
+        val videos = ReaderVideoParser.protect(html, redirectUrl?.toString())
+        val keepImgHtml = format(videos.text, notImgHtmlRegex, keepBlankLine)
 
         // 正则的“|”处于顶端而不处于（）中时，具有类似||的熔断效果，故以此机制简化原来的代码
         val matcher = formatImagePattern.matcher(keepImgHtml)
@@ -155,6 +165,6 @@ object HtmlFormatter {
                 ),
             )
         }
-        return sb.toString()
+        return videos.restore(sb.toString())
     }
 }

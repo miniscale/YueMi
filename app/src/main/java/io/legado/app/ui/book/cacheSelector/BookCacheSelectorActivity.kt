@@ -8,9 +8,11 @@ import androidx.lifecycle.ViewModelProvider
 import io.legado.app.base.BaseComposeActivity
 import io.legado.app.help.HelpDocManager
 import io.legado.app.ui.file.HandleFileContract
+import io.legado.app.ui.theme.setupLegadoComposeSystemBar
 import io.legado.app.ui.widget.dialog.TextDialog
 import io.legado.app.utils.showDialogFragment
 
+/** 编辑缓存备份范围，并按统一主题配置系统栏。 */
 class BookCacheSelectorActivity : BaseComposeActivity() {
 
     companion object {
@@ -27,13 +29,20 @@ class BookCacheSelectorActivity : BaseComposeActivity() {
         }
     }
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // 基类末尾会覆盖导航栏；重新应用统一配置以遵守沉浸开关和主题取色。
+        setupLegadoComposeSystemBar()
+    }
+
     override fun onActivityCreated(savedInstanceState: Bundle?) {
-        viewModel = ViewModelProvider(this)[BookCacheSelectorViewModel::class.java]
+        viewModel = ViewModelProvider(this, BookCacheSelectorViewModelFactory)[BookCacheSelectorViewModel::class.java]
     }
 
     @Composable
     override fun ComposeContent() {
         BookCacheSelectorScreen(
+            viewModel = viewModel,
             onBackClick = { finish() },
             onSaveClick = {
                 viewModel.saveSelection()

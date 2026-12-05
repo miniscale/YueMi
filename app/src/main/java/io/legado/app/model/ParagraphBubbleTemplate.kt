@@ -93,6 +93,45 @@ object ParagraphBubbleTemplate {
         }
     }
 
+    /**
+     * 导出浏览器 SVG；仅兼容已知旧圆气泡中按 Android 字母基线定位的数字。
+     *
+     * AndroidSVG 1.4 忽略 dominant-baseline，旧模板的 y=650 已补偿数字高度；
+     * 浏览器识别 middle 后会再次下移。严格匹配旧几何与文字属性，避免改写自定义布局。
+     */
+    fun renderForWeb(
+        template: String,
+        text: String,
+        color: String,
+        badgeText: String = "",
+        badgeColor: String = color,
+        badgeType: Int = 0,
+        audioBadgeSvgTemplate: String? = null,
+    ): String {
+        val compatible = runCatching {
+            val document = Jsoup.parse(template, "", Parser.xmlParser())
+            val root = document.children().singleOrNull() ?: return@runCatching template
+            if (root.tagName() != "svg" || root.attr("viewBox") != "0 0 1024 1024" ||
+                root.hasAttr("style") || root.hasAttr("transform") || root.select("style").isNotEmpty()
+            ) return@runCatching template
+            val children = root.children()
+            if (children.size != 2 || children[0].tagName() != "path" || children[1].tagName() != "text" ||
+                !children[0].attr("d").startsWith("M475.9552 42.00448A473.55904 473.55904")
+            ) return@runCatching template
+            val label = children[1]
+            if (label.attr("x") != "510" || label.attr("y") != "650" ||
+                label.attr("font-size") != "425" || label.attr("dominant-baseline") != "middle" ||
+                label.attr("text-anchor") != "middle" || label.attr("font-family") != "Arial, sans-serif" ||
+                label.children().isNotEmpty() ||
+                listOf("style", "transform", "dx", "dy", "rotate").any(label::hasAttr)
+            ) return@runCatching template
+            label.removeAttr("dominant-baseline")
+            document.outputSettings().syntax(org.jsoup.nodes.Document.OutputSettings.Syntax.xml).prettyPrint(false)
+            document.outerHtml()
+        }.getOrDefault(template)
+        return render(compatible, text, color, badgeText, badgeColor, badgeType, audioBadgeSvgTemplate)
+    }
+
     private fun option(options: Map<String, String>, vararg names: String): String? {
         names.forEach { name ->
             options.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.let { return it.value }

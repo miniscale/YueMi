@@ -627,7 +627,7 @@ class ReadRssActivity :
                 // 否则页面依赖的 java/ajaxAwait 等缺失（如工具类网页上传后无反应）；
                 // 真实网页（单 URL）仅在源配置了 preloadJs 时才注入，避免把桥暴露给第三方站点。
                 if (!viewModel.hasPreloadJs && !localHtmlLoaded) return
-                val webJsExtensions = WebJsExtensions(it, this, currentWebView)
+                val webJsExtensions = WebJsExtensions(it, this, currentWebView, host = io.legado.app.ui.web.ActivityScriptBridgeHost(this, it))
                 currentWebView.addJavascriptInterface(webJsExtensions, nameJava)
                 currentWebView.addJavascriptInterface(it, nameSource)
                 currentWebView.addJavascriptInterface(WebCacheManager, nameCache)

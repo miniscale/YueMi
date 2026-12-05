@@ -49,18 +49,14 @@ class ScriptCookieStoreTest {
     }
 
     @Test
-    fun readWithoutDeleteDoesNotUseTheDestructiveOversizeGetter() {
+    fun readWithoutDeleteUsesScopedNonDestructiveGetter() {
         denied += ScriptPermission.COOKIE_DELETE
-        val cookie = "a=" + "b".repeat(5000)
-        val map = mutableMapOf("a" to "b".repeat(5000))
-        every { NetworkUtils.getSubDomain(any()) } returns "example.org"
-        every { CookieManager.getCookieNoSession(any()) } returns cookie
-        every { CookieManager.getSessionCookie(any()) } returns null
-        every { CookieManager.mergeCookiesToMap(cookie, null) } returns map
-        every { CookieStore.mapToCookie(map) } returns cookie
-        assertEquals(cookie, ScriptCookieStore.getCookie("https://example.org"))
-        verify(exactly = 0) { CookieStore.getCookie(any()) }
+        val cookie = "sid=account; sid=root; a=" + "b".repeat(5000)
+        every { CookieStore.getCookie("https://example.org/account") } returns cookie
+        assertEquals(cookie, ScriptCookieStore.getCookie("https://example.org/account"))
+        verify(exactly = 1) { CookieStore.getCookie("https://example.org/account") }
         verify(exactly = 0) { CookieStore.removeCookie(any()) }
+        verify(exactly = 0) { CookieManager.mergeCookiesToMap(any(), any()) }
     }
 
     @Test

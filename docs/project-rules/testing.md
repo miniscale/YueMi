@@ -23,5 +23,6 @@
 
 ```bash
 ./gradlew test                # 单元测试
+./gradlew :modules:book:testDebugUnitTest  # EPUB 六项流式资源回归，JUnit 入口与独立 main 共用断言
 ./gradlew connectedAndroidTest  # 仪器测试
 ```

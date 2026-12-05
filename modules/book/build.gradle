@@ -28,10 +28,14 @@ android {
     }
     testOptions {
         targetSdk 37
+        // 日志调用使用 Android 桩，XML 工厂仍由真实 JVM 测试依赖提供。
+        unitTests.returnDefaultValues = true
     }
 }
 
 dependencies {
     implementation(libs.androidx.annotation)
+    testImplementation(libs.junit)
+    testImplementation(libs.kxml2)
     //implementation 'androidx.annotation:annotation:1.7.1'
 }

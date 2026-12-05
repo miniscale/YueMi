@@ -1,0 +1,45 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>六项评论修复回归 · 示例数据</title></head>
+<body><p>示例数据 · 不连接设备</p><pre id="result">运行中</pre><div id="app"></div>
+<script type="module">
+import { createApp, h, reactive, nextTick } from 'vue'
+import pinia, { useBookStore } from '/src/store/index.ts'
+import API from '/src/api/index.ts'
+import Panel from '/src/components/ParagraphReviewPanel.vue'
+import Settings from '/src/components/ReadSettings.vue'
+import { resolveReadingTheme, readingThemeVariables } from '/src/config/themeConfig.ts'
+import '/node_modules/element-plus/dist/index.css'
+const report=[]; const check=(ok,name,details={})=>{report.push({pass:!!ok,name,...details});document.querySelector('#result').replaceChildren(...report.map(value=>{const p=document.createElement('p');p.textContent=JSON.stringify(value);return p}));if(!ok)throw Error(name)}
+const flush=async()=>{await nextTick();await new Promise(r=>setTimeout(r,100))}
+const image=new URL('./review-six-badge.svg',location.href).href
+const item=(id,extra={})=>({id,userId:id,userName:'示例读者',avatar:'',content:'评论左右两边均需完整显示。'+ '边界检查文字'.repeat(new URLSearchParams(location.search).has('visual') ? 3 : 20),likes:1184,replyCount:0,createdAt:'2024年06月01日 11:11:16',location:'广东',badges:[],badgeDetails:[{name:'示例勋章',imageUrl:image,description:'示例勋章说明'}],replies:[],audioSeconds:0,isGod:false,authorLiked:false,authorName:'',replyToName:'',replyToId:'',...extra})
+API.getParagraphReviews=async()=>({data:{isSuccess:true,data:{mode:'native',sessionId:'six-fixture',page:0,hasMore:false,quote:'原文独立于段评字距。',items:[item('root',{isGod:true,replyCount:1,replies:[item('child',{replyToName:'示例读者',replyToId:'root',content:'子回复内容'+ '靠边检查'.repeat(25)})]})]}}})
+API.saveReadConfig=async value=>({data:{isSuccess:true,data:value}})
+const state=reactive({fontSize:16,letterSpacing:0,width:320,settings:false})
+const palette=readingThemeVariables(resolveReadingTheme({theme:7,customTheme:{background:'#faf5eb',text:'#262626'}}))
+const errors=[];const app=createApp({render:()=>h('main',[h('div',{id:'panel-stage',style:{width:state.width+'px',maxWidth:'100%',...palette}},[h(Panel,{bookUrl:'six-fixture',chapterIndex:0,paragraphId:'1',fontSize:state.fontSize,letterSpacing:state.letterSpacing,style:'height:700px;width:100%'})]),state.settings?h(Settings):null])});app.use(pinia);app.config.errorHandler=e=>errors.push(e.message);app.mount('#app');const store=useBookStore()
+if (!new URLSearchParams(location.search).has('visual')) try {
+ await flush(); const root=()=>document.querySelector('.review-card:not(.reply)');const button=()=>root().querySelector('.more');
+ button().click();await flush();check(!!root().querySelector('.reply'),'展开内嵌回复')
+ root().querySelector('.reply .review-content').click();await flush();check(!root().querySelector('.reply'),'子回复正文点击收起')
+ button().click();await flush();root().querySelector('.reply header').click();await flush();check(!root().querySelector('.reply'),'子回复头像昵称区点击收起')
+ button().click();await flush();root().querySelector('.reply .badge').click();await flush();check(!!root().querySelector('.reply'),'徽章保留独立交互')
+ state.letterSpacing=0.12;await flush();check(getComputedStyle(root().querySelector('.review-content')).letterSpacing==='1.92px','段评字距应用到正文');check(getComputedStyle(root().querySelector('.reply .review-content')).letterSpacing==='1.92px','字距应用到子回复')
+ const badge=()=>root().querySelector('.badge img');await new Promise(r=>badge().complete?r():badge().addEventListener('load',r,{once:true}));const h16=badge().getBoundingClientRect().height;state.fontSize=24;await flush();const h24=badge().getBoundingClientRect().height;check(Math.abs(h24/h16-1.5)<0.02,'图片勋章随字号等比缩放',{h16,h24})
+ for(const width of [320,375,440]) {state.width=width;await flush();const list=document.querySelector('.items'),bounds=list.getBoundingClientRect();const targets=[...root().querySelectorAll('.review-content, footer, .review-image, audio')];const outside=targets.map(n=>({tag:n.tagName,r:n.getBoundingClientRect()})).filter(x=>x.r.left<bounds.left||x.r.right>bounds.right-list.offsetWidth+list.clientWidth+1);check(list.scrollWidth<=list.clientWidth+1 && !outside.length,'24px段评在'+width+'px容器无边缘溢出',{clientWidth:list.clientWidth,scrollWidth:list.scrollWidth,outside});const nick=root().querySelector('.identity strong').getBoundingClientRect();const strip=root().querySelector('.badges'),icon=badge().getBoundingClientRect(),sb=strip.getBoundingClientRect();check(nick.width>=42&&icon.top>=sb.top&&icon.bottom<=sb.bottom+1&&icon.left>=sb.left-1&&icon.right<=sb.right+1,'昵称与图片勋章不被挤压裁切 '+width,{nicknameWidth:nick.width,badgeHeight:icon.height,stripHeight:sb.height});const b=button().getBoundingClientRect();check(parseFloat(getComputedStyle(button()).fontSize)<=16&&b.height<=36,'回复按钮紧凑 '+width,{height:b.height,font:getComputedStyle(button()).fontSize})}
+ state.settings=true;await flush();check(!!document.querySelector('input[aria-label="段评字距"]'),'阅读设置有独立段评字距');
+ const alpha=document.querySelector('input[aria-label="自定义背景透明度"]');check(!!alpha,'背景透明度入口');alpha.value='50';alpha.dispatchEvent(new Event('change',{bubbles:true}));await flush();check(store.config.customTheme.background.endsWith('80')&&store.config.theme===7,'背景透明度更新配置并启用主题',{color:store.config.customTheme.background});const text=document.querySelector('input[aria-label="自定义文字透明度"]');text.value='100';text.dispatchEvent(new Event('change',{bubbles:true}));await flush();check(store.config.customTheme.text.endsWith('00'),'文字可完全透明');check(!errors.length,'Vue无运行异常',{errors});
+} catch(error) {report.push({pass:false,name:'回归停止',error:error.message});document.querySelector('#result').replaceChildren(...report.map(value=>{const p=document.createElement('p');p.textContent=JSON.stringify(value);return p}))}
+window.reviewSixResults=report;
+if (new URLSearchParams(location.search).has('visual')) {
+ state.settings=new URLSearchParams(location.search).get('visual').startsWith('settings');
+ if (state.settings) document.querySelector('#panel-stage').hidden=true;
+ state.width=440; state.fontSize=24; state.letterSpacing=0.12; store.config.customTheme.text='#262626';
+ document.querySelector('#result').hidden=true;
+ document.querySelector('#panel-stage').style.maxWidth='calc(100vw - 32px)';
+ await flush();
+ if (new URLSearchParams(location.search).get('visual')==='settings-bottom') {
+  const list=document.querySelector('.setting-list');list.scrollTop=list.scrollHeight;
+ }
+}
+document.documentElement.dataset.done='true'
+</script><style>body{margin:0;font:14px sans-serif}#result{white-space:pre-wrap;overflow-wrap:anywhere;max-width:800px}#panel-stage{margin:16px}main{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}</style></body></html>

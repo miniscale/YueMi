@@ -740,6 +740,14 @@
     <string name="export_selection">Export selected</string>
     <string name="export">Export</string>
     <string name="load_toc">Load chapters</string>
+    <string name="change_source_migrate_dialog_title">Migrate cached chapters</string>
+    <string name="change_source_migrate_summary">%1$d chapters of this book are cached. Choose how to handle the cache, then tap OK to change source.</string>
+    <string name="change_source_migrate_none">Do not migrate</string>
+    <string name="change_source_migrate_none_desc">Keep the cache under the old source; those chapters must be downloaded again.</string>
+    <string name="change_source_migrate_index">Migrate by chapter order</string>
+    <string name="change_source_migrate_index_desc">Pair chapters by their position, ignoring titles. Works when both sources list the same chapters in the same order; extra or missing chapters at the start will shift the match.</string>
+    <string name="change_source_migrate_title">Migrate by chapter title</string>
+    <string name="change_source_migrate_title_desc">Pair chapters by title, ignoring differences like \"Chapter 1\" vs \"第1章\". Chapters whose titles do not match are left unmigrated, so this is the safest choice.</string>
     <string name="load_info">Load book detail</string>
     <string name="tts">TTS</string>
     <string name="web_dav_pw">WebDav password</string>
@@ -2101,6 +2109,14 @@
     <string name="bcs_selected_count">Selected %d books</string>
     <string name="bcs_total_size">Total size: %s</string>
     <string name="bcs_deselect_all">Deselect All</string>
+    <string name="bcs_all_groups">All groups</string>
+    <string name="bcs_group_load_error">Unable to load groups. All cached books remain available.</string>
+    <string name="bcs_clear_selection">Clear all</string>
+    <string name="bcs_visible_count">Showing %d books</string>
+    <string name="bcs_select_visible">Select shown</string>
+    <string name="bcs_deselect_visible">Deselect shown</string>
+    <string name="bcs_search_hint">Search title or author</string>
+    <string name="bcs_no_matching_books">No cached books match this filter</string>
 
     <!-- 多选对话框 -->
     <string name="multi_select_selected_count">Selected %1$d/%2$d</string>
@@ -2818,4 +2834,19 @@ Night: %5$s / %6$s / %7$s / %8$s</string>
     <string name="paragraph_preview_next">Next image</string>
     <string name="paragraph_preview_play">Start slideshow</string>
     <string name="paragraph_preview_pause">Pause slideshow</string>
+
+    <!-- 视频播放器控制 -->
+    <string name="video_danmaku">Danmaku</string>
+    <string name="video_aspect_ratio">Aspect ratio</string>
+    <string name="video_aspect_default">Auto</string>
+    <string name="video_aspect_16_9">16:9</string>
+    <string name="video_aspect_4_3">4:3</string>
+    <string name="video_aspect_fill">Fill</string>
+    <string name="video_size">Video size</string>
+    <string name="video_reset_screen">Reset screen</string>
+    <string name="video_rotate_screen">Rotate screen</string>
+    <string name="prev_episode">Previous episode</string>
+    <string name="video_paused">Paused</string>
+    <string name="video_playing">Playing</string>
+    <string name="video_quick_jump_minutes">%+d min</string>
 </resources>

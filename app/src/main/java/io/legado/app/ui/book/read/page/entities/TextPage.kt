@@ -101,13 +101,19 @@ data class TextPage(
     /**
      * 底部对齐更新行位置
      */
-    fun upLinesPosition() {
-        if (!ReadBookConfig.textBottomJustify) return
+    fun upLinesPosition(
+        textBottomJustify: Boolean = ReadBookConfig.textBottomJustify,
+        contentPaintTextHeight: Float = ChapterProvider.contentPaintTextHeight,
+        lineSpacingExtra: Float = ChapterProvider.lineSpacingExtra,
+        visibleHeight: Int = ChapterProvider.visibleHeight,
+        visibleBottom: Int = ChapterProvider.visibleBottom,
+    ) {
+        if (!textBottomJustify) return
         if (textLines.size <= 1) return
         if (leftLineSize == 0) {
             leftLineSize = lineSize
         }
-        ChapterProvider.run {
+        run {
             val lastLine = textLines[leftLineSize - 1]
             if (lastLine.isImage) return@run
             val lastLineHeight = with(lastLine) { lineBottom - lineTop }
@@ -125,7 +131,7 @@ data class TextPage(
             }
         }
         if (leftLineSize == lineSize) return
-        ChapterProvider.run {
+        run {
             val lastLine = textLines.last()
             if (lastLine.isImage) return@run
             val lastLineHeight = with(lastLine) { lineBottom - lineTop }

@@ -9,16 +9,19 @@ import io.legado.app.help.storage.BackupInfoHelper
 import io.legado.app.help.storage.BackupManifest
 import io.legado.app.help.storage.Restore
 import io.legado.app.help.storage.RestorePolicy
+import io.legado.app.help.storage.RestoreResult
+import io.legado.app.help.storage.RestoreStatus
+import io.legado.app.help.coroutine.Coroutine
+import io.legado.app.constant.AppLog
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 import io.legado.app.help.storage.ValidationResult
 import io.legado.app.help.storage.ValidationState
 import io.legado.app.ui.widget.components.dialog.MultiSelectItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -39,6 +42,7 @@ data class RestoreFileSelectorUiState(
     val restoreProgress: String = "",
     val restoreError: String? = null,
     val restoreComplete: Boolean = false,
+    val restoreResult: RestoreResult? = null,
     val policy: RestorePolicy = RestorePolicy.Merge,
     val manifestSummary: String? = null,
 )
@@ -67,22 +71,23 @@ class RestoreFileSelectorViewModel(application: Application) : BaseViewModel(app
     private val _uiState = MutableStateFlow(RestoreFileSelectorUiState())
     val uiState: StateFlow<RestoreFileSelectorUiState> = _uiState.asStateFlow()
 
-    private val _events = MutableSharedFlow<RestoreFileSelectorEvent>()
-    val events: SharedFlow<RestoreFileSelectorEvent> = _events.asSharedFlow()
+    private val _events = Channel<RestoreFileSelectorEvent>(Channel.UNLIMITED)
+    val events = _events.receiveAsFlow()
 
     private var validationJob: Job? = null
-    private var restoreJob: Job? = null
+    private var restoreJob: Coroutine<RestoreResult>? = null
 
     /**
      * 扫描备份目录，加载文件列表。
      */
     fun loadFiles(backupPath: String, policyKey: String? = null) {
+        if (_uiState.value.files.isNotEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
             val files = BackupInfoHelper.scanRestoreDirectory(backupPath)
 
             if (files.isEmpty()) {
-                _events.emit(RestoreFileSelectorEvent.Toast("备份文件为空"))
-                _events.emit(RestoreFileSelectorEvent.Dismiss)
+                _events.send(RestoreFileSelectorEvent.Toast("备份文件为空"))
+                _events.send(RestoreFileSelectorEvent.Dismiss)
                 return@launch
             }
 
@@ -207,42 +212,43 @@ class RestoreFileSelectorViewModel(application: Application) : BaseViewModel(app
     /**
      * 执行选择性恢复。未选中任何文件时提示用户且不启动恢复。
      */
-    fun restoreSelected(backupPath: String) {
-        restoreJob?.cancel()
-        val selectedFiles = _uiState.value.selectedKeys.toList()
-        if (selectedFiles.isEmpty()) {
-            viewModelScope.launch {
-                _events.emit(
-                    RestoreFileSelectorEvent.Toast(context.getString(R.string.fvd_select_at_least_one))
-                )
-            }
+    fun restoreSelected(backupPath: String) = startRestore(backupPath, retry = false)
+
+    fun retryFailed(backupPath: String) = startRestore(backupPath, retry = true)
+
+    private fun startRestore(backupPath: String, retry: Boolean) {
+        val state = _uiState.value
+        if (state.isRestoring) return
+        val previous = if (retry) state.restoreResult ?: return else null
+        if (previous == null && state.selectedKeys.isEmpty()) {
+            _events.trySend(RestoreFileSelectorEvent.Toast(context.getString(R.string.fvd_select_at_least_one)))
             return
         }
         _uiState.update { it.copy(isRestoring = true, restoreProgress = "", restoreError = null) }
-
-        restoreJob = viewModelScope.launch(Dispatchers.IO) {
-            try {
-                Restore.restoreSelected(
-                    context,
-                    backupPath,
-                    selectedFiles,
-                    _uiState.value.policy,
-                ) { itemName ->
-                    _uiState.update {
-                        it.copy(restoreProgress = itemName)
-                    }
-                }
-                _uiState.update { it.copy(isRestoring = false, restoreComplete = true) }
-                _events.emit(RestoreFileSelectorEvent.Dismiss)
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isRestoring = false,
-                        restoreError = e.localizedMessage ?: "恢复失败"
-                    )
-                }
+        restoreJob = executeLazy {
+            val progress: (String) -> Unit = { itemName ->
+                _uiState.update { it.copy(restoreProgress = itemName) }
             }
-        }
+            if (previous != null) {
+                Restore.retryFailed(backupPath, previous, state.policy, progress)
+            } else {
+                Restore.restoreSelected(context, backupPath, state.selectedKeys.toList(), state.policy, progress)
+            }
+        }.onSuccess { result ->
+            _uiState.update {
+                it.copy(isRestoring = false, restoreComplete = result.status == RestoreStatus.Complete,
+                    restoreResult = result,
+                    restoreError = result.items.firstOrNull { item -> item.key == "preRestoreSnapshot" }
+                        ?.error?.let { error -> "恢复前快照失败，已停止恢复：${error.localizedMessage}" })
+            }
+            if (result.status == RestoreStatus.Complete) _events.send(RestoreFileSelectorEvent.Dismiss)
+        }.onError { error ->
+            AppLog.put("选择性恢复失败", error)
+            _uiState.update { it.copy(isRestoring = false, restoreError = error.localizedMessage) }
+            _events.send(RestoreFileSelectorEvent.Toast(error.localizedMessage.orEmpty()))
+        }.onCancel {
+            _uiState.update { it.copy(isRestoring = false) }
+        }.also { it.start() }
     }
 
     override fun onCleared() {

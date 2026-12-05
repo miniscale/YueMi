@@ -56,7 +56,7 @@ class AutoTaskService : BaseService() {
     companion object {
         private const val DATA_SYNC_IDLE_CHECK_MS = 60_000L
         private const val DATA_SYNC_MIN_DELAY_MS = 1_000L
-        private const val DIAGNOSTIC_HEARTBEAT_MS = 30_000L
+        private const val DIAGNOSTIC_HEARTBEAT_MS = 5 * 60_000L
 
         @Volatile
         internal var hasLiveInstance = false

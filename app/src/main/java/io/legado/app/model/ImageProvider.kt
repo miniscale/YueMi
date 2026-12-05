@@ -158,7 +158,7 @@ object ImageProvider {
      */
     suspend fun previewFile(book: Book, src: String): File? = withContext(IO) {
         if (ReaderImagePreviewSource.needsSnapshot(src)) return@withContext null
-        val file = BookHelp.getImage(book, src)
+        val file = BookHelp.resolveImage(book, src) ?: return@withContext null
         if (isPreviewSvg(file)) null else file
     }
 
@@ -192,7 +192,7 @@ object ImageProvider {
                 }
             }
             else -> {
-                val file = book?.let { BookHelp.getImage(it, src) }
+                val file = book?.let { BookHelp.resolveImage(it, src) }
                 if (file != null && isPreviewSvg(file)) {
                     if (file.length() > WebSvgImage.MAX_BYTES) return@withContext false
                     renderPreviewSvg(file.readText())
@@ -329,6 +329,9 @@ object ImageProvider {
                 return@withContext vFile
             }
 
+            // 只读解析优先复用传统/托管的实际文件；托管正文不能作为普通 writer 目标。
+            BookHelp.resolveImage(book, src)?.let { return@withContext it }
+
             if (!BookHelp.isImageExist(book, src)) {
                 val inputStream = when {
                     book.isEpub -> EpubFile.getImage(book, src)
@@ -340,13 +343,10 @@ object ImageProvider {
                     }
                 }
                 inputStream?.use { input ->
-                    val newFile = FileUtils.createFileIfNotExist(vFile.absolutePath)
-                    FileOutputStream(newFile).use { output ->
-                        input.copyTo(output)
-                    }
+                    BookHelp.writeImage(book, src, input)
                 }
             }
-            return@withContext vFile
+            return@withContext BookHelp.resolveImage(book, src) ?: vFile
         }
     }
 

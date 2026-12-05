@@ -12,6 +12,8 @@ import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.help.AppWebDav
 import io.legado.app.help.book.BookHelp
+import io.legado.app.help.book.BookCacheSnapshot
+import io.legado.app.help.book.ManagedChapterCache
 import io.legado.app.help.book.CacheBookManifest
 import io.legado.app.help.book.CacheManifestHelper
 import io.legado.app.help.book.isLocal
@@ -44,6 +46,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import splitties.init.appCtx
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -209,13 +212,16 @@ class CacheManageViewModel(
         val book = item.book
         val dir = cacheDirOf(book, item.manifest)
         if (!dir.exists()) return 0 to 0L
-        var size = 0L
-        var chapterFiles = 0
-        dir.walkTopDown().forEach { file ->
-            if (file.isFile) {
-                size += file.length()
-                if (file.extension == "nb") chapterFiles++
+        // 章节表在文件门外读取，避免统计与下载走出相反的 DB/FS 锁顺序。
+        val chapters = if (item.mode.isMedia) emptyList() else
+            appDb.bookChapterDao.getChapterList(book.bookUrl).ifEmpty {
+                item.manifest?.chapters?.map { CacheManifestHelper.toChapter(it, book.bookUrl) }.orEmpty()
             }
+        val (chapterFiles, size) = ManagedChapterCache.withLock {
+            val bytes = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            val count = if (item.mode.isMedia) 0 else
+                BookCacheSnapshot.capture(dir, chapters, item.manifest).chapters.size
+            count to bytes
         }
         val cachedCount = if (item.mode.isMedia) {
             var count = countCachedMediaChapters(book, item.manifest)
@@ -227,7 +233,7 @@ class CacheManageViewModel(
             }
             count
         } else {
-            // 文本/漫画一章一个 .nb 文件，直接数文件比逐章比对便宜得多
+            // 按逻辑正文去重；托管完成记录与传统副本不能重复计数。
             chapterFiles
         }
         val total = item.totalChapterCount.takeIf { it > 0 } ?: cachedCount
@@ -772,7 +778,7 @@ class CacheManageViewModel(
             CacheBook.cacheBookMap[book.bookUrl]?.stop()
             if (cacheDir.exists()) {
                 ExoPlayerHelper.releaseBookMediaCacheOf(cacheDir)
-                FileUtils.delete(cacheDir.absolutePath)
+                ManagedChapterCache.deleteBook(cacheDir)
             } else {
                 BookHelp.clearCache(book)
             }
@@ -875,12 +881,35 @@ class CacheManageViewModel(
         val fileName = "${book.name}_${book.author}_${System.currentTimeMillis()}"
             .normalizeFileName()
             .ifBlank { "cache_${System.currentTimeMillis()}" }
-        val zipFile = File(outDir, "$fileName.zip")
-        if (zipFile.exists()) zipFile.delete()
-        if (!ZipUtils.zipFile(cacheDir, zipFile)) {
-            throw IllegalStateException(appCtx.getString(R.string.cache_manage_pack_failed))
+        val zipFile = File.createTempFile("${fileName.take(80)}-", ".zip", outDir)
+        val stage = File.createTempFile(".cache-package-", ".stage", outDir)
+        var failure: Throwable? = null
+        try {
+            if (!stage.delete() || !stage.mkdir()) throw IOException("无法创建缓存导出暂存目录: $stage")
+            val exportedBook = File(stage, cacheDir.name)
+            val manifest = findManifestDeep(book)
+            val chapters = manifest?.chapters?.map { CacheManifestHelper.toChapter(it, book.bookUrl) }.orEmpty()
+            // 内部完成记录不能直接打包；先在统一文件门内物化传统格式，再在门外压缩。
+            val snapshot = BookCacheSnapshot.materialize(cacheDir, exportedBook, chapters, manifest)
+            if (snapshot.size <= 0 && snapshot.chapters.isEmpty()) {
+                throw IllegalStateException(appCtx.getString(R.string.cache_manage_no_cache))
+            }
+            if (!ZipUtils.zipFile(exportedBook, zipFile)) {
+                throw IllegalStateException(appCtx.getString(R.string.cache_manage_pack_failed))
+            }
+            return zipFile
+        } catch (error: Throwable) {
+            failure = error
+            if (zipFile.exists() && !zipFile.delete()) {
+                error.addSuppressed(IOException("无法清理失败的缓存包: $zipFile"))
+            }
+            throw error
+        } finally {
+            if (stage.exists() && !stage.deleteRecursively()) {
+                val cleanup = IOException("无法清理缓存导出暂存目录: $stage")
+                if (failure != null) failure.addSuppressed(cleanup) else throw cleanup
+            }
         }
-        return zipFile
     }
 
     // endregion

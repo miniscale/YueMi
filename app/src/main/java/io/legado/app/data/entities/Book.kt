@@ -478,9 +478,9 @@ data class Book(
         @TypeConverter
         fun stringToReadConfig(json: String?) = readConfigGson.fromJsonObject<ReadConfig>(json).getOrNull()
 
-        private companion object {
-            // 保持已持久化的日期对象格式，避免反射访问 JDK 或脱糖实现的内部字段。
-            val readConfigGson by lazy {
+        internal companion object {
+            // 缓存元数据也复用同一日期对象格式，避免反射访问 JDK 或脱糖实现的内部字段。
+            internal val readConfigGson by lazy {
                 GSON.newBuilder()
                     .registerTypeAdapter(LocalDate::class.java, object : TypeAdapter<LocalDate>() {
                         override fun write(writer: JsonWriter, value: LocalDate) {

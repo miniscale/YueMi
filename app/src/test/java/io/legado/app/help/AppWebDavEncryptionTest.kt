@@ -7,6 +7,7 @@ import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.LocalConfig
 import io.legado.app.help.storage.Backup
 import io.legado.app.help.storage.BackupManifest
+import io.legado.app.help.storage.BackupCrypto
 import io.legado.app.lib.webdav.Authorization
 import io.legado.app.lib.webdav.WebDav
 import io.legado.app.lib.webdav.WebDavException
@@ -86,7 +87,11 @@ class AppWebDavEncryptionTest {
         }
         coEvery { anyConstructed<WebDav>().upload(any<ByteArray>(), any()) } just Runs
         AppWebDav.backUpWebDav("backup-test.zip")
-        assertEquals("LGBK1", uploaded!!.take(5).toByteArray().toString(Charsets.UTF_8))
+        assertEquals("LGBK2", uploaded!!.take(5).toByteArray().toString(Charsets.UTF_8))
+        assertArrayEquals(
+            File(Backup.zipFilePath).readBytes(),
+            BackupCrypto.decryptBytes(uploaded!!, "test-password")
+        )
         coVerify(exactly = 1) { anyConstructed<WebDav>().upload(any<ByteArray>(), any()) }
         assertFalse(File("${Backup.zipFilePath}.enc").exists())
     }

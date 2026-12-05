@@ -64,12 +64,12 @@ function updateAlpha(mode: Mode, value: string) {
 </template>
 
 <style scoped>
-.color-field { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: 100%; min-width: 0; }
-.color-mode { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title alpha" "color color"; align-items: center; gap: 4px; min-width: 0; font-size: 13px; }
-.mode-title { grid-area: title; line-height: 1.7; }
-.color-inputs { grid-area: color; display: flex; align-items: center; gap: 4px; min-width: 0; }
-.alpha-control { grid-area: alpha; display: flex; align-items: center; gap: 3px; min-width: 0; color: var(--el-text-color-regular); font-size: 12px; white-space: nowrap; }
-.alpha-control input { width: 48px; min-width: 44px; padding: 4px; font: inherit; font-variant-numeric: tabular-nums; }
+.color-field { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px 24px; width: 100%; min-width: 0; container-type: inline-size; }
+.color-mode { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title title" "color alpha"; align-items: center; gap: 8px 12px; min-width: 0; font-size: 13px; }
+.mode-title { grid-area: title; line-height: 1.7; font-weight: 500; }
+.color-inputs { grid-area: color; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.alpha-control { grid-area: alpha; display: flex; align-items: center; gap: 4px; min-width: 0; margin: 0; color: var(--el-text-color-regular); font-size: 12px; white-space: nowrap; }
+.alpha-control input { width: 52px; min-width: 44px; padding: 4px; text-align: center; font: inherit; font-variant-numeric: tabular-nums; }
 input { box-sizing: border-box; min-height: 44px; border: 1px solid var(--el-border-color); border-radius: 6px; background: var(--el-fill-color-blank); color: var(--el-text-color-primary); }
 input[type=color] { width: 44px; height: 44px; flex: 0 0 44px; padding: 4px; cursor: pointer; }
 input[type=text] { width: 100%; min-width: 0; padding: 6px 4px; font: inherit; font-family: monospace; font-size: 12px; }
@@ -77,8 +77,10 @@ input[aria-invalid=true] { border-color: var(--el-color-danger); }
 input:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
 input:disabled { opacity: 0.6; cursor: not-allowed; }
 small { grid-column: 1 / -1; display: block; font-size: 12px; line-height: 1.7; color: var(--el-text-color-regular); }
-@media (max-width: 360px) {
-  .color-mode { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "color" "alpha"; }
-  .alpha-control { justify-content: space-between; }
+@container (max-width: 300px) {
+  .color-mode { grid-template-areas: "title alpha" "color color"; }
+}
+@media (max-width: 600px) {
+  .color-mode { grid-template-areas: "title alpha" "color color"; }
 }
 </style>

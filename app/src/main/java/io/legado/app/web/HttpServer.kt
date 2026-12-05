@@ -29,7 +29,7 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
 
     private val apiPaths = setOf(
         "/getBookSource", "/getBookSources",
-        "/getBookshelf", "/getChapterList", "/refreshToc", "/getBookContent",
+        "/getBookshelf", "/getBookshelfGroups", "/getChapterList", "/refreshToc", "/getBookContent",
         "/cover", "/image", "/getReadConfig",
         "/getReviewCardSettings", "/saveReviewCardSettings", "/getParagraphReviews",
         "/getRssSource", "/getRssSources",
@@ -159,6 +159,7 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
                         "/getBookSource" -> BookSourceController.getSource(parameters)
                         "/getBookSources" -> BookSourceController.sources
                         "/getBookshelf" -> BookController.bookshelf
+                        "/getBookshelfGroups" -> BookController.bookshelfGroups
                         "/getChapterList" -> BookController.getChapterList(parameters)
                         "/refreshToc" -> BookController.refreshToc(parameters)
                         "/getBookContent" -> BookController.getBookContent(parameters)

@@ -8,7 +8,6 @@ import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
-import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -24,7 +23,6 @@ import io.legado.app.constant.AppConst
 import io.legado.app.constant.AppLog
 import io.legado.app.data.entities.BaseSource
 import io.legado.app.databinding.FragmentWebViewLoginBinding
-import io.legado.app.help.http.CookieStore
 import io.legado.app.help.webView.PooledWebView
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.utils.NetworkUtils
@@ -117,31 +115,14 @@ class WebViewLoginFragment : BaseFragment(R.layout.fragment_web_view_login) {
                 userAgentString = it
             }
         }
-        val cookieManager = if (taskProfile != null && taskOwnedWebView != null) {
-            WebViewCompat.getProfile(taskOwnedWebView!!).cookieManager
-        } else {
-            CookieManager.getInstance()
-        }
         webView.webViewClient = object : WebViewClient() {
-            // 定时任务的虚拟源 key（auto_task:{id}）不是 URL，按它存 cookie 会落到无效域名桶，
-            // 任务请求读不到；改为按登录页 url 的域名存，任务请求即可携带登录会话
-            private fun cookieStoreKey(url: String?): String {
-                return if (isTaskSourceKey(sourceKey) && !url.isNullOrBlank()) {
-                    url
-                } else {
-                    sourceKey
-                }
-            }
-
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                val cookie = cookieManager.getCookie(url)
-                CookieStore.setCookie(cookieStoreKey(url), cookie)
+                // WebView.getCookie 无作用域属性，不得回流到 HTTP Cookie 存储。
                 super.onPageStarted(view, url, favicon)
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
-                val cookie = cookieManager.getCookie(url)
-                CookieStore.setCookie(cookieStoreKey(url), cookie)
+                // WebView.getCookie 无作用域属性，不得回流到 HTTP Cookie 存储。
                 if (checking) {
                     activity?.finish()
                 }

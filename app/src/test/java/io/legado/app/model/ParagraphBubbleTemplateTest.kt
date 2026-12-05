@@ -203,6 +203,41 @@ class ParagraphBubbleTemplateTest {
         }
     }
 
+    @Test
+    fun `web export keeps Android baseline for the known legacy circle template`() {
+        val template = legacyCircleTemplate()
+        val android = ParagraphBubbleTemplate.render(template, "13", "gray")
+        val web = ParagraphBubbleTemplate.renderForWeb(template, "13", "gray", "♪")
+        assertEquals("middle", Jsoup.parse(android, "", Parser.xmlParser()).selectFirst("text")?.attr("dominant-baseline"))
+        val doc = Jsoup.parse(web, "", Parser.xmlParser())
+        assertEquals("650", doc.selectFirst("text")?.attr("y"))
+        assertFalse(doc.selectFirst("text")!!.hasAttr("dominant-baseline"))
+        assertTrue(doc.selectFirst("svg[data-audio-badge]") != null)
+    }
+
+    @Test
+    fun `web export preserves arbitrary custom centered and offset text layouts`() {
+        for (template in listOf(
+            """<svg viewBox="0 0 64 64"><text x="32" y="32" dy=".35em">{{num}}</text></svg>""",
+            """<svg viewBox="0 0 1024 1024"><text x="510" y="650" dominant-baseline="middle" font-size="425">{{num}}</text></svg>""",
+            """<svg viewBox="0 0 100 100"><text y="50" dominant-baseline="central">{{num}}</text></svg>"""
+        )) {
+            assertEquals(ParagraphBubbleTemplate.render(template, "13", "gray"),
+                ParagraphBubbleTemplate.renderForWeb(template, "13", "gray"))
+        }
+    }
+
+    @Test
+    fun `web compatibility skips legacy circle with explicit custom positioning`() {
+        for (attribute in listOf("dy=\"2em\"", "transform=\"translate(0 20)\"", "style=\"dominant-baseline:central\"")) {
+            val template = legacyCircleTemplate().replace("<text ", "<text $attribute ")
+            assertEquals(ParagraphBubbleTemplate.render(template, "13", "gray"),
+                ParagraphBubbleTemplate.renderForWeb(template, "13", "gray"))
+        }
+    }
+
+    private fun legacyCircleTemplate(): String = """<svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg" width="200" height="200"><path d="M475.9552 42.00448A473.55904 473.55904 0 0 0 41.55392 475.40224a466.51392 466.51392 0 0 0 43.8272 237.01504 114.05312 114.05312 0 0 1 7.45472 79.9744l-34.816 123.78112C45.9776 948.69504 61.44 983.04 99.06176 983.04h401.69472c256.47104 0 474.19392-200.21248 482.03776-456.45824A471.38816 471.38816 0 0 0 475.9552 42.00448zM904.37632 518.144c-3.3792 216.1664-187.12576 386.39616-403.456 386.39616H147.1488l24.10496-88.61696a181.47328 181.47328 0 0 0-11.18208-129.024 390.26688 390.26688 0 0 1-39.91552-208.896 392.86784 392.86784 0 0 1 784.22016 40.1408z" fill="{{color}}"/><text x="510" y="650" font-family="Arial, sans-serif" text-anchor="middle" dominant-baseline="middle" font-size="425" fill="#ff0000" stroke="null">{{num}}</text></svg>"""
+
     private fun legacyAudioSvg(): String = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
         <path d="bubble" fill="#123456"/>
         <circle cx="800" cy="200" r="150" fill="none" stroke="#123456" stroke-width="30"/>

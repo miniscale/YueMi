@@ -38,6 +38,30 @@ class ReplaceRuleControllerTest {
     }
 
     @Test
+    fun testRejectsEmptyPatternInBothModes() {
+        for (isRegex in listOf(false, true)) {
+            val result = ReplaceRuleController.testRule(
+                GSON.toJson(mapOf("rule" to rule.copy(pattern = "", isRegex = isRegex), "text" to "ab"))
+            )
+            assertFalse(result.isSuccess)
+            assertEquals("替换规则不能为空", result.errorMsg)
+            assertNull(result.data)
+        }
+    }
+
+    @Test
+    fun testReplacesValidPatternInBothModes() {
+        for (isRegex in listOf(false, true)) {
+            val result = ReplaceRuleController.testRule(
+                GSON.toJson(mapOf("rule" to rule.copy(pattern = "a", replacement = "X", isRegex = isRegex), "text" to "ab"))
+            )
+            assertTrue(result.errorMsg, result.isSuccess)
+            assertEquals("", result.errorMsg)
+            assertEquals("Xb", result.data)
+        }
+    }
+
+    @Test
     fun saveReportsSuccessAfterPersistingRule() {
         val expectedOrder = appDb.replaceRuleDao.maxOrder + 1
         val result = ReplaceRuleController.saveRule(GSON.toJson(rule))

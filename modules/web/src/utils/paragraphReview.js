@@ -1,3 +1,5 @@
+import { hasEmbeddedFontBudget, readingFontCss } from './readingFont.js'
+
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const decodeAttribute = value => value.replace(/&(?:amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);/gi, entity => {
   const named = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" }
@@ -113,7 +115,7 @@ export function replaceChapterImageTags(content, replace) {
 }
 
 /** 矢量布局使用与 NativeReviewCardRenderer 相同的四种卡片类型和字段顺序。 */
-function nativeSvg(encoded) {
+function nativeSvg(encoded, fontFamily) {
   try {
     if (typeof encoded !== 'string' || encoded.length > 131072) return null
     const card = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(encoded), c => c.charCodeAt(0))))
@@ -182,11 +184,34 @@ function nativeSvg(encoded) {
       }
     } else return null
     const height = Math.max(68, Math.ceil(y + 12))
-    return svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="${height}" viewBox="0 0 480 ${height}"><rect x=".5" y=".5" width="479" height="${height - 1}" rx="10" fill="#e6ecda" stroke="#cdd5bf"/><g font-family="system-ui, sans-serif">${nodes.join('')}</g></svg>`)
+    return svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="${height}" viewBox="0 0 480 ${height}"><rect x=".5" y=".5" width="479" height="${height - 1}" rx="10" fill="#e6ecda" stroke="#cdd5bf"/><g font-family="${escape(fontFamily || 'system-ui, sans-serif')}">${nodes.join('')}</g></svg>`)
   } catch { return null }
 }
 
-export function renderChapterImages(content, proxy) {
+/** SVG 图片有独立字体上下文；仅调整字体属性，仍以图片渲染，不把书源 SVG 插入页面 DOM。 */
+export function withReadingFont(image, fontFamily, fontScope) {
+  if (!fontFamily || !/^data:image\/svg\+xml[;,]/i.test(image) || image.length > 2_800_000) return image
+  try {
+    const comma = image.indexOf(',')
+    let svg = /;base64$/i.test(image.slice(0, comma))
+      ? new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(image.slice(comma + 1)), c => c.charCodeAt(0)))
+      : decodeURIComponent(image.slice(comma + 1))
+    if (svg.length > 2_097_152 || !/<svg\b/i.test(svg)) return image
+    const family = String(fontFamily).slice(0, 512).replace(/[\u0000-\u001f\u007f]/g, '')
+    svg = svg.replace(/\sfont-family\s*=\s*(["'])[\s\S]*?\1/gi, '')
+      .replace(/<svg\b/i, () => `<svg font-family="${escape(family)}"`)
+    // 只提取文字作为子集输入，不解析或挂载书源 SVG 的 DOM。
+    const text = [...svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text\s*>/gi)]
+      .map(match => decodeAttribute(match[1].replace(/<[^>]*>/g, ''))).join('')
+    const fontCss = readingFontCss(family, text, fontScope)
+    if (fontCss && hasEmbeddedFontBudget(svg.length, family, text, fontScope)) svg = svg.replace(/<svg\b[^>]*>/i, root => `${root}<style>${fontCss.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</style>`)
+    if (svg.length > 2_097_152) return image
+    const output = svgUrl(svg)
+    return output.length <= 2_800_000 ? output : image
+  } catch { return image }
+}
+
+export function renderChapterImages(content, proxy, fontFamily = '', fontScope) {
   return mapImages(content, (tag, parsed, index) => {
     const attributes = new Map(parsed.attributes)
     const raw = attributes.get('src')
@@ -206,13 +231,15 @@ export function renderChapterImages(content, proxy) {
         attributes.set('style', `height:${scale}em`)
       }
     } else if (native) {
-      src = nativeSvg(options.nativeCard)
+      src = nativeSvg(options.nativeCard, fontFamily)
       if (!src) return '<span class="review-invalid">评论卡片数据无效</span>'
     } else if (!/^data:image\//i.test(image)) {
       // 书源专用选项作为数据转发给现有图片代理，不在此处求值。
       if (/^(?:javascript|vbscript|file|content):/i.test(image)) return '<span class="review-invalid">图片地址无效</span>'
       src = proxy(raw, full)
     }
+    // 服务端已自包含的书源卡片也需要跟随当前阅读字体。
+    src = withReadingFont(src, fontFamily, fontScope)
     attributes.set('src', src)
     attributes.set('class', [attributes.get('class'), full ? (paragraphId !== null || native ? 'review-full' : 'chapter-full') : 'chapter-image'].filter(Boolean).join(' '))
     if (!attributes.has('alt')) attributes.set('alt', paragraphId !== null ? '段评' : '')

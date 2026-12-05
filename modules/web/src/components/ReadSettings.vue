@@ -1,640 +1,539 @@
 <template>
-  <div
-    class="settings-wrapper"
-    :style="popupTheme"
-    :class="{ night: isNight, day: !isNight }"
-  >
-    <div class="settings-title"><span>设置</span><button class="settings-close" type="button" aria-label="关闭设置" @click="emit('close')">×</button></div>
+  <div class="settings-wrapper" :style="popupTheme">
+    <header class="settings-title">
+      <div>
+        <h2>阅读设置</h2>
+        <p>调整主题、字体与阅读排版</p>
+      </div>
+      <button
+        class="settings-close"
+        type="button"
+        aria-label="关闭设置"
+        @click="emit('close')"
+      >
+        ×
+      </button>
+    </header>
     <div class="setting-list">
-      <ul>
-        <li class="theme-list">
-          <i>阅读主题</i>
-          <span
-            class="theme-item"
-            v-for="(themeColor, index) in themeColors"
+      <section class="settings-section" aria-labelledby="theme-heading">
+        <h3 id="theme-heading">阅读主题</h3>
+        <div class="theme-list">
+          <button
+            v-for="(color, index) in themeColors"
             :key="index"
-            :style="themeColor"
-            ref="themes"
-            @click="setTheme(index)"
-            :class="{ selected: theme == index }"
-            ><em v-if="index < 6" class="iconfont">&#58980;</em
-            ><em v-else class="moon-icon">{{ moonIcon }}</em></span
+            type="button"
+            class="theme-item"
+            :style="{ background: color }"
+            :aria-label="themeNames[index]"
+            :aria-pressed="store.config.theme === index"
+            @click="store.config.theme = index"
           >
-        </li>
-        <li class="custom-theme">
-          <button type="button" :aria-pressed="theme === 7" @click="setTheme(7)">自定义主题</button>
-          <label>背景颜色 <input type="color" v-model="store.config.customTheme.background" aria-label="自定义背景颜色" @input="setTheme(7)" /></label>
-          <label>文字颜色 <input type="color" v-model="store.config.customTheme.text" aria-label="自定义文字颜色" @input="setTheme(7)" /></label>
-        </li>
-        <li class="font-list">
-          <i>正文字体</i>
-          <span
-            class="font-item"
+            <span v-if="store.config.theme === index">✓</span>
+          </button>
+        </div>
+        <div class="custom-theme-row">
+          <button
+            class="choice"
+            type="button"
+            :aria-pressed="store.config.theme === 7"
+            @click="store.config.theme = 7"
+          >
+            自定义主题
+          </button>
+          <div class="color-fields">
+            <ReadingColorInput v-model="store.config.customTheme.background" label="自定义背景" @update:model-value="store.config.theme = 7" />
+            <ReadingColorInput v-model="store.config.customTheme.text" label="自定义文字" @update:model-value="store.config.theme = 7" />
+          </div>
+        </div>
+      </section>
+      <section class="settings-section" aria-labelledby="font-heading">
+        <h3 id="font-heading">正文字体</h3>
+        <div class="font-choices">
+          <button
             v-for="(font, index) in fonts"
             :key="index"
-            :class="{ selected: selectedFont == index }"
-            @click="setFont(index)"
-            >{{ font }}</span
+            class="choice"
+            type="button"
+            :aria-pressed="store.config.font === index"
+            @click="store.config.font = index"
           >
-        </li>
-        <li class="font-list">
-          <i>自定字体</i>
-          <el-tooltip effect="dark" content="自定义的字体名称" placement="top">
-            <input
-              type="text"
-              class="font-item font-item-input"
-              v-model="customFontName"
-              placeholder="请输入自定义的字体名称"
-            />
-          </el-tooltip>
-
-          <el-popover
-            placement="top"
-            width="270"
-            trigger="click"
-            v-model:visible="customFontSavePopVisible"
+            {{ font }}</button
+          ><button
+            class="choice"
+            type="button"
+            :aria-pressed="store.config.font === -1"
+            @click="setCustomFont"
           >
-            <p>
-              已经安装在您的设备上的字体请确认输入的字体名称完整无误，或者从网络下载字体。
-            </p>
-            <div style="text-align: right; margin: 0">
-              <el-button
-                size="small"
-                plain
-                @click="customFontSavePopVisible = false"
-                >取消</el-button
-              >
-              <el-button type="primary" size="small" @click="setCustomFont()"
-                >确定</el-button
-              >
-              <el-button type="primary" size="small" @click="loadFontFromURL()"
-                >网络下载</el-button
-              >
-            </div>
-            <template #reference>
-              <span type="text" class="font-item">保存</span>
-            </template>
-          </el-popover>
-        </li>
-        <li class="font-size">
-          <i>字体大小</i>
-          <div class="resize">
-            <span class="less" @click="lessFontSize"
-              ><em class="iconfont">&#58966;</em></span
-            ><b></b> <span class="lang">{{ fontSize }}</span
-            ><b></b>
-            <span class="more" @click="moreFontSize"
-              ><em class="iconfont">&#58976;</em></span
+            自定义字体
+          </button>
+        </div>
+        <label class="custom-font-label" for="custom-font-name">字体名称</label>
+        <div class="custom-font">
+          <input
+            id="custom-font-name"
+            v-model="customFontName"
+            type="text"
+            placeholder="输入设备上已安装的字体名称"
+            @keydown.enter.prevent="setCustomFont"
+          /><button class="choice" type="button" @click="setCustomFont">
+            应用</button
+          ><button class="choice" type="button" @click="loadFontFromURL">
+            网络下载
+          </button>
+        </div>
+        <p class="setting-hint">
+          填写完整字体名称后应用，也可以从网络下载字体。
+        </p>
+      </section>
+      <section class="settings-section" aria-labelledby="layout-heading">
+        <h3 id="layout-heading">字号与排版</h3>
+        <div class="setting-row">
+          <span>字体大小</span
+          ><ReadingNumberInput
+            v-model="store.config.fontSize"
+            label="字体大小"
+            unit="px"
+            :min="readingLimits.fontSize[0]"
+            :max="readingLimits.fontSize[1]"
+            :step="2"
+            :precision="0"
+          />
+        </div>
+        <div class="setting-row">
+          <span>段评字号</span
+          ><ReadingNumberInput
+            v-model="store.config.reviewFontSize"
+            label="段评字号"
+            unit="px"
+            :min="readingLimits.reviewFontSize[0]"
+            :max="readingLimits.reviewFontSize[1]"
+            :step="1"
+            :precision="0"
+          />
+        </div>
+        <div class="setting-row">
+          <span>段评字距</span
+          ><ReadingNumberInput
+            v-model="store.config.reviewLetterSpacing"
+            label="段评字距"
+            unit="em"
+            :min="readingLimits.letter[0]"
+            :max="readingLimits.letter[1]"
+            :step="0.01"
+            :precision="2"
+          />
+        </div>
+        <div class="setting-row">
+          <span>字距</span
+          ><ReadingNumberInput
+            v-model="store.config.spacing.letter"
+            label="字距"
+            :min="readingLimits.letter[0]"
+            :max="readingLimits.letter[1]"
+            :step="0.01"
+            :precision="2"
+          />
+        </div>
+        <div class="setting-row">
+          <span>行距</span
+          ><ReadingNumberInput
+            v-model="store.config.spacing.line"
+            label="行距"
+            :min="readingLimits.line[0]"
+            :max="readingLimits.line[1]"
+            :step="0.1"
+            :precision="1"
+          />
+        </div>
+        <div class="setting-row">
+          <span>段距</span
+          ><ReadingNumberInput
+            v-model="store.config.spacing.paragraph"
+            label="段距"
+            :min="readingLimits.paragraph[0]"
+            :max="readingLimits.paragraph[1]"
+            :step="0.1"
+            :precision="1"
+          />
+        </div>
+        <div v-if="!store.miniInterface" class="setting-row">
+          <span>页面宽度</span
+          ><ReadingNumberInput
+            v-model="store.config.readWidth"
+            label="页面宽度"
+            unit="px"
+            :min="readingLimits.readWidth[0]"
+            :max="readingLimits.readWidth[1]"
+            :step="160"
+            :precision="0"
+          />
+        </div>
+        <div class="setting-row">
+          <span>翻页速度</span
+          ><ReadingNumberInput
+            v-model="store.config.jumpDuration"
+            label="翻页速度"
+            unit="ms"
+            :min="readingLimits.jumpDuration[0]"
+            :max="readingLimits.jumpDuration[1]"
+            :step="100"
+            :precision="0"
+          />
+        </div>
+        <div class="setting-row">
+          <span>无限加载</span>
+          <div class="font-choices">
+            <button
+              class="choice"
+              type="button"
+              :aria-pressed="!store.config.infiniteLoading"
+              @click="store.config.infiniteLoading = false"
             >
-          </div>
-        </li>
-        <li class="font-size review-font-size">
-          <i>段评字号</i>
-          <div class="resize"><span class="less" @click="changeReviewFontSize(-1)">−</span><b></b><span class="lang">{{ store.config.reviewFontSize }} px</span><b></b><span class="more" @click="changeReviewFontSize(1)">＋</span></div>
-        </li>
-        <li class="letter-spacing">
-          <i>字距</i>
-          <div class="resize">
-            <span class="less" @click="lessLetterSpacing"
-              ><em class="iconfont">&#58966;</em></span
-            ><b></b> <span class="lang">{{ spacing.letter.toFixed(2) }}</span
-            ><b></b>
-            <span class="more" @click="moreLetterSpacing"
-              ><em class="iconfont">&#58976;</em></span
+              关闭</button
+            ><button
+              class="choice"
+              type="button"
+              :aria-pressed="store.config.infiniteLoading"
+              @click="store.config.infiniteLoading = true"
             >
+              开启
+            </button>
           </div>
-        </li>
-        <li class="line-spacing">
-          <i>行距</i>
-          <div class="resize">
-            <span class="less" @click="lessLineSpacing"
-              ><em class="iconfont">&#58966;</em></span
-            ><b></b> <span class="lang">{{ spacing.line.toFixed(1) }}</span
-            ><b></b>
-            <span class="more" @click="moreLineSpacing"
-              ><em class="iconfont">&#58976;</em></span
-            >
-          </div>
-        </li>
-        <li class="paragraph-spacing">
-          <i>段距</i>
-          <div class="resize">
-            <div class="resize">
-              <span class="less" @click="lessParagraphSpacing"
-                ><em class="iconfont">&#58966;</em></span
-              ><b></b>
-              <span class="lang">{{ spacing.paragraph.toFixed(1) }}</span
-              ><b></b>
-              <span class="more" @click="moreParagraphSpacing"
-                ><em class="iconfont">&#58976;</em></span
-              >
-            </div>
-          </div>
-        </li>
-        <li class="read-width" v-if="!store.miniInterface">
-          <i>页面宽度</i>
-          <div class="resize">
-            <span class="less" @click="lessReadWidth"
-              ><em class="iconfont">&#58965;</em></span
-            ><b></b> <span class="lang">{{ readWidth }}</span
-            ><b></b>
-            <span class="more" @click="moreReadWidth"
-              ><em class="iconfont">&#58975;</em></span
-            >
-          </div>
-        </li>
-        <li class="paragraph-spacing">
-          <i>翻页速度</i>
-          <div class="resize">
-            <div class="resize">
-              <span class="less" @click="lessJumpDuration">
-                <em class="iconfont">&#xe625;</em>
-              </span>
-              <b></b> <span class="lang">{{ jumpDuration }}</span
-              ><b></b>
-              <span class="more" @click="moreJumpDuration"
-                ><em class="iconfont">&#xe626;</em></span
-              >
-            </div>
-          </div>
-        </li>
-        <li class="infinite-loading">
-          <i>无限加载</i>
-          <span
-            class="infinite-loading-item"
-            :key="0"
-            :class="{ selected: infiniteLoading == false }"
-            @click="setInfiniteLoading(false)"
-            >关闭</span
-          >
-          <span
-            class="infinite-loading-item"
-            :key="1"
-            :class="{ selected: infiniteLoading == true }"
-            @click="setInfiniteLoading(true)"
-            >开启</span
-          >
-        </li>
-      </ul>
+        </div>
+      </section>
+      <section class="settings-section connection-section">
+        <div>
+          <h3>连接与令牌</h3>
+          <p class="setting-hint">管理阅读服务地址与当前标签页的认证令牌</p>
+        </div>
+        <button class="choice" type="button" @click="openConnection">
+          设置
+        </button>
+      </section>
     </div>
-    <button class="reset-settings" type="button" @click="restoreDefaults">恢复阅读默认设置</button>
+    <footer>
+      <button class="reset-settings" type="button" @click="restoreDefaults">
+        恢复阅读默认设置
+      </button>
+    </footer>
   </div>
 </template>
 
 <script setup lang="ts">
-import '../assets/fonts/popfont.css'
-import '../assets/fonts/iconfont.css'
-import { resolveReadingTheme, readingThemeVariables } from '../config/themeConfig'
+import {
+  resolveReadingTheme,
+  readingThemeVariables,
+} from '../config/themeConfig'
 import API from '@api'
 import { useDebounceFn } from '@vueuse/shared'
 import { normalizeReadingConfig, readingLimits } from '@/utils/readingConfig'
-
+import { useConnectionStore } from '@/store'
+import ReadingNumberInput from './ReadingNumberInput.vue'
+import ReadingColorInput from './ReadingColorInput.vue'
+import { loadReadingFont } from '@/utils/readingFont'
 const emit = defineEmits<{ close: [] }>()
 const store = useBookStore()
+const connection = useConnectionStore()
+const openConnection = () => {
+  connection.authSettingsVisible = true
+  emit('close')
+}
 const saveConfigDebounce = useDebounceFn(
   () => API.saveReadConfig(store.config),
   500,
 )
-//阅读界面设置改变时保存同步配置
 watch(
   () => store.config,
-  () => {
-    saveConfigDebounce()
-  },
-  {
-    deep: 2, //深度为2
-  },
+  () => saveConfigDebounce(),
+  { deep: 2 },
 )
-
-const changeReviewFontSize = (delta: number) => {
-  store.config.reviewFontSize = Math.min(readingLimits.reviewFontSize[1], Math.max(readingLimits.reviewFontSize[0], store.config.reviewFontSize + delta))
-}
 const restoreDefaults = async () => {
   try {
-    await ElMessageBox.confirm('仅恢复阅读主题、字体、字号、宽度与排版设置，不会清除书架或凭证。', '恢复阅读默认设置', { confirmButtonText: '恢复', cancelButtonText: '取消', type: 'warning' })
+    await ElMessageBox.confirm(
+      '仅恢复阅读主题、字体、字号、宽度与排版设置，不会清除书架或凭证。',
+      '恢复阅读默认设置',
+      { confirmButtonText: '恢复', cancelButtonText: '取消', type: 'warning' },
+    )
     store.setConfig(normalizeReadingConfig())
     customFontName.value = ''
-  } catch { /* 用户取消 */ }
+  } catch {
+    /* 用户取消 */
+  }
 }
-const onEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') emit('close') }
+const onEscape = (event: KeyboardEvent) => {
+  if (event.key === 'Escape') emit('close')
+}
 onMounted(() => window.addEventListener('keydown', onEscape))
 onUnmounted(() => window.removeEventListener('keydown', onEscape))
-
-//主题颜色
-const theme = computed(() => store.theme)
-const isNight = computed(() => store.isNight)
-const moonIcon = computed(() => (theme.value == 6 ? '' : ''))
 const themeColors = [
-  {
-    background: 'rgba(250, 245, 235, 0.8)',
-  },
-  {
-    background: 'rgba(245, 234, 204, 0.8)',
-  },
-  {
-    background: 'rgba(230, 242, 230, 0.8)',
-  },
-  {
-    background: 'rgba(228, 241, 245, 0.8)',
-  },
-  {
-    background: 'rgba(245, 228, 228, 0.8)',
-  },
-  {
-    background: 'rgba(224, 224, 224, 0.8)',
-  },
-  {
-    background: 'rgba(0, 0, 0, 0.5)',
-  },
+  '#faf5eb',
+  '#f5eacc',
+  '#e6f2e6',
+  '#e4f1f5',
+  '#f5e4e4',
+  '#e0e0e0',
+  '#252525',
 ]
+const themeNames = ['纸白', '暖黄', '护眼绿', '浅蓝', '浅粉', '浅灰', '夜间']
 const popupTheme = computed(() => {
   const resolved = resolveReadingTheme(store.config)
   return {
-    background: resolved.popup,
+    background: resolved.surface,
     color: resolved.text,
     ...readingThemeVariables(resolved),
+    '--reading-border': resolved.isNight ? '#ffffff33' : '#00000026',
+    '--reading-control-bg': resolved.isNight ? '#ffffff08' : '#ffffff40',
+    '--reading-hover-bg': resolved.isNight ? '#ffffff14' : '#00000008',
   }
 })
-const setTheme = (theme: number) => {
-  store.config.theme = theme
-}
-
-//预置字体
-const fonts = ref(['雅黑', '宋体', '楷书'])
-const setFont = (font: number) => {
-  store.config.font = font
-}
-const selectedFont = computed(() => {
-  return store.config.font
-})
-//自定义字体
+const fonts = ['雅黑', '宋体', '楷书']
 const customFontName = ref(store.config.customFontName)
-const customFontSavePopVisible = ref(false)
+let fontDownload: AbortController | undefined
+onUnmounted(() => {
+  fontDownload?.abort()
+  fontDownload = undefined
+})
 const setCustomFont = () => {
-  customFontSavePopVisible.value = false
+  if (!customFontName.value.trim()) {
+    ElMessage.warning('请先填写字体名称')
+    return
+  }
   store.config.font = -1
-  store.config.customFontName = customFontName.value
+  store.config.customFontName = customFontName.value.trim()
 }
-// 加载网络字体
+// 保留网络字体加载，下载成功后再切换正文使用的字体。
 const loadFontFromURL = () => {
-  customFontSavePopVisible.value = false
-  ElMessageBox.prompt('请输入 字体网络链接', '提示', {
+  if (!customFontName.value.trim()) {
+    ElMessage.warning('请先填写字体名称')
+    return
+  }
+  const downloadName = customFontName.value.trim()
+  fontDownload?.abort()
+  const controller = new AbortController()
+  fontDownload = controller
+  const current = () => fontDownload === controller && !controller.signal.aborted
+  ElMessageBox.prompt('请输入字体网络链接（超过512KiB仅支持TTF/OTF卡片字体；不支持、受限或超出预算时卡片使用系统字体）', '下载字体', {
     confirmButtonText: '确定',
     cancelButtonText: '取消',
     inputPattern: /^https?:.+$/,
     inputErrorMessage: 'url 形式不正确',
     beforeClose: (action, instance, done) => {
-      if (action === 'confirm') {
-        instance.confirmButtonLoading = true
-        instance.confirmButtonText = '下载中……'
-        // instance.inputValue
-        const url = instance.inputValue
-        if (typeof FontFace !== 'function') {
-          ElMessage.error('浏览器不支持FontFace')
-          return done()
-        }
-        const fontface = new FontFace(customFontName.value, `url("${url}")`)
-        document.fonts.add(fontface)
-        fontface
-          .load()
-          //API.getBookShelf()
-          .then(function () {
-            instance.confirmButtonLoading = false
-            ElMessage.info('字体加载成功！')
-            setCustomFont()
-            done()
-          })
-          .catch(function (error) {
-            instance.confirmButtonLoading = false
-            instance.confirmButtonText = '确定'
-            ElMessage.error('下载失败，请检查您输入的 url')
-            throw error
-          })
-      } else {
+      if (action !== 'confirm') {
+        controller.abort()
+        if (fontDownload === controller) fontDownload = undefined
         done()
+        return
       }
+      if (instance.confirmButtonLoading || !current()) return
+      instance.confirmButtonLoading = true
+      instance.confirmButtonText = '下载中……'
+      loadReadingFont(downloadName, instance.inputValue, { signal: controller.signal })
+        .then(() => {
+          if (!current()) return
+          instance.confirmButtonLoading = false
+          store.config.font = -1
+          store.config.customFontName = downloadName
+          ElMessage.info('字体加载成功！')
+          fontDownload = undefined
+          done()
+        })
+        .catch(error => {
+          if (!current()) return
+          instance.confirmButtonLoading = false
+          instance.confirmButtonText = '确定'
+          ElMessage.error(error instanceof Error ? error.message : '下载失败，请检查您输入的 url')
+        })
     },
+  }).catch(() => {
+    controller.abort()
+    if (fontDownload === controller) fontDownload = undefined
   })
-}
-
-//字体大小
-const fontSize = computed(() => {
-  return store.config.fontSize
-})
-const moreFontSize = () => {
-  store.config.fontSize = Math.min(readingLimits.fontSize[1], store.config.fontSize + 2)
-}
-const lessFontSize = () => {
-  store.config.fontSize = Math.max(readingLimits.fontSize[0], store.config.fontSize - 2)
-}
-
-//字 行 段落间距
-const spacing = computed(() => {
-  return store.config.spacing
-})
-const lessLetterSpacing = () => {
-  store.config.spacing.letter = Math.max(readingLimits.letter[0], store.config.spacing.letter - 0.01)
-}
-const moreLetterSpacing = () => {
-  store.config.spacing.letter = Math.min(readingLimits.letter[1], store.config.spacing.letter + 0.01)
-}
-const lessLineSpacing = () => {
-  store.config.spacing.line = Math.max(readingLimits.line[0], store.config.spacing.line - 0.1)
-}
-const moreLineSpacing = () => {
-  store.config.spacing.line = Math.min(readingLimits.line[1], store.config.spacing.line + 0.1)
-}
-const lessParagraphSpacing = () => {
-  store.config.spacing.paragraph = Math.max(readingLimits.paragraph[0], store.config.spacing.paragraph - 0.1)
-}
-const moreParagraphSpacing = () => {
-  store.config.spacing.paragraph = Math.min(readingLimits.paragraph[1], store.config.spacing.paragraph + 0.1)
-}
-
-//页面宽度
-const readWidth = computed(() => {
-  return store.config.readWidth
-})
-const moreReadWidth = () => {
-  store.config.readWidth = Math.min(readingLimits.readWidth[1], store.config.readWidth + 160)
-}
-const lessReadWidth = () => {
-  if (store.config.readWidth > readingLimits.readWidth[0]) store.config.readWidth = Math.max(readingLimits.readWidth[0], store.config.readWidth - 160)
-}
-
-//翻页速度
-const jumpDuration = computed(() => {
-  return store.config.jumpDuration
-})
-const moreJumpDuration = () => {
-  store.config.jumpDuration = Math.min(readingLimits.jumpDuration[1], store.config.jumpDuration + 100)
-}
-const lessJumpDuration = () => {
-  if (store.config.jumpDuration === 0) return
-  store.config.jumpDuration = Math.max(0, store.config.jumpDuration - 100)
-}
-
-//无限加载
-const infiniteLoading = computed(() => {
-  return store.config.infiniteLoading
-})
-const setInfiniteLoading = (loading: boolean) => {
-  store.config.infiniteLoading = loading
 }
 </script>
 
-<style lang="scss" scoped>
-.custom-theme { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 16px; }
-.custom-theme label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
-.custom-theme input { width: 42px; height: 36px; cursor: pointer; }
-.custom-theme button { min-height: 36px; cursor: pointer; }
-.custom-theme button[aria-pressed='true'] { outline: 2px solid var(--el-color-primary); }
-
-:deep(.iconfont) {
-  font-family: iconfont;
-  font-style: normal;
-}
-
-:deep(.moon-icon) {
-  font-family: iconfont;
-  font-style: normal;
-}
-
+<style scoped>
 .settings-wrapper {
-  user-select: none;
   box-sizing: border-box;
   width: min(520px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
   display: flex;
   flex-direction: column;
-  margin: 0;
-  /*   width: 478px;
-  height: 350px; */
+  padding: 24px;
+  border-radius: 16px;
   text-align: left;
-  padding: 20px 18px; overflow: hidden;
-  background: #ede7da url('../assets/imgs/themes/popup_1.png') repeat;
-
-  .settings-title {
-    font-size: 18px;
-    line-height: 22px;
-    margin-bottom: 18px;
-    display: flex; justify-content: space-between; align-items: center;
-    font-family: FZZCYSK;
-    font-weight: 400;
-  }
-
-  .settings-title, .reset-settings { flex-shrink: 0; }
-  .settings-close { border: 0; background: transparent; font-size: 24px; cursor: pointer; min-width: 36px; min-height: 36px; }
-  .reset-settings { margin-top: 12px; min-height: 40px; cursor: pointer; }
-
-  .setting-list {
-    min-height: 0;
-    max-height: calc(100dvh - 112px);
-    overflow: auto;
-
-    ul {
-      list-style: none outside none;
-      margin: 0;
-      padding: 0;
-
-      li {
-        list-style: none outside none;
-
-        i {
-          font:
-            12px / 16px PingFangSC-Regular,
-            '-apple-system',
-            Simsun;
-          display: inline-block;
-          min-width: 48px;
-          margin-right: 16px;
-          vertical-align: middle;
-          color: #666;
-        }
-
-        .theme-item {
-          line-height: 32px;
-          width: 34px;
-          height: 34px;
-          margin-right: 16px;
-          margin-top: 5px;
-          border-radius: 100%;
-          display: inline-block;
-          cursor: pointer;
-          text-align: center;
-          vertical-align: middle;
-
-          .iconfont {
-            display: none;
-          }
-        }
-
-        .selected {
-          color: #ed4259;
-
-          .iconfont {
-            display: inline;
-          }
-        }
-      }
-
-      .font-list,
-      .infinite-loading {
-        margin-top: 28px;
-
-        .font-item,
-        .infinite-loading-item {
-          width: 78px;
-          height: 34px;
-          cursor: pointer;
-          margin-right: 16px;
-          border-radius: 2px;
-          text-align: center;
-          vertical-align: middle;
-          display: inline-block;
-          font:
-            14px / 34px PingFangSC-Regular,
-            HelveticaNeue-Light,
-            'Helvetica Neue Light',
-            'Microsoft YaHei',
-            sans-serif;
-        }
-        .font-item-input {
-          width: 168px;
-          color: #000000;
-        }
-        .selected {
-          color: #ed4259;
-          border: 1px solid #ed4259;
-        }
-
-        .font-item:hover,
-        .infinite-loading-item:hover {
-          border: 1px solid #ed4259;
-          color: #ed4259;
-        }
-      }
-
-      .font-size,
-      .read-width,
-      .letter-spacing,
-      .line-spacing,
-      .paragraph-spacing {
-        margin-top: 28px;
-
-        .resize {
-          display: inline-block;
-          width: 274px;
-          height: 34px;
-          vertical-align: middle;
-          border-radius: 2px;
-
-          span {
-            width: 89px;
-            height: 34px;
-            line-height: 34px;
-            display: inline-block;
-            cursor: pointer;
-            text-align: center;
-            vertical-align: middle;
-
-            em {
-              font-style: normal;
-            }
-          }
-
-          .less:hover,
-          .more:hover {
-            color: #ed4259;
-          }
-
-          .lang {
-            color: #a6a6a6;
-            font-weight: 400;
-            font-family: FZZCYSK;
-          }
-
-          b {
-            display: inline-block;
-            height: 20px;
-            vertical-align: middle;
-          }
-        }
-      }
-    }
-  }
+  overflow: hidden;
+  font:
+    14px/1.5 system-ui,
+    'Microsoft YaHei',
+    sans-serif;
 }
-
-.night {
-  :deep(.theme-item) {
-    border: 1px solid #666;
-  }
-
-  :deep(.selected) {
-    border: 1px solid #666;
-  }
-
-  :deep(.moon-icon) {
-    color: #ed4259;
-  }
-
-  :deep(.font-list),
-  .infinite-loading {
-    .font-item,
-    .infinite-loading-item {
-      border: 1px solid #666;
-      background: rgba(45, 45, 45, 0.5);
-    }
-  }
-
-  :deep(.resize) {
-    border: 1px solid #666;
-    background: rgba(45, 45, 45, 0.5);
-
-    b {
-      border-right: 1px solid #666;
-    }
-  }
+h2,
+h3,
+p {
+  margin: 0;
 }
-
-.day {
-  :deep(.theme-item) {
-    border: 1px solid #e5e5e5;
-  }
-
-  :deep(.selected) {
-    border: 1px solid #ed4259;
-  }
-
-  :deep(.moon-icon) {
-    display: inline;
-    color: rgba(255, 255, 255, 0.2);
-  }
-
-  :deep(.font-list),
-  .infinite-loading {
-    .font-item,
-    .infinite-loading-item {
-      background: rgba(255, 255, 255, 0.5);
-      border: 1px solid rgba(0, 0, 0, 0.1);
-    }
-  }
-
-  :deep(.resize) {
-    border: 1px solid #e5e5e5;
-    background: rgba(255, 255, 255, 0.5);
-
-    b {
-      border-right: 1px solid #e5e5e5;
-    }
-  }
+.settings-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-shrink: 0;
+  padding-bottom: 20px;
 }
-
-@media screen and (max-width: 500px) {
-  .settings-wrapper i {
-    display: flex !important;
-    flex-wrap: wrap;
-    padding-bottom: 5px !important;
+h2 {
+  font-size: 20px;
+  font-weight: 600;
+}
+.settings-title p,
+.setting-hint {
+  font-size: 12px;
+  margin-top: 4px;
+  line-height: 1.6;
+}
+.settings-close {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 24px;
+  min-width: 40px;
+  min-height: 40px;
+  cursor: pointer;
+  border-radius: 10px;
+}
+.setting-list {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding-right: 4px;
+}
+.settings-section {
+  padding: 20px 0;
+  border-top: 1px solid var(--reading-border);
+}
+h3 {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+.theme-list,
+.font-choices,
+.color-fields {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.theme-item {
+  flex: 0 0 36px;
+  height: 36px;
+  border: 1px solid var(--reading-border);
+  border-radius: 50%;
+  cursor: pointer;
+  color: #285e9e;
+}
+.theme-item:last-child {
+  color: #8bbcff;
+}
+.theme-item[aria-pressed='true'] {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: 2px;
+}
+.choice,
+.reset-settings {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--reading-border);
+  border-radius: 10px;
+  font: inherit;
+  color: inherit;
+  background: var(--reading-control-bg);
+  cursor: pointer;
+}
+.choice[aria-pressed='true'] {
+  border-color: var(--el-color-primary);
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+}
+button:hover {
+  background-color: var(--reading-hover-bg);
+}
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: 2px;
+}
+.setting-row {
+  display: grid;
+  grid-template-columns: minmax(80px, 1fr) minmax(0, 220px);
+  gap: 12px;
+  align-items: center;
+  margin-top: 12px;
+}
+.custom-theme-row {
+  margin-top: 16px;
+}
+.custom-theme-row > .choice {
+  margin-bottom: 16px;
+}
+.color-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  width: 100%;
+}
+.custom-font-label {
+  display: block;
+  margin: 16px 0 8px;
+  font-size: 12px;
+}
+.custom-font {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.custom-font input {
+  flex: 1 1 180px;
+  width: 0;
+  min-width: 0;
+  min-height: 40px;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border: 1px solid var(--reading-border);
+  border-radius: 10px;
+  background: var(--reading-control-bg);
+  color: inherit;
+  font: inherit;
+}
+.connection-section {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+}
+.connection-section h3 {
+  margin-bottom: 0;
+}
+.connection-section button {
+  flex-shrink: 0;
+}
+footer {
+  flex-shrink: 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--reading-border);
+}
+.reset-settings {
+  width: 100%;
+}
+@media (max-width: 400px) {
+  .settings-wrapper {
+    padding: 16px;
+  }
+  .setting-row {
+    grid-template-columns: minmax(70px, 1fr) minmax(0, 190px);
+    gap: 8px;
+  }
+  .theme-list {
+    gap: 10px;
   }
 }
 </style>

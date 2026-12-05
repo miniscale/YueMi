@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="restore_result_complete">恢复完成</string>
+    <string name="restore_result_partial">部分恢复完成</string>
+    <string name="restore_result_failed">恢复失败</string>
+    <string name="restore_result_counts">成功 %1$d 项，跳过 %2$d 项，失败或冲突 %3$d 项</string>
+    <string name="restore_result_retry">仅重试失败项</string>
+    <string name="restore_result_boundaries">已成功的条目会保留。数据库、配置和文件分别提交，失败不会回滚其他已成功条目。</string>
+    <string name="restore_result_card">阅读卡片设置（config.xml）</string>
+    <string name="restore_result_records">阅读记录</string>
+    <string name="restore_result_cache">书籍缓存</string>
+    <string name="backup_plaintext_risk">关闭整包加密时，书源或脚本中自存的账号信息仍可能包含在备份中；建议设置密码并开启整包加密。包含服务器或 WebDAV 凭据时必须先设置密码。</string>
+</resources>

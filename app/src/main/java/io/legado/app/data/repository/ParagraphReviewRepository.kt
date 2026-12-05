@@ -14,12 +14,10 @@ import io.legado.app.domain.model.ParagraphReviewLocator
 import io.legado.app.domain.model.ParagraphReviewPage
 import io.legado.app.domain.model.ReviewFilter
 import io.legado.app.help.CacheManager
-import io.legado.app.help.http.CookieManager
 import io.legado.app.model.ParagraphReviewProtocol
 import io.legado.app.model.ParagraphReviewCapability
 import io.legado.app.ui.login.SourceLoginJsExtensions
 import io.legado.app.utils.DebugLog
-import io.legado.app.utils.NetworkUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -32,11 +30,10 @@ import java.security.MessageDigest
 /** 对完整书源与账号状态计算摘要，避免在会话或日志中保留凭据原文。 */
 internal fun paragraphReviewSourceIdentity(source: BookSource): String {
     val key = source.getKey()
-    val domain = NetworkUtils.getSubDomain(key)
     return paragraphReviewIdentityDigest(
         source.toString(), CacheManager.get("loginHeader_$key"),
         CacheManager.get("userInfo_$key"), source.getVariable(),
-        CookieManager.getCookieNoSession(key), CookieManager.getSessionCookie(domain),
+        io.legado.app.help.http.CookieStore.authenticationFingerprint(),
     )
 }
 

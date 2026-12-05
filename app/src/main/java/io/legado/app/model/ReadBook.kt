@@ -1007,6 +1007,95 @@ object ReadBook : CoroutineScope by MainScope() {
         contents.copy(textList = textList)
     }
 
+    /** 排版任务必须沿用入口的 Scope，普通加载的取消才能继续约束子排版任务。 */
+    private suspend fun prepareTextChapter(
+        scope: CoroutineScope,
+        book: Book,
+        chapter: BookChapter,
+        content: String,
+        reviewTicket: Any,
+    ): TextChapter {
+        val contentProcessor = ContentProcessor.get(book.name, book.origin)
+        val displayTitle = chapter.getDisplayTitle(
+            contentProcessor.getTitleReplaceRules(),
+            book.getUseReplaceRule(),
+            replaceBook = book.toReplaceBook()
+        )
+        val contents = contentProcessor
+            .getContent(book, chapter, content, includeTitle = false)
+        val reviewCards = loadReviewCards(book, chapter, content, contents, reviewTicket)
+        checkReviewCardLayout(reviewTicket, book, chapter)
+        return ChapterProvider.getTextChapterAsync(
+            scope, book, chapter, displayTitle, reviewCards, simulatedChapterSize,
+            LayoutContext.capture(book, book.getBookSource(), book.getPageAnim()),
+        )
+    }
+
+    /** 入口决定是否持锁；此处保留各方向的发布时序和完整通道消费。 */
+    private suspend fun publishTextChapter(
+        book: Book,
+        chapter: BookChapter,
+        textChapter: TextChapter,
+        reviewTicket: Any,
+        offset: Int,
+        upContent: Boolean,
+        resetPageOffset: Boolean,
+    ) {
+        when (offset) {
+            0 -> {
+                withContext(Main) {
+                    checkReviewCardLayout(reviewTicket, book, chapter)
+                    curTextChapter?.cancelLayout()
+                    curTextChapter = textChapter
+                }
+                callBack?.upMenuView()
+                var available = false
+                for (page in textChapter.layoutChannel) {
+                    val index = page.index
+                    if (!available && page.containPos(durChapterPos)) {
+                        if (upContent) {
+                            callBack?.upContent(offset, resetPageOffset)
+                        }
+                        available = true
+                    }
+                    if (upContent && isScroll) {
+                        if (max(index - ReadConstants.SCROLL_PAGE_UPDATE_THRESHOLD, 0) < durPageIndex) {
+                            callBack?.upContent(offset, false)
+                        }
+                    }
+                    callBack?.onLayoutPageCompleted(index, page)
+                }
+                if (upContent) callBack?.upContent(offset, !available && resetPageOffset)
+                curPageChanged()
+                callBack?.contentLoadFinish()
+            }
+
+            -1 -> {
+                withContext(Main) {
+                    checkReviewCardLayout(reviewTicket, book, chapter)
+                    prevTextChapter?.cancelLayout()
+                    prevTextChapter = textChapter
+                }
+                textChapter.layoutChannel.receiveAsFlow().collect()
+                if (upContent) callBack?.upContent(offset, resetPageOffset)
+            }
+
+            1 -> {
+                withContext(Main) {
+                    checkReviewCardLayout(reviewTicket, book, chapter)
+                    nextTextChapter?.cancelLayout()
+                    nextTextChapter = textChapter
+                }
+                for (page in textChapter.layoutChannel) {
+                    if (page.index > 1) {
+                        continue
+                    }
+                    if (upContent) callBack?.upContent(offset, resetPageOffset)
+                }
+            }
+        }
+    }
+
     fun contentLoadFinish(
         book: Book,
         chapter: BookChapter,
@@ -1023,71 +1112,18 @@ object ReadBook : CoroutineScope by MainScope() {
         val reviewTicket = beginReviewCardLayout(chapter)
         chapterLoadingJobs[chapter.index]?.cancel()
         val job = Coroutine.async(this, start = CoroutineStart.LAZY) {
-            val contentProcessor = ContentProcessor.get(book.name, book.origin)
-            val displayTitle = chapter.getDisplayTitle(
-                contentProcessor.getTitleReplaceRules(),
-                book.getUseReplaceRule(),
-                replaceBook = book.toReplaceBook()
-            )
-            val contents = contentProcessor
-                .getContent(book, chapter, content, includeTitle = false)
-            val reviewCards = loadReviewCards(book, chapter, content, contents, reviewTicket)
-            checkReviewCardLayout(reviewTicket, book, chapter)
-            val textChapter = ChapterProvider.getTextChapterAsync(
-                this, book, chapter, displayTitle, reviewCards, simulatedChapterSize,
-                LayoutContext.capture(book, book.getBookSource(), book.getPageAnim()),
-            )
+            val textChapter = prepareTextChapter(this, book, chapter, content, reviewTicket)
             when (val offset = chapter.index - durChapterIndex) {
                 0 -> curChapterLoadingLock.withLock {
-                    withContext(Main) {
-                        checkReviewCardLayout(reviewTicket, book, chapter)
-                        curTextChapter?.cancelLayout()
-                        curTextChapter = textChapter
-                    }
-                    callBack?.upMenuView()
-                    var available = false
-                    for (page in textChapter.layoutChannel) {
-                        val index = page.index
-                        if (!available && page.containPos(durChapterPos)) {
-                            if (upContent) {
-                                callBack?.upContent(offset, resetPageOffset)
-                            }
-                            available = true
-                        }
-                        if (upContent && isScroll) {
-                            if (max(index - ReadConstants.SCROLL_PAGE_UPDATE_THRESHOLD, 0) < durPageIndex) {
-                                callBack?.upContent(offset, false)
-                            }
-                        }
-                        callBack?.onLayoutPageCompleted(index, page)
-                    }
-                    if (upContent) callBack?.upContent(offset, !available && resetPageOffset)
-                    curPageChanged()
-                    callBack?.contentLoadFinish()
+                    publishTextChapter(book, chapter, textChapter, reviewTicket, offset, upContent, resetPageOffset)
                 }
 
                 -1 -> prevChapterLoadingLock.withLock {
-                    withContext(Main) {
-                        checkReviewCardLayout(reviewTicket, book, chapter)
-                        prevTextChapter?.cancelLayout()
-                        prevTextChapter = textChapter
-                    }
-                    textChapter.layoutChannel.receiveAsFlow().collect()
-                    if (upContent) callBack?.upContent(offset, resetPageOffset)
+                    publishTextChapter(book, chapter, textChapter, reviewTicket, offset, upContent, resetPageOffset)
                 }
 
                 1 -> nextChapterLoadingLock.withLock {
-                    withContext(Main) {
-                        checkReviewCardLayout(reviewTicket, book, chapter)
-                        nextTextChapter?.cancelLayout()
-                        nextTextChapter = textChapter
-                    }
-                    for (page in textChapter.layoutChannel) {
-                        if (page.index > 1) {
-                            continue
-                        }
-                        if (upContent) callBack?.upContent(offset, resetPageOffset)
-                    }
+                    publishTextChapter(book, chapter, textChapter, reviewTicket, offset, upContent, resetPageOffset)
                 }
             }
 
@@ -1118,73 +1154,11 @@ object ReadBook : CoroutineScope by MainScope() {
         }
         val reviewTicket = beginReviewCardLayout(chapter)
         kotlin.runCatching {
-            val contentProcessor = ContentProcessor.get(book.name, book.origin)
-            val displayTitle = chapter.getDisplayTitle(
-                contentProcessor.getTitleReplaceRules(),
-                book.getUseReplaceRule(),
-                replaceBook = book.toReplaceBook()
+            val textChapter = prepareTextChapter(this@ReadBook, book, chapter, content, reviewTicket)
+            publishTextChapter(
+                book, chapter, textChapter, reviewTicket, chapter.index - durChapterIndex,
+                upContent, resetPageOffset,
             )
-            val contents = contentProcessor
-                .getContent(book, chapter, content, includeTitle = false)
-            val reviewCards = loadReviewCards(book, chapter, content, contents, reviewTicket)
-            checkReviewCardLayout(reviewTicket, book, chapter)
-            val textChapter = ChapterProvider.getTextChapterAsync(
-                this@ReadBook, book, chapter, displayTitle, reviewCards, simulatedChapterSize,
-                LayoutContext.capture(book, book.getBookSource(), book.getPageAnim()),
-            )
-            when (val offset = chapter.index - durChapterIndex) {
-                0 -> {
-                    withContext(Main) {
-                        checkReviewCardLayout(reviewTicket, book, chapter)
-                        curTextChapter?.cancelLayout()
-                        curTextChapter = textChapter
-                    }
-                    callBack?.upMenuView()
-                    var available = false
-                    for (page in textChapter.layoutChannel) {
-                        val index = page.index
-                        if (!available && page.containPos(durChapterPos)) {
-                            if (upContent) {
-                                callBack?.upContent(offset, resetPageOffset)
-                            }
-                            available = true
-                        }
-                        if (upContent && isScroll) {
-                            if (max(index - 3, 0) < durPageIndex) {
-                                callBack?.upContent(offset, false)
-                            }
-                        }
-                        callBack?.onLayoutPageCompleted(index, page)
-                    }
-                    if (upContent) callBack?.upContent(offset, !available && resetPageOffset)
-                    curPageChanged()
-                    callBack?.contentLoadFinish()
-                }
-
-                -1 -> {
-                    withContext(Main) {
-                        checkReviewCardLayout(reviewTicket, book, chapter)
-                        prevTextChapter?.cancelLayout()
-                        prevTextChapter = textChapter
-                    }
-                    textChapter.layoutChannel.receiveAsFlow().collect()
-                    if (upContent) callBack?.upContent(offset, resetPageOffset)
-                }
-
-                1 -> {
-                    withContext(Main) {
-                        checkReviewCardLayout(reviewTicket, book, chapter)
-                        nextTextChapter?.cancelLayout()
-                        nextTextChapter = textChapter
-                    }
-                    for (page in textChapter.layoutChannel) {
-                        if (page.index > 1) {
-                            continue
-                        }
-                        if (upContent) callBack?.upContent(offset, resetPageOffset)
-                    }
-                }
-            }
         }.onFailure {
             if (it is CancellationException) {
                 return@onFailure
@@ -1208,76 +1182,16 @@ object ReadBook : CoroutineScope by MainScope() {
         }
         val reviewTicket = beginReviewCardLayout(chapter)
         try {
-            val contentProcessor = ContentProcessor.get(book.name, book.origin)
-            val displayTitle = chapter.getDisplayTitle(
-                contentProcessor.getTitleReplaceRules(),
-                book.getUseReplaceRule(),
-                replaceBook = book.toReplaceBook()
-            )
-            val contents = contentProcessor
-                .getContent(book, chapter, content, includeTitle = false)
-            val reviewCards = loadReviewCards(book, chapter, content, contents, reviewTicket)
-            checkReviewCardLayout(reviewTicket, book, chapter)
-            val textChapter = ChapterProvider.getTextChapterAsync(
-                this, book, chapter, displayTitle, reviewCards, simulatedChapterSize,
-                LayoutContext.capture(book, book.getBookSource(), book.getPageAnim()),
-            )
+            val textChapter = prepareTextChapter(this, book, chapter, content, reviewTicket)
             if (lazyContent != null) {
                 textChapter.lazyContent = lazyContent
                 textChapter.useLazyLoading = true
                 AppLog.putReaderDebug("懒加载: 已设置 lazyContent 到 TextChapter, 章节${chapter.index}")
             }
-            when (val offset = chapter.index - durChapterIndex) {
-                0 -> {
-                    withContext(Main) {
-                        checkReviewCardLayout(reviewTicket, book, chapter)
-                        curTextChapter?.cancelLayout()
-                        curTextChapter = textChapter
-                    }
-                    callBack?.upMenuView()
-                    var available = false
-                    for (page in textChapter.layoutChannel) {
-                        val index = page.index
-                        if (!available && page.containPos(durChapterPos)) {
-                            if (upContent) {
-                                callBack?.upContent(offset, resetPageOffset)
-                            }
-                            available = true
-                        }
-                        if (upContent && isScroll) {
-                            if (max(index - ReadConstants.SCROLL_PAGE_UPDATE_THRESHOLD, 0) < durPageIndex) {
-                                callBack?.upContent(offset, false)
-                            }
-                        }
-                        callBack?.onLayoutPageCompleted(index, page)
-                    }
-                    if (upContent) callBack?.upContent(offset, !available && resetPageOffset)
-                    curPageChanged()
-                    callBack?.contentLoadFinish()
-                }
-                -1 -> {
-                    withContext(Main) {
-                        checkReviewCardLayout(reviewTicket, book, chapter)
-                        prevTextChapter?.cancelLayout()
-                        prevTextChapter = textChapter
-                    }
-                    textChapter.layoutChannel.receiveAsFlow().collect()
-                    if (upContent) callBack?.upContent(offset, resetPageOffset)
-                }
-                1 -> {
-                    withContext(Main) {
-                        checkReviewCardLayout(reviewTicket, book, chapter)
-                        nextTextChapter?.cancelLayout()
-                        nextTextChapter = textChapter
-                    }
-                    for (page in textChapter.layoutChannel) {
-                        if (page.index > 1) {
-                            continue
-                        }
-                        if (upContent) callBack?.upContent(offset, resetPageOffset)
-                    }
-                }
-            }
+            publishTextChapter(
+                book, chapter, textChapter, reviewTicket, chapter.index - durChapterIndex,
+                upContent, resetPageOffset,
+            )
         } catch (e: CancellationException) {
             return
         } catch (e: Exception) {

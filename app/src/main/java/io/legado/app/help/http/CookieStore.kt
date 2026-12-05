@@ -2,137 +2,138 @@
 
 package io.legado.app.help.http
 
-import android.text.TextUtils
 import androidx.annotation.Keep
-import io.legado.app.constant.AppLog
-import io.legado.app.constant.AppPattern.equalsRegex
-import io.legado.app.constant.AppPattern.semicolonRegex
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Cookie
-import io.legado.app.help.CacheManager
-import io.legado.app.help.http.CookieManager.getCookieNoSession
-import io.legado.app.help.http.CookieManager.mergeCookiesToMap
 import io.legado.app.help.http.api.CookieManagerInterface
 import io.legado.app.utils.NetworkUtils
-import io.legado.app.utils.removeCookie
-import io.legado.app.utils.splitNotBlank
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
+/** 自动 Cookie 保留完整属性；显式手工 Cookie 仅对原主机和协议在本次进程内有效。 */
 @Keep
 object CookieStore : CookieManagerInterface {
+    private val jars = mutableMapOf<String, ScopedCookieJar>()
+    private val manual = ManualCookieJar()
+    private var authenticationLoaded = false
 
-    /**
-     *保存cookie到数据库，会自动识别url的二级域名
-     */
+    /** 全 scope 摘要保守使认证缓存失效，不把裸域名查询转成可发送的 Cookie。 */
+    @Synchronized
+    fun authenticationFingerprint(): String {
+        if (!authenticationLoaded) {
+            appDb.cookieDao.getOkHttpCookies().filter { it.url.startsWith("scope-v2|") }.forEach {
+                if (it.url !in jars) jars[it.url] = ScopedCookieJar(it.cookie)
+            }
+            authenticationLoaded = true
+        }
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        (jars.toSortedMap().map { "${it.key}|${it.value.authenticationState()}" }
+            + manual.authenticationState()).forEach {
+            val bytes = it.toByteArray(Charsets.UTF_8)
+            digest.update(bytes.size.toString().toByteArray(Charsets.UTF_8))
+            digest.update(0.toByte())
+            digest.update(bytes)
+        }
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+    }
+
+    private fun bucket(url: HttpUrl) = "scope-v2|" + NetworkUtils.getSubDomain(url.toString())
+    private fun jar(url: HttpUrl): ScopedCookieJar = jars.getOrPut(bucket(url)) {
+        ScopedCookieJar(appDb.cookieDao.get(bucket(url))?.cookie)
+    }
+    private fun persist(url: HttpUrl) {
+        appDb.cookieDao.insert(Cookie(bucket(url), jar(url).encodePersistent()))
+    }
+
+    /** 手工 API 的输入是请求头，不推断响应属性，不继承旧扁平记录。 */
+    @Synchronized
     override fun setCookie(url: String, cookie: String?) {
-        try {
-            val domain = NetworkUtils.getSubDomain(url)
-            CacheManager.putMemory("${domain}_cookie", cookie ?: "")
-            val cookieBean = Cookie(domain, cookie ?: "")
-            appDb.cookieDao.insert(cookieBean)
-        } catch (e: Exception) {
-            AppLog.put("保存Cookie失败\n$e", e)
-        }
+        manual.set(url, cookie.orEmpty())
     }
 
-    fun setWebCookie(url: String, cookie: String) {
-        try {
-            val baseUrl = NetworkUtils.getBaseUrl(url) ?: return
-            val cookies = cookie.splitNotBlank(";")
-            val cookieManager = android.webkit.CookieManager.getInstance()
-            cookieManager.removeSessionCookies(null)
-            cookies.forEach {
-                cookieManager.setCookie(baseUrl, it)
-            }
-        } catch (e: Exception) {
-            AppLog.put("设置WebCookie失败\n$e", e)
-        }
-    }
-
+    @Synchronized
     override fun replaceCookie(url: String, cookie: String) {
-        if (TextUtils.isEmpty(url) || TextUtils.isEmpty(cookie)) {
-            return
-        }
-        val oldCookie = getCookieNoSession(url)
-        if (TextUtils.isEmpty(oldCookie)) {
-            setCookie(url, cookie)
-        } else {
-            val cookieMap = cookieToMap(oldCookie)
-            cookieMap.putAll(cookieToMap(cookie))
-            val newCookie = mapToCookie(cookieMap)
-            setCookie(url, newCookie)
-        }
+        manual.replace(url, cookie)
     }
 
-    /**
-     *获取url所属的二级域名的cookie
-     */
+    /** 按完整 URL 筛选；同名不同 Path 的自动项不会转成 Map。读取没有删除副作用。 */
+    @Synchronized
     override fun getCookie(url: String): String {
-        val domain = NetworkUtils.getSubDomain(url)
-
-        val cookie = getCookieNoSession(url)
-        val sessionCookie = CookieManager.getSessionCookie(domain)
-
-        val cookieMap = mergeCookiesToMap(cookie, sessionCookie)
-
-        var ck = mapToCookie(cookieMap) ?: ""
-        while (ck.length > 4096) {
-            val removeKey = cookieMap.keys.random()
-            CookieManager.removeCookie(url, removeKey)
-            cookieMap.remove(removeKey)
-            ck = mapToCookie(cookieMap) ?: ""
-        }
-        return ck
+        val target = url.toHttpUrlOrNull() ?: return ""
+        return CookieRequestPolicy.overlay(jar(target).header(target), listOf(manual.get(url)))
     }
 
-    fun getKey(url: String, key: String): String {
-        val cookie = getCookie(url)
-        val sessionCookie = CookieManager.getSessionCookie(url)
-        val cookieMap = mergeCookiesToMap(cookie, sessionCookie)
-        return cookieMap[key] ?: ""
-    }
+    @Synchronized
+    internal fun automatic(url: HttpUrl): List<okhttp3.Cookie> = jar(url).matching(url)
 
-    override fun removeCookie(url: String) {
-        val domain = NetworkUtils.getSubDomain(url)
-        appDb.cookieDao.delete(domain)
-        CacheManager.deleteMemory("${domain}_cookie")
-        CacheManager.deleteMemory("${domain}_session_cookie")
-        android.webkit.CookieManager.getInstance().removeCookie(url)
-    }
-
-    override fun cookieToMap(cookie: String): MutableMap<String, String> {
-        val cookieMap = mutableMapOf<String, String>()
-        if (cookie.isBlank()) {
-            return cookieMap
-        }
-        val pairArray = cookie.split(semicolonRegex).dropLastWhile { it.isEmpty() }.toTypedArray()
-        for (pair in pairArray) {
-            val pairs = pair.split(equalsRegex, 2).dropLastWhile { it.isEmpty() }.toTypedArray()
-            if (pairs.size <= 1) {
-                continue
+    /** 手工项以原主机的安全会话导出；先清除本次被覆盖的自动身份，避免更长 Path 抢优先。 */
+    @Synchronized
+    internal fun webViewCookies(url: HttpUrl): List<okhttp3.Cookie> {
+        val explicit = cookieToMap(manual.get(url.toString()))
+        return buildList {
+            jar(url).matching(url).forEach { cookie ->
+                if (cookie.name !in explicit) {
+                    add(cookie)
+                } else {
+                    val deletion = okhttp3.Cookie.Builder().name(cookie.name).value("")
+                        .path(cookie.path).expiresAt(Long.MIN_VALUE)
+                    if (cookie.hostOnly) deletion.hostOnlyDomain(cookie.domain) else deletion.domain(cookie.domain)
+                    if (cookie.secure) deletion.secure()
+                    add(deletion.build())
+                }
             }
-            val key = pairs[0].trim { it <= ' ' }
-            val value = pairs[1]
-            if (value.isNotBlank() || value.trim { it <= ' ' } == "null") {
-                cookieMap[key] = value.trim { it <= ' ' }
+            explicit.forEach { (name, value) ->
+                val session = okhttp3.Cookie.Builder().name(name).value(value)
+                    .hostOnlyDomain(url.host).path("/")
+                if (url.isHttps) session.secure()
+                add(session.build())
             }
         }
-        return cookieMap
     }
 
-    override fun mapToCookie(cookieMap: Map<String, String>?): String? {
-        if (cookieMap.isNullOrEmpty()) {
-            return null
-        }
-        val builder = StringBuilder()
-        cookieMap.keys.forEachIndexed { index, key ->
-            if (index > 0) builder.append("; ")
-            builder.append(key).append("=").append(cookieMap[key])
-        }
-        return builder.toString()
+    @Synchronized
+    internal fun saveAutomatic(url: HttpUrl, cookies: List<okhttp3.Cookie>) {
+        if (cookies.isEmpty()) return
+        jar(url).save(cookies)
+        persist(url)
     }
 
+    @Synchronized
+    internal fun remove(url: String, name: String? = null) {
+        val target = url.toHttpUrlOrNull() ?: return
+        jar(target).remove(target, name)
+        manual.remove(url, name)
+        persist(target)
+    }
+
+    override fun removeCookie(url: String) = remove(url)
+
+    fun getKey(url: String, key: String): String = cookieToMap(getCookie(url))[key].orEmpty()
+
+    /** 显式手工写入 WebView，同样限定原主机；不清除其他站点会话。 */
+    fun setWebCookie(url: String, cookie: String) {
+        val target = url.toHttpUrlOrNull() ?: return
+        cookieToMap(cookie).forEach { (name, value) ->
+            android.webkit.CookieManager.getInstance().setCookie(target.toString(),
+                "$name=$value; Path=/" + if (target.isHttps) "; Secure" else "")
+        }
+    }
+
+    override fun cookieToMap(cookie: String): MutableMap<String, String> = linkedMapOf<String, String>().apply {
+        cookie.split(';').forEach { pair ->
+            val split = pair.indexOf('=')
+            if (split > 0) put(pair.substring(0, split).trim(), pair.substring(split + 1).trim())
+        }
+    }
+
+    override fun mapToCookie(cookieMap: Map<String, String>?): String? =
+        cookieMap?.takeIf { it.isNotEmpty() }?.entries?.joinToString("; ") { "${it.key}=${it.value}" }
+
+    @Synchronized
     fun clear() {
+        jars.keys.forEach { appDb.cookieDao.delete(it) }
+        jars.clear()
+        manual.clear()
         appDb.cookieDao.deleteOkHttp()
     }
-
 }

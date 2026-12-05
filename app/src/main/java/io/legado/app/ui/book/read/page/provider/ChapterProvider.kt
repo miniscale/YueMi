@@ -11,13 +11,11 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.core.os.postDelayed
 import io.legado.app.constant.AppLog
-import io.legado.app.constant.EventBus
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.help.book.BookContent
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ReadBookConfig
-import io.legado.app.model.ReadBook
 import io.legado.app.ui.book.read.page.entities.TextChapter
 import io.legado.app.utils.ColorUtils
 import io.legado.app.utils.RealPathUtil
@@ -25,7 +23,6 @@ import io.legado.app.utils.RealPathUtil
 import io.legado.app.utils.dpToPx
 import io.legado.app.utils.isContentScheme
 import io.legado.app.utils.isPad
-import io.legado.app.utils.postEvent
 import io.legado.app.utils.spToPx
 import io.legado.app.utils.textHeight
 import kotlinx.coroutines.CoroutineScope
@@ -188,6 +185,7 @@ object ChapterProvider {
         displayTitle: String,
         bookContent: BookContent,
         chapterSize: Int,
+        layoutContext: LayoutContext,
     ): TextChapter {
 
         val textChapter = TextChapter(
@@ -199,7 +197,7 @@ object ChapterProvider {
             bookChapter.isPay,
             bookContent.effectiveReplaceRules
         ).apply {
-            createLayout(scope, book, bookContent)
+            createLayout(scope, book, bookContent, layoutContext)
         }
 
         return textChapter
@@ -208,7 +206,7 @@ object ChapterProvider {
     /**
      * 更新样式
      */
-    fun upStyle() {
+    fun upStyle(pageAnim: Int = ReadBookConfig.pageAnim) {
         typeface = getTypeface(ReadBookConfig.textFont)
         getPaints(typeface).let {
             // 原地 set 而不是换新对象：已排版的行通过 TextLine.lineTextPaint 持有这两个画笔，
@@ -247,7 +245,7 @@ object ChapterProvider {
         titlePaintFontMetrics = titlePaint.fontMetrics
         contentPaintFontMetrics = contentPaint.fontMetrics
         titleSubPaintFontMetrics = titleSubPaint.fontMetrics
-        upLayout()
+        upLayout(pageAnim)
     }
 
     private fun getTypeface(fontPath: String): Typeface? {
@@ -485,44 +483,23 @@ object ChapterProvider {
     /**
      * 更新View尺寸
      */
-    fun upViewSize(width: Int, height: Int) {
-        if (width <= 0 || height <= 0) {
-            return
+    fun upViewSize(width: Int, height: Int, pageAnim: Int): Boolean {
+        if (width <= 0 || height <= 0 || (width == viewWidth && height == viewHeight)) {
+            return false
         }
-        if (width != viewWidth || height != viewHeight) {
-            notifyViewSizeChange(width, height)
-        }
-    }
-
-    private fun notifyViewSizeChange(width: Int, height: Int) {
         viewWidth = width
         viewHeight = height
-        upLayout()
-        // 容器尺寸变更后，清除预加载的章节缓存
-        // prevTextChapter/nextTextChapter 中的页面按旧尺寸排版，
-        // 若不清除，后续 moveToNextChapter/moveToPrevChapter 会直接使用旧排版数据，
-        // 导致内容渲染不全（横竖屏切换/小窗全屏切换场景复现）
-        ReadBook.clearAdjacentTextChapters()
-        postEvent(EventBus.UP_CONFIG, arrayListOf(5))
+        upLayout(pageAnim)
+        return true
     }
 
     /**
      * 更新绘制尺寸
      */
-    fun upLayout() {
-        when (AppConfig.doublePageHorizontal) {
-            "0" -> doublePage = false
-            "1" -> doublePage = true
-            "2" -> {
-                doublePage = (viewWidth > viewHeight)
-                        && ReadBook.pageAnim() != 3
-            }
-
-            "3" -> {
-                doublePage = (viewWidth > viewHeight || appCtx.isPad)
-                        && ReadBook.pageAnim() != 3
-            }
-        }
+    fun upLayout(pageAnim: Int) {
+        doublePage = layoutDoublePage(
+            AppConfig.doublePageHorizontal, viewWidth, viewHeight, appCtx.isPad, pageAnim,
+        )
 
         if (viewWidth <= 0 || viewHeight <= 0) {
             return

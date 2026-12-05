@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/black">
+
+    <io.legado.app.ui.book.read.page.ReaderVideoPlayerView
+        android:id="@+id/reader_video_player"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        app:resize_mode="fit"
+        app:show_buffering="when_playing"
+        app:surface_type="texture_view"
+        app:use_controller="true"
+        app:controller_layout_id="@layout/view_reader_video_controls"
+        app:animation_enabled="false"
+        app:show_timeout="3000" />
+
+    <TextView
+        android:id="@+id/reader_video_gesture_hint"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:layout_margin="8dp"
+        android:padding="8dp"
+        android:gravity="center"
+        android:textSize="16sp"
+        android:textColor="@android:color/white"
+        android:background="@drawable/reader_video_action_background"
+        android:clickable="false"
+        android:focusable="false"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/reader_video_error"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="8dp"
+        android:background="#DD000000"
+        android:visibility="gone">
+        <TextView
+            android:id="@+id/reader_video_message"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:textColor="@android:color/white"
+            android:text="@string/reader_video_error" />
+        <Button
+            android:id="@+id/reader_video_retry"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:text="@string/reader_video_retry" />
+    </LinearLayout>
+</FrameLayout>

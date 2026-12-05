@@ -351,10 +351,12 @@ object ApplicationThemeManager {
         // 检测 .red 格式（Reeden 阅读 App 主题包，RED 头 + ZIP 数据），剥离头部后作为 ZIP 处理
         val zipFile = RedAssetPackage.zipPayload(file, RedAssetPackage.tempDir())
         if (zipFile != null) {
-            val result = importZip(zipFile, options)
-            // 如果创建了临时文件（非原文件），导入完成后删除
-            if (zipFile != file) zipFile.delete()
-            return result
+            try {
+                return importZip(zipFile, options)
+            } finally {
+                // 剥离 RED 头生成的暂存 ZIP 即使导入失败也必须删除。
+                if (zipFile != file) zipFile.delete()
+            }
         }
         // 检测 GZIP 类 .red 格式（RED 头 + GZIP 或纯 GZIP），解压后作为 JSON 处理
         val gzipJson = RedAssetPackage.gzipJsonPayload(file)

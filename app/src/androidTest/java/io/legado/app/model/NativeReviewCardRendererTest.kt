@@ -92,10 +92,10 @@ class NativeReviewCardRendererTest {
 
     @Test
     fun tinyPlaceholderIsClippedAndAvatarGapDoesNotChangeBodySpacing() {
-        fun json(name: String) = """{"v":1,"kind":"authorSay","authorName":"$name","avatarUrl":"","text":"正文","groups":[],"replyCount":3,"footer":"页尾"}"""
+        fun json(name: String, footer: String = "页尾") = """{"v":1,"kind":"authorSay","authorName":"$name","avatarUrl":"","text":"正文","groups":[],"replyCount":3,"footer":"$footer"}"""
         fun config(size: Int, gap: Int) = NativeReviewCardTemplate.parse("""{"v":1,"authorSayTitle":"固定标题","avatars":{"authorSay":{"sizeDp":$size,"gapDp":$gap,"cornerRadiusDp":0}}}""")!!
-        val first = prepare(json("田"), template = config(8, 0))!!.render()!!
-        val second = prepare(json("一"), template = config(8, 0))!!.render()!!
+        val first = prepare(json("田", footer = ""), template = config(8, 0))!!.render()!!
+        val second = prepare(json("一", footer = ""), template = config(8, 0))!!.render()!!
         try {
             var minY = first.height; var maxY = -1
             for (y in 0 until first.height) for (x in 0 until first.width) {

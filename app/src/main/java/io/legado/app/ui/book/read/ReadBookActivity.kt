@@ -43,6 +43,7 @@ import io.legado.app.help.book.isEpub
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.isLocalTxt
 import io.legado.app.help.book.isMobi
+import io.legado.app.help.book.migrateToWithCache
 import io.legado.app.help.book.removeType
 import io.legado.app.help.book.simulatedTotalChapterNum
 import io.legado.app.help.book.update
@@ -1554,7 +1555,7 @@ class ReadBookActivity :
             ReadAloud.stop(this)
             lifecycleScope.launch {
                 withContext(IO) {
-                    ReadBook.book?.migrateTo(book, toc)
+                    ReadBook.book?.migrateToWithCache(book, toc)
                     book.removeType(BookType.updateError)
                     ReadBook.book?.delete()
                     appDb.bookDao.insert(book)

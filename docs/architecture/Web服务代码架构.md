@@ -85,6 +85,8 @@ HTTP 管理 API 与 WebSocket 调试/搜索端点共用访问令牌认证。首�
 | `/saveReplaceRule`   | 保存替换规则 |
 | `/testReplaceRule`   | 测试替换规则 |
 
+`POST /testReplaceRule` 对普通字符串和正则模式均拒绝空 `pattern`，返回 `isSuccess=false`、`errorMsg=替换规则不能为空`，不产生预览内容；合法规则仍按原模式替换。
+
 ## 正文卡片设置
 
 网页书架的「基本设定 → 正文卡片设置」使用 `GET /getReviewCardSettings` 和 `POST /saveReviewCardSettings`，两条路径均进入现有 Web 服务认证检查。令牌按上述标签页会话规则隔离，通过 Authorization Bearer 请求头发送。

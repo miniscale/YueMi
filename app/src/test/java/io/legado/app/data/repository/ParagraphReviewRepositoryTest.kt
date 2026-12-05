@@ -2,7 +2,7 @@ package io.legado.app.data.repository
 
 import android.util.Log
 import io.legado.app.help.CacheManager
-import io.legado.app.help.http.CookieManager
+import io.legado.app.help.http.CookieStore
 import io.legado.app.utils.NetworkUtils
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
@@ -38,17 +38,16 @@ class ParagraphReviewRepositoryTest {
     private var sessionCookie = ""
 
     @Before fun mockRuntimeState() {
-        mockkObject(CacheManager, CookieManager, NetworkUtils)
+        mockkObject(CacheManager, CookieStore, NetworkUtils)
         mockkStatic(Log::class)
         every { Log.d(any(), any()) } returns 0
         every { CacheManager.get(any()) } answers { cacheData[firstArg<String>()] }
-        every { CookieManager.getCookieNoSession(any()) } answers { cookie }
-        every { CookieManager.getSessionCookie(any()) } answers { sessionCookie }
+        every { CookieStore.authenticationFingerprint() } answers { "$cookie|$sessionCookie" }
         every { NetworkUtils.getSubDomain(any()) } answers { firstArg() }
     }
 
     @After fun restoreRuntimeState() {
-        unmockkObject(CacheManager, CookieManager, NetworkUtils)
+        unmockkObject(CacheManager, CookieStore, NetworkUtils)
         unmockkStatic(Log::class)
     }
 

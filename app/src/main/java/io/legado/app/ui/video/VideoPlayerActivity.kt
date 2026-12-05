@@ -4,18 +4,17 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
-import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.textclassifier.TextClassifier
-import android.webkit.WebResourceRequest
 import android.webkit.WebView
-import android.webkit.WebViewClient
+import io.legado.app.help.webView.UntrustedHtmlWebView
 import androidx.activity.addCallback
 import androidx.activity.viewModels
 import androidx.annotation.OptIn
@@ -41,19 +40,9 @@ import io.legado.app.data.entities.RssSource
 import io.legado.app.databinding.ActivityVideoPlayerBinding
 import io.legado.app.help.GlideImageGetter
 import io.legado.app.help.TextViewTagHandler
-import io.legado.app.help.WebCacheManager
 import io.legado.app.help.book.removeType
 import io.legado.app.help.config.AppConfig
 import io.legado.app.ui.video.player.VideoPlayer
-import io.legado.app.help.webView.PooledWebView
-import io.legado.app.help.webView.Scope
-import io.legado.app.help.webView.WebJsExtensions
-import io.legado.app.help.webView.WebJsExtensions.Companion.buildUseWebInjection
-import io.legado.app.help.webView.WebJsExtensions.Companion.nameCache
-import io.legado.app.help.webView.WebJsExtensions.Companion.nameJava
-import io.legado.app.help.webView.WebJsExtensions.Companion.nameSource
-import io.legado.app.help.webView.WebJsExtensions.Companion.wrapUseWebHtml
-import io.legado.app.help.webView.WebViewPool
 import io.legado.app.help.webView.WebViewPool.installInlineContentRefitOnTouch
 import io.legado.app.help.webView.WebViewPool.prepareForInlineContent
 import io.legado.app.help.webView.WebViewPool.scheduleInlineContentFit
@@ -126,7 +115,7 @@ class VideoPlayerActivity :
         }
         view
     }
-    private var pooledWebView: PooledWebView? = null
+    private var introWebView: WebView? = null
     private val imgAvailableWidth by lazy {
         val textView = introTextView
         textView.width - textView.paddingLeft - textView.paddingRight - 8.dpToPx()
@@ -266,15 +255,17 @@ class VideoPlayerActivity :
     private fun initView() {
         viewModel.upStarMenuData.observe(this) { upStarMenu() }
         binding.root.setBackgroundColor(backgroundColor)
+        // 快捷跳转只依赖"当前播放会话 + 开关"，和有没有书籍详情无关：
+        // 订阅源视频、java.openVideoPlayer 直链、书籍信息取不到（详情区为空）时同样要显示，
+        // 所以必须在 book 判空之前装配，避免这些入口直接 return 掉
+        updateQuickJumpButtonsState()
         val book = VideoPlay.book
         if (book == null) {
             binding.data.invisible()
             binding.chaptersContainer.invisible()
-            binding.quickJumpButtons.gone()
             return
         }
         showBook(book)
-        setupQuickJumpButtons()
         if (VideoPlay.episodes.isNullOrEmpty()) {
             binding.chapters.gone()
         } else {
@@ -289,28 +280,12 @@ class VideoPlayerActivity :
         }
     }
 
-    private fun setupQuickJumpButtons() {
-        binding.quickJumpButtons.setContent {
-            // 直接读取 VideoPlay 的属性值，每次 setContent 时会获取最新值
-            LegadoTheme {
-                QuickJumpButtons(
-                    enabled = VideoPlay.quickJumpButtonsEnabled,
-                    minutesA = VideoPlay.quickJumpMinutesA,
-                    minutesB = VideoPlay.quickJumpMinutesB,
-                    onBackA = { performQuickJump(-VideoPlay.quickJumpMinutesA) },
-                    onBackB = { performQuickJump(-VideoPlay.quickJumpMinutesB) },
-                    onForwardB = { performQuickJump(VideoPlay.quickJumpMinutesB) },
-                    onForwardA = { performQuickJump(VideoPlay.quickJumpMinutesA) },
-                )
-            }
-        }
-    }
-
     private fun updateQuickJumpButtonsState() {
-        // 非全屏模式：根据开关状态更新 ComposeView 可见性和内容
-        if (VideoPlay.quickJumpButtonsEnabled && !isFullScreen && VideoPlay.book != null) {
+        // 非全屏模式：只按开关控制，不要求书籍详情存在（订阅源/直链播放也要显示）
+        if (VideoPlay.quickJumpButtonsEnabled && !isFullScreen) {
             binding.quickJumpButtons.visible()
             binding.quickJumpButtons.setContent {
+                // 直接读取 VideoPlay 的属性值，每次 setContent 时会获取最新值
                 LegadoTheme {
                     QuickJumpButtons(
                         enabled = VideoPlay.quickJumpButtonsEnabled,
@@ -332,10 +307,12 @@ class VideoPlayerActivity :
     }
 
     private fun performQuickJump(minutes: Int) {
-        val currentPosition = playerView.getCurrentPositionWhenPlaying()
         val duration = playerView.getDuration()
+        // 直播/时长未知时 duration 为 0 或负数，coerceIn 的区间非法会抛异常，直接不跳转
+        if (duration <= 0) return
+        val currentPosition = playerView.getCurrentPositionWhenPlaying()
         val jumpMs = minutes * 60 * 1000L
-        val newPosition = (currentPosition + jumpMs).coerceIn(0, duration)
+        val newPosition = (currentPosition + jumpMs).coerceIn(0L, duration.toLong())
         playerView.seekTo(newPosition)
     }
 
@@ -350,49 +327,6 @@ class VideoPlayerActivity :
         }
     }
 
-    inner class CustomWebViewClient(
-        private val source: io.legado.app.data.entities.BaseSource?,
-    ) : WebViewClient() {
-        private val jsStr = buildUseWebInjection(source)
-        override fun shouldOverrideUrlLoading(
-            view: WebView?,
-            request: WebResourceRequest?,
-        ): Boolean {
-            request?.let {
-                val uri = it.url
-                return when (uri.scheme) {
-                    "http", "https" -> false
-                    "legado", "yuedu" -> {
-                        startActivity<OnLineImportActivity> {
-                            data = uri
-                        }
-                        true
-                    }
-
-                    else -> {
-                        binding.root.longSnackbar(R.string.jump_to_another_app, R.string.confirm) {
-                            openUrl(uri)
-                        }
-                        true
-                    }
-                }
-            }
-            return true
-        }
-        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-            super.onPageStarted(view, url, favicon)
-            view?.evaluateJavascript(jsStr, null)
-        }
-        override fun onPageFinished(view: WebView?, url: String?) {
-            super.onPageFinished(view, url)
-            view?.let {
-                scheduleInlineContentFit(it, afterLayout = {
-                    binding.tvIntroContainer.requestLayout()
-                })
-            }
-        }
-    }
-
     private fun showBookIntro(book: Book) {
         val intro = book.getDisplayIntro()
         if (intro?.startsWith("<useweb>") == true) {
@@ -402,16 +336,10 @@ class VideoPlayerActivity :
                 return
             }
             val rawHtml = intro.substring(8, lastIndex)
-            val source = VideoPlay.source
-            // wrapUseWebHtml 会同步拼装 jsLib，URL 未命中缓存时内部 runBlocking 会阻塞主线程
-            // 先切 IO 拼装，完成后回主线程做 WebView 装配 + loadDataWithBaseURL
-            lifecycleScope.launch {
-                val html = withContext(IO) { wrapUseWebHtml(rawHtml, source) }
-                bindUseWebIntro(html, source)
-            }
+            bindUseWebIntro(rawHtml)
             return
         }
-        if (!initIntroView || pooledWebView != null) {
+        if (!initIntroView || introWebView != null) {
             destroyWeb()
             binding.tvIntroContainer.removeAllViews()
             binding.tvIntroContainer.addView(introTextView)
@@ -486,41 +414,21 @@ class VideoPlayerActivity :
         }
     }
 
-    /**
-     * 主线程执行 useweb 简介的 WebView 装配与内容加载。
-     *
-     * 前置假设：html 已在 IO 线程拼装完成（参考 [showBookIntro] 的 <useweb> 分支），
-     * 本方法内不再触碰 SharedJsScope 相关同步接口。
-     */
-    private fun bindUseWebIntro(html: String, source: io.legado.app.data.entities.BaseSource?) {
-        val pooledWebView = this.pooledWebView ?: let {
-            val pooledWebView = WebViewPool.acquire(this, Scope.INLINE)
-            val webView = pooledWebView.realWebView
-            webView.onResume()
-            prepareForInlineContent(webView)
-            installInlineContentRefitOnTouch(webView) {
+    /** 简介始终视为远端数据，使用独立且不安装原生桥的 WebView。 */
+    private fun bindUseWebIntro(html: String) {
+        val webView = introWebView ?: UntrustedHtmlWebView.create(this) {
+            scheduleInlineContentFit(it, afterLayout = {
                 binding.tvIntroContainer.requestLayout()
-            }
-            webView.webViewClient = CustomWebViewClient(source)
-            webView.addJavascriptInterface(WebCacheManager, nameCache)
-            source?.let {
-                webView.addJavascriptInterface(it, nameSource)
-                val webJsExtensions = WebJsExtensions(it, this, webView)
-                webView.addJavascriptInterface(webJsExtensions, nameJava)
-            }
-            pooledWebView
-        }
-        val webView = pooledWebView.realWebView
+            })
+        }.also { introWebView = it }
         prepareForInlineContent(webView)
         installInlineContentRefitOnTouch(webView) {
             binding.tvIntroContainer.requestLayout()
         }
-        if (initIntroView || this.pooledWebView == null) {
-            initIntroView = false
-            this.pooledWebView = pooledWebView
-            binding.tvIntroContainer.removeAllViews()
-            binding.tvIntroContainer.addView(webView)
-        }
+        initIntroView = false
+        binding.tvIntroContainer.removeAllViews()
+        (webView.parent as? ViewGroup)?.removeView(webView)
+        binding.tvIntroContainer.addView(webView)
         val bookUrl = VideoPlay.book?.bookUrl
             ?.takeIf { it.startsWith("http", true) }
             ?.substringBefore(",")
@@ -632,10 +540,9 @@ class VideoPlayerActivity :
             if (VideoPlay.book != null) {
                 binding.chaptersContainer.visible()
                 binding.data.visible()
-                if (VideoPlay.quickJumpButtonsEnabled) {
-                    binding.quickJumpButtons.visible()
-                }
             }
+            // 快捷跳转和书籍详情无关，订阅源/直链播放退出全屏后同样要恢复
+            updateQuickJumpButtonsState()
             playerView.postDelayed({
                 playerView.backFromFull(this)
             }, if (VideoPlay.isPortraitVideo) 300 else 0)
@@ -1003,7 +910,11 @@ class VideoPlayerActivity :
     }
 
     private fun destroyWeb() {
-        pooledWebView?.let { WebViewPool.release(it) }
-        pooledWebView = null
+        introWebView?.let {
+            (it.parent as? ViewGroup)?.removeView(it)
+            it.stopLoading()
+            it.destroy()
+        }
+        introWebView = null
     }
 }

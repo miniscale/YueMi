@@ -311,7 +311,10 @@ abstract class BaseReadAloudService : BaseService(),
             chapter,
             displayTitle,
             contents,
-            sessionChapterSize
+            sessionChapterSize,
+            io.legado.app.ui.book.read.page.provider.LayoutContext.capture(
+                book, sessionBookSource, book.getPageAnim(),
+            ),
         )
         for (page in textChapter.layoutChannel) {
             currentCoroutineContext().ensureActive()

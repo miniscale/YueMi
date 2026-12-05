@@ -14,6 +14,7 @@ import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.config.AppConfig
 import io.legado.app.model.Debug
+import io.legado.app.model.ReaderVideoParser
 import io.legado.app.model.analyzeRule.AnalyzeRule
 import io.legado.app.model.analyzeRule.AnalyzeRule.Companion.setChapter
 import io.legado.app.model.analyzeRule.AnalyzeRule.Companion.setCoroutineContext
@@ -28,7 +29,6 @@ import io.legado.app.utils.NetworkUtils
 import io.legado.app.utils.mapAsync
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.flow
-import org.apache.commons.text.StringEscapeUtils
 import splitties.init.appCtx
 import io.legado.app.help.book.isAudio
 import io.legado.app.help.book.isOnLineTxt
@@ -114,14 +114,14 @@ object BookContent {
             if (AppConfig.adaptSpecialStyle) {
                 content = AppPattern.useHtmlRegex.replace(content) { matchResult ->
                     val placeholder = "{usehtml_${useHtmlMap.size}}"
-                    useHtmlMap[placeholder] = matchResult.value
+                    useHtmlMap[placeholder] = ReaderVideoParser.normalizeHtml(matchResult.value, rUrl?.toString())
                     placeholder
                 }
             }
             // 保留空行：网页正文的连续换行在这里决定留不留（关闭该开关时会被压平）
             content = HtmlFormatter.formatKeepImg(content, rUrl, AppConfig.keepBlankLine)
             if (content.indexOf('&') > -1) {
-                content = StringEscapeUtils.unescapeHtml4(content)
+                content = HtmlFormatter.unescapeHtmlKeepVideo(content)
             }
             useHtmlMap.forEach { (placeholder, originalContent) ->
                 content = content.replace(placeholder, originalContent)
@@ -463,14 +463,14 @@ object BookContent {
             if (AppConfig.adaptSpecialStyle) {
                 content = AppPattern.useHtmlRegex.replace(content) { matchResult ->
                     val placeholder = "{usehtml_${useHtmlMap.size}}"
-                    useHtmlMap[placeholder] = matchResult.value
+                    useHtmlMap[placeholder] = ReaderVideoParser.normalizeHtml(matchResult.value, rUrl?.toString())
                     placeholder
                 }
             }
             // 保留空行：网页正文的连续换行在这里决定留不留（关闭该开关时会被压平）
             content = HtmlFormatter.formatKeepImg(content, rUrl, AppConfig.keepBlankLine) // 内置净化格式化
             if (content.indexOf('&') > -1) {
-                content = StringEscapeUtils.unescapeHtml4(content)
+                content = HtmlFormatter.unescapeHtmlKeepVideo(content)
             }
             useHtmlMap.forEach { (placeholder, originalContent) ->
                 content = content.replace(placeholder, originalContent)

@@ -10,7 +10,7 @@ const bounded = (value: unknown, fallback: number, min: number, max: number) =>
     ? Math.min(max, Math.max(min, value)) : fallback
 
 const readingColor = (value: unknown, fallback: string) =>
-  typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback
+  typeof value === 'string' && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(value) ? value : fallback
 
 /** 合并旧版不完整配置，避免非法值进入 CSS。 */
 export const normalizeReadingConfig = (input?: unknown): webReadConfig => {
@@ -25,6 +25,7 @@ export const normalizeReadingConfig = (input?: unknown): webReadConfig => {
     font: typeof raw.font === 'number' && [-1, 0, 1, 2].includes(raw.font) ? raw.font : 0,
     fontSize: bounded(raw.fontSize, 18, ...readingLimits.fontSize),
     reviewFontSize: bounded(raw.reviewFontSize, 16, ...readingLimits.reviewFontSize),
+    reviewLetterSpacing: bounded(raw.reviewLetterSpacing, 0, ...readingLimits.letter),
     readWidth: bounded(raw.readWidth, 800, ...readingLimits.readWidth),
     infiniteLoading: raw.infiniteLoading === true,
     customFontName: typeof raw.customFontName === 'string' ? raw.customFontName : '',

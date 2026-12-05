@@ -12,7 +12,7 @@
 | `web.yml`              | Build Web                     | push / pull_request / workflow_dispatch                | `modules/web/` 有过改动时构建 Vue 前端，并把产物提交到 `app/src/main/assets/web/vue/`                       |
 | `cronet.yml`           | Update Cronet                 | schedule / workflow_dispatch                           | 更新 Cronet 原生库                                                                                          |
 | `lint.yaml`            | Quick Lint and Compile        | push / pull_request                                    | commit 规范(commitlint) + 编译 + spotless 格式检查(可选) + Android lint + 帮助文档映射校验                  |
-| `unit-test.yaml`       | Unit Test                     | push / pull_request                                    | 单元测试                                                                                                    |
+| `unit-test.yaml`       | Unit Test                     | push / pull_request                                    | appMax 与 book 模块 JVM 单元测试                                                                            |
 | `build-onlyDebug.yaml` | Build Debug APK               | push / pull_request                                    | 构建 Debug APK                                                                                              |
 | `release.yml`          | Release Build 双包打包        | workflow_dispatch                                      | 手动触发，打双包发布（同样带自动生成的贡献者章节）                                                          |
 | `stale.yml`            | closeStaleIssue               | schedule / workflow_dispatch                           | 清理 stale issue                                                                                            |

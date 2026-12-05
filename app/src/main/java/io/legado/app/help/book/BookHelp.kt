@@ -43,7 +43,6 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
-import org.apache.commons.text.similarity.JaccardSimilarity
 import splitties.init.appCtx
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -51,7 +50,6 @@ import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
-import java.util.regex.Pattern
 import java.util.zip.ZipFile
 import kotlin.math.abs
 import kotlin.math.max
@@ -87,9 +85,7 @@ object BookHelp {
             //先停缓存任务，再释放 media3 缓存实例（实例持有目录锁），最后删目录
             CacheBook.close()
             ExoPlayerHelper.releaseAllBookCaches()
-            FileUtils.delete(
-                FileUtils.getPath(downloadDir, cacheFolderName)
-            )
+            ManagedChapterCache.clearAll(File(cachePath))
         } finally {
             CacheManifestHelper.clearMemoryCache()
         }
@@ -103,7 +99,7 @@ object BookHelp {
         try {
             CacheBook.cacheBookMap[book.bookUrl]?.stop()
             ExoPlayerHelper.releaseBookCaches(book)
-            FileUtils.delete(cacheDir.absolutePath)
+            ManagedChapterCache.deleteBook(cacheDir)
         } finally {
             CacheManifestHelper.invalidateCacheDir(cacheDir)
         }
@@ -129,10 +125,44 @@ object BookHelp {
         try {
             //整个目录要挪走：先释放旧路径的缓存实例，否则新路径会再建一个实例指向同一物理目录
             ExoPlayerHelper.releaseBookMediaCacheOf(File(oldFolderPath))
-            FileUtils.move(oldFolderPath, newFolderPath)
+            ManagedChapterCache.withLock {
+                ManagedChapterCache.invalidate(File(oldFolderPath))
+                ManagedChapterCache.invalidate(File(newFolderPath))
+                FileUtils.move(oldFolderPath, newFolderPath)
+            }
         } finally {
             CacheManifestHelper.invalidateCacheDir(File(oldFolderPath))
             CacheManifestHelper.invalidateCacheDir(File(newFolderPath))
+        }
+    }
+
+    /**
+     * 编辑页专用的可补偿迁移；数据库校验通过后调用，提交失败时执行返回的恢复操作。
+     * 使用独立入口，避免改变换源等存量调用方的迁移策略。
+     */
+    fun migrateEditCacheFolder(oldBook: Book, newBook: Book): () -> Unit {
+        val root = File(downloadDir, cacheFolderName)
+        val oldDir = File(root, oldBook.getFolderNameNoCache())
+        val newDir = File(root, newBook.getFolderNameNoCache())
+        // media3 可能等待目录锁，先在文件门外释放；锁内仅移动目录并撤销旧代际。
+        ExoPlayerHelper.releaseBookMediaCacheOf(oldDir)
+        val rollback = ManagedChapterCache.withLock {
+            ManagedChapterCache.invalidate(oldDir)
+            ManagedChapterCache.invalidate(newDir)
+            BookEditCacheMigration.move(
+                oldDir,
+                newDir,
+                release = {},
+                invalidate = { CacheManifestHelper.invalidateCacheDir(it) }
+            )
+        }
+        return {
+            ExoPlayerHelper.releaseBookMediaCacheOf(newDir)
+            ManagedChapterCache.withLock {
+                ManagedChapterCache.invalidate(oldDir)
+                ManagedChapterCache.invalidate(newDir)
+                rollback()
+            }
         }
     }
 
@@ -171,7 +201,7 @@ object BookHelp {
                         try {
                             //删目录前先放掉 media3 缓存实例，否则实例会一直指向已删除的目录
                             ExoPlayerHelper.releaseBookMediaCacheOf(bookFile)
-                            FileUtils.delete(bookFile.absolutePath)
+                            ManagedChapterCache.deleteBook(bookFile)
                         } finally {
                             CacheManifestHelper.invalidateCacheDir(bookFile)
                         }
@@ -230,7 +260,7 @@ object BookHelp {
             cacheImageFolderName
         ).listFiles()?.forEach { imgFile ->
             if (!imgNames.contains(imgFile.name)) {
-                imgFile.delete()
+                ManagedChapterCache.deleteImage(getCacheDir(book), imgFile.name)
             }
         }
     }
@@ -266,12 +296,16 @@ object BookHelp {
     ) {
         if (content.isEmpty()) return
         // 保存文本
-        FileUtils.createFileIfNotExist(
-            downloadDir,
-            cacheFolderName,
-            book.getFolderName(),
-            bookChapter.getFileName(),
-        ).writeText(content)
+        val cacheDir = getCacheDir(book)
+        ManagedChapterCache.withLock {
+            ManagedChapterCache.invalidate(cacheDir)
+            FileUtils.createFileIfNotExist(
+                downloadDir,
+                cacheFolderName,
+                book.getFolderName(),
+                bookChapter.getFileName(),
+            ).writeText(content)
+        }
         if (book.isOnLineTxt && AppConfig.tocCountWords) {
             // 先移除完整图片标签（包含段评图片数据），再过滤空白及零宽字符。
             val pureLength = AppPattern.imgPattern.matcher(content)
@@ -387,14 +421,41 @@ object BookHelp {
         )
     }
 
+    /** 只读图片解析：传统写入目标优先，其次才返回已提交托管图片。 */
+    fun resolveImage(book: Book, src: String): File? = ManagedChapterCache.withLock {
+        val legacy = getImage(book, src)
+        if (legacy.exists()) return@withLock legacy
+        val logicalName = legacy.name
+        ManagedChapterCache.read(getCacheDir(book), ManagedChapterCache.Kind.IMAGE, logicalName)?.file
+    }
+
+    /** 删除图片的全部协作表示，防止隐藏托管图片在坏图清理后复活。 */
+    fun deleteImageCache(book: Book, logicalName: String) {
+        ManagedChapterCache.deleteImage(getCacheDir(book), logicalName)
+    }
+
     @Synchronized
     fun writeImage(book: Book, src: String, bytes: ByteArray) {
-        getImage(book, src).createFileIfNotExist().writeBytes(bytes)
+        val cacheDir = getCacheDir(book)
+        ManagedChapterCache.withLock {
+            ManagedChapterCache.invalidate(cacheDir)
+            getImage(book, src).createFileIfNotExist().writeBytes(bytes)
+        }
+    }
+
+    /** 本地书籍图片流的合作写入，避免把大图片先整体复制到内存。 */
+    fun writeImage(book: Book, src: String, input: java.io.InputStream) {
+        val cacheDir = getCacheDir(book)
+        ManagedChapterCache.withLock {
+            ManagedChapterCache.invalidate(cacheDir)
+            val target = getImage(book, src).createFileIfNotExist()
+            target.outputStream().use { output -> input.copyTo(output) }
+        }
     }
 
     @Synchronized
     fun isImageExist(book: Book, src: String): Boolean {
-        return getImage(book, src).exists()
+        return resolveImage(book, src) != null
     }
 
     fun getImageSuffix(src: String): String {
@@ -444,20 +505,60 @@ object BookHelp {
     }
 
     /**
-     * 返回该书缓存目录的全部条目名，包含标记和子目录名；本地 TXT 返回空集合。
+     * 返回缓存条目名及当前章节的逻辑别名，供目录标记和全文搜索批量判断。
+     * 章节表和清单在文件门外取得，门内只校验一次托管条目；本地 TXT 返回空集合。
      */
     fun getChapterFiles(book: Book): HashSet<String> {
-        val fileNames = hashSetOf<String>()
-        if (book.isLocalTxt) {
-            return fileNames
+        if (book.isLocalTxt) return hashSetOf()
+        val cacheDir = getCacheDir(book)
+        if (book.isAudio || book.isVideo) return logicalCacheNames(cacheDir)
+        val chapters = appDb.bookChapterDao.getChapterList(book.bookUrl).map { it.copy() }
+        val manifest = CacheManifestHelper.read(book)
+        return ManagedChapterCache.withLock {
+            val names = hashSetOf<String>()
+            cacheDir.list()?.filterNot { it == ManagedChapterCache.DIRECTORY_NAME }
+                ?.let { names.addAll(it) }
+            val entries = ManagedChapterCache.entries(cacheDir, ManagedChapterCache.Kind.TEXT)
+            val byName = entries.associateBy { it.logicalName }
+            val byUrl = entries.filter { it.metadata.chapterUrl.isNotEmpty() }
+                .groupBy { it.metadata.chapterUrl }
+            entries.forEach { entry ->
+                names += entry.logicalName
+                if (entry.nrPresent) names += entry.logicalName.removeSuffix(".nb") + ".nr"
+            }
+            chapters.filterNot { it.isVolume }.forEach { chapter ->
+                val current = chapter.getFileName()
+                val candidates = (listOf(current) +
+                    CacheManifestHelper.historicalTextNames(manifest, chapter)).distinct()
+                // 传统存在对象始终优先，包括空文件、目录和随后读取会报错的目标。
+                val legacy = candidates.firstOrNull { File(cacheDir, it).exists() }
+                val entry = if (legacy == null) candidates.asSequence().mapNotNull { byName[it] }
+                    .firstOrNull { it.metadata.chapterUrl.isEmpty() || it.metadata.chapterUrl == chapter.url }
+                    ?: byUrl[chapter.url]?.firstOrNull() else null
+                if (legacy != null || entry != null) {
+                    names += current
+                    val nrPresent = if (legacy != null) {
+                        File(cacheDir, legacy.removeSuffix(".nb") + ".nr").exists()
+                    } else entry!!.nrPresent
+                    if (nrPresent) names += chapter.getFileName("nr")
+                }
+            }
+            names
         }
-        FileUtils.createFolderIfNotExist(
-            downloadDir,
-            subDirs = arrayOf(cacheFolderName, book.getFolderName())
-        ).list()?.let {
-            fileNames.addAll(it)
+    }
+
+    /**
+     * 返回传统顶层文件与已提交托管正文的逻辑名；隐藏协议目录和未提交条目不暴露给调用方。
+     * 图片目录仍保留为一个顶层条目，兼容旧的缓存管理调用。
+     */
+    private fun logicalCacheNames(cacheDir: File): HashSet<String> = ManagedChapterCache.withLock {
+        val names = hashSetOf<String>()
+        cacheDir.list()?.forEach { name ->
+            if (name != ManagedChapterCache.DIRECTORY_NAME) names += name
         }
-        return fileNames
+        ManagedChapterCache.entries(cacheDir, ManagedChapterCache.Kind.TEXT)
+            .forEach { names += it.logicalName }
+        names
     }
 
     /**
@@ -479,9 +580,7 @@ object BookHelp {
         folderNames.forEach { folderName ->
             val bookFolder = File(cacheDir, folderName)
             if (bookFolder.exists() && bookFolder.isDirectory) {
-                val files = hashSetOf<String>()
-                bookFolder.list()?.let { files.addAll(it) }
-                result[folderName] = files
+                result[folderName] = logicalCacheNames(bookFolder)
             }
         }
         return result
@@ -498,13 +597,17 @@ object BookHelp {
             // 章节表里的地址可能已过期或被新解析结果覆盖，只看它会误判成没缓存
             return CacheManifestHelper.cachedMediaUrl(book, bookChapter) != null
         }
-        return if (book.isLocalTxt ||
+        if (book.isLocalTxt ||
             (bookChapter.isVolume && bookChapter.url.startsWith(bookChapter.title))
-        ) {
-            true
-        } else {
-            //标题/序号被目录刷新改过时，缓存文件名对不上当前章节，交给清单按缓存当时的名字找回
-            CacheManifestHelper.cachedTextFileName(book, bookChapter) != null
+        ) return true
+        val manifest = CacheManifestHelper.read(book)
+        return ManagedChapterCache.withLock {
+            BookCacheSnapshot.resolveText(
+                getCacheDir(book),
+                bookChapter.getFileName(),
+                bookChapter.url,
+                CacheManifestHelper.historicalTextNames(manifest, bookChapter),
+            ) != null
         }
     }
 
@@ -529,8 +632,8 @@ object BookHelp {
                     continue
                 }
 
-                val image = getImage(book, src)
-                if (!image.exists()) {
+                val image = resolveImage(book, src)
+                if (image == null) {
                     ret = false
                     continue
                 }
@@ -540,7 +643,7 @@ object BookHelp {
                         continue
                     }
                     ret = false
-                    image.delete()
+                    deleteImageCache(book, getImage(book, src).name)
                 }
             }
         }
@@ -562,19 +665,15 @@ object BookHelp {
      * 无缓存时尝试本地书籍读取，并将读取到的 EPUB 正文写入缓存；在线书不在此请求网络。
      */
     fun getContent(book: Book, bookChapter: BookChapter): String? {
-        //标题/序号变过时按当前名字找不到文件，清单里记着缓存当时的名字
-        val file = CacheManifestHelper.cachedTextFile(book, bookChapter) ?: downloadDir.getFile(
-            cacheFolderName,
-            book.getFolderName(),
-            bookChapter.getFileName()
-        )
-        if (file.exists()) {
-            val string = file.readText()
-            if (string.isEmpty()) {
-                return null
-            }
-            return string
+        val manifest = CacheManifestHelper.read(book)
+        val cached = ManagedChapterCache.withLock {
+            BookCacheSnapshot.resolveText(
+                getCacheDir(book), bookChapter.getFileName(), bookChapter.url,
+                CacheManifestHelper.historicalTextNames(manifest, bookChapter),
+            )?.let { it.file.readText() }
         }
+        // 空传统正文仍阻断托管回退；不存在才尝试本地书籍读取。
+        if (cached != null) return cached.takeIf { it.isNotEmpty() }
         if (book.isLocal) {
             val string = LocalBook.getContent(book, bookChapter)
             if (string != null && book.isEpub) {
@@ -589,12 +688,20 @@ object BookHelp {
      * 删除章节内容
      */
     fun delContent(book: Book, bookChapter: BookChapter) {
-        FileUtils.createFileIfNotExist(
-            downloadDir,
-            cacheFolderName,
-            book.getFolderName(),
-            bookChapter.getFileName()
-        ).delete()
+        val cacheDir = getCacheDir(book)
+        ManagedChapterCache.withLock {
+            val manifest = CacheManifestHelper.read(book)
+            val historicalNames = manifest?.chapters.orEmpty()
+                .filter { it.url == bookChapter.url }
+                .map { CacheManifestHelper.toChapter(it, book.bookUrl).getFileName() }
+            try {
+                ManagedChapterCache.deleteChapter(
+                    cacheDir, (historicalNames + bookChapter.getFileName()).toSet(), bookChapter.url
+                )
+            } finally {
+                CacheManifestHelper.invalidateCacheDir(cacheDir)
+            }
+        }
         //删掉缓存后清单里的"已缓存"要与实际一致
         CacheManifestHelper.refreshAsync(book)
     }
@@ -605,38 +712,53 @@ object BookHelp {
      */
     fun setRemoveSameTitle(book: Book, bookChapter: BookChapter, removeSameTitle: Boolean) {
         val fileName = bookChapter.getFileName("nr")
+        // 处理器初始化会查规则数据库，必须在文件门外完成。
         val contentProcessor = ContentProcessor.get(book)
-        if (removeSameTitle) {
-            val path = FileUtils.getPath(
-                downloadDir,
-                cacheFolderName,
-                book.getFolderName(),
-                fileName
+        val manifest = CacheManifestHelper.read(book)
+        val cacheDir = getCacheDir(book)
+        ManagedChapterCache.withLock {
+            ManagedChapterCache.invalidate(cacheDir)
+            val selected = BookCacheSnapshot.resolveText(
+                cacheDir, bookChapter.getFileName(), bookChapter.url,
+                CacheManifestHelper.historicalTextNames(manifest, bookChapter),
             )
-            contentProcessor.removeSameTitleCache.remove(fileName)
-            File(path).delete()
-        } else {
-            FileUtils.createFileIfNotExist(
-                downloadDir,
-                cacheFolderName,
-                book.getFolderName(),
-                fileName
-            )
-            contentProcessor.removeSameTitleCache.add(fileName)
+            if (selected?.metadata != null) {
+                ManagedChapterCache.setRemoveSameTitle(
+                    cacheDir, selected.logicalName, removeSameTitle, bookChapter.url
+                )
+            } else {
+                val marker = File(cacheDir,
+                    (selected?.logicalName ?: bookChapter.getFileName()).removeSuffix(".nb") + ".nr")
+                if (removeSameTitle) {
+                    if (marker.exists() && !marker.delete()) throw IOException("无法删除章节标记: $marker")
+                } else {
+                    marker.createFileIfNotExist()
+                    if (!marker.isFile) throw IOException("章节标记不是文件: $marker")
+                }
+            }
         }
+        if (removeSameTitle) contentProcessor.removeSameTitleCache.remove(fileName)
+        else contentProcessor.removeSameTitleCache.add(fileName)
     }
 
     /**
      * 获取是否去除重复标题
      */
     fun removeSameTitle(book: Book, bookChapter: BookChapter): Boolean {
-        val path = FileUtils.getPath(
-            downloadDir,
-            cacheFolderName,
-            book.getFolderName(),
-            bookChapter.getFileName("nr")
-        )
-        return !File(path).exists()
+        val manifest = CacheManifestHelper.read(book)
+        val cacheDir = getCacheDir(book)
+        return ManagedChapterCache.withLock {
+            val selected = BookCacheSnapshot.resolveText(
+                cacheDir, bookChapter.getFileName(), bookChapter.url,
+                CacheManifestHelper.historicalTextNames(manifest, bookChapter),
+            )
+            if (selected?.metadata != null) {
+                !selected.nrPresent
+            } else {
+                val name = selected?.logicalName ?: bookChapter.getFileName()
+                !File(cacheDir, name.removeSuffix(".nb") + ".nr").exists()
+            }
+        }
     }
 
     /**
@@ -657,10 +779,6 @@ object BookHelp {
             .trim { it <= ' ' }
     }
 
-    private val jaccardSimilarity by lazy {
-        JaccardSimilarity()
-    }
-
     /**
      * 在换源或目录更新后，按旧标题寻找新目录中的阅读位置。
      * 取旧索引与比例估计位置覆盖的区间，再向两端各扩展 10 章，先比较净标题，再回退到章节号。
@@ -675,8 +793,8 @@ object BookHelp {
     ): Int {
         if (oldDurChapterIndex <= 0) return 0
         if (newChapterList.isEmpty()) return oldDurChapterIndex
-        val oldChapterNum = getChapterNum(oldDurChapterName)
-        val oldName = getPureChapterName(oldDurChapterName)
+        val oldChapterNum = ChapterTitleMatcher.chapterNum(oldDurChapterName)
+        val oldName = ChapterTitleMatcher.pureName(oldDurChapterName)
         val newChapterSize = newChapterList.size
         val durIndex =
             if (oldChapterListSize == 0) oldDurChapterIndex
@@ -688,8 +806,7 @@ object BookHelp {
         var newNum = 0
         if (oldName.isNotEmpty()) {
             for (i in min..max) {
-                val newName = getPureChapterName(newChapterList[i].title)
-                val temp = jaccardSimilarity.apply(oldName, newName)
+                val temp = ChapterTitleMatcher.similarity(oldDurChapterName, newChapterList[i].title)
                 if (temp > nameSim) {
                     nameSim = temp
                     newIndex = i
@@ -698,7 +815,7 @@ object BookHelp {
         }
         if (nameSim < 0.96 && oldChapterNum > 0) {
             for (i in min..max) {
-                val temp = getChapterNum(newChapterList[i].title)
+                val temp = ChapterTitleMatcher.chapterNum(newChapterList[i].title)
                 if (temp == oldChapterNum) {
                     newNum = temp
                     newIndex = i
@@ -723,60 +840,6 @@ object BookHelp {
         return oldBook.run {
             getDurChapter(durChapterIndex, durChapterTitle, newChapterList, totalChapterNum)
         }
-    }
-
-    private val chapterNamePattern1 by lazy {
-        Pattern.compile(
-            ".*?第([\\d零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]+)[章节篇回集话]"
-        )
-    }
-
-    @Suppress("RegExpSimplifiable")
-    private val chapterNamePattern2 by lazy {
-        Pattern.compile(
-            "^(?:[\\d零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]+[,:、])*([\\d零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]+)(?:[,:、]|\\.[^\\d])"
-        )
-    }
-
-    private val regexA by lazy {
-        return@lazy "\\s".toRegex()
-    }
-
-    private fun getChapterNum(chapterName: String?): Int {
-        chapterName ?: return -1
-        val chapterName1 = StringUtils.fullToHalf(chapterName).replace(regexA, "")
-        return StringUtils.stringToInt(
-            (
-                    chapterNamePattern1.matcher(chapterName1).takeIf { it.find() }
-                        ?: chapterNamePattern2.matcher(chapterName1).takeIf { it.find() }
-                    )?.group(1)
-                ?: "-1"
-        )
-    }
-
-    private val regexOther by lazy {
-        // 所有非字母数字中日韩文字 CJK区+扩展A-F区
-        @Suppress("RegExpDuplicateCharacterInClass")
-        return@lazy "[^\\w\\u4E00-\\u9FEF〇\\u3400-\\u4DBF\\u20000-\\u2A6DF\\u2A700-\\u2EBEF]".toRegex()
-    }
-
-    @Suppress("RegExpUnnecessaryNonCapturingGroup", "RegExpSimplifiable")
-    private val regexB by lazy {
-        //章节序号，排除处于结尾的状况，避免将章节名替换为空字串
-        return@lazy "^.*?第(?:[\\d零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]+)[章节篇回集话](?!$)|^(?:[\\d零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]+[,:、])*(?:[\\d零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]+)(?:[,:、](?!$)|\\.(?=[^\\d]))".toRegex()
-    }
-
-    private val regexC by lazy {
-        //前后附加内容，整个章节名都在括号中时只剔除首尾括号，避免将章节名替换为空字串
-        return@lazy "(?!^)(?:[〖【《〔\\[{(][^〖【《〔\\[{()〕》】〗\\]}]+)?[)〕》】〗\\]}]$|^[〖【《〔\\[{(](?:[^〖【《〔\\[{()〕》】〗\\]}]+[〕》】〗\\]})])?(?!$)".toRegex()
-    }
-
-    private fun getPureChapterName(chapterName: String?): String {
-        return if (chapterName == null) "" else StringUtils.fullToHalf(chapterName)
-            .replace(regexA, "")
-            .replace(regexB, "")
-            .replace(regexC, "")
-            .replace(regexOther, "")
     }
 
 }

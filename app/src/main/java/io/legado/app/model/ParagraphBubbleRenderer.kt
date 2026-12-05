@@ -105,7 +105,7 @@ object ParagraphBubbleRenderer {
     fun renderSvg(src: String): String {
         val config = BubblePackageManager.currentEntry().config
         val color = resolveColor(config, status(src), displayColor(src))
-        return ParagraphBubbleTemplate.render(
+        return ParagraphBubbleTemplate.renderForWeb(
             config.svgTemplate, displayText(src), color, badgeText(src),
             normalizeColor(queryValueOrNull(src, "badgeColor"), color),
             ParagraphBubbleTemplate.badgeType(

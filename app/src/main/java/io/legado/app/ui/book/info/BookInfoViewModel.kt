@@ -33,6 +33,7 @@ import io.legado.app.help.book.BookshelfMatcher
 import io.legado.app.help.book.isNotShelf
 import io.legado.app.help.book.isSameNameAuthor
 import io.legado.app.help.book.isWebFile
+import io.legado.app.help.book.migrateToWithCache
 import io.legado.app.help.book.removeType
 import io.legado.app.help.book.simulatedTotalChapterNum
 import io.legado.app.help.book.sync
@@ -623,7 +624,7 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
             bookSource = source.also {
                 hasCustomBtn = it.customButton
             }
-            bookData.value?.migrateTo(book, toc)
+            bookData.value?.migrateToWithCache(book, toc)
             if (book.isWebFile) {
                 loadWebFile(book)
             }

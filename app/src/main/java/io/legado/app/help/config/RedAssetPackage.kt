@@ -180,18 +180,18 @@ internal object RedAssetPackage {
      * @param file 输入文件
      * @return 解压后的 JSON 文本，或 null（格式不匹配时）
      */
-    fun gzipJsonPayload(file: File): String? {
+    fun gzipJsonPayload(file: File, maxBytes: Long = ApplicationThemeManager.maxManifestBytes): String? {
         val format = detectFormat(file) ?: return null
         return when (format) {
             RedFormat.RED_GZIP_JSON -> {
                 file.inputStream().use { input ->
                     input.skip(4) // 跳过 4 字节 RED 头
-                    GZIPInputStream(input).bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    GZIPInputStream(input).use { ThemeImportBudget.read(it, maxBytes).toString(Charsets.UTF_8) }
                 }
             }
             RedFormat.RAW_GZIP_JSON -> {
                 file.inputStream().use { input ->
-                    GZIPInputStream(input).bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    GZIPInputStream(input).use { ThemeImportBudget.read(it, maxBytes).toString(Charsets.UTF_8) }
                 }
             }
             else -> null

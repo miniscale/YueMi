@@ -45,7 +45,9 @@
         <div class="setting-wrapper">
           <div class="setting-title">基本设定</div>
           <div class="setting-item">
-            <el-button @click="router.push('/reviewCards')">正文卡片设置</el-button>
+            <el-button @click="router.push('/reviewCards')"
+              >正文卡片设置</el-button
+            >
           </div>
           <div class="setting-item">
             <el-tag
@@ -59,11 +61,7 @@
             </el-tag>
           </div>
           <div class="setting-item">
-            <el-tag
-              size="large"
-              class="setting-connect"
-              @click="goToBackup"
-            >
+            <el-tag size="large" class="setting-connect" @click="goToBackup">
               数据备份
             </el-tag>
           </div>
@@ -81,6 +79,25 @@
       </div>
     </div>
     <div class="shelf-wrapper" ref="shelfWrapper">
+      <div v-if="groupLoadError" class="group-load-error">
+        书架分组暂不可用
+        <el-button link type="primary" @click="loadGroups">重试</el-button>
+      </div>
+      <div
+        v-if="groups.length && !isSearching"
+        class="shelf-groups"
+        role="group"
+        aria-label="书架分组"
+      >
+        <el-button
+          v-for="group in groups"
+          :key="group.groupId"
+          :type="selectedGroup === group.groupId ? 'primary' : 'default'"
+          :aria-pressed="selectedGroup === group.groupId"
+          @click="selectedGroup = group.groupId"
+          >{{ group.groupName }}</el-button
+        >
+      </div>
       <book-items
         :books="books"
         @bookClick="handleBookClick"
@@ -135,15 +152,54 @@ const books = shallowRef<Book[] | SeachBook[]>([])
 const shelf = computed(() => store.shelf)
 const searchWord = ref('')
 const isSearching = ref(false)
+const groups = ref<import('@/api/api').BookshelfGroup[]>([])
+// 按阅读服务保存本标签页的分组；阅读路由卸载书架后仍能恢复原选择。
+const groupSelectionKey = 'legado.shelf.group:' + (localStorage.getItem('remoteUrl') || location.origin).replace(/\/+$/, '')
+const selectedGroup = ref(sessionStorage.getItem(groupSelectionKey) || '')
+watch(selectedGroup, groupId => {
+  // 暂时加载失败时不抹掉记忆，分组被删除则由成功响应选择有效的后备组。
+  if (groups.value.some(group => group.groupId === groupId)) {
+    sessionStorage.setItem(groupSelectionKey, groupId)
+  }
+})
+const groupLoadError = ref(false)
+const loadGroups = async () => {
+  try {
+    const response = await API.getBookShelfGroups()
+    if (!response.data?.isSuccess || !Array.isArray(response.data.data))
+      throw new Error('groups unavailable')
+    groups.value = response.data.data
+    // 失败后同页重试也要恢复记忆；只有成功响应确认分组已删除时才回退。
+    const preferredGroup = selectedGroup.value || sessionStorage.getItem(groupSelectionKey) || ''
+    selectedGroup.value = groups.value.some(group => group.groupId === preferredGroup)
+      ? preferredGroup
+      : groups.value[0]?.groupId ?? ''
+    groupLoadError.value = false
+  } catch {
+    groups.value = []
+    selectedGroup.value = ''
+    groupLoadError.value = true
+  }
+}
+void loadGroups()
 watchEffect(() => {
   if (isSearching.value && searchWord.value != '') return
   isSearching.value = false
   books.value = []
+  const groupUrls = selectedGroup.value
+    ? new Set(
+        groups.value.find(group => group.groupId === selectedGroup.value)
+          ?.bookUrls ?? [],
+      )
+    : undefined
+  const sourceBooks = groupUrls
+    ? shelf.value.filter(book => groupUrls.has(book.bookUrl))
+    : shelf.value
   if (searchWord.value == '') {
-    books.value = shelf.value
+    books.value = sourceBooks
     return
   }
-  books.value = shelf.value.filter(book => {
+  books.value = sourceBooks.filter(book => {
     return (
       book.name.includes(searchWord.value) ||
       book.author.includes(searchWord.value)
@@ -161,10 +217,14 @@ const cancelSearch = () => {
   socket?.close()
   closeLoading()
 }
-watch(searchWord, () => {
-  cancelSearch()
-  isSearching.value = false
-}, { flush: 'sync' })
+watch(
+  searchWord,
+  () => {
+    cancelSearch()
+    isSearching.value = false
+  },
+  { flush: 'sync' },
+)
 onUnmounted(cancelSearch)
 
 const searchBook = () => {
@@ -396,6 +456,29 @@ onMounted(() => {
     flex-direction: column;
     box-sizing: border-box;
     overflow: hidden;
+
+    .shelf-groups {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+      overflow-x: auto;
+      padding-bottom: 16px;
+      white-space: nowrap;
+
+      :deep(.el-button + .el-button) {
+        margin-left: 0;
+      }
+    }
+
+    .group-load-error {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+      padding-bottom: 12px;
+      color: var(--el-color-warning-dark-2);
+    }
   }
 }
 

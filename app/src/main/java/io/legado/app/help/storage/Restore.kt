@@ -53,6 +53,9 @@ import io.legado.app.help.LauncherIconHelp
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.upType
 import io.legado.app.help.book.BookHelp
+import io.legado.app.help.book.ManagedChapterCache
+import io.legado.app.help.book.CacheManifestHelper
+import java.io.IOException
 import io.legado.app.help.config.LocalConfig
 import io.legado.app.help.config.NativeReviewCardSettings
 import io.legado.app.help.config.NavigationBarConfig
@@ -276,18 +279,27 @@ object Restore {
             }
         }
 
-        val session = previous?.session ?: RestoreSession(
+        val originalSession = previous?.session ?: RestoreSession(
             plan.dir.canonicalPath, sourceDigest(plan.dir), selected, policy,
+            snapshotRequired = AppConfig.preRestoreSnapshot,
         )
-        // 恢复前快照只创建一次，重试不能用部分恢复后的状态覆盖原快照。
-        if (previous == null && AppConfig.preRestoreSnapshot) {
-            progress("preRestoreSnapshot")
-            runCatching {
-                Backup.createSnapshot(onProgress)
-            }.onFailure {
-                if (it is CancellationException) throw it
-                AppLog.put("生成恢复前快照失败\n${it.localizedMessage}", it)
-            }
+        if (originalSession.snapshotRequired) progress(RestoreSnapshotGuard.KEY)
+        val protection = RestoreSnapshotGuard.prepare(
+            originalSession,
+            create = { Backup.createSnapshot(onProgress) },
+            validate = { Backup.validateSnapshot(it) },
+        )
+        val session = protection.session
+        protection.failure?.let { failure ->
+            AppLog.put("恢复前快照失败，已停止恢复：${failure.error?.localizedMessage}", failure.error, toast = true)
+            return RestoreResult(
+                previous?.items.orEmpty().filter { it.key != RestoreSnapshotGuard.KEY } + failure,
+                session,
+            )
+        }
+        // 保护失败时尚未执行任何恢复项；重试保护成功后应执行原选择的全部项目。
+        val dataPrevious = previous?.takeUnless {
+            it.items.all { item -> item.key == RestoreSnapshotGuard.KEY }
         }
 
         // 停止缓存任务并释放 media3 目录锁，避免恢复缓存文件时被占用
@@ -320,7 +332,9 @@ object Restore {
         if (recordNames.any { plan.has(it) }) keys += "readingRecords"
         if (cacheNames.any { plan.has(it) }) keys += "bookCache"
         if (plan.has("config.xml")) keys += "cardSettings"
-        val itemPrevious = previous?.copy(items = previous.items.filter { it.key != "applyRestoreConfig" })
+        val itemPrevious = dataPrevious?.copy(items = dataPrevious.items.filter {
+            it.key != "applyRestoreConfig" && it.key != RestoreSnapshotGuard.KEY
+        })
         var result = RestoreResult.run(itemPrevious?.retryKeys ?: keys, itemPrevious) { key ->
             progress(key)
             val names = when (key) {
@@ -1451,54 +1465,109 @@ object Restore {
 
             // 获取当前书籍的章节列表
             val currentChapters = appDb.bookChapterDao.getChapterList(matchedBook.bookUrl)
-            val currentChapterByIndex = currentChapters.associateBy { it.index }
-            val currentChapterByTitle = currentChapters.associateBy { it.title }
-
-            // 恢复章节文件，根据需要重命名
-            val copiedSourceNames = hashSetOf<String>()
-            cacheIndex.chapters.forEach { chapterInfo ->
-                val sourceFile = File(sourceCacheDir, chapterInfo.fileName)
-                if (!sourceFile.exists()) {
-                    return@forEach
-                }
-
-                // 查找匹配的当前章节
-                val targetChapter = currentChapterByIndex[chapterInfo.index]
-                    ?: currentChapterByTitle[chapterInfo.title]
-
-                if (targetChapter == null) {
-                    LogUtils.d(TAG, "未找到匹配章节: ${chapterInfo.title}")
-                    return@forEach
-                }
-
-                // 计算目标文件名
-                val targetFileName = targetChapter.getFileName()
-                val targetFile = File(targetBookDir, targetFileName)
-
-                // 复制文件（如果文件名不同则重命名）
-                sourceFile.copyTo(targetFile, overwrite = true)
-                copiedSourceNames.add(sourceFile.name)
-                chapterRestoredCount++
-            }
-            sourceCacheDir.listFiles()
-                ?.filter { it.isFile && it.name.endsWith(".nb") && it.name !in copiedSourceNames }
-                ?.forEach { sourceFile ->
-                    sourceFile.copyTo(File(targetBookDir, sourceFile.name), overwrite = true)
-                    chapterRestoredCount++
-                }
-
-            // 复制图片文件夹（如果有）
-            val sourceImageDir = File(sourceCacheDir, "images")
-            if (sourceImageDir.exists()) {
-                val targetImageDir = File(targetBookDir, "images")
-                sourceImageDir.copyRecursively(targetImageDir, overwrite = true)
-            }
+            chapterRestoredCount += restoreBookCacheFiles(
+                sourceCacheDir,
+                targetBookDir,
+                cacheIndex.chapters,
+                currentChapters,
+            )
 
             restoredCount++
             LogUtils.d(TAG, "恢复书籍缓存: ${matchedBook.name} -> $targetFolderName")
         }
 
         LogUtils.d(TAG, "书籍缓存恢复完成，共恢复 $restoredCount 本书，$chapterRestoredCount 个章节")
+    }
+
+    /**
+     * 将传统备份物化文件恢复到书籍目录，返回复制的正文数。
+     *
+     * 调用者在门外准备数据库目录；门内只进行文件操作。NR 必须跟随选中的 NB 同步重命名，
+     * 先撤销旧托管发布及标记再复制，避免旧 generation 覆盖恢复结果；内部记录永不直接导入。
+     */
+    internal fun restoreBookCacheFiles(
+        sourceCacheDir: File,
+        targetBookDir: File,
+        chapterInfos: List<ChapterCacheInfo>,
+        currentChapters: List<BookChapter>,
+    ): Int {
+        val byIndex = currentChapters.associateBy { it.index }
+        val byTitle = currentChapters.associateBy { it.title }
+        val historicalManifest = CacheManifestHelper.read(File(targetBookDir, CacheManifestHelper.MANIFEST_FILE_NAME))
+        return ManagedChapterCache.withLock {
+            if (sourceCacheDir.canonicalFile == targetBookDir.canonicalFile) {
+                throw IOException("备份源目录不能与恢复目录相同")
+            }
+            if (!sourceCacheDir.isDirectory) throw IOException("备份缓存目录不可读: $sourceCacheDir")
+            if (!targetBookDir.isDirectory && !targetBookDir.mkdirs()) {
+                throw IOException("无法创建缓存恢复目录: $targetBookDir")
+            }
+            ManagedChapterCache.invalidate(targetBookDir)
+            val copied = hashSetOf<String>()
+            var count = 0
+
+            fun restoreText(source: File, targetName: String, chapter: BookChapter?) {
+                if (!source.isFile) throw IOException("备份正文不是普通文件: $source")
+                val sourceNr = File(sourceCacheDir, source.name.removeSuffix(".nb") + ".nr")
+                if (sourceNr.exists() && !sourceNr.isFile) {
+                    throw IOException("备份正文标记不是普通文件: $sourceNr")
+                }
+                val names = mutableSetOf(source.name, targetName)
+                if (chapter != null) {
+                    historicalManifest?.chapters?.filter { it.url == chapter.url }?.forEach {
+                        names.add(CacheManifestHelper.toChapter(it, chapter.bookUrl).getFileName())
+                    }
+                }
+                ManagedChapterCache.deleteChapter(targetBookDir, names, chapter?.url.orEmpty())
+                source.copyTo(File(targetBookDir, targetName), overwrite = true)
+                if (sourceNr.isFile) {
+                    sourceNr.copyTo(
+                        File(targetBookDir, targetName.removeSuffix(".nb") + ".nr"),
+                        overwrite = true,
+                    )
+                }
+                copied.add(source.name)
+                count++
+            }
+
+            chapterInfos.forEach { info ->
+                // 索引只允许指向传统顶层正文，不能借文件名导入内部目录。
+                if (!info.fileName.endsWith(".nb") || info.fileName.startsWith('.') ||
+                    info.fileName.contains('/') || info.fileName.contains('\\')) {
+                    throw IOException("非法备份正文名: ${info.fileName}")
+                }
+                val source = File(sourceCacheDir, info.fileName)
+                if (!source.exists() || source.name in copied) return@forEach
+                val chapter = byIndex[info.index] ?: byTitle[info.title] ?: return@forEach
+                restoreText(source, chapter.getFileName(), chapter)
+            }
+            val children = sourceCacheDir.listFiles() ?: throw IOException("无法枚举备份目录: $sourceCacheDir")
+            children.filter { !it.name.startsWith('.') && it.name.endsWith(".nb") && it.name !in copied }
+                .forEach { restoreText(it, it.name, null) }
+
+            val images = File(sourceCacheDir, "images")
+            if (images.exists()) {
+                if (!images.isDirectory) throw IOException("备份图片目录无效: $images")
+                fun restoreImages(directory: File) {
+                    val files = directory.listFiles() ?: throw IOException("无法枚举备份图片: $directory")
+                    files.filterNot { it.name.startsWith('.') }.forEach { source ->
+                        if (source.isDirectory) {
+                            restoreImages(source)
+                        } else {
+                            val logicalName = source.relativeTo(images).invariantSeparatorsPath
+                            if ('/' !in logicalName) ManagedChapterCache.deleteImage(targetBookDir, logicalName)
+                            val target = File(File(targetBookDir, "images"), logicalName)
+                            if (!target.parentFile!!.isDirectory && !target.parentFile!!.mkdirs()) {
+                                throw IOException("无法创建图片恢复目录: ${target.parentFile}")
+                            }
+                            source.copyTo(target, overwrite = true)
+                        }
+                    }
+                }
+                restoreImages(images)
+            }
+            count
+        }
     }
 
     /**

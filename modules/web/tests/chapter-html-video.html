@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>正文视频安全渲染回归</title>
+<pre id="result">RUNNING</pre>
+<script type="module">
+import { renderChapterHtml } from '/src/utils/chapterHtml.ts'
+const results = []
+const check = (name, assertion) => { if (!assertion) throw new Error(name); results.push(name) }
+try {
+  const host = document.createElement('div')
+  host.innerHTML = renderChapterHtml('前段正文<video src="https://example.com/v.mp4" poster="https://example.com/p.jpg" autoplay onplay="evil()" style="position:fixed"></video>后段正文', () => { throw new Error('视频不能走图片代理') })
+  const video = host.querySelector('video')
+  check('video retained', !!video)
+  check('src retained', video.getAttribute('src') === 'https://example.com/v.mp4')
+  check('controls enabled', video.controls)
+  check('inline playback', video.hasAttribute('playsinline'))
+  check('no eager download', video.preload === 'none')
+  check('poster retained', video.getAttribute('poster') === 'https://example.com/p.jpg')
+  check('body retained', host.textContent === '前段正文后段正文')
+  check('no autoplay/scripts/source style', !video.hasAttribute('autoplay') && !video.hasAttribute('onplay') && !video.style.position)
+  check('fits container', video.style.width === '100%' && video.style.maxWidth === '100%' && video.style.height === 'auto')
+  host.innerHTML = renderChapterHtml('<video><source src="https://example.com/v.webm" type="video/webm"></video><script>evil()</' + 'script><iframe src="https://example.com"></iframe>', () => '')
+  check('source retained', host.querySelector('source')?.getAttribute('type') === 'video/webm')
+  check('active elements removed', !host.querySelector('script,iframe'))
+  host.innerHTML = renderChapterHtml('<video src="javascript:evil()" poster="javascript:evil()"><source src="data:text/html,evil" onerror="evil()"></video>', () => '')
+  check('dangerous media urls removed', !host.querySelector('[src],[poster],[onerror]'))
+  document.querySelector('#result').textContent = 'PASS ' + results.length + '\n' + results.join('\n')
+} catch (error) { document.querySelector('#result').textContent = 'FAIL ' + error.message + '\n' + results.join('\n') }
+</script>

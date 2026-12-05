@@ -58,16 +58,16 @@ public class EpubWriter {
         }
         epubWriterProcessor.setTotalProgress(epubWriterProcessor.getTotalProgress() + book.getResources().size());
         book = processBook(book);
-        ZipOutputStream resultStream = new ZipOutputStream(out);
-        //resultStream.setLevel(ZipOutputStream.STORED);
-        writeMimeType(resultStream);
-        writeContainer(resultStream);
-        initTOCResource(book);
-        epubWriterProcessor.updateCurrentProgress(1);
-        writeResources(book, resultStream);
-        writePackageDocument(book, resultStream);
-        epubWriterProcessor.updateCurrentProgress(epubWriterProcessor.getCurrentProgress() + 1);
-        resultStream.close();
+        // 任一资源失败都终止导出，并释放 ZIP 的压缩器与输出流。
+        try (ZipOutputStream resultStream = new ZipOutputStream(out)) {
+            writeMimeType(resultStream);
+            writeContainer(resultStream);
+            initTOCResource(book);
+            epubWriterProcessor.updateCurrentProgress(1);
+            writeResources(book, resultStream);
+            writePackageDocument(book, resultStream);
+            epubWriterProcessor.updateCurrentProgress(epubWriterProcessor.getCurrentProgress() + 1);
+        }
         epubWriterProcessor.updateCurrentProgress(epubWriterProcessor.getCurrentProgress() + 1);
         if (Objects.nonNull(epubWriterProcessor.getCallback())) {
             epubWriterProcessor.getCallback().onEnd(book);
@@ -102,7 +102,7 @@ public class EpubWriter {
     }
 
 
-    private void writeResources(EpubBook book, ZipOutputStream resultStream) {
+    private void writeResources(EpubBook book, ZipOutputStream resultStream) throws IOException {
         for (Resource resource : book.getResources().getAll()) {
             writeResource(resource, resultStream);
             epubWriterProcessor.updateCurrentProgress(epubWriterProcessor.getCurrentProgress() + 1);
@@ -115,19 +115,13 @@ public class EpubWriter {
      * @param resource     resource
      * @param resultStream resultStream
      */
-    private void writeResource(Resource resource, ZipOutputStream resultStream) {
+    private void writeResource(Resource resource, ZipOutputStream resultStream) throws IOException {
         if (resource == null) {
             return;
         }
-        try {
-            resultStream.putNextEntry(new ZipEntry("OEBPS/" + resource.getHref()));
-            InputStream inputStream = resource.getInputStream();
-
-            IOUtil.copy(inputStream, resultStream);
-            inputStream.close();
-        } catch (Exception e) {
-            Log.e(TAG, e.getMessage(), e);
-        }
+        resultStream.putNextEntry(new ZipEntry("OEBPS/" + resource.getHref()));
+        resource.writeTo(resultStream);
+        resultStream.closeEntry();
     }
 
 

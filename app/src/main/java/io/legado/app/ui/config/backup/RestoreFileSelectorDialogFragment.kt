@@ -4,6 +4,13 @@ import io.legado.app.lib.theme.eInkGrayscale
 
 import android.os.Bundle
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import io.legado.app.ui.theme.AppDimens
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.filled.CheckCircle
@@ -67,11 +74,14 @@ class RestoreFileSelectorDialogFragment : BaseComposeDialogFragment() {
         val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
         // 收集一次性事件
-        LaunchedEffect(Unit) {
-            viewModel.events.collect { event ->
-                when (event) {
-                    is RestoreFileSelectorEvent.Toast -> appCtx.toastOnUi(event.message)
-                    RestoreFileSelectorEvent.Dismiss -> dismiss()
+        val lifecycleOwner = LocalLifecycleOwner.current
+        LaunchedEffect(lifecycleOwner) {
+            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.events.collect { event ->
+                    when (event) {
+                        is RestoreFileSelectorEvent.Toast -> appCtx.toastOnUi(event.message)
+                        RestoreFileSelectorEvent.Dismiss -> dismiss()
+                    }
                 }
             }
         }
@@ -86,6 +96,32 @@ class RestoreFileSelectorDialogFragment : BaseComposeDialogFragment() {
             RestoreProgressDialog(
                 progress = uiState.restoreProgress,
                 onCancel = { dismiss() },
+            )
+            return
+        }
+
+        uiState.restoreResult?.let { result ->
+            AlertDialog(
+                modifier = Modifier.eInkGrayscale(),
+                onDismissRequest = { dismiss() },
+                title = { Text(stringResource(result.titleResource())) },
+                text = {
+                    Column(Modifier.heightIn(max = AppDimens.dialogOptionsMaxHeight)
+                        .verticalScroll(rememberScrollState())) {
+                        Text(result.summary(LocalContext.current))
+                        uiState.restoreError?.let { Text(it) }
+                    }
+                },
+                confirmButton = {
+                    if (result.retryKeys.isNotEmpty() && result.session != null) {
+                        TextButton(onClick = { viewModel.retryFailed(backupPath) }) {
+                            Text(stringResource(R.string.restore_result_retry))
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { dismiss() }) { Text(stringResource(android.R.string.cancel)) }
+                },
             )
             return
         }

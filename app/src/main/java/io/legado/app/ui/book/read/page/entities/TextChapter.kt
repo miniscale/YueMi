@@ -298,7 +298,12 @@ data class TextChapter(
         }
     }
 
-    fun createLayout(scope: CoroutineScope, book: Book, bookContent: BookContent) {
+    fun createLayout(
+        scope: CoroutineScope,
+        book: Book,
+        bookContent: BookContent,
+        layoutContext: io.legado.app.ui.book.read.page.provider.LayoutContext,
+    ) {
         if (layout != null) {
             throw IllegalStateException("已经排版过了")
         }
@@ -308,6 +313,7 @@ data class TextChapter(
             textPages,
             book,
             bookContent,
+            layoutContext,
         )
     }
 

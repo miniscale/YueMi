@@ -78,6 +78,7 @@ class ReadView(context: Context, attrs: AttributeSet) :
     val nextPage by lazy { PageView(context) }
     /** 触摸翻页动画速度(毫秒)，从AppConfig读取，用于点击屏幕翻页时的动画时长 */
     val defaultAnimationSpeed: Int get() = AppConfig.touchPageAnimSpeed
+    private var forwardingVideoGesture = false
     private var pressDown = false
     private var isMove = false
 
@@ -198,7 +199,7 @@ class ReadView(context: Context, attrs: AttributeSet) :
         prevPage.x = -w.toFloat()
         pageDelegate?.setViewSize(w, h)
         // 更新章节排版所需的布局参数，确保视图尺寸变化时章节内容能正确排版
-        ChapterProvider.upViewSize(w, h)
+        ReadBook.upViewSize(w, h)
         if (w > 0 && h > 0) {
             upBg()
             callBack.upSystemUiVisibility()
@@ -219,7 +220,14 @@ class ReadView(context: Context, attrs: AttributeSet) :
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent?): Boolean {
-        return true
+        if (ev?.actionMasked == MotionEvent.ACTION_DOWN) {
+            forwardingVideoGesture = curPage.isInlineVideoTouch(ev.x - curPage.x, ev.y - curPage.y)
+            if (forwardingVideoGesture) {
+                autoPager.stop()
+                pageDelegate?.abortAnim()
+            }
+        }
+        return !forwardingVideoGesture
     }
 
     /**
@@ -255,6 +263,7 @@ class ReadView(context: Context, attrs: AttributeSet) :
         }
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
+                curPage.releaseVideo()
                 callBack.screenOffTimerStart()
                 // 如果已有文本被选中，取消选择
                 if (isTextSelected) {
@@ -378,6 +387,7 @@ class ReadView(context: Context, attrs: AttributeSet) :
      * 保存当前位置
      */
     fun setTouchPoint(x: Float, y: Float, invalidate: Boolean = true) {
+        curPage.releaseVideo()
         lastX = touchX
         lastY = touchY
         touchX = x
@@ -692,6 +702,7 @@ class ReadView(context: Context, attrs: AttributeSet) :
      * 销毁事件
      */
     fun onDestroy() {
+        curPage.releaseVideo()
         dismissSelectionMagnifier()
         pageDelegate?.onDestroy()
         curPage.cancelSelect()
@@ -726,7 +737,7 @@ class ReadView(context: Context, attrs: AttributeSet) :
      */
     fun upPageAnim(upRecorder: Boolean = false) {
         isScroll = ReadBook.pageAnim() == 3
-        ChapterProvider.upLayout()
+        ChapterProvider.upLayout(ReadBook.pageAnim())
         when (ReadBook.pageAnim()) {
             PageAnim.coverPageAnim -> if (pageDelegate !is CoverPageDelegate) {
                 pageDelegate = CoverPageDelegate(this)
@@ -816,7 +827,7 @@ class ReadView(context: Context, attrs: AttributeSet) :
      * 更新样式
      */
     fun upStyle() {
-        ChapterProvider.upStyle()
+        ChapterProvider.upStyle(ReadBook.pageAnim())
         curPage.upStyle()
         prevPage.upStyle()
         nextPage.upStyle()

@@ -96,10 +96,7 @@ fun BubbleManageScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     var pendingDelete by remember { mutableStateOf<List<BubblePackageManager.Entry>>(emptyList()) }
     var showUrlDialog by remember { mutableStateOf(false) }
-// 两个开关的状态：以 AppConfig 为数据源，Compose 侧只做一次初值读取
-    var forceSoftwareBubble by remember {
-        mutableStateOf(AppConfig.forceSoftwareParagraphBubble)
-    }
+    val forceSoftwareBubble by viewModel.forceSoftwareBubble.collectAsStateWithLifecycle()
     var dpProtocolEnabled by remember {
         mutableStateOf(AppConfig.dpProtocolEnabled)
     }
@@ -201,10 +198,7 @@ fun BubbleManageScreen(
                         title = stringResource(R.string.bubble_force_software),
                         summary = stringResource(R.string.bubble_force_software_summary),
                         checked = forceSoftwareBubble,
-                        onCheckedChange = {
-                            forceSoftwareBubble = it
-                            AppConfig.forceSoftwareParagraphBubble = it
-                        },
+                        onCheckedChange = viewModel::setForceSoftwareBubble,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     // dp 协议开关（默认开启）

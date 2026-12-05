@@ -24,6 +24,27 @@ test('custom colors survive normalization and invalid CSS is rejected', () => {
   assert.notEqual(normalize().customTheme, normalize().customTheme)
 })
 
+test('review spacing is independent, normalized, and survives reload', () => {
+  const { normalizeReadingConfig: normalize } = load('../src/utils/readingConfig.ts')
+  const config = normalize({ reviewLetterSpacing: 0.12, spacing: { letter: 0.03 } })
+  assert.equal(config.reviewLetterSpacing, 0.12)
+  assert.equal(config.spacing.letter, 0.03)
+  assert.equal(normalize(JSON.parse(JSON.stringify(config))).reviewLetterSpacing, 0.12)
+  assert.equal(normalize().reviewLetterSpacing, 0)
+  assert.equal(normalize({ reviewLetterSpacing: 99 }).reviewLetterSpacing, 0.3)
+})
+
+test('CSS alpha colors survive normalization and custom theme rendering', () => {
+  const { normalizeReadingConfig: normalize } = load('../src/utils/readingConfig.ts')
+  const { resolveReadingTheme: resolve } = load('../src/config/themeConfig.ts')
+  const config = normalize({ theme: 7, customTheme: { background: '#11223380', text: '#abcdef00' } })
+  assert.equal(config.customTheme.background, '#11223380')
+  assert.equal(config.customTheme.text, '#abcdef00')
+  assert.equal(resolve(config).surface, '#11223380')
+  assert.equal(resolve(config).text, '#abcdef00')
+  assert.equal(normalize(JSON.parse(JSON.stringify(config))).customTheme.background, '#11223380')
+})
+
 test('every preset and the custom theme resolve reader and panel colors', () => {
   const { resolveReadingTheme: resolve } = load('../src/config/themeConfig.ts')
   for (let theme = 0; theme <= 7; theme++) {

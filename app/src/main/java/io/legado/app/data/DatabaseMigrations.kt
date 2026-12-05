@@ -21,7 +21,7 @@ object DatabaseMigrations {
             migration_35_36, migration_36_37, migration_37_38, migration_38_39,
             migration_39_40, migration_40_41, migration_41_42, migration_42_43,
             migration_95_96, migration_96_97, migration_97_98, migration_98_99,
-            migration_99_100, migration_101_102
+            migration_99_100, migration_101_102, migration_103_104
         )
     }
 
@@ -698,6 +698,20 @@ object DatabaseMigrations {
     lastUpdateTime, respondTime, weight,
     (exploreUrl is not null and trim(exploreUrl) <> '') hasExploreUrl, eventListener, bookSourceType
     from book_sources"""
+            )
+        }
+    }
+
+    /** 时间线与按书查询分别使用排序索引，升级库与新建库保持一致。 */
+    private val migration_103_104 = object : Migration(103, 104) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_readRecordSession_startTime` " +
+                    "ON `readRecordSession` (`startTime` DESC)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_readRecordSession_deviceId_bookName_bookAuthor_startTime` " +
+                    "ON `readRecordSession` (`deviceId` ASC, `bookName` ASC, `bookAuthor` ASC, `startTime` DESC)"
             )
         }
     }

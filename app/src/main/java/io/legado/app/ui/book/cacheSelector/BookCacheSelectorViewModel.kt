@@ -8,10 +8,15 @@ import io.legado.app.base.BaseViewModel
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
+import io.legado.app.R
+import io.legado.app.constant.AppLog
+import io.legado.app.domain.gateway.BookCacheGroupGateway
+import io.legado.app.domain.model.BookCacheGroup
 import io.legado.app.help.book.BookHelp
+import io.legado.app.help.book.BookCacheSnapshot
+import io.legado.app.help.book.CacheManifestHelper
 import io.legado.app.help.storage.BookCacheIndex
 import io.legado.app.help.storage.BookCacheSelectorConfig
-import io.legado.app.help.storage.ChapterCacheInfo
 import io.legado.app.utils.ConvertUtils
 import io.legado.app.utils.GSON
 import io.legado.app.utils.compress.ZipUtils
@@ -46,7 +51,10 @@ sealed class BookCacheSelectorUiState {
     data class Error(val message: String) : BookCacheSelectorUiState()
 }
 
-class BookCacheSelectorViewModel(application: Application) : BaseViewModel(application) {
+class BookCacheSelectorViewModel(
+    application: Application,
+    private val groupGateway: BookCacheGroupGateway,
+) : BaseViewModel(application) {
 
     private val _uiState = MutableStateFlow<BookCacheSelectorUiState>(BookCacheSelectorUiState.Loading)
     val uiState: StateFlow<BookCacheSelectorUiState> = _uiState.asStateFlow()
@@ -60,8 +68,41 @@ class BookCacheSelectorViewModel(application: Application) : BaseViewModel(appli
     private val _totalSelectedSize = MutableStateFlow(0L)
     val totalSelectedSize: StateFlow<Long> = _totalSelectedSize.asStateFlow()
 
+    private val _groups = MutableStateFlow<List<BookCacheGroup>>(emptyList())
+
+    /** 书架中已定义的分组（含隐藏组），保持书架排序；null 筛选项表示全部。 */
+    val groups: StateFlow<List<BookCacheGroup>> = _groups.asStateFlow()
+
     init {
+        observeGroups()
         loadBooks()
+    }
+
+    private fun observeGroups() {
+        execute {
+            groupGateway.observeGroups().collect { _groups.value = it }
+        }.onError { error ->
+            _groups.value = emptyList()
+            AppLog.put(appCtx.getString(R.string.bcs_group_load_error), error, toast = true)
+        }
+    }
+
+    /**
+     * 从当前列表按书架分组与搜索词筛选，不改变全局选择状态。
+     * [groupId] 为 null 时显示全部；未分组按所有已定义用户组计算，忽略已删除分组的残留位。
+     */
+    fun filterBookCacheItems(
+        items: List<BookCacheItem>,
+        groupId: Long?,
+        searchKey: String = "",
+    ): List<BookCacheItem> {
+        val userGroupMask = _groups.value.asSequence()
+            .filter { it.groupId > 0 }
+            .fold(0L) { mask, group -> mask or group.groupId }
+        return items.filter { item ->
+            matchesBookCacheGroup(item.book.group, item.book.type, groupId, userGroupMask) &&
+                matchesBookCacheSearch(item.book.name, item.book.getRealAuthor(), searchKey)
+        }
     }
 
     fun loadBooks() {
@@ -131,8 +172,8 @@ class BookCacheSelectorViewModel(application: Application) : BaseViewModel(appli
     }
 
     fun deselectAll() {
+        BookCacheSelectorConfig.deselectAll()
         val current = _bookItems.value.map { item ->
-            BookCacheSelectorConfig.setSelected(item.book, false)
             item.copy(isSelected = false)
         }
         _bookItems.value = current
@@ -188,8 +229,8 @@ class BookCacheSelectorViewModel(application: Application) : BaseViewModel(appli
             val zipName = "书籍缓存${timestamp}.zip"
 
             // 临时目录：先拷贝缓存文件 + 索引，再打包
-            val tempDir = File(appCtx.cacheDir, "book_cache_export")
-                .createFolderIfNotExist()
+            val tempDir = File.createTempFile("book_cache_export_", "", appCtx.cacheDir)
+            check(tempDir.delete() && tempDir.mkdir()) { "无法创建缓存导出临时目录" }
 
             try {
                 val bookCacheIndexList = mutableListOf<BookCacheIndex>()
@@ -210,35 +251,34 @@ class BookCacheSelectorViewModel(application: Application) : BaseViewModel(appli
                         if (!bookFolder.exists() || !bookFolder.isDirectory) return@forEachIndexed
 
                         val chapterList = appDb.bookChapterDao.getChapterList(book.bookUrl)
-                        val chapterMap = chapterList.associateBy { it.index }
                         allChapters.addAll(chapterList)
 
-                        val chapterCacheInfos = mutableListOf<ChapterCacheInfo>()
-                        bookFolder.listFiles()?.forEach { file ->
-                            if (file.isFile && file.name.endsWith(".nb")) {
-                                parseChapterFileName(file.name, chapterMap)?.let {
-                                    chapterCacheInfos.add(it)
-                                }
-                            }
+                        // 使用与自动备份相同的传统目录物化规则，避免把托管内部记录写进用户 ZIP。
+                        val targetBookDir = File(tempCacheDir, folderName)
+                            .createFolderIfNotExist()
+                        val snapshot = BookCacheSnapshot.materialize(
+                            bookFolder,
+                            targetBookDir,
+                            chapterList,
+                            CacheManifestHelper.read(book),
+                        )
+                        if (snapshot.size <= 0L && snapshot.chapters.isEmpty()) {
+                            targetBookDir.deleteRecursively()
+                            return@forEachIndexed
                         }
-
                         bookCacheIndexList.add(
                             BookCacheIndex(
                                 bookUrl = book.bookUrl,
                                 bookName = book.name,
                                 author = book.author ?: "",
                                 folderName = folderName,
-                                chapters = chapterCacheInfos.sortedBy { it.index }
+                                chapters = snapshot.chapters,
                             )
                         )
-
-                        // 拷贝到临时目录
-                        val targetBookDir = File(tempCacheDir, folderName)
-                            .createFolderIfNotExist()
-                        bookFolder.copyRecursively(targetBookDir, overwrite = true)
                         bookCacheBooks.add(book)
                     } catch (e: Exception) {
-                        e.printStackTrace()
+                        // 任一已选书籍物化失败时中止整个导出，不能把缺章包报为成功。
+                        throw e
                     }
                 }
 
@@ -274,6 +314,9 @@ class BookCacheSelectorViewModel(application: Application) : BaseViewModel(appli
             }
 
             _uiState.value = BookCacheSelectorUiState.Idle
+        }.onError { error ->
+            _uiState.value = BookCacheSelectorUiState.Error(error.localizedMessage ?: "缓存导出失败")
+            AppLog.put("缓存导出失败", error, toast = true)
         }
     }
 
@@ -295,28 +338,6 @@ class BookCacheSelectorViewModel(application: Application) : BaseViewModel(appli
         }
     }
 
-    private fun parseChapterFileName(
-        fileName: String,
-        chapterMap: Map<Int, BookChapter>
-    ): ChapterCacheInfo? {
-        if (!fileName.endsWith(".nb")) return null
-
-        val nameWithoutExt = fileName.removeSuffix(".nb")
-        val parts = nameWithoutExt.split("-")
-        if (parts.size != 2) return null
-
-        val index = parts[0].toIntOrNull() ?: return null
-        val titleMD5 = parts[1]
-        val chapter = chapterMap[index] ?: return null
-
-        return ChapterCacheInfo(
-            index = index,
-            title = chapter.title,
-            titleMD5 = titleMD5,
-            fileName = fileName
-        )
-    }
-
     private fun updateSelectionSummary() {
         val items = _bookItems.value
         val selected = items.filter { it.isSelected }
@@ -326,7 +347,8 @@ class BookCacheSelectorViewModel(application: Application) : BaseViewModel(appli
 
     private fun calculateBookCacheSize(book: Book): Long {
         val cacheDir = File(BookHelp.cachePath, book.getFolderName())
-        return calculateDirSize(cacheDir)
+        val chapters = appDb.bookChapterDao.getChapterList(book.bookUrl)
+        return BookCacheSnapshot.capture(cacheDir, chapters, CacheManifestHelper.read(book)).size
     }
 
     private fun calculateDirSize(dir: File): Long {

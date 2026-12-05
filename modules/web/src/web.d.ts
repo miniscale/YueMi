@@ -4,6 +4,7 @@ export type webReadConfig = {
   font: number
   fontSize: number
   reviewFontSize: number
+  reviewLetterSpacing: number
   readWidth: number
   infiniteLoading: boolean
   customFontName: string

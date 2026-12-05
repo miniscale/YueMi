@@ -21,6 +21,7 @@ import io.legado.app.help.glide.ImageLoader
 import io.legado.app.model.BookCover
 import io.legado.app.model.ImageProvider
 import io.legado.app.model.ReadBook
+import io.legado.app.model.WebBookshelfGroups
 import io.legado.app.model.localBook.LocalBook
 import io.legado.app.model.webBook.WebBook
 import io.legado.app.utils.GSON
@@ -62,6 +63,23 @@ object BookController {
                 }
                 returnData.setData(data)
             }
+        }
+
+    /**
+     * 获取手机书架当前可见分组及其书籍 URL，分组 ID 用字符串避免 JavaScript Long 精度丢失。
+     */
+    val bookshelfGroups: ReturnData
+        get() {
+            val returnData = ReturnData()
+            val groups = appDb.bookGroupDao.all.map {
+                WebBookshelfGroups.Group(it.groupId, it.groupName, it.order, it.show)
+            }
+            val books = appDb.bookDao.all.map {
+                WebBookshelfGroups.Book(it.bookUrl, it.type, it.group)
+            }
+            val data = WebBookshelfGroups.select(groups, books)
+            returnData.setData(data)
+            return returnData
         }
 
     /**

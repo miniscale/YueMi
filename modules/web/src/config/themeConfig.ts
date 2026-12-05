@@ -69,9 +69,14 @@ export const resolveReadingTheme = (config: ReadingThemeConfig) => {
   const custom = config.theme === 7
   const background = config.customTheme?.background || '#faf5eb'
   const text = custom ? config.customTheme?.text || '#262626' : config.theme === 6 ? '#b8b8b8' : '#262626'
-  const rgb = background.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i)
-  const isNight = custom && rgb
-    ? (Number.parseInt(rgb[1], 16) * 299 + Number.parseInt(rgb[2], 16) * 587 + Number.parseInt(rgb[3], 16) * 114) / 1000 < 128
+  const rgb = background.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})?$/i)
+  // 半透明底色按纸白底合成亮度，避免透明黑仍选择夜间控件。
+  const alpha = rgb?.[4] ? Number.parseInt(rgb[4], 16) / 255 : 1
+  const brightness = rgb
+    ? (Number.parseInt(rgb[1], 16) * 299 + Number.parseInt(rgb[2], 16) * 587 + Number.parseInt(rgb[3], 16) * 114) / 1000
+    : 255
+  const isNight = custom
+    ? brightness * alpha + 245.355 * (1 - alpha) < 128
     : config.theme === 6
   const preset = settings.themes[config.theme] || settings.themes[0]
   const palette = custom ? { body: background, content: background, popup: background } : preset

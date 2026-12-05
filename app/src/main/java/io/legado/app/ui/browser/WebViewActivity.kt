@@ -10,7 +10,6 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.webkit.ConsoleMessage
-import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -26,7 +25,6 @@ import io.legado.app.base.VMBaseActivity
 import io.legado.app.constant.AppConst
 import io.legado.app.constant.AppConst.imagePathKey
 import io.legado.app.databinding.ActivityWebViewBinding
-import io.legado.app.help.http.CookieStore
 import io.legado.app.help.source.SourceVerificationHelp
 import io.legado.app.lib.dialogs.SelectItem
 import io.legado.app.lib.dialogs.alert
@@ -135,7 +133,7 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
             } else {
                 if (viewModel.localHtml) {
                     viewModel.source?.let {
-                        val webJsExtensions = WebJsExtensions(it, this, currentWebView)
+                        val webJsExtensions = WebJsExtensions(it, this, currentWebView, host = io.legado.app.ui.web.ActivityScriptBridgeHost(this, it))
                         currentWebView.addJavascriptInterface(webJsExtensions, nameJava)
                     }
                     currentWebView.addJavascriptInterface(WebCacheManager, nameCache)
@@ -606,10 +604,7 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
         
         override fun onPageFinished(view: WebView?, url: String?) {
             super.onPageFinished(view, url)
-            val cookieManager = CookieManager.getInstance()
-            url?.let {
-                CookieStore.setCookie(it, cookieManager.getCookie(it))
-            }
+            // WebView 自行维护原属性；禁止将无属性请求头回流到 HTTP Cookie 存储。
             view?.title?.let { title ->
                 if (title != url && title != view.url && title.isNotBlank()) {
                     binding.titleBar.title = title
