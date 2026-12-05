@@ -63,6 +63,8 @@ import io.legado.app.ui.theme.LegadoTheme
  * @param alignment 图片在显示区域中的对齐；非居中 Crop 由 Compose 裁切，保留原资源供其定位。
  * @param onImageDimensions 真实资源加载成功且固有宽高均有效时回调；尺寸可能已降采样，可用于计算宽高比。
  * 回调更新不会重新加载图片，占位图与错误图不触发回调。
+ * @param decodeSize 可选的正像素解码尺寸；已知显示上界时可提前加载，并避免比例回调改变布局后重复请求。
+ * 不传时仍按实测尺寸加载；传入后仅影响解码，不改变布局、比例或裁切方式。
  */
 @Composable
 fun AppImage(
@@ -76,13 +78,15 @@ fun AppImage(
     contentScale: ContentScale = ContentScale.Crop,
     alignment: Alignment = Alignment.Center,
     onImageDimensions: ((Int, Int) -> Unit)? = null,
+    decodeSize: IntSize? = null,
 ) {
     val context = LocalContext.current
     val currentOnImageDimensions by rememberUpdatedState(onImageDimensions)
     val placeholder = remember(placeholderRes) { placeholderRes?.let { context.drawableOf(it) } }
     val error = remember(errorRes) { errorRes?.let { context.drawableOf(it) } }
     var bounds by remember { mutableStateOf(IntSize.Zero) }
-    val loadState = remember(model, sourceOrigin, bounds, contentScale, alignment) {
+    val requestSize = appImageRequestSize(bounds, decodeSize)
+    val loadState = remember(model, sourceOrigin, requestSize, contentScale, alignment) {
         mutableStateOf(AppImageRequestState.LOADING)
     }
     val loadedPainter = remember { AppDrawablePainter() }
@@ -97,19 +101,19 @@ fun AppImage(
         onDispose { fallbackPainter.setFallback(null) }
     }
 
-    DisposableEffect(context, model, sourceOrigin, bounds, contentScale, alignment, loadState, loadedPainter) {
-        // 等待测量完成，使 Glide 按实际显示尺寸降采样。
-        if (bounds.width <= 0 || bounds.height <= 0 || model.isNullOrBlank()) {
+    DisposableEffect(context, model, sourceOrigin, requestSize, contentScale, alignment, loadState, loadedPainter) {
+        // 显式解码尺寸已知时无需等待测量；默认路径仍等待测量后按实际显示尺寸降采样。
+        if (requestSize.width <= 0 || requestSize.height <= 0 || model.isNullOrBlank()) {
             onDispose { }
         } else {
             val requestManager = Glide.with(context)
             val target = AppImageDrawableTarget(
                 painter = loadedPainter,
-                requestSize = bounds,
+                requestSize = requestSize,
                 onStateChanged = { loadState.value = it },
                 onImageDimensions = { width, height -> currentOnImageDimensions?.invoke(width, height) },
             )
-            var options = appImageRequestOptions(contentScale, bounds, alignment)
+            var options = appImageRequestOptions(contentScale, requestSize, alignment)
             if (sourceOrigin != null) {
                 options = options.set(OkHttpModelLoader.sourceOriginOption, sourceOrigin)
             }
@@ -134,7 +138,7 @@ fun AppImage(
             .then(
                 if (cornerRadius > 0.dp) Modifier.clip(RoundedCornerShape(cornerRadius)) else Modifier
             )
-            .onSizeChanged { bounds = it }
+            .then(if (decodeSize == null) Modifier.onSizeChanged { bounds = it } else Modifier)
     ) {
         Image(
             painter = if (loadState.value == AppImageRequestState.DISPLAYED) loadedPainter else fallbackPainter,
@@ -197,7 +201,15 @@ internal class AppImageDrawableTarget(
     fun close() = callbacks.close()
 }
 
-/** 保留测量尺寸降采样，并让 Glide 与 Compose 使用一致的缩放语义，避免 Fit 图片被提前裁切。 */
+/** 比例回调只改变显示尺寸；显式上界不变时复用同一请求与资源。 */
+internal fun appImageRequestSize(measuredSize: IntSize, decodeSize: IntSize?): IntSize {
+    require(decodeSize == null || (decodeSize.width > 0 && decodeSize.height > 0)) {
+        "decodeSize must contain positive pixel dimensions"
+    }
+    return decodeSize ?: measuredSize
+}
+
+/** 保留尺寸降采样，并让 Glide 与 Compose 使用一致的缩放语义，避免 Fit 图片被提前裁切。 */
 internal fun appImageRequestOptions(
     contentScale: ContentScale,
     requestSize: IntSize,
