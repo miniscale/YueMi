@@ -6,7 +6,7 @@
 
 ## 1. Gradle 构建命令
 
-Gradle wrapper（Windows 下为 `gradlew.bat`）。应用编译使用 JDK 17 toolchain；Gradle Daemon 使用 `gradle/gradle-daemon-jvm.properties` 指定的 JVM（当前为 25）。该文件的 Daemon JVM criteria 优先于 `JAVA_HOME` 与 `org.gradle.java.home`；设置 `JAVA_HOME=JDK17` 不代表 Daemon 也运行于 17，勿混同编译目标与构建进程版本。
+Gradle wrapper（Windows 下为 `gradlew.bat`）。Android 应用编译使用 JDK 17 toolchain；app 的 JVM 单元测试通过 `Test.javaLauncher` 使用 JDK 25，以运行 Cronet 159 所含 Java 25 classfile 的 API stub。Gradle Daemon 使用 `gradle/gradle-daemon-jvm.properties` 指定的 JVM（当前为 25）。该文件的 Daemon JVM criteria 优先于 `JAVA_HOME` 与 `org.gradle.java.home`；设置 `JAVA_HOME=JDK17` 不代表 Daemon 也运行于 17，勿混同编译目标、测试运行时与构建进程版本。
 
 | 命令                                          | 说明                                                                                                                                                            |
 | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -71,8 +71,8 @@ product flavors 维度为 "app"：
 | `appMax`    | `io.legado.app.yuedu`   | 共存包，**主要开发目标** |
 | `appS`      | `io.legado.app.yuedu.a` | 另一个共存包             |
 
-- SDK 级别：minSdk 23 / targetSdk 37 / compileSdk 37 / JVM 17 toolchain。
-- `coreLibraryDesugaring` 已开启。JDK/toolchain 版本、语言特性转换与 Java API 回填是不同维度；不能据此认为全部 Java 17 API 都能运行于 API 23。新增 API 调用先对照 [API 兼容规范](./api-compat-rules.md) 与实际 desugaring 支持范围。
+- SDK 级别：minSdk 24 / targetSdk 37 / compileSdk 37 / JVM 17 toolchain。
+- `coreLibraryDesugaring` 已开启。JDK/toolchain 版本、语言特性转换与 Java API 回填是不同维度；不能据此认为全部 Java 17 API 都能运行于 API 24。新增 API 调用先对照 [API 兼容规范](./api-compat-rules.md) 与实际 desugaring 支持范围。
 - debug/release 两种构建类型均追加 `applicationIdSuffix`（`.debug` / `.release`），所以安装包如 `io.legado.app.yuedu.debug`，不是裸 flavor id。
 - Release：`minifyEnabled` + `shrinkResources` + ProGuard（`app/proguard-rules.pro`、`app/cronet-proguard-rules.pro`），启用 `android.r8.optimizedResourceShrinking=true`，联合分析代码与资源可达性；Debug：不混淆。
 - 无签名凭据时可用 `:app:optimizeAppMaxReleaseResources` 验证 Release R8、资源转换及 AAPT2 优化；它不生成可安装的 Release APK。对比 `-Pandroid.r8.optimizedResourceShrinking=false/true` 时逐轮保存 DEX 和 `optimized_processed_res`，用 `aapt2 dump resources` 检查按名称加载的资源及其引用内容。现有 14 个启动图标（默认图标及 13 个备选入口）同时由 Manifest 静态引用；新增仅动态引用的资源须按实际用途补精确保留规则，不要全量保留资源。
@@ -80,10 +80,12 @@ product flavors 维度为 "app"：
 ## 版本与 SDK
 
 - 所有依赖版本统一在 `gradle/libs.versions.toml`，在 Groovy `build.gradle` 中按 `libs.xxx` 引用，禁止硬编码版本号。
+- Cronet 使用官方离线 JAR + 运行时下载的原生库，版本统一在 `gradle.properties` 的 `CronetVersion` / `CronetMainVersion`（当前 159.0.8154.58 / 159.0.0.0），不走 Maven 版本目录。升级时须成套同步 `app/cronetlib/` 的七个 JAR（包含 native sentinel 与 HttpEngine provider）、四个 ABI 的原生库及 `app/src/main/assets/cronet.json` 校验值。官方 JAR 不内嵌 consumer rules，`downloadCronet` 会汇总同版本 shared / common / native / platform / HttpEngine 五组官方规则到 `app/cronet-proguard-rules.pro`，不可只使用 native golden；shared 中 StatsEvent / StatsLog 的精确例外针对 Android System SDK，不得改成全局 `-dontwarn`；Cronet 159 的最低系统版本为 API 24，`setLibraryLoader` 已不再生效：`CronetLoader.ensureLibraryLoaded()` 先校验并显式加载当前版本原生库，再同步 `CronetLibraryLoader.sLibAlreadyLoaded`，之后仍由引擎执行 JNI 初始化和 Java/native 版本检查。该内部字段的应用层保留规则位于 `app/proguard-rules.pro`；同文件仅为普通 SDK 未包含的 `android.net.http.FinishedRequestTimings` 补充精确 `-dontwarn`（159 上游 consumer rules 尚未覆盖；其 HttpEngine 指标入口由 `SDK_INT >= R` 且 S SDK extension >= 23 门禁保护，旧扩展返回空指标，不影响 native provider）。后续升级须用直接引擎请求的设备测试复核加载链，不能只验证 OkHttp 回退后的成功。不要再反射 `X509Util` 私有字段绕过证书校验；证书错误沿用拦截器的 OkHttp 回退，由 `AppConfig.unsafeSsl` 控制是否忽略证书错误。
 - EPUB 导出 JVM 回归使用 `net.sf.kxml:kxml2:2.3.0`（版本目录 `kxml2`），app 与 book 均通过 `testImplementation(libs.kxml2)` 引入真实 XML 序列化器；不进入生产 APK。book 的六个流式资源样本由 JUnit 适配器接入 `:modules:book:testDebugUnitTest`，独立 `main` 探针仍保留；CI 显式运行模块测试并上传报告。测试依赖提供真实 XML 工厂与序列化器，不对工厂插桩，保留实际 EPUB writer，并解析导出的 OPF/NCX 校验文档和章节引用。
-- 主版本速览：AGP 9.2.1 / Gradle 9.4.1、Kotlin（含 Compose 编译插件）2.3.21、KSP 2.3.6、Hilt 2.59.2、Fragment 1.9.1、Glide 5.0.9（Compose 接入保持 1.0.0-beta08）、OkHttp 5.3.2、Room 2.8.5、Coroutines 1.10.2、Compose BOM 2026.08.00、Turbine（仅测试）1.2.1、JS 引擎 HtmlUnit core-js 5.3.0-legado.4-android21.1（`third_party/maven` 离线产物，换版本时须同步 `modules/rhino/consumer-rules.pro` 的 keep 包名）。
+- 主版本速览：AGP 9.2.1 / Gradle 9.4.1、Kotlin（含 Compose 编译插件）2.3.21、KSP 2.3.6、Hilt 2.59.2、Fragment 1.9.1、Glide 5.0.9（Compose 接入保持 1.0.0-beta08）、OkHttp 5.3.2、Room 2.8.5、Coroutines 1.11.0、Compose BOM 2026.08.00、Turbine（仅测试）1.2.1、JS 引擎 HtmlUnit core-js 5.3.0-legado.4-android21.1（`third_party/maven` 离线产物，换版本时须同步 `modules/rhino/consumer-rules.pro` 的 keep 包名）。
 - Hilt 的 Gradle 插件、运行库、编译器均引用版本目录中的 `hilt`，根项目与 app 使用同一个插件 alias。`android.builtInKotlin=false` / `android.newDsl=false` 保持现有 Kotlin 插件和旧 Variant API 的行为。
-- 保守更新边界：[Gson 2.15.0 起最低 API 24](https://github.com/google/gson/blob/gson-parent-2.15.0/README.md#minimum-android-api-level)，与本项目 minSdk 23 不兼容；Jsoup、HtmlUnit 定制脚本引擎及版本目录中明确锁定的依赖不能仅按“有新版”直接升级。[Kotlin 2.3.21 的官方完整测试范围](https://kotlinlang.org/docs/gradle-configure-project.html)上限为 Gradle 9.3 / AGP 9.0，当前构建组合超出该范围，升级后必须实测单测、构建、Release R8 和全量 lint，不能把版本可解析等同于官方完整支持。
-- 全局原图查看使用 `com.davemorrissey.labs:subsampling-scale-image-view-androidx:3.10.0`（版本目录 `subsamplingScaleImageView`），提供原生分块解码与缩放手势；该 AAR 的 minSdk 为 14，无 native `.so`，兼容本项目 minSdk 23。原图下载继续由 Glide 管理。
+- Android 7 依赖基线：Gson 2.15.0、WorkManager 2.12.0、WebKit 1.17.1、ViewPager2 1.1.0、Media3 1.11.1。Media3 的协议、会话、界面和 OkHttp 组件统一由版本目录 bundle 引入，覆盖 GSY 11.3.0 的传递组件并统一到 1.11.1；升级时核查实际依赖图与播放器二进制兼容性。书源对象读取按 Map 接口处理，不依赖 Gson 默认 Map 实现；自定义整数反序列化保持不变。WebKit 此次仅升级兼容库，不改变 WebView 启动时序，也不默认启用设备可能不支持的新特性。
+- 保守更新边界：[Gson 2.15.0 起最低 API 24](https://github.com/google/gson/blob/gson-parent-2.15.0/README.md#minimum-android-api-level)，已满足本项目 minSdk 24 的系统版本门槛，但仍需验证行为兼容性；Jsoup、HtmlUnit 定制脚本引擎及版本目录中明确锁定的依赖不能仅按“有新版”直接升级。[Kotlin 2.3.21 的官方完整测试范围](https://kotlinlang.org/docs/gradle-configure-project.html)上限为 Gradle 9.3 / AGP 9.0，当前构建组合超出该范围，升级后必须实测单测、构建、Release R8 和全量 lint，不能把版本可解析等同于官方完整支持。
+- 全局原图查看使用 `com.davemorrissey.labs:subsampling-scale-image-view-androidx:3.10.0`（版本目录 `subsamplingScaleImageView`），提供原生分块解码与缩放手势；该 AAR 的 minSdk 为 14，无 native `.so`，兼容本项目 minSdk 24。原图下载继续由 Glide 管理。
 - Glide 暂用 5.0.9：5.0.10 的传递 Kotlin 2.4 元数据在当前 Hilt 2.59.2 的 Java 编译处理阶段触发 `Provided Metadata instance has version 2.4.0, while maximum supported version is 2.3.0`；不能跳过元数据检查或强制降传递依赖来掩盖兼容问题。后续升级须一并核对 Kotlin / Hilt 元数据支持。
 - 新增依赖时同步更新本目录与相关规则文档（见 project-rules README 索引）。

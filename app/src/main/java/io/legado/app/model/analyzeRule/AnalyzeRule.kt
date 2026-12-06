@@ -2,7 +2,6 @@ package io.legado.app.model.analyzeRule
 
 import android.text.TextUtils
 import androidx.annotation.Keep
-import com.google.gson.internal.LinkedTreeMap
 import com.script.CompiledScript
 import com.script.buildScriptBindings
 import com.script.rhino.RhinoScriptEngine
@@ -237,7 +236,7 @@ class AnalyzeRule(
                         result = replaceRegex(result.toString(), sourceRule)
                     }
                 }
-            } else if (result is LinkedTreeMap<*, *>) {
+            } else if (result is Map<*, *>) {
                 // 键值直接访问
                 result = result[ruleList.first().rule]
             } else {
@@ -336,7 +335,7 @@ class AnalyzeRule(
                     }?.let {
                         replaceRegex(it, sourceRule)
                     }
-                } else if (result is LinkedTreeMap<*, *>) {
+                } else if (result is Map<*, *>) {
                     // 键值直接访问
                     result = result[ruleList.first().rule]?.toString()
                 } else {

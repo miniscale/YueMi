@@ -86,7 +86,7 @@ class App : Application() {
         io.legado.app.help.config.ScriptPermissionConfig.initialize()
         CrashHandler(this)
         if (isDebuggable) {
-            ThreadUtils.setThreadAssertsDisabledForTesting(true)
+            ThreadUtils.hasSubtleSideEffectsSetThreadAssertsDisabledForTesting(true)
         }
         // 初始化 Timber 日志框架
         TimberLog.init(this, isDebuggable)

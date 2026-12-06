@@ -17,10 +17,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +38,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.legado.app.R
 import io.legado.app.constant.PreferKey
 import io.legado.app.ui.debuglog.DebugBallPosition
@@ -86,28 +91,43 @@ fun DebugFloatingBall(
         )
     }
 
-    LaunchedEffect(containerSize, ballSizePx) {
-        if (containerSize.width <= 0 || containerSize.height <= 0) return@LaunchedEffect
-        val position = if (initialized) {
-            offset
-        } else {
-            val maxX = (containerSize.width - ballSizePx).coerceAtLeast(0f)
-            val maxY = (containerSize.height - ballSizePx).coerceAtLeast(0f)
-            DebugBallPosition.restore(
-                context.getPrefInt(PreferKey.debugFloatingBallPosX).takeIf {
-                    preferences.contains(PreferKey.debugFloatingBallPosX)
-                },
-                context.getPrefInt(PreferKey.debugFloatingBallPosY).takeIf {
-                    preferences.contains(PreferKey.debugFloatingBallPosY)
-                },
-                Offset(
-                    (maxX - endMarginPx - initialInsetPx).coerceAtLeast(0f),
-                    (maxY - bottomMarginPx - initialInsetPx).coerceAtLeast(0f)
-                )
+    fun restorePosition() {
+        if (containerSize.width <= 0 || containerSize.height <= 0) return
+        val maxX = (containerSize.width - ballSizePx).coerceAtLeast(0f)
+        val maxY = (containerSize.height - ballSizePx).coerceAtLeast(0f)
+        val position = DebugBallPosition.restore(
+            context.getPrefInt(PreferKey.debugFloatingBallPosX).takeIf {
+                preferences.contains(PreferKey.debugFloatingBallPosX)
+            },
+            context.getPrefInt(PreferKey.debugFloatingBallPosY).takeIf {
+                preferences.contains(PreferKey.debugFloatingBallPosY)
+            },
+            Offset(
+                (maxX - endMarginPx - initialInsetPx).coerceAtLeast(0f),
+                (maxY - bottomMarginPx - initialInsetPx).coerceAtLeast(0f)
             )
-        }
+        )
         offset = DebugBallPosition.constrain(position, containerSize, ballSizePx)
         initialized = true
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val restoreOnResume by rememberUpdatedState { restorePosition() }
+    DisposableEffect(lifecycleOwner) {
+        // 其他页面可能移动过球；复用 composition 时也要同步最新坐标。
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) restoreOnResume()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(containerSize, ballSizePx) {
+        if (containerSize.width <= 0 || containerSize.height <= 0) return@LaunchedEffect
+        if (initialized) {
+            offset = DebugBallPosition.constrain(offset, containerSize, ballSizePx)
+        } else {
+            restorePosition()
+        }
     }
 
     val startColor = lerp(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary, 0.28f)

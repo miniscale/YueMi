@@ -197,11 +197,14 @@ cn.hutool.core.util.**{*;}
 ## 对外提供api
 -keep class io.legado.app.api.ReturnData{*;}
 
-# Cronet
--keepclassmembers class org.chromium.net.X509Util {
-    *** sDefaultTrustManager;
-    *** sTestTrustManager;
+# Cronet 159 按需加载原生库后同步此标记，须与 CronetLoader.ensureLibraryLoaded 保持一致。
+-keepclassmembers class org.chromium.net.impl.CronetLibraryLoader {
+    boolean sLibAlreadyLoaded;
 }
+
+# Cronet 159 的可选 HttpEngine 指标仅在 S SDK extension >= 23 时访问此类型。
+# compileSdk 的普通 android.jar 未包含它；上游 consumer rules 尚未覆盖，仅忽略该精确类型。
+-dontwarn android.net.http.FinishedRequestTimings
 
 # Throwable
 -keepnames class * extends java.lang.Throwable

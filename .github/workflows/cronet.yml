@@ -46,7 +46,8 @@ jobs:
           branch: cronet
           delete-branch: true
           add-paths: |
-            *cronet*jar
+            app/cronetlib/*.jar
+            app/cronet-proguard-rules.pro
             *cronet.json
             *updateLog.md
             *gradle.properties

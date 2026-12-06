@@ -14,7 +14,7 @@ cronet_update() (
 
     local properties="$GITHUB_WORKSPACE/gradle.properties"
     local rules="$GITHUB_WORKSPACE/app/cronet-proguard-rules.pro"
-    local log="$GITHUB_WORKSPACE/app/src/main/assets/updateLog.md"
+    local log="$GITHUB_WORKSPACE/app/src/main/assets/web/help/md/updateLog.md"
     local current version main_version status offset jar_url
     local python=${CRONET_PYTHON:-python3}
     current=$(sed -n 's/^CronetVersion=//p' "$properties")

@@ -12,6 +12,7 @@ import io.legado.app.help.http.Cronet
 import io.legado.app.utils.DebugLog
 import io.legado.app.utils.printOnDebug
 import org.chromium.net.CronetEngine
+import org.chromium.net.impl.CronetLibraryLoader
 import org.json.JSONObject
 import splitties.init.appCtx
 import java.io.BufferedReader
@@ -111,6 +112,21 @@ object CronetLoader : CronetEngine.Builder.LibraryLoader(), Cronet.LoaderInterfa
             JSONObject(stringBuilder.toString()).optString(getCpuAbi(context), "")
         } catch (e: java.lang.Exception) {
             return ""
+        }
+    }
+
+    /**
+     * 加载通过校验的当前版本原生库，再交给 Cronet 完成 JNI 初始化和版本检查。
+     * Cronet 159 的 setLibraryLoader 已无效果，须同步已加载标记以保留按需下载能力。
+     * 升级制品时必须复核此字段，并同步 app/proguard-rules.pro 的保留规则。
+     */
+    @Synchronized
+    fun ensureLibraryLoaded() {
+        check(install()) { "Cronet 原生库未安装或校验失败" }
+        loadLibrary("cronet.$soVersion")
+        CronetLibraryLoader::class.java.getDeclaredField("sLibAlreadyLoaded").apply {
+            isAccessible = true
+            setBoolean(null, true)
         }
     }
 

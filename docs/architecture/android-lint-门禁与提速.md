@@ -42,7 +42,7 @@ SimpleDateFormat(
 ).format(Date(lastUpdateTime))
 ```
 
-> 没有直接用 `LocalConfiguration.current.locales[0]`：`Configuration.getLocales()` 是 API 24，而本项目 minSdk 23，存在运行期风险；用 compose `Locale` 的 `language`/`region` 构造 `java.util.Locale` 跨版本安全且仍可观察。
+> 此写法最初用于兼容项目当时的 minSdk 23；当前最低版本已提高为 API 24，`Configuration.getLocales()` 的版本门槛已满足。继续从 compose `Locale` 的 `language`/`region` 构造 `java.util.Locale`，仍可观察语言变化。
 
 ### 坑 2：日志里的 `JoinEffectDetector` NPE 是"假警报"
 

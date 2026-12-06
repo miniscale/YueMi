@@ -22,9 +22,9 @@ import io.legado.app.ui.theme.LegadoTheme
 /**
  * 在主线程管理当前 Activity 的调试球，视图与待挂载任务只能有一个宿主。
  *
- * 切页和隐藏时同步释放 composition，并取消 decorView 上的待执行任务，避免旧宿主
- * 的回调重新挂载视图。面板拥有同一宿主时让出覆盖层；位置作为持久偏好保留，
- * 不随切页、主题重建或应用退出而清除。
+ * 暂停时保留已挂载的视图并设为不可见，返回时复用 composition，避免切页
+ * 反复创建与坐标初始化。待挂载任务仍在暂停时取消；宿主销毁或主动隐藏时同步释放。
+ * 视图始终留在原宿主，不能跨 Activity 复用，以免持有旧主题、生命周期和点击目标。
  */
 object DebugFloatingBallManager {
     private var isShowing = false
@@ -35,6 +35,7 @@ object DebugFloatingBallManager {
     private var pendingRoot: ViewGroup? = null
     private var pendingShow: Runnable? = null
     private var hasLoggedShow = false
+    private val retainedViews = mutableMapOf<Activity, ComposeView>()
 
     /** 开关更新可能早于本管理器收到 resume，使用全局生命周期记录补齐宿主。 */
     fun updateFloatingBallState(enabled: Boolean) {
@@ -54,10 +55,19 @@ object DebugFloatingBallManager {
     fun show(activity: Activity) {
         if (!AppConfig.debugLogFloatingBall || activity.isFinishing || activity.isDestroyed) return
         if (currentActivity !== activity) {
-            hide()
+            currentActivity?.let { onActivityPaused(it) }
             currentActivity = activity
         }
         if (DebugLogPanelDialog.isShowingFor(activity) || isShowing || isAttaching) return
+        retainedViews.remove(activity)?.let { view ->
+            if (view.parent != null) {
+                view.visibility = android.view.View.VISIBLE
+                floatingBallView = view
+                isShowing = true
+                return
+            }
+            releaseView(view)
+        }
 
         isAttaching = true
         val token = ++showToken
@@ -101,7 +111,7 @@ object DebugFloatingBallManager {
         }
     }
 
-    /** 同步撤销挂载及 composition，不能依赖宿主下一帧仍然存活。 */
+    /** 主动隐藏时释放所有宿主的缓存，关闭开关后不保留 composition。 */
     fun hide() {
         showToken++
         cancelPendingShow()
@@ -110,28 +120,44 @@ object DebugFloatingBallManager {
         isShowing = false
         isAttaching = false
         releaseView(view)
+        val retained = retainedViews.values.toList()
+        retainedViews.clear()
+        retained.forEach(::releaseView)
     }
 
     fun onActivityResumed(activity: Activity) {
         if (AppConfig.debugLogFloatingBall) {
-            if (currentActivity !== activity) hide()
-            currentActivity = activity
+            if (currentActivity !== activity) {
+                currentActivity?.let { onActivityPaused(it) }
+                currentActivity = activity
+            }
             if (!DebugLogPanelDialog.isShowingFor(activity)) show(activity)
         }
     }
 
     fun onActivityPaused(activity: Activity) {
-        if (currentActivity === activity) {
-            hide()
-            currentActivity = null
+        if (currentActivity !== activity) return
+        showToken++
+        cancelPendingShow()
+        val view = floatingBallView
+        floatingBallView = null
+        if (isShowing && view?.parent != null) {
+            // 不 detach，保留 composition；透明页面覆盖时也不能显示或接收点击。
+            view.visibility = android.view.View.INVISIBLE
+            retainedViews.put(activity, view)?.let(::releaseView)
+        } else {
+            releaseView(view)
         }
+        isShowing = false
+        isAttaching = false
+        currentActivity = null
     }
 
     fun onActivityDestroyed(activity: Activity) {
-        if (currentActivity === activity || floatingBallView?.context === activity) {
-            hide()
-            currentActivity = null
+        if (currentActivity === activity) {
+            onActivityPaused(activity)
         }
+        releaseView(retainedViews.remove(activity))
     }
 
     fun onPanelDismissed(activity: Activity) {

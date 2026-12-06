@@ -21,12 +21,12 @@ soraEditor = "0.24.4"
 glide = "5.0.9"
 subsamplingScaleImageView = "3.10.0"
 reorderable = "3.1.0"
-gson = "2.13.2"
+gson = "2.15.0"
 # Timber 日志库: https://github.com/JakeWharton/timber
 timber = "5.0.1"
 jsonPath = "2.10.0"
 jsoupxpath = "2.5.3"
-coroutines = "1.10.2"
+coroutines = "1.11.0"
 turbine = "1.2.1"
 mockk = "1.13.12"
 kxml2 = "2.3.0"
@@ -71,20 +71,20 @@ commonsText = "1.13.1"
 htmlunitCoreJs = "5.3.0-legado.4-android21.1"
 
 #noinspection GradleDependency,NewerVersionAvailable
-media3 = "1.8.0"
+media3 = "1.11.1"
 #noinspection GradleDependency
 gsyvideoplayer = "11.3.0"
 
 #noinspection GradleDependency
-webkit = "1.14.0"
+webkit = "1.17.1"
 activity = "1.13.0"
 lifecycle = "2.10.0"
 room = "2.8.5"
-work = "2.10.1"
+work = "2.12.0"
 #noinspection GradleDependency
 recyclerview = "1.4.0"
 #noinspection GradleDependency
-viewpager2 = "1.0.0"
+viewpager2 = "1.1.0"
 spotless = "7.0.2"
 
 [libraries]
@@ -140,6 +140,10 @@ lyricViewx = { module = "com.github.Moriafly:LyricViewX", version.ref = "lyricVi
 media-media = { module = "androidx.media:media", version.ref = "media" }
 media3-datasource-okhttp = { module = "androidx.media3:media3-datasource-okhttp", version.ref = "media3" }
 media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
+media3-exoplayer-dash = { module = "androidx.media3:media3-exoplayer-dash", version.ref = "media3" }
+media3-exoplayer-rtsp = { module = "androidx.media3:media3-exoplayer-rtsp", version.ref = "media3" }
+media3-exoplayer-smoothstreaming = { module = "androidx.media3:media3-exoplayer-smoothstreaming", version.ref = "media3" }
+media3-datasource-rtmp = { module = "androidx.media3:media3-datasource-rtmp", version.ref = "media3" }
 media3-exoplayer-hls = { module = "androidx.media3:media3-exoplayer-hls", version.ref = "media3" }
 media3-ui = { module = "androidx.media3:media3-ui", version.ref = "media3" }
 media3-session = { module = "androidx.media3:media3-session", version.ref = "media3" }
@@ -243,6 +247,8 @@ hilt-compiler = { module = "com.google.dagger:hilt-compiler", version.ref = "hil
 
 
 [bundles]
+# 与 GSY 播放器使用的协议组件一起升级，避免 Media3 跨版本链接。
+media3 = ["media3-exoplayer", "media3-exoplayer-hls", "media3-exoplayer-dash", "media3-exoplayer-rtsp", "media3-exoplayer-smoothstreaming", "media3-datasource-rtmp", "media3-datasource-okhttp", "media3-session", "media3-ui"]
 coroutines = ["kotlinx-coroutines-core", "kotlinx-coroutines-android"]
 androidTest = ["androidx-espresso-core", "androidx-junit", "androidx-runner"]
 

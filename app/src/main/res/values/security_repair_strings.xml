@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_secure_bridge_migration">本地页面已改用安全异步脚本桥，请将同步 java/cache 调用迁移到 run 等异步函数</string>
+    <string name="browser_secure_bridge_unavailable">当前 WebView 不支持安全脚本桥，请更新系统 WebView</string>
+    <string name="cover_zip_import_limits">- ZIP 导入上限：200 张图片、1000 个条目；单图 16 MiB、实际解压总量 128 MiB、单图 4000 万像素。仅接收当前设备可解码的图片。\n</string>
+</resources>

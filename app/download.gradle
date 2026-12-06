@@ -33,6 +33,8 @@ tasks.register('downloadJar', Download) {
             BASE_PATH + "cronet_api.jar",
             BASE_PATH + "cronet_impl_common_java.jar",
             BASE_PATH + "cronet_impl_native_java.jar",
+            BASE_PATH + "cronet_impl_native_sentinel_java.jar",
+            BASE_PATH + "httpengine_native_provider_java.jar",
             BASE_PATH + "cronet_impl_platform_java.jar",
             BASE_PATH + "cronet_shared_java.jar"
     ])
@@ -44,6 +46,22 @@ tasks.register('downloadJar', Download) {
 // 两类任务同次执行时，Java 编译必须等待 jar 更新完成。
 tasks.withType(org.gradle.api.tasks.compile.JavaCompile).configureEach {
     mustRunAfter(tasks.named('downloadJar'))
+}
+
+// 官方 JAR 不内嵌 consumer rules，必须按实际引入的组件成套下载，不能只取 native golden。
+def cronetRuleNames = [
+        'cronet_shared_proguard.cfg',
+        'cronet_impl_common_proguard.cfg',
+        'cronet_impl_native_proguard.cfg',
+        'cronet_impl_platform_proguard.cfg',
+        'httpengine_native_provider_proguard.cfg'
+]
+def cronetRulesDir = layout.buildDirectory.dir('cronet-rules')
+tasks.register('downloadCronetRules', Download) {
+    src cronetRuleNames.collect { BASE_PATH + it }
+    dest cronetRulesDir.get().asFile
+    overwrite true
+    onlyIfModified false
 }
 
 /**
@@ -89,9 +107,13 @@ tasks.register('downloadX86', Download) {
  * gradlew app:downloadCronet
  */
 tasks.register('downloadCronet') {
-    dependsOn downloadJar, downloadARM64, downloadARMv7, downloadX86_64, downloadX86
+    dependsOn downloadJar, downloadCronetRules, downloadARM64, downloadARMv7, downloadX86_64, downloadX86
 
     doLast {
+        // 同版本各组件规则包含反射、JNI 及 System SDK 的精确例外，均为发布包的一部分。
+        def rules = cronetRuleNames.collect { new File(cronetRulesDir.get().asFile, it).getText('UTF-8') }
+        new File(projectDir, 'cronet-proguard-rules.pro').setText(rules.join('\n'), 'UTF-8')
+
         StringBuilder sb = new StringBuilder("{")
         def files = new File(soPath).listFiles()
         for (File file : files) {

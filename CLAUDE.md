@@ -76,7 +76,7 @@ Compose 规范拆分为 8 个文件，位于 `docs/project-rules/compose/`（目
 
 - **协程**：本项目使用自研链式协程包装（`BaseViewModel.execute` → `help/coroutine/Coroutine`）。使用协程前必读 [`docs/project-rules/coroutine-rules.md`](docs/project-rules/coroutine-rules.md)，其中包含 `execute` 链的时序坑、Scope 规则、Flow 位置与反面示例。
 - **数据层（Repository）**：[`docs/project-rules/repository-rules.md`](docs/project-rules/repository-rules.md)，新增数据访问逻辑必须遵循。
-- **API 兼容**：[`docs/project-rules/api-compat-rules.md`](docs/project-rules/api-compat-rules.md)。调用高于 minSdk 23 的 API、引入新依赖、发版前必读（SDK 分支写法、desugaring 边界、16KB 对齐等 targetSdk 37 红线）。
+- **API 兼容**：[`docs/project-rules/api-compat-rules.md`](docs/project-rules/api-compat-rules.md)。调用高于 minSdk 24 的 API、引入新依赖、发版前必读（SDK 分支写法、desugaring 边界、16KB 对齐等 targetSdk 37 红线）。
 - **事件总线**：[`docs/project-rules/live-event-bus-rules.md`](docs/project-rules/live-event-bus-rules.md)。新增跨组件事件、在 LiveEventBus 与 Compose `Channel<Event>` 之间选型时必读。
 - **更新日志规范**：[`docs/project-rules/update-log-rules.md`](docs/project-rules/update-log-rules.md)。提交 app 用户可见改动（bug/界面/功能）后，按其中时机与收录范围维护 `app/src/main/assets/web/help/md/updateLog.md`；发版前必须更新到位。
 - **架构与设计说明**：[`docs/architecture/`](docs/architecture/) 存放长期有效的模块架构、设计方案、技术笔记与测试/验证方法论，**全部文档的分组索引见 [`docs/architecture/README.md`](docs/architecture/README.md)**（新增文档必须登记，别让它躺在目录里没人知道——与 `docs/project-rules/README.md` 同理）。想了解某个模块"现在是怎么设计的"先查该索引；一次性改造方案在 `docs/archive/`，两者不要混。
@@ -146,7 +146,7 @@ Compose 规范拆分为 8 个文件，位于 `docs/project-rules/compose/`（目
 
 ## Build Variants
 
-三个 product flavors（维度 "app"）：`appLegacy`（`io.legado.app`，与原版同包名）、`appMax`（`io.legado.app.yuedu`，主开发目标）、`appS`（`io.legado.app.yuedu.a`）；debug/release 均带 `applicationIdSuffix`。SDK 版本（minSdk 23）、desugaring、release 混淆等完整配置见 [docs/project-rules/build-commands.md](docs/project-rules/build-commands.md)；API 兼容红线见 [api-compat-rules.md](docs/project-rules/api-compat-rules.md)。
+三个 product flavors（维度 "app"）：`appLegacy`（`io.legado.app`，与原版同包名）、`appMax`（`io.legado.app.yuedu`，主开发目标）、`appS`（`io.legado.app.yuedu.a`）；debug/release 均带 `applicationIdSuffix`。SDK 版本（minSdk 24）、desugaring、release 混淆等完整配置见 [docs/project-rules/build-commands.md](docs/project-rules/build-commands.md)；API 兼容红线见 [api-compat-rules.md](docs/project-rules/api-compat-rules.md)。
 
 ## CI/CD
 

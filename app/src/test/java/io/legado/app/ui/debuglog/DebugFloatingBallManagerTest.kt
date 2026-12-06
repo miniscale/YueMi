@@ -36,6 +36,10 @@ import splitties.init.appCtx
 class DebugFloatingBallManagerTest {
     private var managerState = emptyMap<String, Any?>()
     private var panelState = emptyMap<String, Any?>()
+    private var retainedState = emptyMap<Activity, ComposeView>()
+
+    @Suppress("UNCHECKED_CAST")
+    private fun retainedViews() = field("retainedViews").get(DebugFloatingBallManager) as MutableMap<Activity, ComposeView>
 
     @Before
     fun setUp() {
@@ -45,6 +49,8 @@ class DebugFloatingBallManagerTest {
         panelState = listOf("currentActivity", "isShowing", "dialogView", "panelOwner",
             "hasLoggedShow", "hasLoggedDismiss")
             .associateWith { panelField(it).get(DebugLogPanelDialog) }
+        retainedState = retainedViews().toMap()
+        retainedViews().clear()
         mockkObject(DebugFloatingBallManager, FlowLogRecorder, DebugEventCenter, RssExecutionRecorder)
         every { DebugFloatingBallManager.hide() } just Runs
         every { FlowLogRecorder.clear() } just Runs
@@ -57,6 +63,8 @@ class DebugFloatingBallManagerTest {
     fun tearDown() {
         RssExecutionRecorder.clear()
         unmockkAll()
+        retainedViews().clear()
+        retainedViews().putAll(retainedState)
         managerState.forEach { (name, value) -> field(name).set(DebugFloatingBallManager, value) }
         panelState.forEach { (name, value) -> panelField(name).set(DebugLogPanelDialog, value) }
     }
@@ -130,6 +138,118 @@ class DebugFloatingBallManagerTest {
         DebugFloatingBallManager.onActivityResumed(activity)
 
         verify(exactly = 0) { DebugFloatingBallManager.show(activity) }
+    }
+
+    @Test
+    fun `pause retains attached ball and resume reuses same composition`() {
+        val activity = mockk<Activity>(relaxed = true)
+        val view = mockk<ComposeView>(relaxed = true)
+        val parent = mockk<ViewGroup>(relaxed = true)
+        every { view.parent } returns parent
+        field("currentActivity").set(DebugFloatingBallManager, activity)
+        field("floatingBallView").set(DebugFloatingBallManager, view)
+        field("isShowing").set(DebugFloatingBallManager, true)
+
+        DebugFloatingBallManager.onActivityPaused(activity)
+
+        verify(exactly = 0) { view.disposeComposition() }
+        verify(exactly = 0) { parent.removeView(view) }
+        verify(exactly = 1) { view.visibility = android.view.View.INVISIBLE }
+        assertNull(field("currentActivity").get(DebugFloatingBallManager))
+
+        mockEnabledConfig()
+        mockkObject(DebugLogPanelDialog)
+        every { DebugLogPanelDialog.isShowingFor(activity) } returns false
+        DebugFloatingBallManager.onActivityResumed(activity)
+
+        assertSame(view, field("floatingBallView").get(DebugFloatingBallManager))
+        verify(exactly = 1) { view.visibility = android.view.View.VISIBLE }
+        assertEquals(true, field("isShowing").get(DebugFloatingBallManager))
+        verify(exactly = 0) { parent.addView(any(), any<ViewGroup.LayoutParams>()) }
+        DebugFloatingBallManager.onActivityDestroyed(activity)
+    }
+
+    @Test
+    fun `destroying paused host releases retained composition`() {
+        val activity = mockk<Activity>(relaxed = true)
+        val view = mockk<ComposeView>(relaxed = true)
+        val parent = mockk<ViewGroup>(relaxed = true)
+        every { view.parent } returns parent
+        field("currentActivity").set(DebugFloatingBallManager, activity)
+        field("floatingBallView").set(DebugFloatingBallManager, view)
+        field("isShowing").set(DebugFloatingBallManager, true)
+
+        DebugFloatingBallManager.onActivityPaused(activity)
+        assertSame(view, retainedViews()[activity])
+        verify(exactly = 0) { view.disposeComposition() }
+
+        DebugFloatingBallManager.onActivityDestroyed(activity)
+
+        verify(exactly = 1) { parent.removeView(view) }
+        verify(exactly = 1) { view.disposeComposition() }
+        assertTrue(retainedViews().isEmpty())
+    }
+
+    @Test
+    fun `hide releases retained hosts as well as active ball`() {
+        val oldActivity = mockk<Activity>(relaxed = true)
+        val activeActivity = mockk<Activity>(relaxed = true)
+        val retainedView = mockk<ComposeView>(relaxed = true)
+        val activeView = mockk<ComposeView>(relaxed = true)
+        val oldParent = mockk<ViewGroup>(relaxed = true)
+        val activeParent = mockk<ViewGroup>(relaxed = true)
+        every { retainedView.parent } returns oldParent
+        every { activeView.parent } returns activeParent
+        retainedViews()[oldActivity] = retainedView
+        field("currentActivity").set(DebugFloatingBallManager, activeActivity)
+        field("floatingBallView").set(DebugFloatingBallManager, activeView)
+        field("isShowing").set(DebugFloatingBallManager, true)
+        every { DebugFloatingBallManager.hide() } answers { callOriginal() }
+
+        DebugFloatingBallManager.hide()
+        DebugFloatingBallManager.onActivityDestroyed(oldActivity)
+
+        verify(exactly = 1) { oldParent.removeView(retainedView) }
+        verify(exactly = 1) { activeParent.removeView(activeView) }
+        verify(exactly = 1) { retainedView.disposeComposition() }
+        verify(exactly = 1) { activeView.disposeComposition() }
+        assertTrue(retainedViews().isEmpty())
+        assertNull(field("floatingBallView").get(DebugFloatingBallManager))
+    }
+
+    @Test
+    fun `pause cancels queued callback without retaining unmounted view`() = withPendingShow { view ->
+        val activity = mockk<Activity>(relaxed = true)
+        val root = mockk<ViewGroup>(relaxed = true)
+        val callback = Runnable { }
+        every { view.parent } returns null
+        field("currentActivity").set(DebugFloatingBallManager, activity)
+        field("isShowing").set(DebugFloatingBallManager, false)
+        field("pendingRoot").set(DebugFloatingBallManager, root)
+        field("pendingShow").set(DebugFloatingBallManager, callback)
+
+        DebugFloatingBallManager.onActivityPaused(activity)
+        DebugFloatingBallManager.clearPendingShow(2, view)
+
+        verify(exactly = 1) { root.removeCallbacks(callback) }
+        verify(exactly = 1) { view.disposeComposition() }
+        assertTrue(retainedViews().isEmpty())
+        assertNull(field("pendingShow").get(DebugFloatingBallManager))
+        assertEquals(false, field("isAttaching").get(DebugFloatingBallManager))
+    }
+
+    private fun mockEnabledConfig() {
+        val context = mockk<Context>(relaxed = true)
+        val preferences = mockk<SharedPreferences>(relaxed = true)
+        mockkStatic("splitties.init.AppCtxKt")
+        every { appCtx } returns context
+        mockkStatic(PreferenceManager::class)
+        every { PreferenceManager.getDefaultSharedPreferences(context) } returns preferences
+        every { preferences.getBoolean(any(), any()) } answers { secondArg() }
+        every { preferences.getString(any(), any()) } answers { secondArg() }
+        every { preferences.getInt(any(), any()) } answers { secondArg() }
+        mockkObject(AppConfig)
+        every { AppConfig.debugLogFloatingBall } returns true
     }
 
     @Test

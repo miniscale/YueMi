@@ -139,7 +139,7 @@ android {
     }
     defaultConfig {
         applicationId  = "io.legado.app.yuedu"
-        minSdk = 23
+        minSdk = 24
         targetSdk = 37
         versionCode = releaseCode()
         versionName = version
@@ -292,6 +292,13 @@ android {
             //options.compilerArgs << "-Xlint:unchecked"
         }
     }
+
+    // Cronet 159 的 JVM 测试类包含 Java 25 字节码；仅提高单测运行时，Android 编译 toolchain 仍为 Java 17。
+    tasks.withType(Test).configureEach {
+        javaLauncher = javaToolchains.launcherFor {
+            languageVersion = JavaLanguageVersion.of(25)
+        }
+    }
     lint { //忽略string翻译缺失，后面需要翻译时去掉，todo
         disable 'MissingTranslation'
     }
@@ -375,14 +382,8 @@ dependencies {
     
     //media
     implementation(libs.media.media)
-    // For media playback using ExoPlayer
-    implementation(libs.media3.exoplayer)
-    //implementation(libs.media3.exoplayer.hls)
-    //implementation(libs.media3.ui)
-    // For loading data using the OkHttp network stack
-    implementation(libs.media3.datasource.okhttp)
-    // For exposing and controlling media sessions
-    //implementation "androidx.media3:media3-session:$media3_version"
+    // 包含 GSY 间接使用的协议、会话和界面组件，统一 Media3 版本。
+    implementation(libs.bundles.media3)
     
     //videoPlayer
     implementation(libs.gsyVideoPlayer.java)
