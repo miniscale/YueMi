@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 
@@ -54,6 +55,7 @@ import io.legado.app.data.entities.UrlRecord
 import io.legado.app.ui.theme.pageCardContainerColor
 import io.legado.app.ui.widget.components.AppPageTopBar
 import io.legado.app.ui.widget.components.AppScaffold
+import io.legado.app.ui.widget.components.VerticalScrollbar
 import io.legado.app.ui.widget.components.navigationBarBottomInset
 import io.legado.app.ui.widget.components.dialog.AppConfirmDialog
 import kotlinx.coroutines.launch
@@ -627,27 +629,37 @@ private fun GroupedRecordList(
     groupedRecords: Map<String, List<UrlRecord>>,
     onRecordClick: (UrlRecord) -> Unit,
 ) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp + navigationBarBottomInset),
-    ) {
-        groupedRecords.forEach { (dateGroup, records) ->
-            item(key = "header_$dateGroup") {
-                Text(
-                    text = dateGroup,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
-            items(records, key = { it.id }) { record ->
-                UrlRecordItem(
-                    record = record,
-                    onClick = { onRecordClick(record) },
-                )
+    val listState = rememberLazyListState()
+    val bottomInset = navigationBarBottomInset
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp + bottomInset),
+        ) {
+            groupedRecords.forEach { (dateGroup, records) ->
+                item(key = "header_$dateGroup") {
+                    Text(
+                        text = dateGroup,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+                items(records, key = { it.id }) { record ->
+                    UrlRecordItem(
+                        record = record,
+                        onClick = { onRecordClick(record) },
+                    )
+                }
             }
         }
+        VerticalScrollbar(
+            state = listState,
+            modifier = Modifier.align(Alignment.CenterEnd),
+            bottomInset = bottomInset,
+        )
     }
 }
 

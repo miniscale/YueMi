@@ -11,6 +11,7 @@ import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.ImageButton
 import android.widget.TextView
+import androidx.core.view.doOnPreDraw
 import androidx.fragment.app.setFragmentResultListener
 import androidx.lifecycle.lifecycleScope
 import com.bumptech.glide.Glide
@@ -52,7 +53,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.coroutines.coroutineContext
 
 /**
  * 文本弹窗，支持显示Markdown、HTML、普通文本
@@ -145,6 +145,8 @@ class TextDialog() : BaseDialogFragment(R.layout.dialog_text_view) {
     private var renderVersion = 0L
     private var logPages: List<UpdateLogPages.Page> = emptyList()
     private var logPage = 0
+    private var firstLogPage = 0
+    private var isLoadingLog = false
 
     companion object {
         /** 只传资源标识，资源读取推迟到弹窗显示后的后台任务。 */
@@ -273,8 +275,9 @@ class TextDialog() : BaseDialogFragment(R.layout.dialog_text_view) {
             }
         }
         
-        binding.logPrevious.setOnClickListener { showLogPage(logPage - 1) }
-        binding.logNext.setOnClickListener { showLogPage(logPage + 1) }
+        binding.textView.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+            if (scrollY != oldScrollY) loadAdjacentLogsIfNeeded()
+        }
 
         // 初始化帮助文档选择器
         setupHelpSelector()
@@ -299,7 +302,7 @@ class TextDialog() : BaseDialogFragment(R.layout.dialog_text_view) {
                 throw e
             } catch (e: Exception) {
                 binding.textView.text = getString(R.string.update_log_load_failed, e.localizedMessage.orEmpty())
-                binding.logPager.visibility = View.GONE
+                isLoadingLog = false
             }
         }
     }
@@ -308,7 +311,8 @@ class TextDialog() : BaseDialogFragment(R.layout.dialog_text_view) {
     private fun prepareUpdateLog(content: String, line: Int = 0, term: String? = null, lineContent: String? = null) {
         renderVersion++
         renderJob?.cancel()
-        binding.logPager.visibility = View.GONE
+        logPages = emptyList()
+        isLoadingLog = true
         binding.textView.setText(R.string.loading)
         currentContent = content
         renderJob = viewLifecycleOwner.lifecycleScope.launch {
@@ -321,18 +325,35 @@ class TextDialog() : BaseDialogFragment(R.layout.dialog_text_view) {
                 throw e
             } catch (e: Exception) {
                 binding.textView.text = getString(R.string.update_log_load_failed, e.localizedMessage.orEmpty())
-                binding.logPager.visibility = View.GONE
+                isLoadingLog = false
             }
         }
     }
 
-    private fun showLogPage(index: Int, line: Int = 0, term: String? = null, lineContent: String? = null) {
+    private fun loadAdjacentLogsIfNeeded() {
+        if (currentHelpDoc != "updateLog" || isLoadingLog || logPages.isEmpty() || view == null) return
+        val textView = binding.textView
+        if (logPage < logPages.lastIndex && textView.scrollY >= textView.getMaxScrollOffset()) {
+            showLogPage(logPage + 1, extend = true)
+        } else if (firstLogPage > 0 && textView.scrollY <= 0) {
+            // 搜索从中间批次打开时，仍可向上回看较新的日志。
+            showLogPage(firstLogPage - 1, extend = true)
+        }
+    }
+
+    /** 每次只解析下一批，保留已显示的富文本及阅读位置。 */
+    private fun showLogPage(
+        index: Int,
+        line: Int = 0,
+        term: String? = null,
+        lineContent: String? = null,
+        extend: Boolean = false
+    ) {
         val page = logPages.getOrNull(index) ?: return
         renderVersion++
         renderJob?.cancel()
-        logPage = index
-        binding.logPrevious.isEnabled = false
-        binding.logNext.isEnabled = false
+        val version = renderVersion
+        isLoadingLog = true
         renderJob = viewLifecycleOwner.lifecycleScope.launch {
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -349,29 +370,51 @@ class TextDialog() : BaseDialogFragment(R.layout.dialog_text_view) {
                     .usePlugin(TablePlugin.create(requireContext()))
                     .build().also { markwon = it }
                 val markdown = withContext(IO) { renderer.toMarkdown(page.text) }
-                binding.textView.setMarkdown(renderer, markdown) { source ->
+                val textView = binding.textView
+                val prepend = extend && index < firstLogPage
+                val scrollY = if (extend) textView.scrollY else 0
+                val oldHeight = textView.layout?.height ?: 0
+                val displayed = when {
+                    prepend -> android.text.SpannableStringBuilder(markdown).append("\n\n").append(textView.text)
+                    extend -> android.text.SpannableStringBuilder(textView.text).append("\n\n").append(markdown)
+                    else -> markdown
+                }
+                textView.setMarkdown(renderer, displayed) { source ->
                     showDialogFragment(PhotoDialog(source))
                 }
-                binding.textView.scrollTo(0, 0)
+                if (!extend || prepend) firstLogPage = index
+                if (!prepend) logPage = index
+                // 等新内容排版后再恢复位置，避免旧滚动边界导致位置被截断。
+                textView.doOnPreDraw {
+                    if (version == renderVersion && view != null) {
+                        val addedHeight = if (prepend) (textView.layout?.height ?: oldHeight) - oldHeight else 0
+                        textView.scrollTo(0, scrollY + addedHeight)
+                        if (line <= 0) {
+                            isLoadingLog = false
+                            loadAdjacentLogsIfNeeded()
+                        }
+                    }
+                }
                 if (line > 0) {
-                    val textView = binding.textView
-                    val version = renderVersion
                     textView.postDelayed({
-                        scrollToLineInText(textView, line - page.startLine + 1, term, lineContent,
-                            page.text.lineSequence().count(), expectedVersion = version)
+                        if (version == renderVersion && view != null) {
+                            scrollToLineInText(textView, line - page.startLine + 1, term, lineContent,
+                                page.text.lineSequence().count(), expectedVersion = version)
+                            isLoadingLog = false
+                            loadAdjacentLogsIfNeeded()
+                        }
                     }, 200)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 logPages = emptyList()
-                binding.textView.text = getString(R.string.update_log_load_failed, e.localizedMessage.orEmpty())
-            } finally {
-                if (coroutineContext[Job]?.isCancelled == false && currentHelpDoc == "updateLog" && view != null) {
-                    binding.logPager.visibility = if (logPages.size > 1) View.VISIBLE else View.GONE
-                    binding.logPrevious.isEnabled = logPage > 0
-                    binding.logNext.isEnabled = logPage < logPages.lastIndex
-                    binding.logPageLabel.text = getString(R.string.update_log_page, logPage + 1, logPages.size)
+                isLoadingLog = false
+                val error = getString(R.string.update_log_load_failed, e.localizedMessage.orEmpty())
+                if (extend) {
+                    binding.textView.append("\n\n$error")
+                } else {
+                    binding.textView.text = error
                 }
             }
         }
@@ -382,7 +425,7 @@ class TextDialog() : BaseDialogFragment(R.layout.dialog_text_view) {
         renderJob?.cancel()
         renderJob = null
         logPages = emptyList()
-        binding.logPager.visibility = View.GONE
+        isLoadingLog = false
     }
 
     override fun onDestroyView() {
@@ -390,6 +433,7 @@ class TextDialog() : BaseDialogFragment(R.layout.dialog_text_view) {
         renderJob?.cancel()
         renderJob = null
         logPages = emptyList()
+        isLoadingLog = false
         markwon = null
         super.onDestroyView()
     }

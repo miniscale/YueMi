@@ -7,7 +7,9 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.ScrollableState
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -418,7 +420,7 @@ private fun ScrollbarHandle(
             .onSizeChanged { railHeightPx = it.height.toFloat() }
             .then(
                 // 淡出后不吃触摸，避免挡住内容右缘的点击与滑动
-                if (visible && canScroll) {
+                if ((visible || dragging) && canScroll) {
                     Modifier.pointerInput(canScroll, railHeightPx) {
                         // 手指绝对位置映射到滚动比例：轨道顶部 = 开头，底部 = 结尾
                         fun scrollTo(positionY: Float) {
@@ -427,18 +429,22 @@ private fun ScrollbarHandle(
                             currentOnScrollFractionChange(fraction)
                         }
 
-                        detectDragGestures(
-                            onDragStart = {
-                                dragging = true
-                                scrollTo(it.y)
-                            },
-                            onDragEnd = { dragging = false },
-                            onDragCancel = { dragging = false },
-                            onDrag = { change, _ ->
-                                change.consume()
-                                scrollTo(change.position.y)
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
+                            // 按下即接管，避免等待拖动阈值时超时淡出并移除触摸节点。
+                            dragging = true
+                            down.consume()
+                            try {
+                                scrollTo(down.position.y)
+                                drag(down.id) { change ->
+                                    change.consume()
+                                    scrollTo(change.position.y)
+                                }
+                            } finally {
+                                // 包括抬手、手势被取消和触摸节点销毁。
+                                dragging = false
                             }
-                        )
+                        }
                     }
                 } else {
                     Modifier

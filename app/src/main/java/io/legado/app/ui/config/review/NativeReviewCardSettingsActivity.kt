@@ -5,8 +5,8 @@ import android.content.res.Configuration
 import android.app.AlertDialog
 import android.os.Bundle
 import android.view.View
+import android.view.ViewTreeObserver
 import androidx.lifecycle.lifecycleScope
-import androidx.preference.Preference
 import io.legado.app.R
 import io.legado.app.base.BaseActivity
 import io.legado.app.constant.EventBus
@@ -40,11 +40,28 @@ class NativeReviewCardSettingsActivity : BaseActivity<ActivityConfigBinding>() {
 
     override val binding by viewBinding(ActivityConfigBinding::inflate)
     private var closing = false
+    private var editorReady = false
+    private val firstDrawListener = ViewTreeObserver.OnPreDrawListener { editorReady }
 
     override fun onActivityCreated(savedInstanceState: Bundle?) {
+        // 配置仍在后台读取；首帧等真实草稿或错误页就绪，避免先展示空表再替换整页。
+        binding.root.viewTreeObserver.addOnPreDrawListener(firstDrawListener)
         binding.titleBar.setTitle(R.string.native_review_card_settings_title)
         if (savedInstanceState == null) supportFragmentManager.beginTransaction()
             .replace(R.id.configFrameLayout, EditorFragment(), "cardEditor").commit()
+    }
+
+    private fun showEditorContent() {
+        editorReady = true
+        binding.root.viewTreeObserver.takeIf { it.isAlive }
+            ?.removeOnPreDrawListener(firstDrawListener)
+        binding.root.invalidate()
+    }
+
+    override fun onDestroy() {
+        binding.root.viewTreeObserver.takeIf { it.isAlive }
+            ?.removeOnPreDrawListener(firstDrawListener)
+        super.onDestroy()
     }
 
     override fun supportFinishAfterTransition() = finish()
@@ -81,7 +98,6 @@ class NativeReviewCardSettingsActivity : BaseActivity<ActivityConfigBinding>() {
 
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             preferenceScreen = preferenceManager.createPreferenceScreen(requireContext())
-            preferenceScreen.addPreference(Preference(requireContext()).apply { title = "正在读取卡片设置…" })
         }
 
         override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -147,6 +163,7 @@ class NativeReviewCardSettingsActivity : BaseActivity<ActivityConfigBinding>() {
                     busy = false
                     if (isAdded && view != null) {
                         preferenceScreen.isEnabled = true
+                        (activity as? NativeReviewCardSettingsActivity)?.showEditorContent()
                         showPendingImport()
                     }
                 }

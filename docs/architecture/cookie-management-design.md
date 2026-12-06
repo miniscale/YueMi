@@ -3,7 +3,9 @@
 > 适用范围：Cookie 管理在 OkHttp / Cronet / WebView / Rhino / NanoHTTPD 五个子系统间的设计。本文包含架构说明与待验证的改进建议，**不代表第三节方案均已实现**。
 > 当前源码入口：[CookieStore](../../app/src/main/java/io/legado/app/help/http/CookieStore.kt)、[CookieManager](../../app/src/main/java/io/legado/app/help/http/CookieManager.kt)、[AnalyzeUrl](../../app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt)。正文旧行号仅供历史定位，查证应按符号搜索。
 > 脚本侧现经 [ScriptCookieStore](../../app/src/main/java/io/legado/app/help/http/ScriptCookieStore.kt) 检查读/写/删除权限；原生网络栈仍使用 CookieStore。关闭脚本删除权限时读取不会触发原 getter 的超长 Cookie 清理。权限边界见[权限目录说明](../权限/README.md)。
-> 当前 CookieStore 仍按域名存储，并在超过 4096 字符时随机淘汰；`AnalyzeUrl.saveCookie()` 仍保留。下文的 LRU、按源隔离及统一桥接类均属建议，不可作为现有 API 使用。
+> 当前 CookieStore 的自动 Cookie 已使用 `scope-v2|` 容器保留 domain/path 等属性，会话项只驻留内存，持久项编码到数据库；手工 Cookie 限定原协议和主机。下文关于旧扁平存储、随机淘汰及 CacheManager 会话 Cookie 的描述已过时，当前行为以源码为准；LRU、按源隔离及统一桥接类仍属建议，不可作为现有 API 使用。
+>
+> `authenticationFingerprint()` 汇总所有容器内未过期的自动 Cookie 与手工 Cookie 状态。自动容器为空（包括只剩过期或已删除项）时不参与摘要，首次读取某域创建空容器不代表登录态变化；新增、替换或删除有效 Cookie 仍会改变摘要。原生段评与卡片网关依赖此摘要拒绝身份变化期间返回的旧结果。
 
 ## 一、现状概述
 

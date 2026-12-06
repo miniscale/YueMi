@@ -27,6 +27,11 @@ class CookieStoreScopeTest {
         every { dao.get(any()) } returns null
         every { dao.getOkHttpCookies() } returns emptyList()
         CookieStore.clear()
+        // clear 只清 Cookie，不重置单例加载标记；每个用例都从冷启动状态开始。
+        CookieStore::class.java.getDeclaredField("authenticationLoaded").apply {
+            isAccessible = true
+            setBoolean(CookieStore, false)
+        }
     }
 
     @After fun tearDown() {
@@ -72,6 +77,32 @@ class CookieStoreScopeTest {
         assertTrue(exported.any { it.name == "sid" && it.domain == "example.com" && it.path == "/private" && it.expiresAt <= System.currentTimeMillis() })
         assertTrue(CookieStore.webViewCookies("https://media.example.com/private".toHttpUrl()).none { it.value == "manual" })
         assertTrue(CookieStore.webViewCookies("http://login.example.com/private".toHttpUrl()).none { it.value == "manual" })
+    }
+
+    @Test fun firstReadOfEmptyCookieScopesDoesNotChangeAuthenticationDigest() {
+        val before = CookieStore.authenticationFingerprint()
+        assertEquals("", CookieStore.getCookie(login.toString()))
+        assertEquals(before, CookieStore.authenticationFingerprint())
+
+        val otherSource = "https://reviews.other.test/chapter".toHttpUrl()
+        assertTrue(CookieStore.automatic(otherSource).isEmpty())
+        assertEquals(before, CookieStore.authenticationFingerprint())
+        assertTrue(CookieStore.webViewCookies("https://webview.third.test/".toHttpUrl()).isEmpty())
+        assertEquals(before, CookieStore.authenticationFingerprint())
+
+        CookieStore.saveAutomatic(login, listOf(Cookie.parse(login, "sid=one; Path=/private")!!))
+        val signedIn = CookieStore.authenticationFingerprint()
+        assertNotEquals(before, signedIn)
+        assertEquals("", CookieStore.getCookie("https://unused.fourth.test/"))
+        assertEquals(signedIn, CookieStore.authenticationFingerprint())
+    }
+
+    @Test fun removingLastAutomaticCookieRestoresEmptyAuthenticationDigest() {
+        val empty = CookieStore.authenticationFingerprint()
+        CookieStore.saveAutomatic(login, listOf(Cookie.parse(login, "sid=one; Path=/private")!!))
+        assertNotEquals(empty, CookieStore.authenticationFingerprint())
+        CookieStore.removeCookie(login.toString())
+        assertEquals(empty, CookieStore.authenticationFingerprint())
     }
 
     @Test fun authenticationDigestTracksPathSessionAndManualWithoutRepeatedSql() {

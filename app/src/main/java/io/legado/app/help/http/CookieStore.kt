@@ -27,8 +27,11 @@ object CookieStore : CookieManagerInterface {
             authenticationLoaded = true
         }
         val digest = java.security.MessageDigest.getInstance("SHA-256")
-        (jars.toSortedMap().map { "${it.key}|${it.value.authenticationState()}" }
-            + manual.authenticationState()).forEach {
+        // 首次读 Cookie 会创建空容器，但没有有效 Cookie 就不代表认证状态变化。
+        (jars.toSortedMap().mapNotNull { (scope, jar) ->
+            val state = jar.authenticationState()
+            if (state.isEmpty()) null else "$scope|$state"
+        } + manual.authenticationState()).forEach {
             val bytes = it.toByteArray(Charsets.UTF_8)
             digest.update(bytes.size.toString().toByteArray(Charsets.UTF_8))
             digest.update(0.toByte())
