@@ -88,7 +88,7 @@ object ReplaceRuleController {
                     text.replace(rule.pattern, rule.replacement)
                 }
             } catch (e: Exception) {
-                e.stackTraceStr
+                return returnData.setErrorMsg(e.stackTraceStr)
             }
             returnData.setData(content)
         }

@@ -754,26 +754,15 @@ object Restore {
                 clearExisting = false,
                 selected = plan.selected,
             )
-            if (plan.has(ReadBookConfig.configFileName)) {
+            val read = if (plan.has(ReadBookConfig.configFileName)) {
                 progress(ReadBookConfig.configFileName)
-                File(plan.dir, ReadBookConfig.configFileName).takeIf { it.exists() }?.runCatching {
-                    FileUtils.delete(ReadBookConfig.configFilePath)
-                    copyTo(File(ReadBookConfig.configFilePath))
-                    ReadBookConfig.initConfigs()
-                }?.onFailure {
-                    throw it
-                }
-            }
-            if (plan.has(ReadBookConfig.shareConfigFileName)) {
+                File(plan.dir, ReadBookConfig.configFileName).takeIf { it.exists() }?.readText()
+            } else null
+            val share = if (plan.has(ReadBookConfig.shareConfigFileName)) {
                 progress(ReadBookConfig.shareConfigFileName)
-                File(plan.dir, ReadBookConfig.shareConfigFileName).takeIf { it.exists() }?.runCatching {
-                    FileUtils.delete(ReadBookConfig.shareConfigFilePath)
-                    copyTo(File(ReadBookConfig.shareConfigFilePath))
-                    ReadBookConfig.initShareConfig()
-                }?.onFailure {
-                    throw it
-                }
-            }
+                File(plan.dir, ReadBookConfig.shareConfigFileName).takeIf { it.exists() }?.readText()
+            } else null
+            if (read != null || share != null) ReadBookConfig.restoreConfigPair(read, share)
         }
 
         if (plan.hasAny(ReadBookConfig.configFileName, ReadBookConfig.shareConfigFileName)) {

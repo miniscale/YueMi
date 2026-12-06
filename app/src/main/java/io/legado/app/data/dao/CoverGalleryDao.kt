@@ -95,6 +95,15 @@ interface CoverGalleryDao {
     @Query("update cover_gallery_groups set isDefault = 0, updatedAt = :updatedAt where id = :groupId")
     suspend fun unmarkDefaultGroup(groupId: Long, updatedAt: Long)
 
+    /** 分组与图片必须同批发布，任一步失败都保留原有图集。 */
+    @Transaction
+    suspend fun importGroup(name: String, paths: List<String>) {
+        val groupId = insertGroup(CoverGalleryGroup(name = name, order = (getMaxGroupOrder() ?: -1) + 1))
+        insertImages(*paths.mapIndexed { index, path ->
+            CoverGalleryImage(groupId = groupId, path = path, order = index)
+        }.toTypedArray())
+    }
+
     @Transaction
     suspend fun setDefaultGroup(groupId: Long) {
         clearDefaultGroup()

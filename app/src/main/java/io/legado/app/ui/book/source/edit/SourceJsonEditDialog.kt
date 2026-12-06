@@ -31,7 +31,7 @@ class SourceJsonEditDialog(
     override fun onSave(content: String): Boolean {
         return try {
             JsonParser.parseString(content)
-            onSave(content)
+            onSave.invoke(content)
             true
         } catch (e: Exception) {
             alert(R.string.error) {

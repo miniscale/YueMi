@@ -85,7 +85,7 @@ HTTP 管理 API 与 WebSocket 调试/搜索端点共用访问令牌认证。首�
 | `/saveReplaceRule`   | 保存替换规则 |
 | `/testReplaceRule`   | 测试替换规则 |
 
-`POST /testReplaceRule` 对普通字符串和正则模式均拒绝空 `pattern`，返回 `isSuccess=false`、`errorMsg=替换规则不能为空`，不产生预览内容；合法规则仍按原模式替换。
+`POST /testReplaceRule` 对普通字符串和正则模式均拒绝空 `pattern`，返回 `isSuccess=false`、`errorMsg=替换规则不能为空`，不产生预览内容；合法规则仍按原模式替换。正则编译或替换执行抛错时也返回失败，错误信息放在 `errorMsg`，`data` 保持为空，避免把异常堆栈当成成功预览。
 
 ## 正文卡片设置
 

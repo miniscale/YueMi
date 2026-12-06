@@ -36,9 +36,7 @@ import io.legado.app.model.webBook.WebBook
 import io.legado.app.service.BaseReadAloudService
 import io.legado.app.service.CacheBookService
 import io.legado.app.ui.book.read.page.entities.TextChapter
-import io.legado.app.help.book.getBookSource
-import io.legado.app.ui.book.read.page.provider.LayoutContext
-import io.legado.app.ui.book.read.page.provider.ChapterProvider
+import io.legado.app.ui.book.read.page.provider.DefaultReadingLayoutPort
 import io.legado.app.ui.book.read.page.provider.LayoutProgressListener
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.stackTraceStr
@@ -70,6 +68,7 @@ import kotlin.math.min
 
 @Suppress("MemberVisibilityCanBePrivate")
 object ReadBook : CoroutineScope by MainScope() {
+    internal var chapterLayout: ReadingLayoutPort = DefaultReadingLayoutPort
     internal val progressGuard = ReadingProgressGuard()
     var book: Book? = null
         set(value) {
@@ -1046,9 +1045,8 @@ object ReadBook : CoroutineScope by MainScope() {
             .getContent(book, chapter, content, includeTitle = false)
         val reviewCards = loadReviewCards(book, chapter, content, contents, reviewTicket)
         checkReviewCardLayout(reviewTicket, book, chapter)
-        return ChapterProvider.getTextChapterAsync(
+        return chapterLayout.createChapter(
             scope, book, chapter, displayTitle, reviewCards, simulatedChapterSize,
-            LayoutContext.capture(book, book.getBookSource(), book.getPageAnim()),
         )
     }
 
@@ -1252,7 +1250,7 @@ object ReadBook : CoroutineScope by MainScope() {
 
     /** 尺寸更新后的会话缓存与重排通知统一由阅读协调层负责。 */
     fun upViewSize(width: Int, height: Int) {
-        if (!ChapterProvider.upViewSize(width, height, pageAnim())) return
+        if (!chapterLayout.upViewSize(width, height, pageAnim())) return
         clearAdjacentTextChapters()
         postEvent(EventBus.UP_CONFIG, arrayListOf(5))
     }

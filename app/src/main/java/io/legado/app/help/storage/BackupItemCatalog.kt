@@ -94,7 +94,18 @@ object BackupItemCatalog {
         password: String?,
         emitEmpty: Boolean,
         onProgress: ((String) -> Unit)? = null,
-    ) = stageItems(items, selected, path, password, emitEmpty, onProgress)
+    ) {
+        val readingNames = setOf(ReadBookConfig.configFileName, ReadBookConfig.shareConfigFileName)
+        val pair = if (selected.any { it in readingNames }) ReadBookConfig.getBackupConfigPair() else null
+        val snapshotItems = items.map { item ->
+            when (item.fileName) {
+                ReadBookConfig.configFileName -> item.copy(readValue = { pair?.first })
+                ReadBookConfig.shareConfigFileName -> item.copy(readValue = { pair?.second })
+                else -> item
+            }
+        }
+        stageItems(snapshotItems, selected, path, password, emitEmpty, onProgress)
+    }
 
     internal suspend fun stageItems(
         definitions: List<Item>,

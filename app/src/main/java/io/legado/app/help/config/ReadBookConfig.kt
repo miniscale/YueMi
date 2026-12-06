@@ -31,6 +31,7 @@ import io.legado.app.utils.printOnDebug
 import io.legado.app.utils.putPrefBoolean
 import io.legado.app.utils.putPrefInt
 import io.legado.app.utils.resizeAndRecycle
+import io.legado.app.utils.toastOnUi
 import splitties.init.appCtx
 import java.io.File
 import androidx.core.graphics.drawable.toDrawable
@@ -45,6 +46,7 @@ object ReadBookConfig {
     const val shareConfigFileName = "shareReadConfig.json"
     val configFilePath = FileUtils.getPath(appCtx.filesDir, configFileName)
     val shareConfigFilePath = FileUtils.getPath(appCtx.filesDir, shareConfigFileName)
+    private val fileStore = ReadConfigFileStore(appCtx.filesDir)
     val configList: ArrayList<Config> = arrayListOf()
     lateinit var shareConfig: Config
     var durConfig
@@ -83,7 +85,9 @@ object ReadBookConfig {
         return configList.getOrNull(index) ?: configList[0]
     }
 
+    @Synchronized
     fun initConfigs() {
+        fileStore.recover()
         val configFile = File(configFilePath)
         var configs: List<Config>? = null
         if (configFile.exists()) {
@@ -100,7 +104,9 @@ object ReadBookConfig {
         }
     }
 
+    @Synchronized
     fun initShareConfig() {
+        fileStore.recover()
         val configFile = File(shareConfigFilePath)
         var c: Config? = null
         if (configFile.exists()) {
@@ -130,19 +136,18 @@ object ReadBookConfig {
         }
     }
 
-    fun save() {
-        Coroutine.async {
-            synchronized(this) {
-                GSON.toJson(configList).let {
-                    FileUtils.delete(configFilePath)
-                    FileUtils.createFileIfNotExist(configFilePath).writeText(it)
-                }
-                GSON.toJson(shareConfig).let {
-                    FileUtils.delete(shareConfigFilePath)
-                    FileUtils.createFileIfNotExist(shareConfigFilePath).writeText(it)
-                }
+    /** 返回保存任务，所有入口均获得失败日志与提示；先注册回调再启动，避免快速失败丢失反馈。 */
+    fun save(): Coroutine<Unit> {
+        return Coroutine.async(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            synchronized(this@ReadBookConfig) {
+                val read = GSON.toJson(configList)
+                val share = GSON.toJson(shareConfig)
+                fileStore.save(read, share)
             }
-        }
+        }.onError {
+            AppLog.put("保存阅读配置失败，已保留可恢复的旧配置", it)
+            appCtx.toastOnUi("保存阅读配置失败，请检查存储空间后重试")
+        }.also { it.start() }
     }
 
     fun getAllPicBgStr(): ArrayList<String> {
@@ -602,6 +607,26 @@ object ReadBookConfig {
     fun getBackupConfigList(): List<Config> = configList.map { normalizeBgPathsForBackup(it.copy()) }
 
     fun getBackupShareConfig(): Config = normalizeBgPathsForBackup(shareConfig.copy())
+
+    /** 一次获取两份内存快照，避免备份跨越还原/保存的提交边界。 */
+    @Synchronized
+    fun getBackupConfigPair(): Pair<List<Config>, Config> {
+        fileStore.recover()
+        return getBackupConfigList() to getBackupShareConfig()
+    }
+
+    /** 允许只还原其中一项，另一项保留当前磁盘版本；校验完再同批提交并重载。 */
+    @Synchronized
+    fun restoreConfigPair(read: String?, share: String?) {
+        fileStore.recover()
+        if (read != null) GSON.fromJsonArray<Config>(read).getOrThrow()
+        if (share != null) GSON.fromJsonObject<Config>(share).getOrThrow()
+        val currentRead = File(configFilePath).takeIf { it.exists() }?.readText() ?: GSON.toJson(configList)
+        val currentShare = File(shareConfigFilePath).takeIf { it.exists() }?.readText() ?: GSON.toJson(shareConfig)
+        fileStore.save(read ?: currentRead, share ?: currentShare)
+        initConfigs()
+        initShareConfig()
+    }
 
     private fun normalizeBgPathsForBackup(config: Config): Config {
         if (config.bgType == 2) {

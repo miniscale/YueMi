@@ -32,19 +32,11 @@ object BookSourceController {
     }
 
     fun saveSources(postData: String?): ReturnData {
-        postData ?: return ReturnData().setErrorMsg("数据为空")
-        val bookSources = GSON.fromJsonArray<BookSource>(postData).getOrNull()
-        if (bookSources.isNullOrEmpty()) {
-            return ReturnData().setErrorMsg("转换源失败")
+        return saveJsonArray<BookSource>(postData, "数据为空", {
+            it.bookSourceName.isNotBlank() && it.bookSourceUrl.isNotBlank()
+        }) { sources ->
+            appDb.bookSourceDao.insert(*sources.toTypedArray())
         }
-        val okSources = bookSources.filter { bookSource ->
-            bookSource.bookSourceName.isNotBlank() && bookSource.bookSourceUrl.isNotBlank()
-        }
-        // 一次批量写入由 Room 事务提交；失败时不保留本批前半部分。
-        if (okSources.isNotEmpty()) {
-            appDb.bookSourceDao.insert(*okSources.toTypedArray())
-        }
-        return ReturnData().setData(okSources)
     }
 
     fun getSource(parameters: Map<String, List<String>>): ReturnData {

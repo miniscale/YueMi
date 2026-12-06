@@ -77,6 +77,17 @@ class BatchSourceControllerTest {
         verify(exactly = 0) { rss.insert(*anyVararg()) }
     }
 
+    @Test fun endpointErrorMessagesRemainDistinct() {
+        assertEquals("数据为空", BookSourceController.saveSources(null).errorMsg)
+        assertEquals("数据不能为空", RssSourceController.saveSources(null).errorMsg)
+        for (raw in listOf("null", "[]", "{", "{}")) {
+            assertEquals("转换源失败", BookSourceController.saveSources(raw).errorMsg)
+            assertEquals("转换源失败", RssSourceController.saveSources(raw).errorMsg)
+        }
+        verify(exactly = 0) { books.insert(*anyVararg()) }
+        verify(exactly = 0) { rss.insert(*anyVararg()) }
+    }
+
     @Test fun persistenceFailurePropagatesUnchanged() {
         val failure = IllegalStateException("injected write failure")
         every { books.insert(*anyVararg()) } throws failure

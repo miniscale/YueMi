@@ -99,6 +99,7 @@ fun CoverGalleryScreen(
     val groups by viewModel.groups.collectAsStateWithLifecycle()
     val messageDialog by viewModel.messageDialog.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val zipImportLimits = stringResource(R.string.cover_zip_import_limits)
     val elevatedContainerColor = pageCardElevatedContainerColor()
     val secondaryTextColor = pageSecondaryTextColor()
 
@@ -283,6 +284,7 @@ fun CoverGalleryScreen(
                                     "## 封面图集\n\n" +
                                         "- 支持图片类型：jpg、jpeg、png、webp、gif、bmp、heic、heif\n" +
                                         "- 导入文件类型：zip，zip 中的图片会导入为一个分组。\n" +
+                                        zipImportLimits +
                                         "- 导出文件类型：zip，导出内容为当前分组中的图片。",
                                     TextDialog.Mode.MD,
                                 ),

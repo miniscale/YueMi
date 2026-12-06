@@ -12,6 +12,9 @@ import android.view.View
 import android.webkit.ConsoleMessage
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceResponse
+import java.io.ByteArrayInputStream
+import io.legado.app.help.webView.LocalHtmlBridgePolicy
 import android.webkit.WebResourceRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient.FileChooserParams
@@ -66,7 +69,9 @@ import splitties.systemservices.powerManager
 import java.lang.ref.WeakReference
 import java.net.URLDecoder
 import androidx.core.graphics.createBitmap
-import io.legado.app.help.WebCacheManager
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import org.json.JSONObject
 import io.legado.app.help.webView.WebJsExtensions.Companion.nameCache
 import io.legado.app.ui.widget.dialog.CookieViewerDialog
 import io.legado.app.utils.showDialogFragment
@@ -96,6 +101,9 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
     private var isfullscreen = false
     private var wasScreenOff = false
     private var needClearHistory = true
+    @Volatile private var hasLocalBridge = false
+    private var localBridgeInstalled = false
+    private var localBridgeOrigin: String? = null
     // 网页 <input type="file"> 上传统一处理，与订阅源阅读页共用同一份实现
     private val fileChooserHelper = WebFileChooserHelper(this)
 
@@ -107,7 +115,18 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
     }
 
     private fun refresh() {
-        currentWebView.reload()
+        if (hasLocalBridge) {
+            val injection = if (localBridgeInstalled) {
+                localBridgeInjection()
+            } else ""
+            val pageUrl = viewModel.baseUrl.takeIf { WebJsExtensions.rssOrigin(it) != null }
+                ?: "https://appassets.androidplatform.net/browser/"
+            currentWebView.loadDataWithBaseURL(pageUrl,
+                LocalHtmlBridgePolicy.protect(injection + viewModel.html.orEmpty()),
+                "text/html", "utf-8", viewModel.baseUrl)
+        } else {
+            currentWebView.reload()
+        }
     }
 
     /**
@@ -132,13 +151,19 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
                 currentWebView.loadUrl(url, headerMap)
             } else {
                 if (viewModel.localHtml) {
-                    viewModel.source?.let {
-                        val webJsExtensions = WebJsExtensions(it, this, currentWebView, host = io.legado.app.ui.web.ActivityScriptBridgeHost(this, it))
-                        currentWebView.addJavascriptInterface(webJsExtensions, nameJava)
-                    }
-                    currentWebView.addJavascriptInterface(WebCacheManager, nameCache)
+                    hasLocalBridge = true
+                    val pageUrl = url.takeIf { WebJsExtensions.rssOrigin(it) != null }
+                        ?: "https://appassets.androidplatform.net/browser/"
+                    installLocalBridge(pageUrl)
+                    // Promise 封装必须先于模板脚本执行；不再把同步原生对象暴露给任一框架。
+                    val injection = if (localBridgeInstalled) {
+                        localBridgeInjection()
+                    } else ""
+                    val document = LocalHtmlBridgePolicy.protect(injection + html)
+                    currentWebView.loadDataWithBaseURL(pageUrl, document, "text/html", "utf-8", url)
+                } else {
+                    currentWebView.loadDataWithBaseURL(url, html, "text/html", "utf-8", url)
                 }
-                currentWebView.loadDataWithBaseURL(url, html, "text/html", "utf-8", url)
             }
         }
         currentWebView.clearHistory()
@@ -365,7 +390,9 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
     private fun initWebView(url: String, headerMap: HashMap<String, String>) {
         binding.progressBar.fontColor = accentColor
         currentWebView.webChromeClient = CustomWebChromeClient()
-        // 添加 JavaScript 接口
+        // 池复用时不继承上一份文档的高权限接口。
+        currentWebView.removeJavascriptInterface(nameJava)
+        currentWebView.removeJavascriptInterface(nameCache)
         currentWebView.addJavascriptInterface(JSInterface(this), nameBasic)
         currentWebView.webViewClient = CustomWebViewClient()
         currentWebView.settings.apply {
@@ -404,6 +431,45 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
                 Download.start(this, url, fileName, currentWebView.url)
             }
         }
+    }
+
+    /** 保留框架守卫，显式导出模板可用的 Promise 函数，不暴露桥对象。 */
+    private fun localBridgeInjection(): String = "<script>(function(){" +
+        WebJsExtensions.RSS_JS_INJECTION + "\nObject.assign(window, {run, ajaxAwait, " +
+        "connectAwait, getAwait, headAwait, postAwait, webViewAwait, webViewGetSourceAwait, " +
+        "decryptStrAwait, encryptBase64Await, encryptHexAwait, createSignHexAwait, " +
+        "downloadFileAwait, readTxtFileAwait, importScriptAwait, getStringAwait});})();</script>"
+
+    /** 复用订阅页的异步协议，来源与主框架均由 WebView 校验。 */
+    private fun installLocalBridge(pageUrl: String) {
+        val origin = WebJsExtensions.rssOrigin(pageUrl) ?: return
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            toastOnUi(R.string.browser_secure_bridge_unavailable)
+            return
+        }
+        val source = viewModel.source ?: return
+        val extensions = WebJsExtensions(source, this, currentWebView,
+            host = io.legado.app.ui.web.ActivityScriptBridgeHost(this, source))
+        localBridgeOrigin = origin
+        WebViewCompat.addWebMessageListener(currentWebView, "legadoRssBridge", setOf(origin)) {
+                _, message, sourceOrigin, isMainFrame, replyProxy ->
+            if (!WebJsExtensions.isRssBridgeCallerAllowed(localBridgeOrigin,
+                    sourceOrigin.toString(), isMainFrame)) return@addWebMessageListener
+            runCatching {
+                val request = JSONObject(message.data ?: return@addWebMessageListener)
+                val id = request.getString("id")
+                val args = request.getJSONArray("args")
+                val params = Array<String?>(args.length()) { i ->
+                    if (args.isNull(i)) null else args.getString(i)
+                }
+                extensions.requestFromTrustedPage(request.getString("method"), params) { success, data ->
+                    replyProxy.postMessage(JSONObject().put("id", id).put("success", success)
+                        .put("data", data.toString()).toString())
+                }
+            }.onFailure { AppLog.put("浏览器安全脚本桥请求失败", it) }
+        }
+        localBridgeInstalled = true
+        toastOnUi(R.string.browser_secure_bridge_migration)
     }
 
     private fun saveImage(webPic: String) {
@@ -465,6 +531,14 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
     override fun onDestroy() {
         // 取消挂起的文件选择回调并清理拍照临时目录
         fileChooserHelper.onDestroy()
+        currentWebView.removeJavascriptInterface(nameJava)
+        currentWebView.removeJavascriptInterface(nameCache)
+        currentWebView.removeJavascriptInterface(nameBasic)
+        localBridgeOrigin = null
+        if (localBridgeInstalled) {
+            WebViewCompat.removeWebMessageListener(currentWebView, "legadoRssBridge")
+            localBridgeInstalled = false
+        }
         WebViewPool.release(pooledWebView)
         super.onDestroy()
     }
@@ -573,11 +647,20 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
      * 处理页面加载、URL 跳转、SSL 错误等
      */
     inner class CustomWebViewClient : WebViewClient() {
+        // loadDataWithBaseURL 不产生主文档网络请求；任何后续主文档请求都不能进入有桥实例。
+        override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+            if (hasLocalBridge && request?.isForMainFrame == true) {
+                return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+            }
+            return super.shouldInterceptRequest(view, request)
+        }
+
         override fun shouldOverrideUrlLoading(
             view: WebView?,
             request: WebResourceRequest?
         ): Boolean {
             request?.let {
+                if (hasLocalBridge && !it.isForMainFrame) return true
                 return shouldOverrideUrlLoading(it.url)
             }
             return true
@@ -595,6 +678,9 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
             if (needClearHistory) {
                 needClearHistory = false
                 currentWebView.clearHistory() //清除历史
+            }
+            if (hasLocalBridge && WebJsExtensions.rssOrigin(url) != localBridgeOrigin) {
+                localBridgeOrigin = null
             }
             // 每次进入新页面都复位，否则上次挑战标记残留会导致 window.close() 永久失效
             isCloudflareChallenge = false
@@ -624,6 +710,11 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
         }
 
         private fun shouldOverrideUrlLoading(url: Uri): Boolean {
+            if (hasLocalBridge) {
+                // 外链另开浏览器，不能在原实例继承本地模板的授权。
+                if (url.scheme == "http" || url.scheme == "https") openUrl(url)
+                return true
+            }
             return when (url.scheme) {
                 "http", "https" -> false
                 "legado", "yuedu" -> {

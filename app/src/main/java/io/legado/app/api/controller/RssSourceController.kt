@@ -32,19 +32,11 @@ object RssSourceController {
     }
 
     fun saveSources(postData: String?): ReturnData {
-        postData ?: return ReturnData().setErrorMsg("数据不能为空")
-        val source = GSON.fromJsonArray<RssSource>(postData).getOrNull()
-        if (source.isNullOrEmpty()) {
-            return ReturnData().setErrorMsg("转换源失败")
+        return saveJsonArray<RssSource>(postData, "数据不能为空", {
+            it.sourceName.isNotBlank() && it.sourceUrl.isNotBlank()
+        }) { sources ->
+            appDb.rssSourceDao.insert(*sources.toTypedArray())
         }
-        val okSources = source.filter { rssSource ->
-            rssSource.sourceName.isNotBlank() && rssSource.sourceUrl.isNotBlank()
-        }
-        // 一次批量写入由 Room 事务提交；失败时不保留本批前半部分。
-        if (okSources.isNotEmpty()) {
-            appDb.rssSourceDao.insert(*okSources.toTypedArray())
-        }
-        return ReturnData().setData(okSources)
     }
 
     fun getSource(parameters: Map<String, List<String>>): ReturnData {

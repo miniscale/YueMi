@@ -156,6 +156,7 @@ class CoverGalleryViewModel : ViewModel() {
                     message = "已导入“${it.groupName}”，共 ${it.imageCount} 张图片"
                 )
             }.onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
                 val message = it.localizedMessage ?: "导入zip失败"
                 if (it is CoverGalleryRepository.NoCoverGalleryImageException) {
                     onNoImage(message)

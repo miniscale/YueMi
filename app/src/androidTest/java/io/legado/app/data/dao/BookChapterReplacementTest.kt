@@ -150,6 +150,36 @@ class BookChapterReplacementTest {
         }
     }
 
+    @Test
+    fun incrementalSavePreservesUnloadedOldChaptersAndRollsBackOnFailure() {
+        val partial = chapters("partial", 1)
+        val refreshed = refreshedBook("partial", partial)
+        dao.replaceForBook(refreshed, partial, incremental = true)
+        val expected = dao.getChapterList(BOOK_URL)
+        assertEquals(3, expected.size)
+        assertMetadata(refreshed)
+
+        assertThrows(SQLiteConstraintException::class.java) {
+            dao.replaceForBook(original, listOf(BookChapter(url = "bad", bookUrl = "missing-book")), incremental = true)
+        }
+        assertEquals(expected, dao.getChapterList(BOOK_URL))
+        assertMetadata(refreshed)
+        dao.replaceForBook(original, oldChapters)
+        assertEquals(oldChapters, dao.getChapterList(BOOK_URL))
+        assertMetadata(original)
+    }
+
+    @Test
+    fun changedBookUrlAndMetadataCommitTogether() {
+        val newBook = original.copy(bookUrl = "changed-book", tocUrl = "changed-toc")
+        val replacement = chapters("changed", 2).map { it.copy(bookUrl = newBook.bookUrl) }
+        dao.replaceForBook(newBook, replacement, oldBookUrl = BOOK_URL)
+        assertEquals(null, database.bookDao.getBook(BOOK_URL))
+        assertTrue(dao.getChapterList(BOOK_URL).isEmpty())
+        assertEquals(replacement, dao.getChapterList(newBook.bookUrl))
+        assertEquals(newBook.tocUrl, database.bookDao.getBook(newBook.bookUrl)?.tocUrl)
+    }
+
     private fun chapters(prefix: String, count: Int) = List(count) { index ->
         BookChapter(url = "$prefix-$index", title = "$prefix $index", bookUrl = BOOK_URL, index = index)
     }

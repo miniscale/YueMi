@@ -1,6 +1,7 @@
 package io.legado.app.data.repository
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import io.legado.app.constant.EventBus
@@ -23,12 +24,15 @@ import io.legado.app.utils.normalizeFileName
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.putPrefString
 import kotlinx.coroutines.Dispatchers.IO
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import splitties.init.appCtx
 import java.io.File
 import java.io.FileOutputStream
+import java.util.UUID
 import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 class CoverGalleryRepository {
@@ -230,46 +234,45 @@ class CoverGalleryRepository {
             .trim()
             .ifBlank { "封面图集" }
         val targetDir = context.externalFiles.getFile("covers").createFolderIfNotExist()
-        val usedImageNames = targetDir.listFiles()
-            ?.mapTo(hashSetOf()) { it.name }
-            ?: hashSetOf()
-        val imagePaths = arrayListOf<String>()
-
-        uri.inputStream(context).getOrThrow().use { inputStream ->
-            ZipInputStream(inputStream).use { zipInputStream ->
-                var entry = zipInputStream.nextEntry
-                while (entry != null) {
-                    val entryName = entry.name
-                    val fileName = entryName
-                        .substringAfterLast('/')
-                        .substringAfterLast('\\')
-                        .normalizeFileName()
-                    if (!entry.isDirectory && fileName.isCoverGalleryImageFileName()) {
-                        val targetFile = File(targetDir, uniqueFileName(fileName, usedImageNames))
-                        FileOutputStream(targetFile).use { zipInputStream.copyTo(it) }
-                        imagePaths.add(targetFile.absolutePath)
-                    }
-                    zipInputStream.closeEntry()
-                    entry = zipInputStream.nextEntry
-                }
+        val importId = UUID.randomUUID().toString()
+        val staging = File(targetDir, ".import-$importId")
+        val published = File(targetDir, "import-$importId")
+        check(staging.mkdir()) { "无法创建封面暂存目录" }
+        var committed = false
+        try {
+            val jobContext = currentCoroutineContext()
+            val files = uri.inputStream(context).getOrThrow().use { input ->
+                CoverZipExtractor.extract(input, staging, ::isValidImportedImage,
+                    checkActive = { jobContext.ensureActive() })
             }
+            jobContext.ensureActive()
+            // 发布很短且不可分割：避免数据库已提交、取消却使 finally 删除有效图片。
+            withContext(NonCancellable) {
+                check(staging.renameTo(published)) { "无法发布封面图集" }
+                dao.importGroup(groupName, files.map { File(published, it.name).absolutePath })
+                committed = true
+            }
+            refreshDefaultCover()
+            ZipImportResult(groupName, files.size)
+        } finally {
+            staging.deleteRecursively()
+            if (!committed) published.deleteRecursively()
         }
+    }
 
-        if (imagePaths.isEmpty()) {
-            throw NoCoverGalleryImageException("zip包里没有可导入的图片")
-        }
-
-        val groupId = addGroup(groupName)
-        val images = imagePaths.mapIndexed { index, path ->
-            CoverGalleryImage(
-                groupId = groupId,
-                path = path,
-                order = index
-            )
-        }
-        dao.insertImages(*images.toTypedArray())
-        refreshDefaultCover()
-        ZipImportResult(groupName, images.size)
+    /** 先检查像素上界，再采样实际解码，拒绝仅有图片后缀或损坏的数据。 */
+    private fun isValidImportedImage(file: File): Boolean {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0 ||
+            bounds.outWidth.toLong() * bounds.outHeight > 40_000_000L
+        ) return false
+        var sample = 1
+        while (bounds.outWidth / sample > 512 || bounds.outHeight / sample > 512) sample *= 2
+        val bitmap = BitmapFactory.decodeFile(file.absolutePath,
+            BitmapFactory.Options().apply { inSampleSize = sample }) ?: return false
+        bitmap.recycle()
+        return true
     }
 
     fun getDefaultCoverPath(

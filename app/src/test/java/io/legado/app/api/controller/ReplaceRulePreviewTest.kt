@@ -30,7 +30,23 @@ class ReplaceRulePreviewTest {
         }
     }
 
-    private fun request(pattern: String, regex: Boolean): String = GSON.toJson(
-        mapOf("rule" to ReplaceRule(pattern = pattern, replacement = "X", isRegex = regex), "text" to "ab")
+    @Test
+    fun invalidRegexReturnsFailureWithoutPreviewData() {
+        val result = ReplaceRuleController.testRule(request("[", true))
+        assertFalse(result.isSuccess)
+        assertTrue(result.errorMsg.isNotBlank())
+        assertNull(result.data)
+    }
+
+    @Test
+    fun invalidReplacementGroupReturnsFailureWithoutPreviewData() {
+        val result = ReplaceRuleController.testRule(request("(a)", true, "\$2"))
+        assertFalse(result.isSuccess)
+        assertTrue(result.errorMsg.isNotBlank())
+        assertNull(result.data)
+    }
+
+    private fun request(pattern: String, regex: Boolean, replacement: String = "X"): String = GSON.toJson(
+        mapOf("rule" to ReplaceRule(pattern = pattern, replacement = replacement, isRegex = regex), "text" to "ab")
     )
 }

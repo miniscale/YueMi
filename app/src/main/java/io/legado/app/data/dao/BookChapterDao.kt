@@ -55,11 +55,26 @@ interface BookChapterDao {
      * 调用前应已完成本地解析或网络请求，事务内只执行数据库写入。
      */
     @Transaction
-    fun replaceForBook(book: Book, chapters: List<BookChapter>) {
-        delByBook(book.bookUrl)
-        insert(*chapters.toTypedArray())
+    fun replaceForBook(
+        book: Book,
+        chapters: List<BookChapter>,
+        oldBookUrl: String = book.bookUrl,
+        incremental: Boolean = false,
+    ) {
+        // URL 改变时先在事务内释放旧书的名称/作者唯一键，失败仍由事务恢复旧记录。
+        if (oldBookUrl != book.bookUrl) deleteBook(oldBookUrl)
+        // 不用 REPLACE 写书籍，避免外键级联删除渐进加载尚未覆盖的旧章节。
+        insertBookIfAbsent(book)
         updateBook(book)
+        if (!incremental) delByBook(book.bookUrl)
+        insert(*chapters.toTypedArray())
     }
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insertBookIfAbsent(book: Book)
+
+    @Query("delete from books where bookUrl = :bookUrl")
+    fun deleteBook(bookUrl: String)
 
     @Update
     fun updateBook(book: Book)

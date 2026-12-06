@@ -93,8 +93,7 @@ object BackupController {
         val latch = CountDownLatch(1)
         val error = AtomicReference<Throwable?>(null)
 
-        @Volatile
-        var zipFile: File? = null
+        val archive = WebBackupArchive()
     }
 
     /**
@@ -103,49 +102,41 @@ object BackupController {
      */
     fun backup(): NanoHTTPD.Response {
         val flight = synchronized(this) {
-            inFlight ?: InFlightBackup().also {
+            val task = inFlight ?: InFlightBackup().also {
                 inFlight = it
                 startBackup(it)
             }
+            task.archive.retain()
+            task
         }
 
-        //书籍缓存多时打包可能分钟级；600s内未完成先向浏览器返回超时，任务本身在后台继续，后续请求可共享其结果
-        val completed = flight.latch.await(600, TimeUnit.SECONDS)
+        var transferredToResponse = false
+        try {
+            // 书籍缓存多时打包可能分钟级；等待超时只释放本请求引用，后台完成后按剩余引用清理。
+            val completed = flight.latch.await(600, TimeUnit.SECONDS)
 
-        if (!completed) {
-            return NanoHTTPD.newFixedLengthResponse(
-                NanoHTTPD.Response.Status.INTERNAL_ERROR,
-                "application/json",
-                GSON.toJson(ReturnData().setErrorMsg("备份超时，书籍缓存较多时耗时较长，请稍后重试")),
-            )
-        }
-
-        val error = flight.error.get()
-        if (error != null) {
-            return NanoHTTPD.newFixedLengthResponse(
-                NanoHTTPD.Response.Status.INTERNAL_ERROR,
-                "application/json",
-                GSON.toJson(ReturnData().setErrorMsg("备份失败: ${error.message ?: "未知错误"}")),
-            )
-        }
-
-        val zipFile = flight.zipFile
-        if (zipFile != null && zipFile.exists() && zipFile.length() > 0) {
-            return NanoHTTPD.newFixedLengthResponse(
-                NanoHTTPD.Response.Status.OK,
-                "application/zip",
-                zipFile.inputStream(),
-                zipFile.length(),
-            ).apply {
-                addHeader("Content-Disposition", "attachment; filename=\"backup.zip\"")
+            if (!completed) {
+                return NanoHTTPD.newFixedLengthResponse(
+                    NanoHTTPD.Response.Status.INTERNAL_ERROR,
+                    "application/json",
+                    GSON.toJson(ReturnData().setErrorMsg("备份超时，书籍缓存较多时耗时较长，请稍后重试")),
+                )
             }
-        }
 
-        return NanoHTTPD.newFixedLengthResponse(
-            NanoHTTPD.Response.Status.INTERNAL_ERROR,
-            "application/json",
-            GSON.toJson(ReturnData().setErrorMsg("备份文件生成失败")),
-        )
+            val error = flight.error.get()
+            if (error != null) {
+                return NanoHTTPD.newFixedLengthResponse(
+                    NanoHTTPD.Response.Status.INTERNAL_ERROR,
+                    "application/json",
+                    GSON.toJson(ReturnData().setErrorMsg("备份失败: ${error.message ?: "未知错误"}")),
+                )
+            }
+
+            transferredToResponse = true
+            return flight.archive.createDownloadResponse()
+        } finally {
+            if (!transferredToResponse) flight.archive.release()
+        }
     }
 
     /**
@@ -155,9 +146,10 @@ object BackupController {
      */
     private fun startBackup(flight: InFlightBackup) {
         backupScope.launch {
+            var archive: File? = null
             try {
                 val result = executeWebBackup()
-                flight.zipFile = result?.archive
+                archive = result?.archive
                 if (result == null) {
                     flight.error.set(RuntimeException("ZIP打包失败"))
                 } else {
@@ -166,10 +158,17 @@ object BackupController {
             } catch (e: Throwable) {
                 flight.error.set(e)
             } finally {
-                synchronized(this@BackupController) {
-                    if (inFlight === flight) inFlight = null
+                try {
+                    synchronized(this@BackupController) {
+                        try {
+                            flight.archive.complete(archive)
+                        } finally {
+                            if (inFlight === flight) inFlight = null
+                        }
+                    }
+                } finally {
+                    flight.latch.countDown()
                 }
-                flight.latch.countDown()
             }
         }
     }
@@ -189,7 +188,7 @@ object BackupController {
 
     /**
      * 执行Web备份，返回打包好的ZIP临时文件
-     * 独立于Backup.backupLocked，自行控制备份和打包流程；文件留待下次备份开始时清理
+     * 独立于Backup.backupLocked，自行控制备份和打包流程；完成文件交给响应引用管理，最后一个响应关闭后清理
      */
     private suspend fun executeWebBackup(): CompletedWebBackup? {
         val password = LocalConfig.password
@@ -201,11 +200,10 @@ object BackupController {
                 .getString(PreferKey.webDavPassword, "").isNullOrEmpty(),
         )
         val aes = BackupAES(password.orEmpty())
-        val tempZip = File(appCtx.externalFiles.absolutePath, "web_backup_tmp.zip")
+        val tempZip = File.createTempFile("web_backup_", ".zip", appCtx.externalFiles)
         var completed = false
-        FileUtils.delete(webBackupPath)
-        FileUtils.delete(tempZip)
         try {
+            FileUtils.delete(webBackupPath)
             withContext(Dispatchers.IO) {
                 BackupItemCatalog.stage(BackupItemCatalog.webFileNames, webBackupPath, password, emitEmpty = true)
 
@@ -273,8 +271,14 @@ object BackupController {
 
             return null
         } finally {
-            FileUtils.delete(webBackupPath)
-            if (!completed) FileUtils.delete(tempZip)
+            try {
+                FileUtils.delete(webBackupPath)
+            } catch (error: Throwable) {
+                completed = false
+                throw error
+            } finally {
+                if (!completed) FileUtils.delete(tempZip)
+            }
         }
     }
 

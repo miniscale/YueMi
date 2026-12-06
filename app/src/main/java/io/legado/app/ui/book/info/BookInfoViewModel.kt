@@ -321,9 +321,7 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
         if (book.isLocal) {
             execute(scope) {
                 LocalBook.getChapterList(book).let {
-                    appDb.bookDao.update(book)
-                    appDb.bookChapterDao.delByBook(book.bookUrl)
-                    appDb.bookChapterDao.insert(*it.toTypedArray())
+                    appDb.bookChapterDao.replaceForBook(book, it)
                     ReadBook.onChapterListUpdated(book)
                     chapterListData.postValue(it)
                 }
@@ -361,14 +359,8 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
                             }
                             if (partial.isComplete) {
                                 updatePartialBookChapterSummary(book, chapters, oldBook.totalChapterNum)
-                                // 目录全部加载完成
-                                if (inBookshelf) {
-                                    saveShelfBook(oldBook, book, removeUpdateError = true)
-                                } else {
-                                    book.addType(BookType.notShelf)
-                                    book.save()
-                                }
-                                replaceBookChapters(oldBook, chapters)
+                                // 完整目录和摘要同批提交，成功后才通知阅读状态。
+                                saveChapterSnapshot(oldBook, book, chapters, complete = true)
                                 if (inBookshelf) {
                                     ReadBook.onChapterListUpdated(book)
                                 }
@@ -376,13 +368,7 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
                             } else {
                                 // 中间过程：增量保存到数据库，通知目录视图刷新
                                 updatePartialBookChapterSummary(book, chapters, oldBook.totalChapterNum)
-                                if (inBookshelf) {
-                                    saveShelfBook(oldBook, book)
-                                } else {
-                                    book.addType(BookType.notShelf)
-                                    book.save()
-                                }
-                                savePartialBookChapters(chapters)
+                                saveChapterSnapshot(oldBook, book, chapters, complete = false)
                                 chapterListData.postValue(chapters)
                                 ReadBook.onChapterListUpdated(book, loadContent = false, isIncremental = true)
                             }
@@ -407,8 +393,7 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
                 WebBook.getChapterList(scope, bookSource, book, runPreUpdateJs, isFromBookInfo = isFromBookInfo)
                     .onSuccess(IO) {
                         if (inBookshelf) {
-                            saveShelfBook(oldBook, book, removeUpdateError = true)
-                            replaceBookChapters(oldBook, it)
+                            saveChapterSnapshot(oldBook, book, it, complete = true)
                             ReadBook.onChapterListUpdated(book)
                         }
                         chapterListData.postValue(it)
@@ -458,30 +443,25 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
             )
     }
 
-    private fun saveShelfBook(
+    /** 保留渐进加载的增量写入语义，每批目录与书籍摘要由同一个 DAO 事务发布。 */
+    private fun saveChapterSnapshot(
         oldBook: Book,
         book: Book,
-        removeUpdateError: Boolean = false,
+        chapters: List<BookChapter>,
+        complete: Boolean,
     ) {
-        book.sync(oldBook)
-        if (removeUpdateError) {
-            book.removeType(BookType.updateError)
-        }
-        if (oldBook.bookUrl == book.bookUrl) {
-            appDb.bookDao.update(book)
+        if (inBookshelf) {
+            book.sync(oldBook)
+            if (complete) book.removeType(BookType.updateError)
         } else {
-            appDb.bookDao.replace(oldBook, book)
+            book.addType(BookType.notShelf)
+        }
+        appDb.bookChapterDao.replaceForBook(
+            book, chapters, oldBookUrl = oldBook.bookUrl, incremental = !complete,
+        )
+        if (inBookshelf && oldBook.bookUrl != book.bookUrl) {
             BookHelp.updateCacheFolder(oldBook, book)
         }
-    }
-
-    private fun replaceBookChapters(oldBook: Book, chapters: List<BookChapter>) {
-        appDb.bookChapterDao.delByBook(oldBook.bookUrl)
-        appDb.bookChapterDao.insert(*chapters.toTypedArray())
-    }
-
-    private fun savePartialBookChapters(chapters: List<BookChapter>) {
-        appDb.bookChapterDao.insert(*chapters.toTypedArray())
     }
 
     /** 目录刷新失败时恢复旧目录、书籍信息和因标题/排序变化而改名的缓存文件。 */
@@ -494,13 +474,11 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
         if (latestChapters.isNotEmpty()) {
             BookHelp.createChapterCacheMigrator(currentBook, latestChapters).migrate(oldChapters)
         }
-        if (currentBook.bookUrl != oldBook.bookUrl) {
-            appDb.bookChapterDao.delByBook(currentBook.bookUrl)
-        }
-        appDb.bookChapterDao.delByBook(oldBook.bookUrl)
-        appDb.bookChapterDao.insert(*oldChapters.toTypedArray())
-        if (appDb.bookDao.has(oldBook.bookUrl)) {
-            appDb.bookDao.update(oldBook)
+        appDb.bookChapterDao.replaceForBook(
+            oldBook, oldChapters, oldBookUrl = currentBook.bookUrl,
+        )
+        if (inBookshelf && currentBook.bookUrl != oldBook.bookUrl) {
+            BookHelp.updateCacheFolder(currentBook, oldBook)
         }
         if (inBookshelf) {
             ReadBook.onChapterListUpdated(oldBook, loadContent = false)
