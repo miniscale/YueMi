@@ -190,14 +190,27 @@ class ImageColumnVisibilityTest {
     }
 
     @Test
-    fun `expired legacy plan falls back to original SVG without native cache`() {
+    fun `expired legacy avatar retains measured native geometry during direct drawing`() {
         val plan = mockk<io.legado.app.model.NativeReviewCardRenderer.Prepared>()
         val native = column.copy(src = "data:image/svg+xml;base64,PHN2Zy8+", isAnimated = false, nativeCard = plan)
         native.textLine = column.textLine.apply { isImage = true }
-        every { plan.drawTo(any(), any(), false) } returns false
+        every { plan.drawTo(any(), any(), any()) } answers { thirdArg<Boolean>() }
+        repeat(3) { native.draw(view, canvas(reject = false)) }
+        verify(exactly = 3) { plan.drawTo(any(), any(), true) }
+        verify(exactly = 0) { ImageProvider.getImage(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `legacy card bitmap path uses measured avatar placeholder instead of original SVG`() {
+        val plan = mockk<io.legado.app.model.NativeReviewCardRenderer.Prepared>()
+        val native = column.copy(src = "data:image/svg+xml;base64,PHN2Zy8+", isAnimated = false, nativeCard = plan)
+        native.textLine = column.textLine.apply { isImage = true }
+        every { AppConfig.optimizeRender } returns false
+        every { ImageProvider.getNativeCard(plan) } returns null
+        every { ImageProvider.getNativeCardWithPlaceholder(plan) } returns bitmap
         native.draw(view, canvas(reject = false))
-        verify(exactly = 1) { ImageProvider.getImage(any(), native.src, any(), any()) }
-        verify(exactly = 0) { ImageProvider.getNativeCard(any()) }
+        verify(exactly = 1) { ImageProvider.getNativeCardWithPlaceholder(plan) }
+        verify(exactly = 0) { ImageProvider.getImage(any(), any(), any(), any()) }
     }
 
     /** 保留真实图片列绘制入口，只隔离空行占位对象附带的 Android 配置与画笔初始化。 */

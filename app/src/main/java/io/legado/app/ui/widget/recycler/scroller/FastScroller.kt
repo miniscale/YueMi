@@ -75,7 +75,10 @@ class FastScroller : LinearLayout {
                     RecyclerView.SCROLL_STATE_DRAGGING -> {
                         handler.removeCallbacks(mScrollbarHider)
                         cancelAnimation(mScrollbarAnimator)
-                        if (!isViewVisible(mScrollbar)) {
+                        if (isViewVisible(mScrollbar)) {
+                            mScrollbar.alpha = 1f
+                            mScrollbar.translationX = 0f
+                        } else {
                             showScrollbar()
                         }
                     }
@@ -306,7 +309,8 @@ class FastScroller : LinearLayout {
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
-                if (event.x < mHandleView.x - ViewCompat.getPaddingStart(mHandleView)) {
+                // 触摸坐标属于 FastScroller，不能与滑块在滚动栏内的局部坐标比较。
+                if (event.x < mScrollbar.x || event.x > mScrollbar.x + mScrollbar.width) {
                     return false
                 }
                 if (!mScrollbar.isVisible) {
@@ -316,7 +320,11 @@ class FastScroller : LinearLayout {
                 setHandleSelected(true)
                 handler.removeCallbacks(mScrollbarHider)
                 cancelAnimation(mScrollbarAnimator)
+                mScrollbarAnimator = null
+                mScrollbar.alpha = 1f
+                mScrollbar.translationX = 0f
                 cancelAnimation(mBubbleAnimator)
+                mBubbleAnimator = null
                 if (mShowBubble && mSectionIndexer != null) {
                     showBubble()
                 }
@@ -444,19 +452,17 @@ class FastScroller : LinearLayout {
     }
 
     private fun cancelAnimation(animator: ViewPropertyAnimator?) {
+        // 取消淡出也会触发结束回调，先解绑，避免新一轮拖动被旧回调隐藏。
+        animator?.setListener(null)
         animator?.cancel()
     }
 
     private fun showBubble() {
-        if (!isViewVisible(mBubbleView)) {
-            mBubbleView.visibility = View.VISIBLE
-            mBubbleAnimator = mBubbleView.animate().alpha(1f)
-                .setDuration(sBubbleAnimDuration.toLong())
-                .setListener(object : AnimatorListenerAdapter() {
-
-                    // adapter required for new alpha value to stick
-                })
-        }
+        // 取消淡出后可能仍可见但半透明，需要继续恢复到完全显示。
+        mBubbleView.visibility = View.VISIBLE
+        mBubbleAnimator = mBubbleView.animate().alpha(1f)
+            .setDuration(sBubbleAnimDuration.toLong())
+            .setListener(object : AnimatorListenerAdapter() {})
     }
 
     private fun hideBubble() {

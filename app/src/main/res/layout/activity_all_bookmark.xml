@@ -22,7 +22,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipToPadding="false"
-            app:fadeScrollbar="true"
+            app:fadeScrollbar="false"
             app:showBubble="false"
             app:showTrack="true"
             app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager" />

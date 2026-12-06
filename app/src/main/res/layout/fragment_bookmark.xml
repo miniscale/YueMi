@@ -11,7 +11,7 @@
         android:layout_height="match_parent"
         android:clipToPadding="false"
         android:overScrollMode="never"
-        app:fadeScrollbar="true"
+        app:fadeScrollbar="false"
         app:showBubble="false"
         app:showTrack="true" />
 
