@@ -75,3 +75,5 @@ node_modules/
 /compileSdk
 /本项目的编译期是
 /.local/
+/.dsh-ops/
+/CON

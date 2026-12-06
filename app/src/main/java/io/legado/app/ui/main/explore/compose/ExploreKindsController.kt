@@ -51,7 +51,22 @@ class ExploreKindsController(
     /** 每个书源的"重建分类"信号：长按菜单刷新与登录后的规则回调都会用到 */
     private val refreshTicks = mutableStateMapOf<String, Int>()
 
+    /** infoMap 本身不可观察，脚本执行或用户写入后用版本号同步筛选项。 */
+    private val infoMapVersions = mutableStateMapOf<String, Int>()
+
     fun infoMap(sourceUrl: String): InfoMap = obtainExploreInfoMap(sourceUrl)
+
+    fun infoMapVersion(sourceUrl: String): Int = infoMapVersions[sourceUrl] ?: 0
+
+    /** 更新规则共享的数据，并让同书源的筛选控件重新读取显示值。 */
+    fun setInfoMapValue(sourceUrl: String, key: String, value: String) {
+        infoMap(sourceUrl)[key] = value
+        markInfoMapChanged(sourceUrl)
+    }
+
+    private fun markInfoMapChanged(sourceUrl: String) {
+        infoMapVersions[sourceUrl] = infoMapVersion(sourceUrl) + 1
+    }
 
     /** 当前生效的重建信号，条目用它做重组键；0 表示从未刷新过 */
     fun refreshTick(sourceUrl: String): Int = refreshTicks[sourceUrl] ?: 0
@@ -146,20 +161,25 @@ class ExploreKindsController(
      * 不阻塞调用方：点击后立即返回，脚本在 [scope] 上跑。
      */
     fun evalAction(sourceUrl: String, jsStr: String, name: String) {
-        scope.launch(IO) {
+        scope.launch(kotlinx.coroutines.Dispatchers.Main) {
             val source = bookSource(sourceUrl) ?: return@launch
             try {
-                // JS 桥要在进入脚本环境前就绪：runScriptWithContext 的 lambda 不是挂起上下文
-                val java = sourceJsExtensions(sourceUrl)
-                val infoMap = infoMap(sourceUrl)
-                runScriptWithContext {
-                    source.evalJS(jsStr) {
-                        put("java", java)
-                        put("infoMap", infoMap)
+                withContext(IO) {
+                    // JS 桥要在进入脚本环境前就绪：runScriptWithContext 的 lambda 不是挂起上下文
+                    val java = sourceJsExtensions(sourceUrl)
+                    val infoMap = infoMap(sourceUrl)
+                    runScriptWithContext {
+                        source.evalJS(jsStr) {
+                            put("java", java)
+                            put("infoMap", infoMap)
+                        }
                     }
                 }
             } catch (e: Exception) {
                 AppLog.put("ExploreUI Button $name JavaScript error", e)
+            } finally {
+                // 失败也可能已改写部分数据；回到主线程统一发布版本，避免并发递增丢失。
+                markInfoMapChanged(sourceUrl)
             }
         }
     }

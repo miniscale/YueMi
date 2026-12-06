@@ -40,7 +40,7 @@ object NativeReviewCardRenderer {
     private const val MAX_WIDTH = 8_192
     private const val MAX_HEIGHT = 32_768
     private const val MAX_PIXELS = 8_388_608L
-    private const val RENDER_VERSION = "native-review-card/15"
+    private const val RENDER_VERSION = "native-review-card/16"
 
     /** 已完成测量的绘制计划；其中的画笔和布局快照不受后续阅读设置变化影响。 */
     class Prepared internal constructor(
@@ -53,8 +53,12 @@ object NativeReviewCardRenderer {
         /** 使用同一测量结果和字体快照，仅把头像替换为首字占位图的备用计划。 */
         val placeholderFallback: Prepared? = null,
         private val acquireDraw: (() -> ((Canvas) -> Unit)?)? = null,
+        private val bindAvatars: ((Map<String, Bitmap>) -> Prepared)? = null,
         private val draw: (Canvas) -> Unit
     ) {
+        /** 只绑定头像快照，复用文字布局、几何与绘制锁，不重新解析或测量。 */
+        fun withAvatars(bitmaps: Map<String, Bitmap>): Prepared = bindAvatars?.invoke(bitmaps) ?: this
+
         private var invalidated = false
 
         private fun snapshotDraw(): ((Canvas) -> Unit)? {
@@ -129,7 +133,8 @@ object NativeReviewCardRenderer {
         isNightTheme: Boolean = false,
         typography: NativeReviewCardTypography.Config? = null,
         scaledDensity: Float = 1f,
-        density: Float = 1f
+        density: Float = 1f,
+        parsedSource: NativeReviewCard.ParsedSource? = NativeReviewCard.parseSource(rawSrc),
     ): Prepared? {
         if (width !in 1..MAX_WIDTH || maxHeight <= 0 ||
             typography != null && (!scaledDensity.isFinite() || scaledDensity !in 0.5f..8f) ||
@@ -139,7 +144,7 @@ object NativeReviewCardRenderer {
             !textPaint.textSkewX.isFinite() || textPaint.textSkewX !in -1f..1f ||
             !textPaint.letterSpacing.isFinite() || textPaint.letterSpacing !in 0f..2f
         ) return null
-        val card = NativeReviewCard.parse(rawSrc) ?: return null
+        val card = parsedSource?.takeIf { it.rawSrc == rawSrc }?.card ?: return null
         return try {
             measure(
                 card, rawSrc, width, minOf(maxHeight, MAX_HEIGHT), textPaint, textColor, bgColor,
@@ -155,6 +160,7 @@ object NativeReviewCardRenderer {
     // 这里刻意保持引用身份：快照持有弱引用，不应被复制或按值比较。
     private class Avatar(
         val initial: String,
+        val url: String,
         val bitmap: WeakReference<Bitmap>?,
         val centerX: Float,
         val centerY: Float,
@@ -381,12 +387,12 @@ object NativeReviewCardRenderer {
             val layout = layout(label, paint, headerWidth, false)
             val rowHeight = max(ceil(diameter).toInt(), layout.height)
             val initial = if (name.isEmpty()) "评" else name.substring(0, name.offsetByCodePoints(0, 1))
-            val avatarBitmap = avatarBitmaps[avatarUrl]?.takeUnless(Bitmap::isRecycled)
             avatars.add(
                 Avatar(
                     initial = initial,
-                    bitmap = avatarBitmap?.let(::WeakReference),
-                    generationId = avatarBitmap?.generationId,
+                    url = avatarUrl,
+                    bitmap = null,
+                    generationId = null,
                     centerX = padding + diameter / 2f,
                     centerY = y + rowHeight / 2f,
                     radius = diameter / 2f,
@@ -594,18 +600,12 @@ object NativeReviewCardRenderer {
             append('|').append(bodyPaint.flags).append('|').append(bodyPaint.fontFeatureSettings)
             append('|').append(bodyPaint.textLocale.toLanguageTag())
             append('|').append(bodyPaint.isElegantTextHeight).append('|').append(bodyPaint.hinting)
-            avatars.forEach { avatar ->
-                val bitmap = avatar.bitmap?.get()?.takeUnless(Bitmap::isRecycled)
-                append('|').append(bitmap?.let(System::identityHashCode) ?: 0)
-                // 仅比较位图身份不够：即使复用了同一头像对象，原地更新像素也必须使整卡缓存失效。
-                append(':').append(avatar.generationId ?: 0)
-            }
             // 格式化日期还依赖当前年份和时区，不能只用源数据作为缓存键。
             blocks.forEach { append('|').append(it.layout.text.toString().encodeUtf8().sha256().hex()) }
         }.encodeUtf8().sha256().hex()
         // 两种计划共享布局和可变绘制临时对象，因此绘制过程必须串行化。
         val drawLock = Any()
-        fun drawCard(canvas: Canvas, pinnedAvatars: List<Bitmap?>) = synchronized(drawLock) {
+        fun drawCard(canvas: Canvas, pinnedAvatars: List<Bitmap?>, snapshots: List<Avatar>) = synchronized(drawLock) {
             pointer?.let { canvas.drawPath(it, surfacePaint) }
             canvas.drawPath(cardClip, surfacePaint)
             canvas.drawRoundRect(bounds, radius, radius, borderPaint)
@@ -617,7 +617,7 @@ object NativeReviewCardRenderer {
             canvas.clipPath(cardClip)
             decorations.forEach { (path, paint) -> canvas.drawPath(path, paint) }
             canvas.restoreToCount(decorationSaved)
-            avatars.forEachIndexed { index, avatar ->
+            snapshots.forEachIndexed { index, avatar ->
                 // 第一条画布指令前已固定全部头像引用。缓存淘汰不会回收共享位图，因此后续无需再次读取弱引用。
                 val bitmap = pinnedAvatars[index]
                 avatarDestination.set(
@@ -661,23 +661,38 @@ object NativeReviewCardRenderer {
                 canvas.restoreToCount(saved)
             }
         }
-        val initials = List<Bitmap?>(avatars.size) { null }
-        val placeholder = if (avatars.any { it.bitmap != null }) {
-            Prepared(size, "$RENDER_VERSION:$key:placeholder") { drawCard(it, initials) }
-        } else null
-        return Prepared(size, "$RENDER_VERSION:$key", placeholderFallback = placeholder,
-            acquireDraw = {
-                // 整个绘制期间都保持所有位图存活，包括卡片中尚未绘制的后续头像。
-                val pinned = avatars.map { it.bitmap?.get() }
-                if (avatars.indices.all { index ->
-                    val avatar = avatars[index]
-                    val bitmap = pinned[index]
-                    avatar.bitmap == null || bitmap != null && !bitmap.isRecycled &&
-                        bitmap.generationId == avatar.generationId
-                }) {
-                    { canvas: Canvas -> drawCard(canvas, pinned) }
-                } else null
-            }, draw = { drawCard(it, initials) })
+        fun bind(bitmaps: Map<String, Bitmap>): Prepared {
+            val snapshots = avatars.map { slot ->
+                val bitmap = bitmaps[slot.url]?.takeUnless(Bitmap::isRecycled)
+                Avatar(slot.initial, slot.url, bitmap?.let(::WeakReference), slot.centerX, slot.centerY,
+                    slot.radius, slot.cornerRadius, bitmap?.generationId)
+            }
+            val avatarKey = buildString {
+                append(key)
+                snapshots.forEach { avatar ->
+                    append('|').append(avatar.bitmap?.get()?.let(System::identityHashCode) ?: 0)
+                    append(':').append(avatar.generationId ?: 0)
+                }
+            }.encodeUtf8().sha256().hex()
+            val initials = List<Bitmap?>(snapshots.size) { null }
+            val placeholder = if (snapshots.any { it.bitmap != null }) {
+                Prepared(size, "$RENDER_VERSION:$avatarKey:placeholder") { drawCard(it, initials, snapshots) }
+            } else null
+            return Prepared(size, "$RENDER_VERSION:$avatarKey", placeholderFallback = placeholder,
+                bindAvatars = ::bind,
+                acquireDraw = {
+                    val pinned = snapshots.map { it.bitmap?.get() }
+                    if (snapshots.indices.all { index ->
+                        val avatar = snapshots[index]
+                        val bitmap = pinned[index]
+                        avatar.bitmap == null || bitmap != null && !bitmap.isRecycled &&
+                            bitmap.generationId == avatar.generationId
+                    }) {
+                        { canvas: Canvas -> drawCard(canvas, pinned, snapshots) }
+                    } else null
+                }) { drawCard(it, initials, snapshots) }
+        }
+        return bind(avatarBitmaps)
     }
 
     private class InlineSizeSpan(val paint: TextPaint, val spacing: Float) : MetricAffectingSpan() {

@@ -8,13 +8,15 @@ object NativeReviewCardDisplayPolicy {
     enum class Mode { HIDDEN, NATIVE, ORIGINAL }
 
     /** 在换行和高亮前移除已识别且被隐藏的卡片；实际移除后若剩余内容全空白则返回 null，未移除时原样返回。 */
-    fun filterHidden(content: String, visibleKinds: Set<String>, convertLegacySvg: Boolean): String? {
+    fun filterHidden(content: String, visibleKinds: Set<String>, convertLegacySvg: Boolean,
+        parse: (String) -> NativeReviewCard.ParsedSource? = NativeReviewCard::parseSource,
+    ): String? {
         val matcher = io.legado.app.constant.AppPattern.imgPattern.matcher(content)
         val output = StringBuffer()
         var changed = false
         while (matcher.find()) {
             val src = matcher.group(1) ?: continue
-            if (resolve(src, visibleKinds, convertLegacySvg) == Mode.HIDDEN) {
+            if (resolve(src, visibleKinds, convertLegacySvg, parse(src)) == Mode.HIDDEN) {
                 matcher.appendReplacement(output, "")
                 changed = true
             }
@@ -25,9 +27,11 @@ object NativeReviewCardDisplayPolicy {
     }
 
     /** 已识别类型优先应用隐藏设置；native 载体始终由原生路径承接，旧 SVG 按转换开关分流。 */
-    fun resolve(rawSrc: String, visibleKinds: Set<String>, convertLegacySvg: Boolean): Mode {
+    fun resolve(rawSrc: String, visibleKinds: Set<String>, convertLegacySvg: Boolean,
+        parsed: NativeReviewCard.ParsedSource? = NativeReviewCard.parseSource(rawSrc),
+    ): Mode {
         val nativeSource = NativeReviewCard.isNativeSource(rawSrc)
-        val card = NativeReviewCard.parse(rawSrc)
+        val card = parsed?.card
         return when {
             card != null && card.kind !in visibleKinds -> Mode.HIDDEN
             nativeSource -> Mode.NATIVE

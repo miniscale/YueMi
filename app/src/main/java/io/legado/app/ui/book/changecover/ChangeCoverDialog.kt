@@ -1,6 +1,7 @@
 package io.legado.app.ui.book.changecover
 
 import android.os.Bundle
+import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
@@ -12,9 +13,12 @@ import androidx.recyclerview.widget.GridLayoutManager
 import io.legado.app.R
 import io.legado.app.base.BaseDialogFragment
 import io.legado.app.databinding.DialogChangeCoverBinding
+import io.legado.app.help.config.AppConfig
+import io.legado.app.lib.theme.eInkGrayscale
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.utils.applyTint
 import io.legado.app.utils.setLayout
+import io.legado.app.utils.transaction
 import io.legado.app.utils.viewbindingdelegate.viewBinding
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
@@ -39,6 +43,8 @@ class ChangeCoverDialog() : BaseDialogFragment(R.layout.dialog_change_cover),
     private val callBack: CallBack? get() = activity as? CallBack
     private val viewModel: ChangeCoverViewModel by viewModels()
     private val adapter by lazy { CoverAdapter(requireContext(), this) }
+    private var groups = emptyList<String>()
+    private val menuGroups = hashMapOf<Int, String>()
 
     private val startStopMenuItem: MenuItem?
         get() = binding.toolBar.menu.findItem(R.id.menu_start_stop)
@@ -69,13 +75,20 @@ class ChangeCoverDialog() : BaseDialogFragment(R.layout.dialog_change_cover),
     }
 
     private fun initData() {
-        lifecycleScope.launch {
-            lifecycle.currentStateFlow.first { it.isAtLeast(STARTED) }
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(STARTED) }
             viewModel.dataFlow.conflate().collect {
                 adapter.setItems(it)
                 delay(1000)
             }
         }
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewModel.groupsFlow.conflate().collect {
+                groups = it
+                upGroupMenu()
+            }
+        }
+        viewModel.selectedGroupData.observe(viewLifecycleOwner) { upGroupMenu() }
     }
 
     override fun observeLiveBus() {
@@ -108,10 +121,40 @@ class ChangeCoverDialog() : BaseDialogFragment(R.layout.dialog_change_cover),
     }
 
     override fun onMenuItemClick(item: MenuItem?): Boolean {
-        when (item?.itemId) {
-            R.id.menu_start_stop -> viewModel.startOrStopSearch()
+        if (item?.itemId == R.id.menu_start_stop) {
+            viewModel.startOrStopSearch()
+            return true
+        }
+        if (item?.groupId == R.id.source_group) {
+            val group = menuGroups[item.itemId] ?: return false
+            if (!item.isChecked) {
+                viewModel.changeGroupSearch(group)
+                upGroupMenu()
+            }
+            return true
         }
         return false
+    }
+
+    private fun upGroupMenu() {
+        binding.toolBar.menu.findItem(R.id.menu_group)?.run {
+            val selectedGroup = AppConfig.searchGroup
+            title = if (selectedGroup.isEmpty()) getString(R.string.group)
+                else getString(R.string.group) + "($selectedGroup)"
+            subMenu?.transaction { menu ->
+                menu.removeGroup(R.id.source_group)
+                menuGroups.clear()
+                // 按菜单 ID 保存原始组名，允许用户组名与「全部书源」同名，也不受灰阶 span 影响。
+                (listOf("") + groups).forEachIndexed { index, group ->
+                    val id = index + 1
+                    menuGroups[id] = group
+                    val label = if (group.isEmpty()) getString(R.string.all_source) else group
+                    menu.add(R.id.source_group, id, Menu.NONE, label.eInkGrayscale())
+                        .isChecked = group == selectedGroup
+                }
+                menu.setGroupCheckable(R.id.source_group, true, true)
+            }
+        }
     }
 
     override fun changeTo(coverUrl: String) {

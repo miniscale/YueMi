@@ -32,6 +32,36 @@ object NativeReviewCard {
     private val metadataName = Regex("\"nativeCard\"\\s*:")
     private val countSyntax = Regex("0|[1-9][0-9]{0,18}")
 
+    /** 同一次严格解析产生的载体与卡片快照，避免调用方重新宽松解析 URL 选项。 */
+    class ParsedSource internal constructor(
+        val rawSrc: String,
+        val card: Card,
+        val isFull: Boolean,
+        val click: String?,
+    )
+
+    /** 当前排版任务私有的有界解析缓存；失败结果也缓存，不跨章节或设置快照共享。 */
+    class ParseSession(private val parser: (String) -> ParsedSource? = ::parseSource) {
+        private val entries = LinkedHashMap<String, ParsedSource?>()
+        private var chars = 0
+
+        @Synchronized
+        fun parse(rawSrc: String): ParsedSource? {
+            if (entries.containsKey(rawSrc)) return entries[rawSrc]
+            val result = parser(rawSrc)
+            if (rawSrc.length <= MAX_RAW_SIZE) {
+                while (entries.isNotEmpty() && (entries.size >= 256 || chars + rawSrc.length > MAX_RAW_SIZE)) {
+                    val oldest = entries.keys.first()
+                    entries.remove(oldest)
+                    chars -= oldest.length
+                }
+                entries[rawSrc] = result
+                chars += rawSrc.length
+            }
+            return result
+        }
+    }
+
     /** 已校验的不可变卡片数据；链接仅作为数据保存，点击行为交由阅读页图片点击链路处理。 */
     sealed interface Card {
         val kind: String
@@ -124,7 +154,10 @@ object NativeReviewCard {
     }.filter { it.isNotBlank() }.joinToString("\n")
 
     /** 元数据缺失、版本不支持、格式损坏或超过限额时返回 null，不接受截断后的部分数据。 */
-    fun parse(rawSrc: String): Card? {
+    fun parse(rawSrc: String): Card? = parseSource(rawSrc)?.card
+
+    /** 严格校验载体和卡片数据，并一次提取排版及点击选项。 */
+    fun parseSource(rawSrc: String): ParsedSource? {
         val prefix = "data:image/svg+xml"
         val legacy = rawSrc.startsWith(prefix, ignoreCase = true) &&
             rawSrc.getOrNull(prefix.length) in listOf(';', ',')
@@ -136,7 +169,7 @@ object NativeReviewCard {
         }
     }
 
-    private fun parseOptions(rawSrc: String): Card? {
+    private fun parseOptions(rawSrc: String): ParsedSource? {
         val start = optionsStart(rawSrc) ?: return null
         require(rawSrc.length - start <= MAX_OPTIONS_SIZE)
         val options = readJson(rawSrc.substring(start)).asJsonObject
@@ -150,7 +183,7 @@ object NativeReviewCard {
             .decode(ByteBuffer.wrap(bytes)).toString()
         val obj = readJson(json).asJsonObject
         require(obj.count("v") == 1L)
-        return when (val kind = obj.string("kind", 32)) {
+        val card = when (val kind = obj.string("kind", 32)) {
             "godReview", "authorReview" -> Review(
                 kind, obj.string("text", MAX_TEXT_LENGTH), obj.string("paragraphId", 128)
             )
@@ -183,7 +216,12 @@ object NativeReviewCard {
                 }
             )
             else -> null
-        }
+        } ?: return null
+        fun option(name: String): String? = options.get(name)?.takeIf {
+            it.isJsonPrimitive && it.asJsonPrimitive.isString
+        }?.asString
+        return ParsedSource(rawSrc, card, option("style").equals("full", ignoreCase = true),
+            option("pclick")?.takeIf { it.isNotBlank() } ?: option("click")?.takeIf { it.isNotBlank() })
     }
 
     // 线性扫描逗号后接 JSON 对象的选项边界，避免长空白串引起重复回溯。

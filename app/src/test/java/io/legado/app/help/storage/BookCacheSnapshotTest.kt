@@ -106,6 +106,40 @@ class BookCacheSnapshotTest {
     }
 
     @Test
+    fun `reader accepts canonical aliases of the book directory`() {
+        bookDir.mkdirs()
+        File(bookDir, "00001-current.nb").writeText("legacy chapter")
+        File(bookDir, "00001-current.nr").writeText("")
+
+        val selected = BookCacheSnapshot.resolveText(File(bookDir, "."), "00001-current.nb")
+
+        assertEquals("legacy chapter", selected!!.file.readText())
+        assertTrue(selected.nrPresent)
+    }
+
+    @Test
+    fun `reader accepts managed fallback through a book directory alias`() {
+        ManagedChapterCache.publish(bookDir, ManagedChapterCache.Kind.TEXT, "00001-current.nb", source)
+
+        val selected = BookCacheSnapshot.resolveText(File(bookDir, "."), "00001-current.nb")
+
+        assertEquals("managed chapter", selected!!.file.readText())
+    }
+
+    @Test
+    fun `capture accepts directory aliases for legacy images too`() {
+        bookDir.mkdirs()
+        File(bookDir, "images/nested/picture.jpg").apply {
+            parentFile!!.mkdirs()
+            writeText("legacy image")
+        }
+
+        val snapshot = BookCacheSnapshot.capture(File(bookDir, "."))
+
+        assertEquals("legacy image".toByteArray().size.toLong(), snapshot.size)
+    }
+
+    @Test
     fun `restore maps nr with nb and revokes older managed generation`() {
         val backup = File(root, "restore-source").apply { mkdirs() }
         File(backup, "00001-old.nb").writeText("restored")

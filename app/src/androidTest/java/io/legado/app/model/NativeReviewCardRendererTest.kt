@@ -30,6 +30,28 @@ class NativeReviewCardRendererTest {
     ) = NativeReviewCardRenderer.prepare(src(json), width, maxHeight, paint(), Color.BLACK, Color.WHITE, template)
 
     @Test
+    fun bindingAvatarsReusesGeometryAndMatchesFreshPreparation() {
+        val raw = src("""{"v":1,"kind":"authorSay","authorName":"作者","avatarUrl":"avatar","text":"完整正文","groups":[],"replyCount":0,"footer":"页尾"}""")
+        val geometry = NativeReviewCardRenderer.prepare(raw, 400, 2000, paint(), Color.BLACK, Color.WHITE)!!
+        val avatar = Bitmap.createBitmap(20, 20, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.MAGENTA) }
+        try {
+            val bound = geometry.withAvatars(mapOf("avatar" to avatar))
+            val fresh = NativeReviewCardRenderer.prepare(raw, 400, 2000, paint(), Color.BLACK, Color.WHITE,
+                avatarBitmaps = mapOf("avatar" to avatar))!!
+            assertEquals(geometry.size, bound.size)
+            assertEquals(fresh.cacheKey, bound.cacheKey)
+            assertNotEquals(geometry.cacheKey, bound.cacheKey)
+            val first = bound.render()!!
+            val second = fresh.render()!!
+            try { assertTrue(first.sameAs(second)) } finally { first.recycle(); second.recycle() }
+            avatar.eraseColor(Color.BLUE)
+            assertNull(bound.render())
+            assertNotNull(bound.placeholderFallback!!.render()?.also { it.recycle() })
+            assertNotNull(geometry.render()?.also { it.recycle() })
+        } finally { avatar.recycle() }
+    }
+
+    @Test
     fun everyTypographyColorKeyReachesCanvasIncludingInlineRuns() {
         val cards = mapOf(
             "godReview" to """{"v":1,"kind":"godReview","text":"正文","paragraphId":"1"}""",

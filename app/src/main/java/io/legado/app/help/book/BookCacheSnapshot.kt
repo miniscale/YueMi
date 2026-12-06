@@ -48,7 +48,7 @@ internal object BookCacheSnapshot {
         chapters: List<BookChapter> = emptyList(),
         manifest: CacheBookManifest? = null,
     ): Snapshot = ManagedChapterCache.withLock {
-        val projection = project(bookDir, chapters, manifest)
+        val projection = project(bookDir.canonicalFile, chapters, manifest)
         Snapshot(projection.chapters, projection.files.values.sumOf { it.length() })
     }
 
@@ -159,7 +159,8 @@ internal object BookCacheSnapshot {
 
     private fun child(parent: File, name: String): File {
         require(name.isNotEmpty() && name != "." && name != ".." && name.none { it == '/' || it == '\\' || it == ':' })
-        val file = File(parent, name)
+        // 父目录可能是系统路径别名，只拒绝缓存子项自身的重定向。
+        val file = File(parent.canonicalFile, name)
         if (file.canonicalFile != file.absoluteFile) throw IOException("缓存路径发生重定向: $file")
         return file
     }

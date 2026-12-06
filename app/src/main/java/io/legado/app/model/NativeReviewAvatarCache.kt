@@ -73,15 +73,29 @@ object NativeReviewAvatarCache {
     }
 
     /** 加载元数据允许的最多三个头像；整体超时前已成功取得的结果仍会保留。 */
-    suspend fun loadAll(urls: List<String>): Map<String, Bitmap> {
+    suspend fun loadAll(urls: List<String>): Map<String, Bitmap> = loadAll(urls, null)
+
+    /** 章节预算耗尽后仍读取成功及失败缓存，冷缓存不再阻塞正文。 */
+    internal suspend fun loadAll(urls: List<String>, budget: NativeReviewAvatarBudget?): Map<String, Bitmap> {
+        currentCoroutineContext().ensureActive()
         val result = ConcurrentHashMap<String, Bitmap>()
-        withTimeoutOrNull(1_200) {
-            coroutineScope {
-                urls.distinct().take(3).map { raw ->
-                    async { load(raw)?.let { result[raw] = it } }
-                }.awaitAll()
-            }
+        val missing = urls.distinct().take(3).filter { raw ->
+            val url = literalUrl(raw) ?: return@filter false
+            val entry = cached(url.toString()) ?: return@filter true
+            entry.bitmap?.let { result[raw] = it }
+            false
         }
+        if (missing.isNotEmpty()) {
+            val fetch: suspend () -> Unit = {
+                coroutineScope {
+                    missing.map { raw ->
+                        async { load(raw)?.let { result[raw] = it } }
+                    }.awaitAll()
+                }
+            }
+            if (budget == null) withTimeoutOrNull(1_200) { fetch() } else budget.await(fetch)
+        }
+        currentCoroutineContext().ensureActive()
         return result.toMap()
     }
 

@@ -40,25 +40,36 @@ internal fun ExploreKindTextField(
     val alignment = style.horizontalAlignment(Alignment.Start)
     val hint by rememberKindName(sourceUrl, kind, controller)
     val infoMap = remember(sourceUrl, controller) { controller.infoMap(sourceUrl) }
-    var text by remember(kind, infoMap) { mutableStateOf(infoMap[kind.title].orEmpty()) }
-    // 首次进入组合只是把已存的值写回 infoMap，不该触发一次动作
-    var ready by remember(kind) { mutableStateOf(false) }
+    val infoMapVersion = controller.infoMapVersion(sourceUrl)
+    val text = remember(kind, infoMap, infoMapVersion) { infoMap[kind.title].orEmpty() }
+    // 只有用户输入才产生待执行动作；脚本回填只更新显示，不能再次触发 action。
+    var pendingInput by remember(kind, sourceUrl, controller) {
+        mutableStateOf<Pair<Int, String>?>(null)
+    }
 
-    LaunchedEffect(text) {
-        infoMap[kind.title] = text
-        if (!ready) {
-            ready = true
+    LaunchedEffect(pendingInput, text) {
+        val input = pendingInput ?: return@LaunchedEffect
+        // 只有本输入被外部改写才取消旧动作，其他筛选项变化不应打断原有防抖。
+        if (input.second != text) {
+            pendingInput = null
             return@LaunchedEffect
         }
-        onFormChanged?.invoke()
         val action = kind.action?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         delay(EXPLORE_KIND_TEXT_DEBOUNCE_MS)
+        if (pendingInput != input) return@LaunchedEffect
+        // 先消费本次输入，避免后续脚本把文本改回旧值时再次执行动作。
+        pendingInput = null
+        if (infoMap[kind.title].orEmpty() != input.second) return@LaunchedEffect
         controller.evalAction(sourceUrl, action, kind.title)
     }
 
     BasicTextField(
         value = text,
-        onValueChange = { text = it },
+        onValueChange = { value ->
+            controller.setInfoMapValue(sourceUrl, kind.title, value)
+            pendingInput = controller.infoMapVersion(sourceUrl) to value
+            onFormChanged?.invoke()
+        },
         modifier = modifier,
         textStyle = MaterialTheme.typography.bodyMedium.copy(
             color = MaterialTheme.colorScheme.onSurface,

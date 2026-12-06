@@ -51,10 +51,15 @@ interface SearchBookDao {
         from searchBooks as t1 inner join book_sources as t2 
         on t1.origin = t2.bookSourceUrl 
         where t1.name = :name and t1.author = :author and t1.coverUrl is not null and t1.coverUrl <> '' and t2.enabled = 1
+        and (:sourceGroup = ''
+            or t2.bookSourceGroup = :sourceGroup
+            or t2.bookSourceGroup like :sourceGroup || ',%'
+            or t2.bookSourceGroup like '%,' || :sourceGroup
+            or t2.bookSourceGroup like '%,' || :sourceGroup || ',%')
         order by t2.customOrder
         """
     )
-    fun getEnableHasCover(name: String, author: String): List<SearchBook>
+    fun getEnableHasCover(name: String, author: String, sourceGroup: String): List<SearchBook>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insert(vararg searchBook: SearchBook): List<Long>

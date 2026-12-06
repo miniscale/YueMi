@@ -53,10 +53,11 @@ internal fun ExploreKindSelectField(
     // 以候选自身为 key 才能保证下拉里拿到的是最新一版；同时省掉每次重组重新过滤
     val chars = remember(kind.chars) { kind.charsOrDefault() }
     val infoMap = remember(sourceUrl, controller) { controller.infoMap(sourceUrl) }
-    var selected by remember(infoMap, kind.title, chars) {
-        // 对齐原实现：已存值优先；不在当前候选里时收口到首项（原 setSelectionSafely 的 coerce 行为）
+    val infoMapVersion = controller.infoMapVersion(sourceUrl)
+    val selected = remember(infoMap, kind.title, kind.default, chars, infoMapVersion) {
+        // 已存值优先，显示越界时回退首项；脚本改写后按版本重新读取。
         val saved = infoMap[kind.title].takeUnless { it.isNullOrEmpty() }
-        mutableStateOf((saved ?: (kind.default ?: chars[0])).takeIf { it in chars } ?: chars[0])
+        (saved ?: (kind.default ?: chars[0])).takeIf { it in chars } ?: chars[0]
     }
     var expanded by remember(kind) { mutableStateOf(false) }
     // 只在 infoMap 还没有值时才落默认值：原实现同样不改写已有值，
@@ -130,8 +131,7 @@ internal fun ExploreKindSelectField(
                     onClick = {
                         expanded = false
                         if (char == selected) return@DropdownMenuItem
-                        selected = char
-                        infoMap[kind.title] = char
+                        controller.setInfoMapValue(sourceUrl, kind.title, char)
                         kind.action?.takeIf { it.isNotBlank() }?.let {
                             controller.evalAction(sourceUrl, it, kind.title)
                         }

@@ -26,6 +26,7 @@ import io.legado.app.help.book.isEpub
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.model.ImageProvider
 import io.legado.app.model.NativeReviewCard
+import io.legado.app.model.NativeReviewAvatarBudget
 import io.legado.app.model.NativeReviewAvatarCache
 import io.legado.app.model.NativeReviewCardRenderer
 import io.legado.app.model.NativeReviewCardDisplayPolicy
@@ -130,6 +131,8 @@ class TextChapterLayout(
 
     private val contentPaint = layoutContext.contentPaint
     private val nativeReviewSettings = layoutContext.nativeReviewSettings
+    private val nativeReviewParseSession = NativeReviewCard.ParseSession()
+    private val nativeReviewAvatarBudget = NativeReviewAvatarBudget()
     private val reviewCharWidth by lazy { contentPaint.measureText(srcReplaceStr) * 1.5556f }
 
     // 高亮规则字体测宽专用画笔，参数在每次使用前按当前排版画笔设置
@@ -553,6 +556,7 @@ class TextChapterLayout(
             val src = matcher.group(1) ?: continue
             if (NativeReviewCardDisplayPolicy.resolve(
                     src, nativeReviewSettings.showTypes, nativeReviewSettings.convertLegacySvg,
+                    nativeReviewParseSession.parse(src),
                 ) != NativeReviewCardDisplayPolicy.Mode.ORIGINAL
             ) return true
         }
@@ -563,16 +567,11 @@ class TextChapterLayout(
      * 按本次排版捕获的卡片字体与模板测量块级原生卡片，无法容纳或元数据无效时返回 null。
      * 保留原 src 供点击与预览使用；有 SVG 载体时缓存原图，纯原生来源则由图片提供器按需生成导出图。
      */
-    private suspend fun resolveNativeReviewCard(rawSrc: String): ResolvedImage? {
-        if (!NativeReviewCard.hasMetadata(rawSrc)) return null
-        // 先完成有界解析，不能在超大或损坏 options 上调用普通图片的宽松解析。
-        val card = NativeReviewCard.parse(rawSrc) ?: return null
-        val matcher = paramPattern.matcher(rawSrc)
-        if (!matcher.find()) return null
-        val options = GSON.fromJsonObject<Map<String, String>>(rawSrc.substring(matcher.end()))
-            .getOrNull() ?: return null
-        // v1 只增强块级 SVG，不能把内联图片或普通插图改成卡片。
-        if (!options["style"].equals("full", ignoreCase = true)) return null
+    private suspend fun resolveNativeReviewCard(parsed: NativeReviewCard.ParsedSource): ResolvedImage? {
+        val rawSrc = parsed.rawSrc
+        val card = parsed.card
+        // 仅增强块级卡片，沿用同一次严格解析得到的选项。
+        if (!parsed.isFull) return null
         val template = nativeReviewSettings.template
         val paint = TextPaint(contentPaint).apply {
             textSize = android.util.TypedValue.applyDimension(
@@ -586,12 +585,13 @@ class TextChapterLayout(
         val textColor = layoutContext.textColor
         val bgColor = layoutContext.bgColor
         val night = layoutContext.night
-        // 先拒绝版面容不下的卡片，再按需联网加载头像；两次测量沿用同一主题与字体快照。
+        // 先拒绝版面容不下的卡片，再按需联网加载头像；头像绑定复用同一文字布局。
         val geometry = NativeReviewCardRenderer.prepare(
             rawSrc, width, height, paint, textColor, bgColor, template, isNightTheme = night,
             typography = nativeReviewSettings.typography,
             scaledDensity = layoutContext.displayMetrics.scaledDensity,
             density = layoutContext.displayMetrics.density,
+            parsedSource = parsed,
         ) ?: return null
         val avatarUrls = if (template.avatarVisibleFor(card.kind)) {
             when (card) {
@@ -600,20 +600,13 @@ class TextChapterLayout(
                 is NativeReviewCard.Review -> emptyList()
             }
         } else emptyList()
-        val avatarBitmaps = NativeReviewAvatarCache.loadAll(avatarUrls)
-        val plan = if (avatarBitmaps.isEmpty()) geometry else NativeReviewCardRenderer.prepare(
-            rawSrc, width, height, paint, textColor, bgColor, template, avatarBitmaps, night,
-            typography = nativeReviewSettings.typography,
-            scaledDensity = layoutContext.displayMetrics.scaledDensity,
-            density = layoutContext.displayMetrics.density,
-        ) ?: return null
+        val avatarBitmaps = NativeReviewAvatarCache.loadAll(avatarUrls, nativeReviewAvatarBudget)
+        val plan = if (avatarBitmaps.isEmpty()) geometry else geometry.withAvatars(avatarBitmaps)
         // 纯原生元数据没有 SVG 载体，导出时由 ImageProvider 延迟渲染；仅为有载体的来源缓存原图。
         if (!NativeReviewCard.isNativeSource(rawSrc)) {
             ImageProvider.cacheImage(book, rawSrc, layoutContext.bookSource)
         }
-        val click = options["pclick"]?.takeIf { it.isNotBlank() }
-            ?: options["click"]?.takeIf { it.isNotBlank() }
-        return ResolvedImage(rawSrc, Book.imgStyleFull, plan.size, click, false, plan)
+        return ResolvedImage(rawSrc, Book.imgStyleFull, plan.size, parsed.click, false, plan)
     }
 
     /** 无 SVG 载体不能缩成空白图片：超高卡片完整交给正文分页，且不解释正文中的 HTML。 */
@@ -653,19 +646,20 @@ class TextChapterLayout(
      * 解析标题与正文 <img> 的地址及 URL 选项，统一处理原生气泡、点击脚本和图片尺寸。
      */
     private suspend fun resolveImage(rawImgSrc: String, imageStyle: String?): ResolvedImage {
+        val parsed = nativeReviewParseSession.parse(rawImgSrc)
         val mode = NativeReviewCardDisplayPolicy.resolve(
-            rawImgSrc, nativeReviewSettings.showTypes, nativeReviewSettings.convertLegacySvg,
+            rawImgSrc, nativeReviewSettings.showTypes, nativeReviewSettings.convertLegacySvg, parsed,
         )
         if (mode == NativeReviewCardDisplayPolicy.Mode.HIDDEN) {
             return ResolvedImage(rawImgSrc, Book.imgStyleFull, Size(0, 0), null, false, hidden = true)
         }
-        if (mode == NativeReviewCardDisplayPolicy.Mode.NATIVE) {
-            resolveNativeReviewCard(rawImgSrc)?.let { return it }
+        if (mode == NativeReviewCardDisplayPolicy.Mode.NATIVE && parsed != null) {
+            resolveNativeReviewCard(parsed)?.let { return it }
         }
         if (NativeReviewCard.isNativeSource(rawImgSrc)) {
             return ResolvedImage(
                 rawImgSrc, Book.imgStyleFull, Size(0, 0), null, false,
-                fallbackText = NativeReviewCard.fallbackText(rawImgSrc) ?: "[原生评论数据损坏]",
+                fallbackText = parsed?.card?.let(NativeReviewCard::fallbackText) ?: "[原生评论数据损坏]",
             )
         }
         val bubbleResult = tryParseForcedBubbleSrcWithClick(rawImgSrc)
@@ -3132,6 +3126,7 @@ class TextChapterLayout(
         val visible = contents.mapNotNull { content ->
             NativeReviewCardDisplayPolicy.filterHidden(
                 content, nativeReviewSettings.showTypes, nativeReviewSettings.convertLegacySvg,
+                nativeReviewParseSession::parse,
             )
         }
         // js 可能返回 dp: 协议结果，forceSoftwareParagraphBubble 关闭时仍需执行。

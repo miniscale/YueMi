@@ -12,6 +12,50 @@ import org.junit.Test
 
 class NativeReviewCardTest {
 
+    @Test
+    fun `parsed source retains full style and prioritizes nonblank pclick`() {
+        val raw = src("""{"v":1,"kind":"godReview","text":"全文","paragraphId":"12"}""")
+            .replace("\"style\":\"FULL\"", "\"style\":\"FULL\",\"pclick\":\"showBrowser(12)\"")
+        val parsed = NativeReviewCard.parseSource(raw)!!
+        assertEquals(raw, parsed.rawSrc)
+        assertTrue(parsed.isFull)
+        assertEquals("showBrowser(12)", parsed.click)
+        assertEquals(NativeReviewCard.parse(raw), parsed.card)
+        assertEquals("https://example.invalid/", NativeReviewCard.parseSource(
+            raw.replace("showBrowser(12)", "  "))!!.click)
+    }
+
+    @Test
+    fun `parse session reuses accepted and rejected results`() {
+        var calls = 0
+        val session = NativeReviewCard.ParseSession { raw ->
+            calls++
+            NativeReviewCard.parseSource(raw)
+        }
+        val raw = src("""{"v":1,"kind":"godReview","text":"全文","paragraphId":"12"}""")
+        assertTrue(session.parse(raw) === session.parse(raw))
+        assertNull(session.parse("native://review,{}"))
+        assertNull(session.parse("native://review,{}"))
+        assertEquals(2, calls)
+    }
+
+
+    @Test
+    fun `parse session evicts oldest failures at entry and character limits`() {
+        var calls = 0
+        val session = NativeReviewCard.ParseSession { calls++; null }
+        repeat(257) { session.parse("invalid-$it") }
+        session.parse("invalid-256")
+        assertEquals(257, calls)
+        session.parse("invalid-0")
+        assertEquals(258, calls)
+        val large = "x".repeat(1_100_000)
+        session.parse(large)
+        session.parse("y" + large)
+        session.parse(large)
+        assertEquals(261, calls)
+    }
+
     private fun src(json: String): String =
         "data:image/svg+xml;base64,PHN2Zy8+,{\"style\":\"FULL\",\"click\":\"https://example.invalid/\",\"nativeCard\":\"${json.encodeUtf8().base64()}\"}"
 

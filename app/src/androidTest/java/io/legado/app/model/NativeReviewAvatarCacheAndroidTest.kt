@@ -107,6 +107,21 @@ class NativeReviewAvatarCacheAndroidTest {
         }
     }
 
+    @Test
+    fun exhaustedChapterBudgetKeepsWarmHitsWithoutStartingColdRequests() = runBlocking {
+        AvatarServer(png()).use { server ->
+            val warm = assertNotNullBitmap(NativeReviewAvatarCache.load(server.url))
+            var now = 0L
+            val budget = NativeReviewAvatarBudget { now }
+            budget.await { now = 1_200L }
+            val cold = server.url + "?cold=true"
+            val result = NativeReviewAvatarCache.loadAll(listOf(cold, server.url), budget)
+            assertEquals(setOf(server.url), result.keys)
+            assertSame(warm, result[server.url])
+            assertEquals(1, server.requests.get())
+        }
+    }
+
     private fun assertNotNullBitmap(value: Bitmap?): Bitmap {
         assertNotNull(value)
         return value!!
