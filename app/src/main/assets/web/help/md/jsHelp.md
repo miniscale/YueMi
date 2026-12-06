@@ -227,6 +227,8 @@ java.post(url: String, body: String, headerMap: Map<String, String>, timeout: In
 java.get(url: String, headerMap: Map<String, String>, timeout: Int? = null): Connection.Response
 
 java.head(url: String, headerMap: Map<String, String>, timeout: Int? = null): Connection.Response
+// get/head/post 默认验证 HTTPS 证书；证书不可信时请求失败并向脚本报告异常。
+// 仅在设置中显式开启“跳过SSL验证”时沿用不安全连接兼容模式，关闭后不自动降级。
 
 * 使用webView访问网络
 * @param html 直接用webView载入的html, 如果html为空直接访问url

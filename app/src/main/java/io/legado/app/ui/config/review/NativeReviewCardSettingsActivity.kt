@@ -86,6 +86,8 @@ class NativeReviewCardSettingsActivity : BaseActivity<ActivityConfigBinding>() {
 
         override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
             super.onViewCreated(view, savedInstanceState)
+            // 草稿读取和切换类型都会重建整表，避免旧条目淡出与新条目淡入叠加。
+            listView.itemAnimator = null
             previewNight = savedInstanceState?.getBoolean("cardPreviewNight")
                 ?: (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES)
             chapterHasReviews = savedInstanceState?.getBoolean("cardPreviewChapterHasReviews", true) ?: true

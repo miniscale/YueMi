@@ -51,7 +51,36 @@
         android:scrollbarStyle="outsideOverlay"
         android:textIsSelectable="true"
         app:layout_constraintTop_toBottomOf="@+id/help_selector_layout"
-        app:layout_constraintBottom_toBottomOf="parent"/>
+        app:layout_constraintBottom_toTopOf="@+id/log_pager"/>
+
+    <LinearLayout
+        android:id="@+id/log_pager"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent">
+
+        <Button
+            android:id="@+id/log_previous"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/update_log_newer" />
+
+        <TextView
+            android:id="@+id/log_page_label"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+
+        <Button
+            android:id="@+id/log_next"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/update_log_older" />
+    </LinearLayout>
 
     <io.legado.app.ui.widget.text.BadgeView
         android:id="@+id/badge_view"

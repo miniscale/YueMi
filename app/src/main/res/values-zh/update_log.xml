@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_log_newer">较新日志</string>
+    <string name="update_log_older">更早日志</string>
+    <string name="update_log_page">%1$d / %2$d</string>
+    <string name="update_log_load_failed">更新日志加载失败：%1$s</string>
+</resources>

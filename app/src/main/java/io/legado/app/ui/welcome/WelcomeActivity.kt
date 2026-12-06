@@ -99,9 +99,16 @@ open class WelcomeActivity : BaseActivity<ActivityWelcomeBinding>() {
     }
 
     private fun startMainActivity() {
-        startActivity<MainActivity>()
         if (getPrefBoolean(PreferKey.defaultToRead) && appDb.bookDao.lastReadBook != null) {
-            startActivity<ReadBookActivity>()
+            // 一次建立返回栈，仅展示栈顶阅读页，避免主界面及更新日志在启动时闪现。
+            startActivities(
+                arrayOf(
+                    Intent(this, MainActivity::class.java),
+                    Intent(this, ReadBookActivity::class.java),
+                )
+            )
+        } else {
+            startActivity<MainActivity>()
         }
         finish()
     }

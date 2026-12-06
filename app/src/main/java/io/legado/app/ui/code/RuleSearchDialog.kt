@@ -22,6 +22,7 @@ import io.legado.app.databinding.DialogRuleSearchBinding
 import io.legado.app.databinding.ItemRuleSearchHeaderBinding
 import io.legado.app.databinding.ItemRuleSearchResultBinding
 import io.legado.app.lib.theme.primaryColor
+import io.legado.app.ui.source.BookSourceRuleSearchContract
 import io.legado.app.utils.applyTint
 import io.legado.app.utils.setLayout
 import io.legado.app.utils.viewbindingdelegate.viewBinding
@@ -68,14 +69,7 @@ class RuleSearchDialog(
                 "webview" to "WEB_VIEW"
             )
         } else {
-            mapOf(
-                "base" to "基本",
-                "search" to "搜索",
-                "explore" to "发现",
-                "info" to "详情",
-                "toc" to "目录",
-                "content" to "正文"
-            )
+            BookSourceRuleSearchContract.tabNames
         }
     }
 
@@ -121,86 +115,10 @@ class RuleSearchDialog(
                 )
             )
         } else {
-            mapOf(
-                "base" to listOf(
-                    "bookSourceUrl" to "源地址",
-                    "bookSourceName" to "源名称",
-                    "bookSourceGroup" to "源分组",
-                    "bookSourceComment" to "源注释",
-                    "loginUrl" to "登录地址",
-                    "loginUi" to "登录界面",
-                    "loginCheckJs" to "登录检查JS",
-                    "coverDecodeJs" to "封面解密JS",
-                    "bookUrlPattern" to "书籍URL正则",
-                    "header" to "请求头",
-                    "variableComment" to "变量说明",
-                    "concurrentRate" to "并发率",
-                    "jsLib" to "jsLib"
-                ),
-                "search" to listOf(
-                    "searchUrl" to "搜索地址",
-                    "checkKeyWord" to "校验关键字",
-                    "bookList" to "书籍列表",
-                    "name" to "书名",
-                    "author" to "作者",
-                    "kind" to "分类",
-                    "wordCount" to "字数",
-                    "lastChapter" to "最新章节",
-                    "intro" to "简介规则",
-                    "coverUrl" to "封面规则",
-                    "bookUrl" to "书籍URL"
-                ),
-                "explore" to listOf(
-                    "exploreUrl" to "发现地址",
-                    "bookList" to "书籍列表",
-                    "name" to "书名",
-                    "author" to "作者",
-                    "kind" to "分类",
-                    "wordCount" to "字数",
-                    "lastChapter" to "最新章节",
-                    "intro" to "简介规则",
-                    "coverUrl" to "封面规则",
-                    "bookUrl" to "书籍URL"
-                ),
-                "info" to listOf(
-                    "init" to "初始化",
-                    "name" to "书名",
-                    "author" to "作者",
-                    "kind" to "分类",
-                    "wordCount" to "字数",
-                    "lastChapter" to "最新章节",
-                    "intro" to "简介规则",
-                    "coverUrl" to "封面规则",
-                    "tocUrl" to "目录URL",
-                    "canReName" to "允许修改书名作者",
-                    "downloadUrls" to "下载地址"
-                ),
-                "toc" to listOf(
-                    "preUpdateJs" to "更新之前JS",
-                    "chapterList" to "目录列表规则",
-                    "chapterName" to "章节名称",
-                    "chapterUrl" to "章节URL",
-                    "formatJs" to "格式化规则",
-                    "isVolume" to "Volume标识",
-                    "updateTime" to "更新时间",
-                    "isVip" to "是否VIP",
-                    "isPay" to "购买标识",
-                    "nextTocUrl" to "目录下一页规则"
-                ),
-                "content" to listOf(
-                    "content" to "正文内容",
-                    "nextContentUrl" to "正文下一页URL规则",
-                    "subContent" to "副文规则",
-                    "replaceRegex" to "替换正则",
-                    "ChapterName" to "章节名称规则",
-                    "sourceRegex" to "资源正则",
-                    "imageStyle" to "图片样式",
-                    "imageDecode" to "图片解密",
-                    "webJs" to "WebView JS",
-                    "payAction" to "购买操作",
-                    "callBackJs" to "回调操作"
-                )
-            )
+            // 保留编辑器已有的显示文案；字段键与取值仍使用共享契约。
+            BookSourceRuleSearchContract.tabFields.mapValues { (_, fields) ->
+                fields.map { (key, label) -> key to if (key == "subContent") "副文规则" else label }
+            }
         }
     }
 
@@ -361,107 +279,14 @@ class RuleSearchDialog(
      * 获取字段值
      */
     private fun getFieldValue(jsonObj: JsonObject, tabKey: String, fieldKey: String): String? {
-        if (sourceType == "rssSource") {
-            if (!jsonObj.has(fieldKey)) return null
-            val element = jsonObj.get(fieldKey)
-            return when {
-                element.isJsonNull -> null
-                element.isJsonPrimitive -> element.asString
-                else -> element.toString()
-            }
+        if (sourceType != "rssSource") {
+            return BookSourceRuleSearchContract.getFieldValue(jsonObj, tabKey, fieldKey)
         }
-        
-        return when (tabKey) {
-            "base" -> {
-                if (!jsonObj.has(fieldKey)) return null
-                val element = jsonObj.get(fieldKey)
-                when {
-                    element.isJsonNull -> null
-                    element.isJsonPrimitive -> element.asString
-                    else -> element.toString()
-                }
-            }
-            "search" -> {
-                if (fieldKey == "searchUrl") {
-                    if (!jsonObj.has("searchUrl")) return null
-                    val element = jsonObj.get("searchUrl")
-                    when {
-                        element.isJsonNull -> null
-                        element.isJsonPrimitive -> element.asString
-                        else -> element.toString()
-                    }
-                } else {
-                    val rule = jsonObj.getAsJsonObject("ruleSearch")
-                    if (rule == null || !rule.has(fieldKey)) return null
-                    val element = rule.get(fieldKey)
-                    when {
-                        element.isJsonNull -> null
-                        element.isJsonPrimitive -> element.asString
-                        else -> element.toString()
-                    }
-                }
-            }
-            "explore" -> {
-                if (fieldKey == "exploreUrl") {
-                    if (!jsonObj.has("exploreUrl")) return null
-                    val element = jsonObj.get("exploreUrl")
-                    when {
-                        element.isJsonNull -> null
-                        element.isJsonPrimitive -> element.asString
-                        else -> element.toString()
-                    }
-                } else {
-                    val rule = jsonObj.getAsJsonObject("ruleExplore")
-                    if (rule == null || !rule.has(fieldKey)) return null
-                    val element = rule.get(fieldKey)
-                    when {
-                        element.isJsonNull -> null
-                        element.isJsonPrimitive -> element.asString
-                        else -> element.toString()
-                    }
-                }
-            }
-            "info" -> {
-                val rule = jsonObj.getAsJsonObject("ruleBookInfo")
-                if (rule == null || !rule.has(fieldKey)) return null
-                val element = rule.get(fieldKey)
-                when {
-                    element.isJsonNull -> null
-                    element.isJsonPrimitive -> element.asString
-                    else -> element.toString()
-                }
-            }
-            "toc" -> {
-                val rule = jsonObj.getAsJsonObject("ruleToc")
-                if (rule == null || !rule.has(fieldKey)) return null
-                val element = rule.get(fieldKey)
-                when {
-                    element.isJsonNull -> null
-                    element.isJsonPrimitive -> element.asString
-                    else -> element.toString()
-                }
-            }
-            "content" -> {
-                val rule = jsonObj.getAsJsonObject("ruleContent")
-                if (rule == null || !rule.has(fieldKey)) return null
-                val element = rule.get(fieldKey)
-                when {
-                    element.isJsonNull -> null
-                    element.isJsonPrimitive -> element.asString
-                    else -> element.toString()
-                }
-            }
-            "article" -> {
-                val rule = jsonObj.getAsJsonObject("ruleArticle")
-                if (rule == null || !rule.has(fieldKey)) return null
-                val element = rule.get(fieldKey)
-                when {
-                    element.isJsonNull -> null
-                    element.isJsonPrimitive -> element.asString
-                    else -> element.toString()
-                }
-            }
-            else -> null
+        val element = jsonObj.get(fieldKey) ?: return null
+        return when {
+            element.isJsonNull -> null
+            element.isJsonPrimitive -> element.asString
+            else -> element.toString()
         }
     }
 

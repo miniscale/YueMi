@@ -63,6 +63,12 @@ CI 里用到的检查工具分散在各 workflow 中，这里集中登记，方�
 - Gradle 相关 job 通过 `actions/cache` 缓存 `~/.gradle`，加速重复构建。
 - workflow 的 setup-java 步骤安装 JDK 17（temurin）；应用编译 toolchain 也为 17，但 Gradle Daemon 另受 `gradle/gradle-daemon-jvm.properties` 的 JVM criteria 控制（当前为 25）。不要用 setup-java 的版本代替实际 Daemon 版本；完整说明见 [build-commands.md](./build-commands.md)。
 
+## 构建失败与 APK 产物检查
+
+- `test.yml` 的 `Build With Gradle` 必须直接传播 Gradle 失败，不使用 `continue-on-error`；构建失败时仍通过 `always()` 收集和上传 R8 的 `missing_rules.txt`，便于查看原始诊断。
+- APK 产物检查使用 Bash `nullglob` 数组计数，兼容零个、一个及多个 ABI 包；禁止使用 `[ ! -e legado_*.apk ]`，多个匹配会触发 `[: too many arguments` 并使校验失效。APK 上传使用 `if-no-files-found: error`。
+- KSP 插件解析优先使用仅匹配 `com.google.devtools.ksp` 的 Maven Central 仓库；插件标记与实现均从该官方仓库获取，不修改版本目录中的 KSP 版本。遇到解析失败时先看 `Build With Gradle` 的首个错误，不要把“找不到 APK”当作编译根因。
+
 ## Release 签名输入
 
 - Release 打包必须显式提供 `RELEASE_STORE_FILE`、`RELEASE_KEY_ALIAS`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_PASSWORD`（Gradle project properties 或同名环境变量）。不再自动使用仓库 keystore、默认别名或默认口令；缺项/空值或文件不存在时，在 Release 打包任务执行前失败。Debug 使用 Android 本地 debug keystore，IDE 同步和单元测试不需要发布密钥。

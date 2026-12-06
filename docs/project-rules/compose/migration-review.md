@@ -100,6 +100,10 @@ private fun ThemeAddBottomBar(...) { ... }
 - 整页可滚动列（Column + verticalScroll）：容器保持铺满，在内容末尾加 `Spacer(Modifier.navigationBarsPadding())`
 - 底部有固定控件（bottomBar / 固定按钮 / 输入框）：容器保持铺满，只给该控件加 `Modifier.navigationBarsPadding()`
 
+- 可拖动滚动条必须绑定内容实际使用的同一个滚动状态，并同步避让底部导航区。滚动范围需要包含条目间距和内容内边距；细拖要保留条目内像素偏移，长距离快滚不得逐项测量中间内容。
+- Activity 的项目系统栏选项必须在 `enableEdgeToEdge` 之后应用；沉浸式导航栏还要避免默认 AUTO 策略在配置变化后重新开启对比度遮罩。
+- `ModalBottomSheet` 等独立窗口不能依赖 Activity 的系统栏设置；必须在弹层窗口上落实导航栏沉浸策略，同时让容器背景覆盖导航区、内容保留安全内边距。检查手势导航和三键导航，不能只验证其中一种。
+
 > 依据：`api-compat-rules.md` §5 Edge-to-Edge 强制（targetSdk 35+）。
 
 ---

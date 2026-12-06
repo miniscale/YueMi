@@ -46,6 +46,7 @@ import io.legado.app.R
 import io.legado.app.ui.book.storage.components.BatchActionButton
 import io.legado.app.ui.book.storage.components.CacheBatchBar
 import io.legado.app.ui.book.storage.components.CacheChapterDialog
+import io.legado.app.ui.book.storage.components.CacheDetailRow
 import io.legado.app.ui.book.storage.components.CacheItemCard
 import io.legado.app.ui.book.storage.components.CacheManageBookCard
 import io.legado.app.ui.book.storage.components.CacheSummaryCard
@@ -416,6 +417,7 @@ private fun CacheBookList(
                 items(state.items, key = { it.book.bookUrl }) { item ->
                     CacheManageBookCard(
                         item = item,
+                        isListScrolling = listState.isScrollInProgress,
                         onOpenChapters = { onOpenChapters(item) },
                         onUpload = { onUpload(item) },
                         onUseCache = { onUseCache(item) },
@@ -499,14 +501,29 @@ private fun StorageStatsTab(
                         itemCount = items.size
                     )
                 }
-                items(items, key = { it.id }) { item ->
-                    CacheItemCard(
-                        item = item,
-                        onExpandClick = { onExpand(item) },
-                        onClearClick = { onClear(item) },
-                        onDetailClearClick = { detailId -> onDetailClear(item.id, detailId) },
-                        onOpenPathClick = onOpenPath
-                    )
+                // 明细必须是独立的懒加载项，不能塞在分类卡片的 Column 中一次组合全部。
+                items.forEach { cacheItem ->
+                    item(key = cacheItem.id) {
+                        CacheItemCard(
+                            item = cacheItem,
+                            onExpandClick = { onExpand(cacheItem) },
+                            onClearClick = { onClear(cacheItem) },
+                            onOpenPathClick = onOpenPath
+                        )
+                    }
+                    if (cacheItem.isExpanded) {
+                        items(
+                            cacheItem.details.orEmpty(),
+                            key = { "detail:${cacheItem.id}:${it.id}" }
+                        ) { detail ->
+                            CacheDetailRow(
+                                detail = detail,
+                                iconColor = androidx.compose.ui.graphics.Color(cacheItem.iconColor),
+                                onClearClick = { onDetailClear(cacheItem.id, detail.id) },
+                                onOpenPathClick = onOpenPath
+                            )
+                        }
+                    }
                 }
                 item {
                     BatchActionButton(

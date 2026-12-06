@@ -15,6 +15,7 @@ import io.legado.app.utils.findNS
 import io.legado.app.utils.findNSPrefix
 import io.legado.app.utils.printOnDebug
 import io.legado.app.utils.toRequestBody
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -251,24 +252,31 @@ open class WebDav(
                 method("PROPFIND", requestBody)
             }.use { it.isSuccessful }
         }.onFailure {
+            if (it is CancellationException) throw it
             currentCoroutineContext().ensureActive()
         }.getOrDefault(false)
     }
 
     /**
-     * 检查用户名密码是否有效
+     * 检查用户名密码是否有效。仅 HTTP 401 表示认证失败；其他非成功状态及网络错误均抛出。
      */
     suspend fun check(): Boolean {
-        return kotlin.runCatching {
-            webDavClient.newCallResponse {
-                url(url)
-                addHeader("Depth", "0")
-                val requestBody = EXISTS.toRequestBody("application/xml".toMediaType())
-                method("PROPFIND", requestBody)
-            }.use { it.code != 401 }
-        }.onFailure {
-            currentCoroutineContext().ensureActive()
-        }.getOrDefault(true)
+        val response = webDavClient.newCallResponse {
+            url(url)
+            addHeader("Depth", "0")
+            val requestBody = EXISTS.toRequestBody("application/xml".toMediaType())
+            method("PROPFIND", requestBody)
+        }
+        return response.use {
+            when (it.code) {
+                401 -> false
+                404 -> throw ObjectNotFoundException("${url}\\n${it.code}:${it.message}")
+                else -> {
+                    checkResult(it)
+                    true
+                }
+            }
+        }
     }
 
     /**
@@ -288,6 +296,7 @@ open class WebDav(
                 }
             }
         }.onFailure {
+            if (it is CancellationException) throw it
             currentCoroutineContext().ensureActive()
             AppLog.put("WebDav创建目录失败\n${it.localizedMessage}", it)
         }.isSuccess

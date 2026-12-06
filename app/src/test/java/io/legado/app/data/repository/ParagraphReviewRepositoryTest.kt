@@ -51,6 +51,14 @@ class ParagraphReviewRepositoryTest {
         unmockkStatic(Log::class)
     }
 
+    @Test fun `digest hex encoding matches all byte values including leading zeroes`() {
+        val bytes = ByteArray(256) { it.toByte() }
+        val expected = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        assertEquals(expected, paragraphReviewDigestHex(bytes))
+        assertEquals("", paragraphReviewDigestHex(byteArrayOf()))
+        assertEquals("00010f107f80ff", paragraphReviewDigestHex(byteArrayOf(0, 1, 15, 16, 127, -128, -1)))
+    }
+
     private fun setup() {
         every { books.getBook("book") } returns Book(bookUrl = "book", origin = "source")
         every { chapters.getChapter("book", 3) } returns BookChapter(url = "chapter", bookUrl = "book", index = 3)

@@ -2,6 +2,7 @@ package io.legado.app.ui.config.review
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
 import androidx.lifecycle.lifecycleScope
 import io.legado.app.lib.prefs.Preference
 import io.legado.app.lib.prefs.PreferenceCategory
@@ -30,6 +31,12 @@ class ReviewSettingsActivity : BaseActivity<ActivityConfigBinding>() {
         private var refresh: kotlinx.coroutines.Job? = null
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             preferenceScreen = preferenceManager.createPreferenceScreen(requireContext())
+        }
+
+        override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+            super.onViewCreated(view, savedInstanceState)
+            // 返回子页后整表刷新，不能把配置摘要更新播放成整页淡入淡出。
+            listView.itemAnimator = null
         }
 
         override fun onResume() {

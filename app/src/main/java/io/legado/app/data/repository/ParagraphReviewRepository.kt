@@ -46,7 +46,17 @@ private fun paragraphReviewIdentityDigest(vararg values: String?): String {
         digest.update(0.toByte())
         if (bytes != null) digest.update(bytes)
     }
-    return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    return paragraphReviewDigestHex(digest.digest())
+}
+
+/** 指纹在单次打开中会反复校验，直接编码避免为每个字节创建格式化器。 */
+internal fun paragraphReviewDigestHex(bytes: ByteArray): String = buildString(bytes.size * 2) {
+    val digits = "0123456789abcdef"
+    bytes.forEach { byte ->
+        val value = byte.toInt() and 0xff
+        append(digits[value ushr 4])
+        append(digits[value and 0x0f])
+    }
 }
 
 /**

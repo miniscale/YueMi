@@ -583,8 +583,7 @@ class MainActivity :
             }
             showDialogFragment(dialog)
         } else if (!BuildConfig.DEBUG) {
-            val log = String(assets.open("web/help/md/updateLog.md").readBytes())
-            val dialog = TextDialog(getString(R.string.update_log), log, TextDialog.Mode.MD, "updateLog")
+            val dialog = TextDialog.updateLog(getString(R.string.update_log))
             dialog.setOnDismissListener {
                 block.resume(null)
             }

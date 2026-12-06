@@ -74,3 +74,4 @@ node_modules/
 /tv/
 /compileSdk
 /本项目的编译期是
+/.local/

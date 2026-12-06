@@ -33,6 +33,7 @@ import android.os.Build
 import android.util.DisplayMetrics
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -230,9 +231,26 @@ fun ComponentActivity.setLegadoContent(
     overlayAlpha: Float? = null,
     content: @Composable () -> Unit
 ) {
+    val navigationBarStyle = if (AppConfig.immNavigationBar && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (ColorUtils.isColorLight(ThemeStore.navigationBarColor(this))) {
+            // 显式 light 样式将 API 29+ 的导航栏对比度固定为关闭，避免 EdgeToEdge 的 AUTO
+            // 策略在配置变化监听中再次打开系统遮罩；低版本和非沉浸式配置保留默认策略。
+            SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+        } else {
+            // 深色主题沿用透明导航栏和浅色图标，且不让配置变化回到 AUTO 对比度策略。
+            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        }
+    } else {
+        null
+    }
+    if (navigationBarStyle != null) {
+        enableEdgeToEdge(navigationBarStyle = navigationBarStyle)
+    } else {
+        enableEdgeToEdge()
+    }
+    // 必须在 EdgeToEdge 完成后再设置项目导航栏选项，避免默认 AUTO 样式覆盖沉浸式配置。
     setupLegadoComposeSystemBar()
     val bgState: MutableState<Drawable?> = mutableStateOf(null)
-    enableEdgeToEdge()
     setContent {
         LegadoThemeWithBackground(
             backgroundDrawable = bgState.value,

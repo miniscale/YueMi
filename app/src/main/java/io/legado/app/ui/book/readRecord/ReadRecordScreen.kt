@@ -45,6 +45,7 @@ import io.legado.app.ui.theme.pageTopBarBackground
 import io.legado.app.ui.theme.pageTopBarColors
 import io.legado.app.ui.widget.components.AppPageTopBar
 import io.legado.app.ui.widget.components.AppScaffold
+import io.legado.app.ui.widget.components.VerticalScrollbar
 import io.legado.app.ui.widget.components.navigationBarBottomInset
 import io.legado.app.ui.widget.components.swipe.SwipeActionContainer
 import io.legado.app.ui.widget.components.swipe.rememberSwipeDeleteAction
@@ -401,39 +402,46 @@ fun ReadRecordScreen(
                     }
                 }
             } else {
-                LazyColumn(
-                    state = listState,
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp + navigationBarBottomInset),
-                ) {
-                    item {
-                        SummaryCard(
-                            totalReadTime = state.totalReadTime,
-                            todayReadTime = state.todayReadTime,
-                            monthReadTime = state.monthReadTime,
-                            activeDays = state.activeDays,
-                            currentStreak = state.currentStreak,
-                            longestStreak = state.longestStreak,
-                            bookCount = state.latestRecords.size,
+                Box(Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp + navigationBarBottomInset),
+                    ) {
+                        item {
+                            SummaryCard(
+                                totalReadTime = state.totalReadTime,
+                                todayReadTime = state.todayReadTime,
+                                monthReadTime = state.monthReadTime,
+                                activeDays = state.activeDays,
+                                currentStreak = state.currentStreak,
+                                longestStreak = state.longestStreak,
+                                bookCount = state.latestRecords.size,
+                            )
+                        }
+
+                        RecordListContent(
+                            displayMode = displayMode,
+                            state = state,
+                            viewModel = viewModel,
+                            onBookClick = onBookClick,
+                            onConfirmDelete = { action ->
+                                if (skipDeleteConfirm) {
+                                    action()
+                                } else {
+                                    pendingDeleteAction = action
+                                    showDeleteConfirm = true
+                                }
+                            },
+                            onMergeClick = { record ->
+                                selectedRecord = record
+                                showMergeDialog = true
+                            },
                         )
                     }
-
-                    RecordListContent(
-                        displayMode = displayMode,
-                        state = state,
-                        viewModel = viewModel,
-                        onBookClick = onBookClick,
-                        onConfirmDelete = { action ->
-                            if (skipDeleteConfirm) {
-                                action()
-                            } else {
-                                pendingDeleteAction = action
-                                showDeleteConfirm = true
-                            }
-                        },
-                        onMergeClick = { record ->
-                            selectedRecord = record
-                            showMergeDialog = true
-                        },
+                    VerticalScrollbar(
+                        state = listState,
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                        bottomInset = navigationBarBottomInset,
                     )
                 }
             }

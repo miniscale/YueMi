@@ -211,26 +211,30 @@ class ReadMangaViewModel(application: Application) : BaseViewModel(application) 
         alertSync: ((progress: BookProgress) -> Unit)? = null,
     ) {
         if (!AppConfig.syncBookProgress) return
+        val session = ReadManga.progressGuard.capture(book)
         execute {
             AppWebDav.getBookProgress(book)
         }.onError {
             AppLog.put("拉取阅读进度失败《${book.name}》\n${it.localizedMessage}", it)
         }.onSuccess { progress ->
-            progress ?: return@onSuccess
-            if (progress.durChapterIndex == book.durChapterIndex && progress.durChapterPos == book.durChapterPos) {
-                return@onSuccess
-            }
-            if (progress.durChapterIndex < book.durChapterIndex ||
-                (
-                    progress.durChapterIndex == book.durChapterIndex &&
-                        progress.durChapterPos < book.durChapterPos
-                    )
-            ) {
-                alertSync?.invoke(progress)
-            } else if (progress.durChapterIndex < book.simulatedTotalChapterNum()) {
-                ReadManga.setProgress(progress)
-                AppLog.put("自动同步阅读进度成功《${book.name}》 ${progress.durChapterTitle}")
-                context.toastOnUi("已同步最新漫画阅读进度")
+            synchronized(ReadManga.progressGuard) {
+                progress ?: return@onSuccess
+                if (!ReadManga.progressGuard.matches(session, progress)) return@onSuccess
+                if (progress.durChapterIndex == book.durChapterIndex && progress.durChapterPos == book.durChapterPos) {
+                    return@onSuccess
+                }
+                if (progress.durChapterIndex < book.durChapterIndex ||
+                    (
+                        progress.durChapterIndex == book.durChapterIndex &&
+                            progress.durChapterPos < book.durChapterPos
+                        )
+                ) {
+                    alertSync?.invoke(progress)
+                } else if (progress.durChapterIndex < book.simulatedTotalChapterNum()) {
+                    if (!ReadManga.setProgress(progress, session)) return@onSuccess
+                    AppLog.put("自动同步阅读进度成功《${book.name}》 ${progress.durChapterTitle}")
+                    context.toastOnUi("已同步最新漫画阅读进度")
+                }
             }
         }
     }

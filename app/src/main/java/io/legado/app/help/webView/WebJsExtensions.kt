@@ -13,6 +13,8 @@ import io.legado.app.model.analyzeRule.AnalyzeRule.Companion.setCoroutineContext
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonObject
 import java.lang.ref.WeakReference
+import java.net.URI
+import java.util.Locale
 import java.util.UUID
 
 @Suppress("unused")
@@ -69,6 +71,18 @@ class WebJsExtensions(
      */
     @JavascriptInterface
     fun request(funName: String, jsParam: Array<String?>, id: String) {
+        requestFromTrustedPage(funName, jsParam) { success, data ->
+            CacheManager.putMemory(id, data)
+            webViewRef.get()?.evaluateJavascript("window.$JSBridgeResult('$id', $success);", null)
+        }
+    }
+
+    /** 仅供已完成来源与主框架校验的宿主调用；结果不进入全局缓存或当前页面。 */
+    fun requestFromTrustedPage(
+        funName: String,
+        jsParam: Array<String?>,
+        reply: (Boolean, Any) -> Unit
+    ) {
         val activity = activityRef.get() ?: return
         Coroutine.async(activity.lifecycleScope) {
             val params = Array(6) { i -> jsParam.getOrNull(i) }
@@ -181,13 +195,12 @@ class WebJsExtensions(
                 else -> throw NoStackTraceException("error funName")
             }
         }.onSuccess { data ->
-            CacheManager.putMemory(id, data)
-            webViewRef.get()?.evaluateJavascript("window.$JSBridgeResult('$id', true);", null)
+            reply(true, data)
         }.onError {
-            CacheManager.putMemory(id, it.localizedMessage ?: "err")
-            webViewRef.get()?.evaluateJavascript("window.$JSBridgeResult('$id', false);", null)
+            reply(false, it.localizedMessage ?: "err")
         }
     }
+
     @JavascriptInterface
     fun toast(msg: String?) {
         super.toast(msg)
@@ -238,6 +251,70 @@ class WebJsExtensions(
     }
 
     companion object{
+        /** 固定到显式加载的 HTTP(S) 来源，不把页面跳转当成重新授权。 */
+        fun rssOrigin(url: String?): String? = runCatching {
+            val uri = URI(url ?: return null)
+            val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return null
+            if (scheme != "http" && scheme != "https") return null
+            val host = uri.host?.lowercase(Locale.ROOT) ?: return null
+            if (uri.rawUserInfo != null || uri.port == 0 || uri.port > 65535) return null
+            val port = uri.port
+            val suffix = if (port == -1 || scheme == "https" && port == 443 ||
+                scheme == "http" && port == 80) "" else ":$port"
+            "$scheme://$host$suffix"
+        }.getOrNull()
+
+        /** 来源由 WebView 提供，不能相信页面自己传来的 URL 或随机接口名。 */
+        fun isRssBridgeCallerAllowed(
+            trustedOrigin: String?, sourceOrigin: String?, isMainFrame: Boolean
+        ): Boolean = isMainFrame && trustedOrigin != null && trustedOrigin == rssOrigin(sourceOrigin)
+
+        /** RSS 不暴露同步 java/source/cache；仅主框架能使用来源受限的异步通道。 */
+        val RSS_JS_INJECTION = """
+            if (window !== window.top || !window.legadoRssBridge) return;
+            const bridge = window.legadoRssBridge;
+            const pending = new Map();
+            let nextId = 0;
+            bridge.onmessage = function(event) {
+                const result = JSON.parse(event.data);
+                const callback = pending.get(result.id);
+                if (!callback) return;
+                pending.delete(result.id);
+                if (result.success) callback.resolve(result.data);
+                else callback.reject(result.data);
+            };
+            function request(method, args) {
+                return new Promise((resolve, reject) => {
+                    const id = String(++nextId);
+                    pending.set(id, {resolve, reject});
+                    try {
+                        bridge.postMessage(JSON.stringify({id, method,
+                            args: args.map(p => p == null ? null : String(p))}));
+                    } catch (error) {
+                        pending.delete(id);
+                        reject(error);
+                    }
+                });
+            }
+            function run(code) { return request('run', [String(code)]); }
+            function ajaxAwait(...args) { return request('ajaxAwait', args); }
+            function connectAwait(...args) { return request('connectAwait', args); }
+            function getAwait(...args) { return request('getAwait', args); }
+            function headAwait(...args) { return request('headAwait', args); }
+            function postAwait(...args) { return request('postAwait', args); }
+            function webViewAwait(...args) { return request('webViewAwait', args); }
+            function webViewGetSourceAwait(...args) { return request('webViewGetSourceAwait', args); }
+            function decryptStrAwait(...args) { return request('decryptStrAwait', args); }
+            function encryptBase64Await(...args) { return request('encryptBase64Await', args); }
+            function encryptHexAwait(...args) { return request('encryptHexAwait', args); }
+            function createSignHexAwait(...args) { return request('createSignHexAwait', args); }
+            function downloadFileAwait(...args) { return request('downloadFileAwait', args); }
+            function readTxtFileAwait(...args) { return request('readTxtFileAwait', args); }
+            function importScriptAwait(...args) { return request('importScriptAwait', args); }
+            function getStringAwait(...args) { return request('getStringAwait', args); }
+        """.trimIndent()
+
+
         private fun getRandomLetter(): Char {
             val letters = "abcdefghijklmnopqrstuvwxyz"
             return letters.random()

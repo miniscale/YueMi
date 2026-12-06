@@ -32,6 +32,11 @@
         <item name="android:windowDisablePreview">true</item>
     </style>
 
+    <!-- 评论设置在运行时应用用户主题，启动预览无法获知应用内的日夜模式。 -->
+    <style name="AppTheme.ReviewSettings" parent="AppTheme.Light">
+        <item name="android:windowDisablePreview">true</item>
+    </style>
+
     <!-- Welcome主题 -->
     <style name="AppTheme.Welcome" parent="Base.AppTheme">
         <item name="android:windowNoTitle">true</item>

@@ -46,10 +46,13 @@ import io.noties.markwon.MarkwonConfiguration
 import io.noties.markwon.ext.tables.TablePlugin
 import io.noties.markwon.html.HtmlPlugin
 import io.noties.markwon.image.glide.GlideImagesPlugin
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers.IO
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 
 /**
  * 文本弹窗，支持显示Markdown、HTML、普通文本
@@ -138,7 +141,22 @@ class TextDialog() : BaseDialogFragment(R.layout.dialog_text_view) {
     private var markwon: Markwon? = null // Markdown渲染器
     private var isUpdatingHelpSelector: Boolean = false
 
+    private var renderJob: Job? = null
+    private var renderVersion = 0L
+    private var logPages: List<UpdateLogPages.Page> = emptyList()
+    private var logPage = 0
+
     companion object {
+        /** 只传资源标识，资源读取推迟到弹窗显示后的后台任务。 */
+        fun updateLog(title: String) = TextDialog().apply {
+            arguments = Bundle().apply {
+                putString("title", title)
+                putString("mode", Mode.MD.name)
+                putString("helpDocName", "updateLog")
+                putBoolean("loadUpdateLogAsset", true)
+            }
+        }
+
         private const val TAG = "TextDialog"
         private const val CUSTOM_HELP_MANAGE_TITLE = "自定义分组和文件"
     }
@@ -177,35 +195,11 @@ class TextDialog() : BaseDialogFragment(R.layout.dialog_text_view) {
             isHelpMode = helpDocName != null
             currentHelpDoc = helpDocName
             when (mode) {
-                Mode.MD.name -> viewLifecycleOwner.lifecycleScope.launch {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        binding.textView.setTextClassifier(TextClassifier.NO_OP)
-                    }
-                    markwon = Markwon.builder(requireContext())
-                        .usePlugin(object : io.noties.markwon.AbstractMarkwonPlugin() {
-                            override fun configureConfiguration(builder: MarkwonConfiguration.Builder) {
-                                builder.linkResolver(InnerBrowserLinkResolver)
-                            }
-                        })
-                        .usePlugin(GlideImagesPlugin.create(Glide.with(requireContext())))
-                        .usePlugin(HtmlPlugin.create())
-                        .usePlugin(TablePlugin.create(requireContext()))
-                        .build()
-                    val markdown = withContext(IO) {
-                        markwon!!.toMarkdown(content)
-                    }
-                    binding.textView.setMarkdown(
-                        markwon!!,
-                        markdown,
-                        imgOnLongClickListener = { source  ->
-                            showDialogFragment(PhotoDialog(source))
-                        }
-                    )
-                    if (scrollToLine > 0) {
-                        val totalLinesInOriginal = content.lineSequence().count()
-                        binding.textView.postDelayed({
-                            scrollToLineInText(binding.textView, scrollToLine, highlightTerm, null, totalLinesInOriginal)
-                        }, 200)
+                Mode.MD.name -> {
+                    if (it.getBoolean("loadUpdateLogAsset")) {
+                        loadUpdateLogAsset()
+                    } else {
+                        updateContentWithScroll(content, scrollToLine, highlightTerm, null)
                     }
                 }
 
@@ -220,8 +214,11 @@ class TextDialog() : BaseDialogFragment(R.layout.dialog_text_view) {
                     }
                     if (scrollToLine > 0) {
                         val totalLinesInOriginal = content.lineSequence().count()
-                        binding.textView.postDelayed({
-                            scrollToLineInText(binding.textView, scrollToLine, highlightTerm, null, totalLinesInOriginal)
+                        val version = renderVersion
+                        val textView = binding.textView
+                        textView.postDelayed({
+                            scrollToLineInText(textView, scrollToLine, highlightTerm, null,
+                                totalLinesInOriginal, expectedVersion = version)
                         }, 200)
                     }
                 }
@@ -276,11 +273,125 @@ class TextDialog() : BaseDialogFragment(R.layout.dialog_text_view) {
             }
         }
         
+        binding.logPrevious.setOnClickListener { showLogPage(logPage - 1) }
+        binding.logNext.setOnClickListener { showLogPage(logPage + 1) }
+
         // 初始化帮助文档选择器
         setupHelpSelector()
         
         // 监听帮助文档搜索结果
         setupHelpSearchResultListener()
+    }
+
+    private fun loadUpdateLogAsset() {
+        binding.textView.setText(R.string.loading)
+        renderVersion++
+        renderJob?.cancel()
+        val assets = requireContext().assets
+        renderJob = viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val content = withContext(IO) {
+                    assets.open("web/help/md/updateLog.md").bufferedReader().use { it.readText() }
+                }
+                renderJob = null
+                prepareUpdateLog(content)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                binding.textView.text = getString(R.string.update_log_load_failed, e.localizedMessage.orEmpty())
+                binding.logPager.visibility = View.GONE
+            }
+        }
+    }
+
+    /** 保留全文供编辑器使用，搜索结果只解析包含目标行的页。 */
+    private fun prepareUpdateLog(content: String, line: Int = 0, term: String? = null, lineContent: String? = null) {
+        renderVersion++
+        renderJob?.cancel()
+        binding.logPager.visibility = View.GONE
+        binding.textView.setText(R.string.loading)
+        currentContent = content
+        renderJob = viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                logPages = withContext(IO) { UpdateLogPages.split(content) }
+                val index = logPages.indexOfLast { it.startLine <= line.coerceAtLeast(1) }.coerceAtLeast(0)
+                renderJob = null
+                showLogPage(index, line, term, lineContent)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                binding.textView.text = getString(R.string.update_log_load_failed, e.localizedMessage.orEmpty())
+                binding.logPager.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun showLogPage(index: Int, line: Int = 0, term: String? = null, lineContent: String? = null) {
+        val page = logPages.getOrNull(index) ?: return
+        renderVersion++
+        renderJob?.cancel()
+        logPage = index
+        binding.logPrevious.isEnabled = false
+        binding.logNext.isEnabled = false
+        renderJob = viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    binding.textView.setTextClassifier(TextClassifier.NO_OP)
+                }
+                val renderer = markwon ?: Markwon.builder(requireContext())
+                    .usePlugin(object : io.noties.markwon.AbstractMarkwonPlugin() {
+                        override fun configureConfiguration(builder: MarkwonConfiguration.Builder) {
+                            builder.linkResolver(InnerBrowserLinkResolver)
+                        }
+                    })
+                    .usePlugin(GlideImagesPlugin.create(Glide.with(requireContext())))
+                    .usePlugin(HtmlPlugin.create())
+                    .usePlugin(TablePlugin.create(requireContext()))
+                    .build().also { markwon = it }
+                val markdown = withContext(IO) { renderer.toMarkdown(page.text) }
+                binding.textView.setMarkdown(renderer, markdown) { source ->
+                    showDialogFragment(PhotoDialog(source))
+                }
+                binding.textView.scrollTo(0, 0)
+                if (line > 0) {
+                    val textView = binding.textView
+                    val version = renderVersion
+                    textView.postDelayed({
+                        scrollToLineInText(textView, line - page.startLine + 1, term, lineContent,
+                            page.text.lineSequence().count(), expectedVersion = version)
+                    }, 200)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logPages = emptyList()
+                binding.textView.text = getString(R.string.update_log_load_failed, e.localizedMessage.orEmpty())
+            } finally {
+                if (coroutineContext[Job]?.isCancelled == false && currentHelpDoc == "updateLog" && view != null) {
+                    binding.logPager.visibility = if (logPages.size > 1) View.VISIBLE else View.GONE
+                    binding.logPrevious.isEnabled = logPage > 0
+                    binding.logNext.isEnabled = logPage < logPages.lastIndex
+                    binding.logPageLabel.text = getString(R.string.update_log_page, logPage + 1, logPages.size)
+                }
+            }
+        }
+    }
+
+    private fun stopLogPaging() {
+        renderVersion++
+        renderJob?.cancel()
+        renderJob = null
+        logPages = emptyList()
+        binding.logPager.visibility = View.GONE
+    }
+
+    override fun onDestroyView() {
+        renderVersion++
+        renderJob?.cancel()
+        renderJob = null
+        logPages = emptyList()
+        markwon = null
+        super.onDestroyView()
     }
 
     private fun tintToolbarTextAndIcons() {
@@ -355,12 +466,17 @@ class TextDialog() : BaseDialogFragment(R.layout.dialog_text_view) {
      * @param lineContent 匹配行的完整内容，用于在渲染后的文本中精确定位
      */
     private fun updateContentWithScroll(content: String, scrollToLine: Int, highlightTerm: String?, lineContent: String?) {
+        if (currentHelpDoc == "updateLog") {
+            prepareUpdateLog(content, scrollToLine, highlightTerm, lineContent)
+            return
+        }
+        stopLogPaging()
         logDebugSync("updateContentWithScroll called - scrollToLine: $scrollToLine, lineContent: \"$lineContent\"")
         currentContent = content
         val totalLinesInOriginal = content.lineSequence().count()
         logDebugSync("updateContentWithScroll - totalLinesInOriginal: $totalLinesInOriginal")
         
-        viewLifecycleOwner.lifecycleScope.launch {
+        renderJob = viewLifecycleOwner.lifecycleScope.launch {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 binding.textView.setTextClassifier(TextClassifier.NO_OP)
             }
@@ -388,12 +504,15 @@ class TextDialog() : BaseDialogFragment(R.layout.dialog_text_view) {
                     showDialogFragment(PhotoDialog(source))
                 }
             )
+            binding.textView.scrollTo(0, 0)
             // 滚动到指定位置
             if (scrollToLine > 0) {
                 logDebug("updateContentWithScroll - posting scrollToLineInText")
-                binding.textView.postDelayed({
-                    logDebugSync("updateContentWithScroll - scrollToLineInText called from postDelayed")
-                    scrollToLineInText(binding.textView, scrollToLine, highlightTerm, lineContent, totalLinesInOriginal)
+                val version = renderVersion
+                val textView = binding.textView
+                textView.postDelayed({
+                    scrollToLineInText(textView, scrollToLine, highlightTerm, lineContent,
+                        totalLinesInOriginal, expectedVersion = version)
                 }, 200)
             }
         }
@@ -419,8 +538,11 @@ class TextDialog() : BaseDialogFragment(R.layout.dialog_text_view) {
         highlightTerm: String?,
         lineContent: String?,
         totalLinesInOriginal: Int = 0,
-        retryCount: Int = 0
+        retryCount: Int = 0,
+        expectedVersion: Long = renderVersion
     ) {
+        // 内容切换后，旧页的延迟定位及重试都必须失效。
+        if (expectedVersion != renderVersion || view == null) return
         val layout = textView.layout
 
         val logMsg = "scrollToLineInText - retryCount: $retryCount, lineNumber: $lineNumber, totalLinesInOriginal: $totalLinesInOriginal"
@@ -431,7 +553,7 @@ class TextDialog() : BaseDialogFragment(R.layout.dialog_text_view) {
             logDebugSync("scrollToLineInText - layout is null, retrying...")
             if (retryCount < 20) {
                 textView.postDelayed({
-                    scrollToLineInText(textView, lineNumber, highlightTerm, lineContent, totalLinesInOriginal, retryCount + 1)
+                    scrollToLineInText(textView, lineNumber, highlightTerm, lineContent, totalLinesInOriginal, retryCount + 1, expectedVersion)
                 }, 100)
             }
             return
@@ -443,7 +565,7 @@ class TextDialog() : BaseDialogFragment(R.layout.dialog_text_view) {
             if (!textView.canScroll()) {
                 if (retryCount < 20) {
                     textView.postDelayed({
-                        scrollToLineInText(textView, lineNumber, highlightTerm, lineContent, totalLinesInOriginal, retryCount + 1)
+                        scrollToLineInText(textView, lineNumber, highlightTerm, lineContent, totalLinesInOriginal, retryCount + 1, expectedVersion)
                     }, 100)
                 }
                 return
@@ -626,6 +748,7 @@ class TextDialog() : BaseDialogFragment(R.layout.dialog_text_view) {
      * 异步加载帮助文档内容
      */
     private fun loadHelpDoc(fileName: String) {
+        stopLogPaging()
         viewLifecycleOwner.lifecycleScope.launch {
             // 在IO线程读取文档
             val content = withContext(IO) {
@@ -664,29 +787,7 @@ class TextDialog() : BaseDialogFragment(R.layout.dialog_text_view) {
      * 用于切换帮助文档时刷新显示
      */
     private fun updateContent(content: String) {
-        // 同步更新当前内容变量，确保打开编辑器时获取到的是最新内容
-        currentContent = content
-        markwon?.let { mw ->
-            viewLifecycleOwner.lifecycleScope.launch {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    binding.textView.setTextClassifier(TextClassifier.NO_OP)
-                }
-                // 在IO线程转换Markdown
-                val markdown = withContext(IO) {
-                    mw.toMarkdown(content)
-                }
-                // 渲染Markdown到TextView
-                binding.textView.setMarkdown(
-                    mw,
-                    markdown,
-                    imgOnLongClickListener = { source ->
-                        showDialogFragment(PhotoDialog(source))
-                    }
-                )
-                // 切换文档时重置滚动位置到顶部
-                binding.textView.scrollTo(0, 0)
-            }
-        }
+        updateContentWithScroll(content, 0, null, null)
     }
 
     /**

@@ -62,10 +62,10 @@
 ```js
 //在预注入Js规则里
 window.ajaxAwait = ajaxAwait;
-window.java = java;
+window.run = run;
 //在网页内容
 window.ajaxAwait("https://example.com").then((r) => alert(r));
-java.toast("调用java函数");
+run("java.toast('调用阅读函数')");
 ```
 
 > 异步函数，函数参数和返回结果类型均为字符串
@@ -107,23 +107,15 @@ importScriptAwait(url);
 getStringAwait(ruleStr, mContent);
 ```
 
-> 同步调用
+> 脚本桥的受信范围与旧代码迁移
 
-支持直接调用java、source和cache对象上的函数。\
-接口见 [WebView 桥接实现](https://github.com/youfengknight/Legado_Max/blob/main/app/src/main/java/io/legado/app/help/webView/WebJsExtensions.kt)；不能直接套用 Rhino 的返回对象类型。\
-额外注意，参数或返回结果任意一个不属于字符串、数字、布尔、空的函数无法支持，\
-再次打开浏览器startBrowser等相关函数不支持。
+启动页或预注入页面只向应用初次加载的 HTTP(S) 来源授权，来源包含协议、主机和有效端口。同来源主页面重载仍可调用上述异步函数；跨来源导航和 iframe 的直接消息调用会被拒绝。同来源 iframe 与主页面属于浏览器的同一信任域，不能作为互不信任的内容混载。无法确定来源、非 HTTP(S) 页面或系统 WebView 不支持安全消息桥时不开放该能力，请更新系统 WebView。
+
+页面不再持有同步的 `java`、`source`、`cache` 原生对象，也不通过全局缓存交换异步结果。受信主页面需要执行阅读函数时，改用 `run` 或上面的专用异步函数，参数和结果按字符串传递；`run` 中的阅读脚本仍可使用其原有上下文。
 
 ```js
-//部分示例参考
-java.put("cs", "v");
-java.toast("cs");
-java.ajax("https://example.com");
-java.get("https://example.com", "{}");
-java.base64Encode("cs");
-java.aesDecodeToString("str", "key", "tran", "iv");
-java.searchBook("系统");
-source.login();
-source.getLoginInfo();
-cache.putMemory("cs", "v");
+// 在受信主页面调用，等待阅读端脚本执行完成
+run("java.put('cs', 'v'); java.toast('调用阅读函数'); '成功'")
+  .then((result) => console.log(result))
+  .catch((error) => console.error(error));
 ```

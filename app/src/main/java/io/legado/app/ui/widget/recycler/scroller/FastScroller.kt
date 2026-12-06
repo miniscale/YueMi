@@ -358,6 +358,7 @@ class FastScroller : LinearLayout {
     private fun setRecyclerViewPosition(y: Float) {
         mRecyclerView?.adapter?.let { adapter ->
             val itemCount = adapter.itemCount
+            if (itemCount == 0) return@let
             val proportion: Float = when {
                 mHandleView.y == 0f -> 0f
                 mHandleView.y + mHandleHeight >= mViewHeight - sTrackSnapRange -> 1f
@@ -368,7 +369,11 @@ class FastScroller : LinearLayout {
                 scrolledItemCount = itemCount - scrolledItemCount
             }
             val targetPos = getValueInRange(0, itemCount - 1, scrolledItemCount)
-            mRecyclerView?.layoutManager?.scrollToPosition(targetPos)
+            when (val layoutManager = mRecyclerView?.layoutManager) {
+                is LinearLayoutManager -> layoutManager.scrollToPositionWithOffset(targetPos, 0)
+                is StaggeredGridLayoutManager -> layoutManager.scrollToPositionWithOffset(targetPos, 0)
+                else -> layoutManager?.scrollToPosition(targetPos)
+            }
             mSectionIndexer?.let { sectionIndexer ->
                 if (mShowBubble) {
                     mBubbleView.text = sectionIndexer.getSectionText(targetPos)

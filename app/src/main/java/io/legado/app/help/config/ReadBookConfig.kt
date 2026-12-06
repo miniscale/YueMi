@@ -168,13 +168,15 @@ object ReadBookConfig {
     fun deleteDur(): Boolean {
         if (configList.size > 5) {
             val removeIndex = styleSelect
+            val oldReadSelect = readStyleSelect
+            val oldComicSelect = comicStyleSelect
             configList.removeAt(removeIndex)
-            if (removeIndex <= readStyleSelect) {
-                readStyleSelect -= 1
-            }
-            if (removeIndex <= comicStyleSelect) {
-                comicStyleSelect -= 1
-            }
+            // 两种阅读模式独立映射；删除首项后仍需保留可写的有效索引。
+            fun remap(index: Int): Int =
+                (if (index >= removeIndex) index - 1 else index)
+                    .coerceIn(0, configList.lastIndex)
+            readStyleSelect = remap(oldReadSelect)
+            comicStyleSelect = remap(oldComicSelect)
             return true
         }
         return false

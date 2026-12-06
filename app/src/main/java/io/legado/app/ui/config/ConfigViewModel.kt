@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import io.legado.app.R
 import io.legado.app.base.BaseViewModel
+import io.legado.app.constant.AppLog
 import io.legado.app.data.appDb
 import io.legado.app.help.AppWebDav
 import io.legado.app.help.book.BookHelp
@@ -18,6 +19,8 @@ class ConfigViewModel(application: Application) : BaseViewModel(application) {
     fun upWebDavConfig() {
         execute {
             AppWebDav.upConfig()
+        }.onError {
+            AppLog.put("WebDav配置失败\n${it.localizedMessage}", it, true)
         }
     }
 

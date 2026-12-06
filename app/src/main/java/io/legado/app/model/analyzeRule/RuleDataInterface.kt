@@ -12,7 +12,7 @@ interface RuleDataInterface {
     val variableMap: ConcurrentHashMap<String, String>
 
     fun putVariable(key: String, value: String?): Boolean {
-        val keyExist = variableMap.contains(key)
+        val keyExist = variableMap.containsKey(key)
         return when {
             value == null -> {
                 variableMap.remove(key)

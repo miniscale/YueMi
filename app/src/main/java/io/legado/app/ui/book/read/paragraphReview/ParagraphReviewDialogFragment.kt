@@ -38,7 +38,7 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
     private var gateway: ParagraphReviewGateway? = null
     private var diagnosticContext = ""
     private var settingsLocator: io.legado.app.domain.model.ParagraphReviewLocator? = null
-    private var observedDecor: View? = null
+    private var observedSheetContainer: View? = null
     private val windowLayoutListener = View.OnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
         if (bottom - top != oldBottom - oldTop) applySheetHeight(bottom - top)
     }
@@ -68,8 +68,14 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
         if (gateway != null) viewModel
     }
 
+    @Suppress("DEPRECATION")
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog =
         BottomSheetDialog(requireContext(), theme).apply {
+            // 与非原生段评保持一致：独立弹窗也继承阅读页的系统栏沉浸状态和布局范围。
+            window?.let { window ->
+                window.decorView.systemUiVisibility = activity?.window?.decorView?.systemUiVisibility ?: 0
+                window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
+            }
             setCanceledOnTouchOutside(true)
         }
 
@@ -122,12 +128,16 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
                 setDimAmount(AppDimens.paragraphReviewSheetDimAmount)
             }
         }
-        // 阅读页自行处理旋转配置，不会重走 onStart；使用实际布局高度跟随旋转和多窗尺寸。
-        val decor = requireActivity().window.decorView
+        // 弹窗与阅读页是两个窗口，系统栏或兼容运行环境下的可用高度可能不同。
+        // 跟随面板自己的布局容器，既能响应旋转和多窗，也不会借用阅读页的坐标系。
+        val sheet = bottomDialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            ?: return
+        val container = sheet.parent as? View ?: return
         stopObservingWindow()
-        observedDecor = decor
-        decor.addOnLayoutChangeListener(windowLayoutListener)
-        applySheetHeight(decor.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels)
+        observedSheetContainer = container
+        container.addOnLayoutChangeListener(windowLayoutListener)
+        // 首次尚未布局时等待监听回调，不用物理屏幕高度代替弹窗的实际可用高度。
+        applySheetHeight(container.height)
     }
 
     private fun applySheetHeight(availableHeight: Int) {
@@ -180,8 +190,8 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
     }
 
     private fun stopObservingWindow() {
-        observedDecor?.removeOnLayoutChangeListener(windowLayoutListener)
-        observedDecor = null
+        observedSheetContainer?.removeOnLayoutChangeListener(windowLayoutListener)
+        observedSheetContainer = null
     }
 
     override fun onDestroy() {

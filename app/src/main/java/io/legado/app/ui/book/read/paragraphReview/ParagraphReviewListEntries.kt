@@ -53,6 +53,25 @@ internal sealed interface ParagraphReviewListEntry {
     }
 }
 
+/**
+ * 仅提前检查可见锚点之后的三行，给下一页请求留出时间，不遍历完整列表。
+ * 布局尚未追上新数据时必须丢弃旧锚点，避免回复收起或换页后错误预取。
+ */
+internal fun paragraphReviewPrefetchEntries(
+    entries: List<ParagraphReviewListEntry>,
+    lastVisibleIndex: Int,
+    lastVisibleKey: Any,
+): List<ParagraphReviewListEntry> {
+    if (entries.getOrNull(lastVisibleIndex)?.key != lastVisibleKey) return emptyList()
+    val endIndex = minOf(entries.lastIndex, lastVisibleIndex + 3)
+    return buildList {
+        for (index in lastVisibleIndex + 1..endIndex) {
+            val entry = entries[index]
+            if (entry is ParagraphReviewListEntry.Footer || entry is ParagraphReviewListEntry.ReplyFooter) add(entry)
+        }
+    }
+}
+
 /** 在引用文本或分页元数据变化时复用已有的对话行投影。 */
 internal class ParagraphReviewListProjector {
     private var items: List<ParagraphReviewItem>? = null

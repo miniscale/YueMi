@@ -16,6 +16,7 @@ import io.legado.app.help.storage.BackupManifest
 import io.legado.app.help.storage.Restore
 import io.legado.app.help.storage.RestorePolicy
 import io.legado.app.lib.webdav.Authorization
+import io.legado.app.lib.webdav.ObjectNotFoundException
 import io.legado.app.lib.webdav.WebDav
 import io.legado.app.lib.webdav.WebDavException
 import io.legado.app.lib.webdav.WebDavFile
@@ -30,9 +31,11 @@ import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.getPrefString
 import io.legado.app.utils.isJson
 import io.legado.app.utils.normalizeFileName
-import io.legado.app.utils.removePref
 import io.legado.app.utils.toastOnUi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers.IO
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
@@ -52,33 +55,60 @@ object AppWebDav {
     private const val defaultWebDavUrl = "https://dav.jianguoyun.com/dav/"
 
     /** 书籍进度同步URL */
-    private val bookProgressUrl get() = "${rootWebDavUrl}bookProgress/"
+    private val ConnectionConfig.bookProgressUrl get() = "${rootUrl}bookProgress/"
 
     /** 书籍导出URL */
-    private val exportsWebDavUrl get() = "${rootWebDavUrl}books/"
+    private val ConnectionConfig.exportsWebDavUrl get() = "${rootUrl}books/"
 
     /** 背景图片URL */
-    private val bgWebDavUrl get() = "${rootWebDavUrl}background/"
+    private val ConnectionConfig.bgWebDavUrl get() = "${rootUrl}background/"
 
     /** 封面图集URL */
-    private val coverGalleryWebDavUrl get() = "${rootWebDavUrl}coverGallery/"
+    private val ConnectionConfig.coverGalleryWebDavUrl get() = "${rootUrl}coverGallery/"
+
+    private data class ConnectionConfig(
+        val root: String?,
+        val authorization: Authorization?,
+        val defaultBookWebDav: RemoteBookWebDav?
+    )
+
+    private val ConnectionConfig.rootUrl: String
+        get() = root ?: configuredRootWebDavUrl
+
+    private val configMutex = Mutex()
+
+    @Volatile
+    private var connectionConfig = ConnectionConfig(null, null, null)
 
     /** WebDav授权信息 */
-    var authorization: Authorization? = null
-        private set
+    val authorization: Authorization?
+        get() = connectionConfig.authorization
 
     /** 默认书籍WebDav客户端 */
-    var defaultBookWebDav: RemoteBookWebDav? = null
+    var defaultBookWebDav: RemoteBookWebDav?
+        get() = connectionConfig.defaultBookWebDav
+        set(value) {
+            synchronized(this) {
+                connectionConfig = connectionConfig.copy(defaultBookWebDav = value)
+            }
+        }
 
     /** WebDav是否配置成功 */
-    val isOk get() = authorization != null
+    val isOk get() = connectionConfig.authorization != null
 
     /** 是否为坚果云服务 */
-    val isJianGuoYun get() = rootWebDavUrl.startsWith(defaultWebDavUrl, true)
+    val isJianGuoYun get() = currentRootWebDavUrl().startsWith(defaultWebDavUrl, true)
 
     init {
         runBlocking {
-            upConfig()
+            try {
+                upConfig()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                // 首次离线不能使整个单例初始化失败；显式更新仍向调用方传播失败。
+                AppLog.put("WebDav初始化失败", error)
+            }
         }
     }
 
@@ -86,18 +116,23 @@ object AppWebDav {
      * WebDav根目录URL
      * 由配置URL和目录名拼接而成
      */
-    private val rootWebDavUrl: String
+    private fun currentRootWebDavUrl(): String =
+        connectionConfig.rootUrl
+
+    private val configuredBaseWebDavUrl: String
         get() {
             val configUrl = appCtx.getPrefString(PreferKey.webDavUrl)?.trim()
-            var url = if (configUrl.isNullOrEmpty()) defaultWebDavUrl else configUrl
-            if (!url.endsWith("/")) url = "${url}/"
-            AppConfig.webDavDir?.trim()?.let {
-                if (it.isNotEmpty()) {
-                    url = "${url}${it}/"
-                }
-            }
-            return url
+            val url = if (configUrl.isNullOrEmpty()) defaultWebDavUrl else configUrl
+            return if (url.endsWith("/")) url else "${url}/"
         }
+
+    private val configuredRootWebDavUrl: String
+        get() = configuredRootWebDavUrl(configuredBaseWebDavUrl)
+
+    private fun configuredRootWebDavUrl(baseUrl: String): String {
+        val directory = AppConfig.webDavDir?.trim()
+        return if (directory.isNullOrEmpty()) baseUrl else "$baseUrl$directory/"
+    }
 
     /**
      * 更新WebDav配置
@@ -108,24 +143,44 @@ object AppWebDav {
      * - 书籍进度目录
      * - 书籍导出目录
      * - 背景图片目录
+     * 初始化失败时保留上次成功的连接配置，并把失败原因交给调用方。
      */
-    suspend fun upConfig() {
-        kotlin.runCatching {
-            authorization = null
-            defaultBookWebDav = null
-            val account = appCtx.getPrefString(PreferKey.webDavAccount)
-            val password = appCtx.getPrefString(PreferKey.webDavPassword)
-            if (!account.isNullOrEmpty() && !password.isNullOrEmpty()) {
-                val mAuthorization = Authorization(account, password)
-                checkAuthorization(mAuthorization)
-                WebDav(rootWebDavUrl, mAuthorization).makeAsDir()
-                WebDav(bookProgressUrl, mAuthorization).makeAsDir()
-                WebDav(exportsWebDavUrl, mAuthorization).makeAsDir()
-                WebDav(bgWebDavUrl, mAuthorization).makeAsDir()
-                val rootBooksUrl = "${rootWebDavUrl}books/"
-                defaultBookWebDav = RemoteBookWebDav(rootBooksUrl, mAuthorization)
-                authorization = mAuthorization
-            }
+    suspend fun upConfig() = configMutex.withLock {
+        val account = appCtx.getPrefString(PreferKey.webDavAccount)
+        val password = appCtx.getPrefString(PreferKey.webDavPassword)
+        if (account.isNullOrEmpty() || password.isNullOrEmpty()) {
+            synchronized(this) { connectionConfig = ConnectionConfig(null, null, null) }
+            return@withLock
+        }
+
+        val baseUrl = configuredBaseWebDavUrl
+        val rootUrl = configuredRootWebDavUrl(baseUrl)
+        val mAuthorization = Authorization(account, password)
+        try {
+            // 已有目录可能使用目录级授权，不额外要求父目录的访问权限。
+            checkAuthorization(rootUrl, mAuthorization)
+        } catch (error: ObjectNotFoundException) {
+            if (rootUrl == baseUrl) throw error
+            // 仅待创建目录确实不存在时，才在基础地址验证授权后继续初始化。
+            checkAuthorization(baseUrl, mAuthorization)
+        }
+        ensureDirectory(rootUrl, mAuthorization)
+        ensureDirectory("${rootUrl}bookProgress/", mAuthorization)
+        ensureDirectory("${rootUrl}books/", mAuthorization)
+        ensureDirectory("${rootUrl}background/", mAuthorization)
+        currentCoroutineContext().ensureActive()
+
+        // 只有认证和所有必需目录都准备成功后，才替换当前可用连接。
+        val newBookWebDav = RemoteBookWebDav("${rootUrl}books/", mAuthorization)
+        currentCoroutineContext().ensureActive()
+        synchronized(this) {
+            connectionConfig = ConnectionConfig(rootUrl, mAuthorization, newBookWebDav)
+        }
+    }
+
+    private suspend fun ensureDirectory(path: String, authorization: Authorization) {
+        if (!WebDav(path, authorization).makeAsDir()) {
+            throw WebDavException("WebDav目录初始化失败: $path")
         }
     }
 
@@ -136,10 +191,9 @@ object AppWebDav {
      * @throws WebDavException 授权失败时抛出异常
      */
     @Throws(WebDavException::class)
-    private suspend fun checkAuthorization(authorization: Authorization) {
-        if (!WebDav(rootWebDavUrl, authorization).check()) {
-            appCtx.removePref(PreferKey.webDavPassword)
-            appCtx.toastOnUi(R.string.webdav_application_authorization_error)
+    private suspend fun checkAuthorization(rootUrl: String, authorization: Authorization) {
+        if (!WebDav(rootUrl, authorization).check()) {
+            // 保留用户配置的密码，便于修正账号或服务端授权设置后重试。
             throw WebDavException(appCtx.getString(R.string.webdav_application_authorization_error))
         }
     }
@@ -155,8 +209,9 @@ object AppWebDav {
     @Throws(Exception::class)
     suspend fun getBackupNames(): ArrayList<String> {
         val names = arrayListOf<String>()
-        authorization?.let {
-            var files = WebDav(rootWebDavUrl, it).listFiles()
+        val config = connectionConfig
+        config.authorization?.let {
+            var files = WebDav(config.rootUrl, it).listFiles()
             files = files.sortedWith { o1, o2 ->
                 AlphanumComparator.compare(o1.displayName, o2.displayName)
             }.reversed()
@@ -178,8 +233,9 @@ object AppWebDav {
      */
     @Throws(WebDavException::class)
     suspend fun downloadAndUnzipBackup(name: String) {
-        val authorization = authorization ?: return
-        val webDav = WebDav(rootWebDavUrl + name, authorization)
+        val config = connectionConfig
+        val authorization = config.authorization ?: return
+        val webDav = WebDav(config.rootUrl + name, authorization)
         webDav.downloadTo(Backup.zipFilePath, true)
         val zipFile = File(Backup.zipFilePath)
         val source = if (BackupCrypto.isEncrypted(zipFile)) {
@@ -223,8 +279,9 @@ object AppWebDav {
      * @return true表示存在，false表示不存在或WebDav未配置
      */
     suspend fun hasBackUp(backUpName: String): Boolean {
-        authorization?.let {
-            val url = "$rootWebDavUrl${backUpName}"
+        val config = connectionConfig
+        config.authorization?.let {
+            val url = "${config.rootUrl}${backUpName}"
             return WebDav(url, it).exists()
         }
         return false
@@ -237,9 +294,10 @@ object AppWebDav {
      */
     suspend fun lastBackUp(): Result<WebDavFile?> {
         return kotlin.runCatching {
-            authorization?.let {
+            val config = connectionConfig
+            config.authorization?.let {
                 var lastBackupFile: WebDavFile? = null
-                WebDav(rootWebDavUrl, it).listFiles().reversed().forEach { webDavFile ->
+                WebDav(config.rootUrl, it).listFiles().reversed().forEach { webDavFile ->
                     if (webDavFile.displayName.startsWith("backup")) {
                         if (lastBackupFile == null
                             || webDavFile.lastModify > lastBackupFile.lastModify
@@ -262,11 +320,12 @@ object AppWebDav {
     @Throws(Exception::class)
     suspend fun backUpWebDav(fileName: String) {
         if (!NetworkUtils.isAvailable()) return
-        val authorization = authorization ?: return
+        val config = connectionConfig
+        val authorization = config.authorization ?: return
         val manifest = BackupManifest.read(File(Backup.backupPath, BackupManifest.FILE_NAME))
         // 内容签名与云端最新备份一致时跳过上传（典型场景：数据没有变化的重复备份）
         val unchanged = manifest != null &&
-            runCatching { latestManifestSignature() }.getOrNull() == manifest.contentSignature()
+            runCatching { latestManifestSignature(config) }.getOrNull() == manifest.contentSignature()
         if (unchanged) {
             AppLog.put("备份内容未变化，跳过云端上传")
             return
@@ -287,39 +346,43 @@ object AppWebDav {
                 }
                 uploadFile = encryptedTemp
             }
-            val putUrl = "$rootWebDavUrl$fileName"
+            val putUrl = "${config.rootUrl}$fileName"
             WebDav(putUrl, authorization).upload(uploadFile)
-            manifest?.let { uploadManifest(fileName, it) }
+            manifest?.let { uploadManifest(config, fileName, it) }
         } finally {
             encryptedTemp?.let { FileUtils.delete(it.absolutePath) }
         }
-        cleanupOldBackups()
+        cleanupOldBackups(config)
     }
 
     /**
      * 单独上传清单，供后续备份比较内容签名，避免重复上传相同内容。
      */
-    private suspend fun uploadManifest(zipFileName: String, manifest: BackupManifest) {
-        val authorization = authorization ?: return
+    private suspend fun uploadManifest(
+        config: ConnectionConfig,
+        zipFileName: String,
+        manifest: BackupManifest
+    ) {
+        val authorization = config.authorization ?: return
         val name = "$zipFileName.manifest.json"
-        WebDav(rootWebDavUrl + name, authorization)
+        WebDav(config.rootUrl + name, authorization)
             .upload(GSON.toJson(manifest).toByteArray(), "application/json")
     }
 
     /**
      * 读取设备名筛选范围内最新清单的签名；未设置设备名时会比较所有设备的清单。
      */
-    private suspend fun latestManifestSignature(): String? {
-        val authorization = authorization ?: return null
+    private suspend fun latestManifestSignature(config: ConnectionConfig): String? {
+        val authorization = config.authorization ?: return null
         if (!NetworkUtils.isAvailable()) return null
         val deviceName = AppConfig.webDavDeviceName?.takeIf { it.isNotBlank() }
-        val latest = WebDav(rootWebDavUrl, authorization).listFiles()
+        val latest = WebDav(config.rootUrl, authorization).listFiles()
             .filter { it.displayName.startsWith("backup") && it.displayName.endsWith(".manifest.json") }
             // 配置设备名后限定比较范围，避免其他设备内容相同导致本设备跳过上传。
             .filter { deviceName == null || it.displayName.contains(deviceName) }
             .maxByOrNull { it.lastModify }
             ?: return null
-        val bytes = WebDav(rootWebDavUrl + latest.displayName, authorization).download()
+        val bytes = WebDav(config.rootUrl + latest.displayName, authorization).download()
         return GSON.fromJsonObject<BackupManifest>(String(bytes)).getOrNull()?.contentSignature()
     }
 
@@ -327,11 +390,11 @@ object AppWebDav {
      * 按设备名清理云端旧备份，保留最近 [AppConfig.backupKeepCount] 份。
      * 固定名（backup-latest-*）永不删除。
      */
-    private suspend fun cleanupOldBackups() {
+    private suspend fun cleanupOldBackups(config: ConnectionConfig) {
         val keep = AppConfig.backupKeepCount
         if (keep <= 0) return
         val deviceName = AppConfig.webDavDeviceName?.takeIf { it.isNotBlank() }
-        val files = runCatching { WebDav(rootWebDavUrl, authorization!!).listFiles() }
+        val files = runCatching { WebDav(config.rootUrl, config.authorization!!).listFiles() }
             .getOrNull()
             ?: return
         // 按"基础名"分组：backup-x.zip 与 backup-x.zip.manifest.json 视为同一份备份
@@ -348,7 +411,7 @@ object AppWebDav {
             .flatMap { it.value }
             .forEach { old ->
                 runCatching {
-                    WebDav(rootWebDavUrl + old.displayName, authorization!!).delete()
+                    WebDav(config.rootUrl + old.displayName, config.authorization!!).delete()
                     AppLog.put("已清理旧备份: ${old.displayName}")
                 }.onFailure {
                     AppLog.put("清理旧备份失败: ${old.displayName}\n${it.localizedMessage}")
@@ -362,11 +425,12 @@ object AppWebDav {
     // ==================== 封面图集同步 ====================
 
     suspend fun uploadCoverGalleryPackage(fileName: String, zipFile: File) = withContext(IO) {
-        val authorization = authorization ?: throw NoStackTraceException("webDav没有配置")
+        val config = connectionConfig
+        val authorization = config.authorization ?: throw NoStackTraceException("webDav没有配置")
         if (!NetworkUtils.isAvailable()) throw NoStackTraceException("网络不可用")
         val safeName = "${fileName.trimEnd('/').removeSuffix(".zip").normalizeFileName().ifBlank { "coverGallery" }}.zip"
-        WebDav(coverGalleryWebDavUrl, authorization).makeAsDir()
-        WebDav(coverGalleryWebDavUrl + safeName, authorization).upload(zipFile)
+        WebDav(config.coverGalleryWebDavUrl, authorization).makeAsDir()
+        WebDav(config.coverGalleryWebDavUrl + safeName, authorization).upload(zipFile)
     }
 
     /**
@@ -376,12 +440,13 @@ object AppWebDav {
      * 解压回 book_cache 即恢复缓存
      */
     suspend fun uploadCachePackage(fileName: String, zipFile: File) {
-        val authorization = authorization ?: throw NoStackTraceException("webDav没有配置")
+        val config = connectionConfig
+        val authorization = config.authorization ?: throw NoStackTraceException("webDav没有配置")
         if (!NetworkUtils.isAvailable()) throw NoStackTraceException("网络不可用")
         val safeName = fileName.trimEnd('/').removeSuffix(".zip").normalizeFileName()
             .ifBlank { "cache_${System.currentTimeMillis()}" }
-        WebDav(exportsWebDavUrl, authorization).makeAsDir()
-        WebDav(exportsWebDavUrl + "$safeName.zip", authorization)
+        WebDav(config.exportsWebDavUrl, authorization).makeAsDir()
+        WebDav(config.exportsWebDavUrl + "$safeName.zip", authorization)
             .upload(zipFile, "application/zip")
     }
 
@@ -392,13 +457,13 @@ object AppWebDav {
      * 
      * @return Result包装的文件列表
      */
-    private suspend fun getAllBgWebDavFiles(): Result<List<WebDavFile>> {
+    private suspend fun getAllBgWebDavFiles(config: ConnectionConfig): Result<List<WebDavFile>> {
         return kotlin.runCatching {
             if (!NetworkUtils.isAvailable())
                 throw NoStackTraceException("网络未连接")
-            authorization.let {
+            config.authorization.let {
                 it ?: throw NoStackTraceException("webDav未配置")
-                WebDav(bgWebDavUrl, it).listFiles()
+                WebDav(config.bgWebDavUrl, it).listFiles()
             }
         }
     }
@@ -410,14 +475,15 @@ object AppWebDav {
      * @param files 本地背景图片文件数组
      */
     suspend fun upBgs(files: Array<File>) {
-        val authorization = authorization ?: return
+        val config = connectionConfig
+        val authorization = config.authorization ?: return
         if (!NetworkUtils.isAvailable()) return
-        val bgWebDavFiles = getAllBgWebDavFiles().getOrThrow()
+        val bgWebDavFiles = getAllBgWebDavFiles(config).getOrThrow()
             .map { it.displayName }
             .toSet()
         files.forEach {
             if (!bgWebDavFiles.contains(it.name) && it.exists()) {
-                WebDav("$bgWebDavUrl${it.name}", authorization)
+                WebDav("${config.bgWebDavUrl}${it.name}", authorization)
                     .upload(it)
             }
         }
@@ -428,9 +494,10 @@ object AppWebDav {
      * 目前未实现完整逻辑
      */
     suspend fun downBgs() {
-        val authorization = authorization ?: return
+        val config = connectionConfig
+        val authorization = config.authorization ?: return
         if (!NetworkUtils.isAvailable()) return
-        val bgWebDavFiles = getAllBgWebDavFiles().getOrThrow()
+        val bgWebDavFiles = getAllBgWebDavFiles(config).getOrThrow()
             .map { it.displayName }
             .toSet()
     }
@@ -447,8 +514,9 @@ object AppWebDav {
     suspend fun exportWebDav(byteArray: ByteArray, fileName: String) {
         if (!NetworkUtils.isAvailable()) return
         try {
-            authorization?.let {
-                val putUrl = exportsWebDavUrl + fileName
+            val config = connectionConfig
+            config.authorization?.let {
+                val putUrl = config.exportsWebDavUrl + fileName
                 WebDav(putUrl, it).upload(byteArray, "text/plain")
             }
         } catch (e: Exception) {
@@ -466,8 +534,9 @@ object AppWebDav {
     suspend fun exportWebDav(uri: Uri, fileName: String) {
         if (!NetworkUtils.isAvailable()) return
         try {
-            authorization?.let {
-                val putUrl = exportsWebDavUrl + fileName
+            val config = connectionConfig
+            config.authorization?.let {
+                val putUrl = config.exportsWebDavUrl + fileName
                 WebDav(putUrl, it).upload(uri, "text/plain")
             }
         } catch (e: Exception) {
@@ -490,13 +559,14 @@ object AppWebDav {
         toast: Boolean = false,
         onSuccess: (() -> Unit)? = null
     ) {
-        val authorization = authorization ?: return
+        val config = connectionConfig
+        val authorization = config.authorization ?: return
         if (!AppConfig.syncBookProgress) return
         if (!NetworkUtils.isAvailable()) return
         try {
             val bookProgress = BookProgress(book)
             val json = GSON.toJson(bookProgress)
-            val url = getProgressUrl(book.name, book.author)
+            val url = config.getProgressUrl(book.name, book.author)
             WebDav(url, authorization).upload(json.toByteArray(), "application/json")
             book.syncTime = System.currentTimeMillis()
             onSuccess?.invoke()
@@ -514,11 +584,12 @@ object AppWebDav {
      */
     suspend fun uploadBookProgress(bookProgress: BookProgress, onSuccess: (() -> Unit)? = null) {
         try {
-            val authorization = authorization ?: return
+            val config = connectionConfig
+            val authorization = config.authorization ?: return
             if (!AppConfig.syncBookProgress) return
             if (!NetworkUtils.isAvailable()) return
             val json = GSON.toJson(bookProgress)
-            val url = getProgressUrl(bookProgress.name, bookProgress.author)
+            val url = config.getProgressUrl(bookProgress.name, bookProgress.author)
             WebDav(url, authorization).upload(json.toByteArray(), "application/json")
             onSuccess?.invoke()
         } catch (e: Exception) {
@@ -534,7 +605,7 @@ object AppWebDav {
      * @param author 书籍作者
      * @return WebDav URL
      */
-    private fun getProgressUrl(name: String, author: String): String {
+    private fun ConnectionConfig.getProgressUrl(name: String, author: String): String {
         return bookProgressUrl + getProgressFileName(name, author)
     }
 
@@ -556,10 +627,13 @@ object AppWebDav {
      * @param book 书籍对象
      * @return 书籍进度对象，失败返回null
      */
-    suspend fun getBookProgress(book: Book): BookProgress? {
-        val url = getProgressUrl(book.name, book.author)
+    suspend fun getBookProgress(book: Book): BookProgress? =
+        getBookProgress(connectionConfig, book)
+
+    private suspend fun getBookProgress(config: ConnectionConfig, book: Book): BookProgress? {
+        val url = config.getProgressUrl(book.name, book.author)
         kotlin.runCatching {
-            val authorization = authorization ?: return null
+            val authorization = config.authorization ?: return null
             WebDav(url, authorization).download().let { byteArray ->
                 val json = String(byteArray)
                 if (json.isJson()) {
@@ -581,9 +655,10 @@ object AppWebDav {
      * - 只更新进度更靠后的记录
      */
     suspend fun downloadAllBookProgress() {
-        val authorization = authorization ?: return
+        val config = connectionConfig
+        val authorization = config.authorization ?: return
         if (!NetworkUtils.isAvailable()) return
-        val bookProgressFiles = WebDav(bookProgressUrl, authorization).listFiles()
+        val bookProgressFiles = WebDav(config.bookProgressUrl, authorization).listFiles()
         val map = hashMapOf<String, WebDavFile>()
         bookProgressFiles.forEach {
             map[it.displayName] = it
@@ -595,7 +670,7 @@ object AppWebDav {
                 //本地同步时间大于上传时间不用同步
                 return@forEach
             }
-            getBookProgress(book)?.let { bookProgress ->
+            getBookProgress(config, book)?.let { bookProgress ->
                 if (bookProgress.durChapterIndex > book.durChapterIndex
                     || (bookProgress.durChapterIndex == book.durChapterIndex
                             && bookProgress.durChapterPos > book.durChapterPos)

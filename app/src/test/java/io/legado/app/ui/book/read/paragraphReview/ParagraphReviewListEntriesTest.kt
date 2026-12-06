@@ -93,6 +93,35 @@ class ParagraphReviewListEntriesTest {
         assertEquals("root:new", entries.first().key)
     }
 
+    @Test fun `prefetch reaches only pagination footers within three rows ahead`() {
+        val entries = paragraphReviewListEntries(ParagraphReviewUiState(
+            items = (0..9).map { ParagraphReviewItem(id = "$it") },
+        ))
+        assertTrue(paragraphReviewPrefetchEntries(entries, 6, entries[6].key).isEmpty())
+        assertEquals(listOf(entries.last()), paragraphReviewPrefetchEntries(entries, 7, entries[7].key))
+        assertTrue(paragraphReviewPrefetchEntries(entries, entries.lastIndex, entries.last().key).isEmpty())
+    }
+
+    @Test fun `prefetch rejects obsolete layout anchors and invalid indices`() {
+        val entries = paragraphReviewListEntries(ParagraphReviewUiState(
+            items = listOf(ParagraphReviewItem(id = "new")),
+        ))
+        assertTrue(paragraphReviewPrefetchEntries(entries, 0, "root:old").isEmpty())
+        assertTrue(paragraphReviewPrefetchEntries(entries, -1, "root:new").isEmpty())
+        assertTrue(paragraphReviewPrefetchEntries(entries, entries.size, "footer").isEmpty())
+    }
+
+    @Test fun `prefetch includes expanded reply footer without opening collapsed replies`() {
+        val root = ParagraphReviewItem(id = "root", replyCount = 10)
+        val state = ParagraphReviewUiState(items = listOf(root), replies = mapOf(
+            "root" to ParagraphRepliesState(expanded = true, items = listOf(ParagraphReviewItem(id = "reply"))),
+        ))
+        val expanded = paragraphReviewListEntries(state)
+        assertEquals(listOf(expanded[2], expanded[3]), paragraphReviewPrefetchEntries(expanded, 0, expanded[0].key))
+        val collapsed = paragraphReviewListEntries(state.copy(replies = emptyMap()))
+        assertEquals(listOf(collapsed.last()), paragraphReviewPrefetchEntries(collapsed, 0, collapsed[0].key))
+    }
+
     private class CountingList<T>(private val values: List<T>) : AbstractList<T>() {
         var reads = 0
         override val size get() = values.size

@@ -81,6 +81,8 @@ class DownloadService : BaseService() {
     override fun onCreate() {
         super.onCreate()
         activeService = WeakReference(this)
+        nextNotificationId = DownloadState.getAllTasks().maxOfOrNull { it.notificationId }
+            ?.let { maxOf(NotificationId.Download, it + 1) } ?: NotificationId.Download
         ContextCompat.registerReceiver(
             this,
             downloadReceiver,
@@ -107,8 +109,9 @@ class DownloadService : BaseService() {
 
             IntentAction.play -> {
                 val id = intent.getLongExtra("downloadId", 0)
-                if (completeDownloads.contains(id)) {
-                    openDownload(id, downloads[id]?.fileName)
+                val task = DownloadState.getTask(id)
+                if (completeDownloads.contains(id) || task?.status == DownloadStatus.SUCCESSFUL) {
+                    openDownload(id, task?.fileName ?: downloads[id]?.fileName)
                 } else {
                     toastOnUi("未完成,下载的文件夹Download")
                 }
@@ -116,7 +119,8 @@ class DownloadService : BaseService() {
 
             IntentAction.stop -> {
                 val downloadId = intent.getLongExtra("downloadId", 0)
-                removeDownload(downloadId)
+                // 兼容已发出的通知，移除前还要核对进程退出期间变化的系统状态。
+                removeDownload(downloadId, onlyIfActive = true)
             }
         }
         return super.onStartCommand(intent, flags, startId)
@@ -178,14 +182,14 @@ class DownloadService : BaseService() {
     private fun hasDownload(downloadId: Long): Boolean = downloadId in downloads
 
     @Synchronized
-    private fun removeDownload(downloadId: Long) {
-        val info = downloads.remove(downloadId)
-        if (!completeDownloads.contains(downloadId)) {
-            downloadManager.remove(downloadId)
+    private fun removeDownload(downloadId: Long, onlyIfActive: Boolean = false) {
+        if (!DownloadState.cancelDownload(downloadId, onlyIfActive)) {
+            if (downloads.isEmpty()) stopSelf()
+            return
         }
+        val info = downloads.remove(downloadId)
         completeDownloads.remove(downloadId)
         failedDownloads.remove(downloadId)
-        DownloadState.removeTask(downloadId)
         info?.let { notificationManager.cancel(it.notificationId) }
         if (downloads.isEmpty()) {
             upStateJob?.cancel()
@@ -298,7 +302,8 @@ class DownloadService : BaseService() {
                                 "${downloadInfo.fileName} $status",
                                 max,
                                 progress,
-                                downloadInfo.startTime
+                                downloadInfo.startTime,
+                                dlStatus
                             )
                         }
                     }
@@ -346,7 +351,8 @@ class DownloadService : BaseService() {
         content: String,
         max: Long,
         progress: Long,
-        startTime: Long
+        startTime: Long,
+        status: DownloadStatus
     ) {
         val notificationBuilder = NotificationCompat.Builder(this, AppConst.channelIdDownload)
             .setSmallIcon(R.drawable.ic_download)
@@ -359,8 +365,12 @@ class DownloadService : BaseService() {
                 }
             )
             .setDeleteIntent(
-                servicePendingIntent<DownloadService>(IntentAction.stop, downloadId.toInt()) {
-                    putExtra("downloadId", downloadId)
+                if (status == DownloadStatus.SUCCESSFUL || status == DownloadStatus.FAILED) {
+                    null
+                } else {
+                    servicePendingIntent<DownloadService>(IntentAction.stop, downloadId.toInt()) {
+                        putExtra("downloadId", downloadId)
+                    }
                 }
             )
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

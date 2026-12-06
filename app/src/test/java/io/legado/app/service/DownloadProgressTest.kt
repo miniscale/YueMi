@@ -74,29 +74,30 @@ class DownloadProgressTest {
 
     @Test
     fun `download state computes speed from long byte deltas`() {
+        val state = DownloadTaskState()
         val id = 1_000_001L
         val threeGiB = 3L * 1024 * 1024 * 1024
         try {
-            DownloadState.clear()
-            DownloadState.addTask(id, "https://example.com/file", "file.bin", 1)
-            DownloadState.updateTask(
+            state.clear()
+            state.addTask(id, "https://example.com/file", "file.bin", 1)
+            state.updateTask(
                 id,
                 DownloadStatus.RUNNING,
                 totalSize = 4L * 1024 * 1024 * 1024,
                 downloadedSize = threeGiB
             )
-            DownloadState.updateTask(
+            state.updateTask(
                 id,
                 DownloadStatus.RUNNING,
                 totalSize = 4L * 1024 * 1024 * 1024,
                 downloadedSize = threeGiB + 10L
             )
 
-            val task = requireNotNull(DownloadState.getTask(id))
+            val task = requireNotNull(state.getTask(id))
             assertEquals(threeGiB + 10L, task.downloadedSize)
             assertEquals(10L, task.speed)
         } finally {
-            DownloadState.clear()
+            state.clear()
         }
     }
 

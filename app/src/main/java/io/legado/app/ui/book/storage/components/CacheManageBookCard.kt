@@ -18,6 +18,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -44,9 +49,16 @@ fun CacheManageBookCard(
     onUpload: () -> Unit,
     onUseCache: () -> Unit,
     onDelete: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isListScrolling: Boolean = false
 ) {
     val book = item.book
+    // 快速滚动中新入场的封面延后加载，避免图集查询和图片请求挤占滚动帧。
+    // 已经展示过的封面不随滚动移除，保留其 Drawable 与请求状态。
+    var showCover by remember(book.bookUrl) { mutableStateOf(false) }
+    LaunchedEffect(isListScrolling) {
+        if (!isListScrolling) showCover = true
+    }
     val hasCache = item.cachedCount > 0
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -59,15 +71,19 @@ fun CacheManageBookCard(
                 .padding(AppDimens.manageCardPadding),
             verticalAlignment = Alignment.Top
         ) {
-            AppBookCover(
-                modifier = Modifier.size(AppDimens.manageCoverWidth, AppDimens.manageCoverHeight),
-                name = book.name,
-                author = book.author,
-                coverPath = book.coverUrl,
-                galleryIdentity = book.bookUrl,
-                contentDescription = book.name,
-                sourceOrigin = book.origin
-            )
+            if (showCover) {
+                AppBookCover(
+                    modifier = Modifier.size(AppDimens.manageCoverWidth, AppDimens.manageCoverHeight),
+                    name = book.name,
+                    author = book.author,
+                    coverPath = book.coverUrl,
+                    galleryIdentity = book.bookUrl,
+                    contentDescription = book.name,
+                    sourceOrigin = book.origin
+                )
+            } else {
+                Spacer(Modifier.size(AppDimens.manageCoverWidth, AppDimens.manageCoverHeight))
+            }
             Spacer(Modifier.width(AppDimens.shelfCoverNameSpacing))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

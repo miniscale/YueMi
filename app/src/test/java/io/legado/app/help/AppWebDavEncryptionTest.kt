@@ -27,7 +27,17 @@ class AppWebDavEncryptionTest {
     @get:Rule val folder = TemporaryFolder()
     private val context = mockk<Context>(relaxed = true)
     private val prefs = mockk<SharedPreferences>(relaxed = true)
-    private var originalAuthorization: Authorization? = null
+    private var originalConfig: Any? = null
+
+    private fun connectionConfigField() = AppWebDav::class.java.getDeclaredField("connectionConfig")
+        .apply { isAccessible = true }
+
+    private fun newTestConfig(): Any {
+        val configType = connectionConfigField().type
+        val constructor = configType.declaredConstructors.single { it.parameterTypes.size == 3 }
+            .apply { isAccessible = true }
+        return constructor.newInstance("https://dav.jianguoyun.com/dav/", Authorization("test", "test"), null)
+    }
 
     @Before fun setUp() {
         mockkStatic("splitties.init.AppCtxKt")
@@ -44,10 +54,9 @@ class AppWebDavEncryptionTest {
         every { AppConfig.backupKeepCount } returns 0
         every { AppConfig.webDavDir } returns null
         every { AppConfig.webDavDeviceName } returns null
-        // 初始化时账号为空，避免真实网络访问；测试随后仅注入授权信息。
-        val field = AppWebDav::class.java.getDeclaredField("authorization").apply { isAccessible = true }
-        originalAuthorization = field.get(AppWebDav) as Authorization?
-        field.set(AppWebDav, Authorization("test", "test"))
+        // 初始化时账号为空，避免真实网络访问；测试随后注入完整的已认证连接快照。
+        originalConfig = connectionConfigField().get(AppWebDav)
+        connectionConfigField().set(AppWebDav, newTestConfig())
         mockkObject(Backup)
         every { Backup.backupPath } returns folder.root.path
         every { Backup.zipFilePath } returns File(folder.root, "input.zip").path
@@ -58,8 +67,7 @@ class AppWebDavEncryptionTest {
     }
 
     @After fun tearDown() {
-        AppWebDav::class.java.getDeclaredField("authorization").apply { isAccessible = true }
-            .set(AppWebDav, originalAuthorization)
+        connectionConfigField().set(AppWebDav, originalConfig)
         unmockkAll()
     }
 

@@ -2132,10 +2132,13 @@ class ReadBookActivity :
     }
 
     private fun sureSyncProgress(progress: BookProgress) {
+        val book = ReadBook.book ?: return
+        val session = ReadBook.progressGuard.capture(book)
+        if (!ReadBook.progressGuard.matches(session, progress)) return
         alert(R.string.get_book_progress) {
             setMessage(R.string.current_progress_exceeds_cloud)
             okButton {
-                ReadBook.setProgress(progress)
+                ReadBook.setProgress(progress, session)
             }
             noButton()
         }
@@ -2251,11 +2254,14 @@ class ReadBookActivity :
     }
 
     override fun sureNewProgress(progress: BookProgress) {
+        val book = ReadBook.book ?: return
+        val session = ReadBook.progressGuard.capture(book)
+        if (!ReadBook.progressGuard.matches(session, progress)) return
         syncDialog?.dismiss()
         syncDialog = alert(R.string.get_book_progress) {
             setMessage(R.string.cloud_progress_exceeds_current)
             okButton {
-                ReadBook.setProgress(progress)
+                ReadBook.setProgress(progress, session)
             }
             noButton()
         }

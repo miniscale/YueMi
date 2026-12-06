@@ -431,11 +431,14 @@ class ReadMangaActivity : VMBaseActivity<ActivityMangaBinding, ReadMangaViewMode
     }
 
     override fun sureNewProgress(progress: BookProgress) {
+        val book = ReadManga.book ?: return
+        val session = ReadManga.progressGuard.capture(book)
+        if (!ReadManga.progressGuard.matches(session, progress)) return
         syncDialog?.dismiss()
         syncDialog = alert(R.string.get_book_progress) {
             setMessage(R.string.cloud_progress_exceeds_current)
             okButton {
-                ReadManga.setProgress(progress)
+                ReadManga.setProgress(progress, session)
             }
             noButton()
         }

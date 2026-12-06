@@ -16,6 +16,8 @@ interface DownloadTaskSource {
 
     fun removeTask(id: Long)
 
+    fun removeTasks(ids: Collection<Long>) = ids.forEach { removeTask(it) }
+
     companion object Default : DownloadTaskSource {
 
         override fun queryAllTaskStatus(): List<DownloadTask> =
@@ -24,6 +26,8 @@ interface DownloadTaskSource {
         override fun getTask(id: Long): DownloadTask? = DownloadState.getTask(id)
 
         override fun removeTask(id: Long) = DownloadState.removeTask(id)
+
+        override fun removeTasks(ids: Collection<Long>) = DownloadState.removeTasks(ids)
     }
 }
 

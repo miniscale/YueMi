@@ -1,5 +1,18 @@
 pluginManagement {
     repositories {
+        // KSP 的插件标记和实现均发布在 Central，优先直连以避开插件门户解析故障。
+        maven {
+            url = 'https://repo.maven.apache.org/maven2/'
+            content {
+                includeGroupByRegex("com\\.google\\.devtools\\.ksp")
+            }
+        }
+        //镜像仓库,无法连接源仓库自行启用镜像仓库,不要提交修改
+        maven { url "https://maven-central-asia.storage-download.googleapis.com/maven2/" }
+        maven { url 'https://maven.aliyun.com/repository/google' }
+        maven { url 'https://maven.aliyun.com/repository/public' }
+        maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
+        maven { url 'https://repo.huaweicloud.com/repository/maven/' }
         google {
             content {
                 includeGroupByRegex("com\\.android.*")

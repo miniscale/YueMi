@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -37,6 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import io.legado.app.R
@@ -62,12 +64,17 @@ internal fun ParagraphReviewAvatar(
         avatarSize * AppDimens.PARAGRAPH_REVIEW_AVATAR_FRAME_RATIO *
             AppDimens.PARAGRAPH_REVIEW_GOLD_FRAME_OPENING_RATIO
     } else avatarSize
+    val avatarDecodeSize = with(LocalDensity.current) {
+        val pixels = portraitSize.roundToPx()
+        IntSize(pixels, pixels)
+    }
     Box(modifier.size(avatarSize), contentAlignment = Alignment.Center) {
         AppImage(
             modifier = Modifier.size(portraitSize).clip(CircleShape),
             model = reviewItem.avatar,
             contentDescription = stringResource(R.string.native_paragraph_review_avatar, reviewItem.userName),
             placeholderRes = R.drawable.image_legado,
+            decodeSize = avatarDecodeSize,
         )
         reviewItem.avatarFrame?.takeIf(String::isNotBlank)?.let { frame ->
             // requiredSize 会按更大的头像框测量并解码采样；仅靠缩放会放大过小的解码结果。
@@ -141,6 +148,9 @@ private fun ParagraphReviewBadgeChip(
     val imageUrl = badge.imageUrl?.takeIf(String::isNotBlank)
     var ratio by remember(imageUrl) { mutableStateOf<Float?>(null) }
     val imageHeight = if (isReply) AppDimens.paragraphReviewReplyBadgeHeight else AppDimens.paragraphReviewBadgeHeight
+    val badgeDecodeSize = with(LocalDensity.current) {
+        IntSize(AppDimens.paragraphReviewBadgeMaxWidth.roundToPx(), imageHeight.roundToPx())
+    }
     Box(modifier = modifier.sizeIn(minWidth = AppDimens.paragraphReviewTouchTarget,
         minHeight = AppDimens.paragraphReviewTouchTarget)
         .semantics(mergeDescendants = true) { contentDescription = description }
@@ -153,7 +163,7 @@ private fun ParagraphReviewBadgeChip(
                 (ratio ?: AppDimens.PARAGRAPH_REVIEW_BADGE_PLACEHOLDER_RATIO)).coerceIn(
                     AppDimens.paragraphReviewBadgeMinWidth, AppDimens.paragraphReviewBadgeMaxWidth))
                 .clearAndSetSemantics {}, model = imageUrl, contentDescription = null,
-                contentScale = ContentScale.Fit, onImageDimensions = { width, height ->
+                contentScale = ContentScale.Fit, decodeSize = badgeDecodeSize, onImageDimensions = { width, height ->
                     if (ratio == null && width > 0 && height > 0) ratio = width.toFloat() / height.toFloat()
                 })
         } else {

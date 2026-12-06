@@ -43,7 +43,6 @@ import io.legado.app.constant.AppConst
 import io.legado.app.constant.AppConst.imagePathKey
 import io.legado.app.constant.AppLog
 import io.legado.app.databinding.ActivityRssReadBinding
-import io.legado.app.help.WebCacheManager
 import io.legado.app.help.webView.WebFileChooserHelper
 import io.legado.app.help.webView.WebJsExtensions
 import io.legado.app.help.config.AppConfig
@@ -92,12 +91,8 @@ import androidx.core.net.toUri
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.webView.WebJsExtensions.Companion.basicJs
 import io.legado.app.help.webView.WebJsExtensions.Companion.nameBasic
-import io.legado.app.help.webView.WebJsExtensions.Companion.nameCache
-import io.legado.app.help.webView.WebJsExtensions.Companion.nameJava
-import io.legado.app.help.webView.WebJsExtensions.Companion.nameSource
 import io.legado.app.help.http.newCallResponse
 import io.legado.app.help.webView.PooledWebView
-import io.legado.app.help.webView.WebJsExtensions.Companion.JS_INJECTION
 import io.legado.app.help.webView.WebJsExtensions.Companion.JS_URL
 import io.legado.app.help.webView.WebJsExtensions.Companion.nameUrl
 import io.legado.app.help.webView.WebViewPool
@@ -109,6 +104,11 @@ import kotlinx.coroutines.Dispatchers.IO
 import java.lang.ref.WeakReference
 import splitties.systemservices.powerManager
 import java.net.URLDecoder
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import org.json.JSONObject
+import io.legado.app.help.webView.WebJsExtensions.Companion.rssOrigin
+import io.legado.app.help.webView.WebJsExtensions.Companion.RSS_JS_INJECTION
 import androidx.core.graphics.createBitmap
 
 /**
@@ -129,7 +129,9 @@ class ReadRssActivity :
     private var isFullscreen = false
     private var wasScreenOff = false
     private var customWebViewCallback: WebChromeClient.CustomViewCallback? = null
-    private var interfaceInjected: String? = null
+    @Volatile private var bridgeOrigin: String? = null
+    private var bridgeInstalled = false
+    private var trustedPageOrigin: String? = null
     private var needClearHistory = true
     private var erudaEnabled = false
     private var mutePlayToastShown = false
@@ -481,7 +483,11 @@ class ReadRssActivity :
     private fun initWebView() {
         binding.progressBar.fontColor = accentColor
         currentWebView.webChromeClient = CustomWebChromeClient()
-        // 添加屏幕方向控制，网页关闭，openUI
+        // 池中可能残留其他使用方的旧桥，RSS 不允许通过它们绕过来源校验。
+        currentWebView.removeJavascriptInterface(WebJsExtensions.nameJava)
+        currentWebView.removeJavascriptInterface(WebJsExtensions.nameSource)
+        currentWebView.removeJavascriptInterface(WebJsExtensions.nameCache)
+        // 仅保留屏幕方向与关闭页面，不提供源数据或脚本执行能力。
         currentWebView.addJavascriptInterface(JSInterface(this), nameBasic)
         currentWebView.webViewClient = CustomWebViewClient()
         currentWebView.setOnLongClickListener {
@@ -554,11 +560,11 @@ class ReadRssActivity :
             viewModel.rssArticle?.let {
                 upWebviewSettings()
                 localHtmlLoaded = viewModel.hasPreloadJs
-                initJavascriptInterface()
                 val rssSource = viewModel.rssSource
                 val html = viewModel.clHtml(content, rssSource?.style)
                 val url = NetworkUtils.getAbsoluteURL(it.origin, it.link).substringBefore("@js")
-                val baseUrl = if (rssSource?.loadWithBaseUrl == false) null else url
+                val baseUrl = if (rssSource?.loadWithBaseUrl == false) RSS_LOCAL_URL else url
+                initJavascriptInterface(baseUrl)
                 currentWebView.loadDataWithBaseURL(
                     baseUrl,
                     html,
@@ -576,7 +582,7 @@ class ReadRssActivity :
         viewModel.urlLiveData.observe(this) { urlState ->
             upWebviewSettings(urlState.getUserAgent())
             localHtmlLoaded = false
-            initJavascriptInterface()
+            initJavascriptInterface(urlState.url)
             CookieManager.applyToWebView(urlState.url)
             currentWebView.loadUrl(urlState.url, urlState.headerMap)
         }
@@ -589,14 +595,14 @@ class ReadRssActivity :
             viewModel.rssSource?.let {
                 upWebviewSettings()
                 localHtmlLoaded = true
-                initJavascriptInterface()
                 // baseUrl 必须是合法 http(s) 地址：sourceUrl 常被用作自定义 key（并非 URL），
                 // 非法 baseUrl 会让 Chromium 按 data: 方式加载，页面 origin 变为 opaque，
                 // localStorage 被禁（SecurityError）导致页面脚本中断——表现为上传文件等交互无反应。
                 // 此时回退到本地占位 origin，保证页面 JS 环境完整。
                 val baseUrl = it.sourceUrl.takeIf { url ->
                     it.loadWithBaseUrl && (url.startsWith("http://") || url.startsWith("https://"))
-                } ?: "https://localhost/"
+                } ?: RSS_LOCAL_URL
+                initJavascriptInterface(baseUrl)
                 currentWebView.loadDataWithBaseURL(
                     baseUrl,
                     html,
@@ -619,20 +625,46 @@ class ReadRssActivity :
         }
     }
 
-    private fun initJavascriptInterface() {
-        viewModel.rssSource?.let {
-            if (interfaceInjected != it.sourceUrl) {
-                interfaceInjected = it.sourceUrl
-                // 本地 HTML（startHtml 启动页 / 文章详情）即便源没有 preloadJs 也要注入基础 JS 桥，
-                // 否则页面依赖的 java/ajaxAwait 等缺失（如工具类网页上传后无反应）；
-                // 真实网页（单 URL）仅在源配置了 preloadJs 时才注入，避免把桥暴露给第三方站点。
-                if (!viewModel.hasPreloadJs && !localHtmlLoaded) return
-                val webJsExtensions = WebJsExtensions(it, this, currentWebView, host = io.legado.app.ui.web.ActivityScriptBridgeHost(this, it))
-                currentWebView.addJavascriptInterface(webJsExtensions, nameJava)
-                currentWebView.addJavascriptInterface(it, nameSource)
-                currentWebView.addJavascriptInterface(WebCacheManager, nameCache)
+    /** 仅信任宿主显式加载的来源；页面跳转不会重新授权。 */
+    private fun initJavascriptInterface(pageUrl: String) {
+        trustedPageOrigin = rssOrigin(pageUrl)
+        bridgeOrigin = null
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            if (viewModel.hasPreloadJs || localHtmlLoaded) {
+                toastOnUi("当前 WebView 不支持安全脚本桥，请更新系统 WebView")
             }
+            return
         }
+        if (bridgeInstalled) {
+            WebViewCompat.removeWebMessageListener(currentWebView, RSS_BRIDGE_NAME)
+            bridgeInstalled = false
+        }
+        val source = viewModel.rssSource ?: return
+        if (!viewModel.hasPreloadJs && !localHtmlLoaded) return
+        val origin = rssOrigin(pageUrl) ?: return
+        val extensions = WebJsExtensions(source, this, currentWebView,
+            host = io.legado.app.ui.web.ActivityScriptBridgeHost(this, source))
+        WebViewCompat.addWebMessageListener(currentWebView, RSS_BRIDGE_NAME, setOf(origin)) {
+                _, message, sourceOrigin, isMainFrame, replyProxy ->
+            if (!WebJsExtensions.isRssBridgeCallerAllowed(bridgeOrigin, sourceOrigin.toString(), isMainFrame)) {
+                return@addWebMessageListener
+            }
+            runCatching {
+                val request = JSONObject(message.data ?: return@addWebMessageListener)
+                val id = request.getString("id")
+                val args = request.getJSONArray("args")
+                val params = Array<String?>(args.length()) { i ->
+                    if (args.isNull(i)) null else args.getString(i)
+                }
+                extensions.requestFromTrustedPage(request.getString("method"), params) { success, data ->
+                    // replyProxy 绑定原发送 frame，不把异步结果送入跳转后的页面。
+                    replyProxy.postMessage(JSONObject().put("id", id).put("success", success)
+                        .put("data", data?.toString() ?: JSONObject.NULL).toString())
+                }
+            }.onFailure { AppLog.put("RSS 安全脚本桥请求失败", it) }
+        }
+        bridgeInstalled = true
+        bridgeOrigin = origin
     }
 
     private fun upStarMenu() {
@@ -726,6 +758,12 @@ class ReadRssActivity :
     override fun onDestroy() {
         // 取消挂起的文件选择回调并清理拍照临时目录
         fileChooserHelper.onDestroy()
+        bridgeOrigin = null
+        if (bridgeInstalled) {
+            WebViewCompat.removeWebMessageListener(currentWebView, RSS_BRIDGE_NAME)
+            bridgeInstalled = false
+        }
+        currentWebView.removeJavascriptInterface(nameBasic)
         WebViewPool.release(pooledWebView)
         super.onDestroy()
     }
@@ -843,7 +881,6 @@ class ReadRssActivity :
             currentWebView.evaluateJavascript(basicJs, null)
         }
 
-        private var jsInjected = false
 
         /**
          * * 如果有黑名单,黑名单匹配返回空白,
@@ -861,12 +898,12 @@ class ReadRssActivity :
             request: WebResourceRequest,
         ): WebResourceResponse? {
             val url = request.url.toString()
+            if (rssOrigin(url) == rssOrigin(RSS_LOCAL_URL)) return createEmptyResource()
             val source = viewModel.rssSource ?: return super.shouldInterceptRequest(view, request)
 
             // 1. 主框架请求 + 有预注入JS：通过OkHttp下载并注入JS
             if (request.isForMainFrame) {
-                if (viewModel.hasPreloadJs) {
-                    jsInjected = false
+                if (viewModel.hasPreloadJs && rssOrigin(url) == bridgeOrigin) {
                     // data:text/html 和 POST 请求跳过处理
                     if (url.startsWith("data:text/html;") || request.method == "POST") {
                         return super.shouldInterceptRequest(view, request)
@@ -878,11 +915,10 @@ class ReadRssActivity :
                 }
             }
             // 2. JS注入请求：返回预注入的JS代码
-            else if (!jsInjected && url == nameUrl) {
-                jsInjected = true
+            else if (url == nameUrl) {
                 val preloadJs = source.preloadJs ?: ""
                 // JS_INJECTION：包含ajaxAwait、downloadFileAwait等Promise封装的异步函数
-                val injectionContent = "(() => {$JS_INJECTION\n$preloadJs\n})();"
+                val injectionContent = "(() => {$RSS_JS_INJECTION\n$preloadJs\n})();"
                 return WebResourceResponse(
                     "text/javascript",
                     "utf-8",
@@ -947,6 +983,12 @@ class ReadRssActivity :
                     request.requestHeaders?.forEach { (key, value) ->
                         addHeader(key, value)
                     }
+                }
+
+                // 跨站重定向必须交回 WebView，不能把第三方 HTML 伪装成原授权来源。
+                if (rssOrigin(res.request.url.toString()) != rssOrigin(url)) {
+                    res.close()
+                    return null
                 }
 
                 // 保存Set-Cookie
@@ -1014,8 +1056,8 @@ class ReadRssActivity :
                     binding.titleBar.title = viewModel.upTitleData.value
                 }
             }
-            viewModel.rssSource?.injectJs?.let {
-                if (it.isNotBlank()) {
+            if (trustedPageOrigin != null && rssOrigin(url) == trustedPageOrigin) {
+                viewModel.rssSource?.injectJs?.takeIf(String::isNotBlank)?.let {
                     view.evaluateJavascript(it, null)
                 }
             }
@@ -1106,6 +1148,9 @@ class ReadRssActivity :
     }
 
     companion object {
+        private const val RSS_BRIDGE_NAME = "legadoRssBridge"
+        private const val RSS_LOCAL_URL = "https://appassets.androidplatform.net/rss/"
+
         fun start(context: Context, singleTop: Boolean, origin: String, title: String? = null, url: String? = null, startHtml: String? = null) {
             context.startActivity<ReadRssActivity> {
                 putExtra("origin", origin)

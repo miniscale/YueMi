@@ -98,4 +98,19 @@ class AppImageRequestOptionsTest {
             assertEquals("$scale height", 180, options.overrideHeight)
         }
     }
+
+    @Test
+    fun `explicit request size stays stable when layout bounds change`() {
+        val explicit = IntSize(320, 500)
+
+        assertEquals(explicit, appImageRequestSize(IntSize(320, 70), explicit))
+        assertEquals(explicit, appImageRequestSize(IntSize(320, 400), explicit))
+    }
+
+    @Test
+    fun `missing explicit request size follows measured bounds`() {
+        val measured = IntSize(320, 180)
+
+        assertEquals(measured, appImageRequestSize(measured, null))
+    }
 }

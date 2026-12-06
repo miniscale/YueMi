@@ -6,7 +6,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,9 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridItemInfo
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -55,7 +55,6 @@ import io.legado.app.utils.ColorUtils
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
@@ -100,49 +99,29 @@ fun VerticalScrollbar(
     modifier: Modifier = Modifier,
     bottomInset: Dp = 0.dp
 ) {
-    val canScroll = state.canScrollForward || state.canScrollBackward
-    // 像素口径：内容总高与已滚距离都用"可见项平均高度"估算，两者同口径，
-    // 所以列表项高度参差、可见项数量一帧一变时比例几乎不动。
-    // 若改成"项下标 ÷（总数 − 可见项数）"，可见项数在滚动中反复变化会让拖柄上下乱跳
-    // （列表项高矮不一时尤其明显，网格里部分行列进出更严重）。
-    val scrollFraction by remember(state) {
-        derivedStateOf {
-            val info = state.layoutInfo
-            val visible = info.visibleItemsInfo
-            val first = visible.firstOrNull()
-            if (first == null || visible.isEmpty() || info.viewportSize.height <= 0) return@derivedStateOf 0f
-            val avgItemHeight = visible.sumOf { it.size }.toFloat() / visible.size
-            if (avgItemHeight <= 0f) return@derivedStateOf 0f
-            val maxScroll = avgItemHeight * info.totalItemsCount - info.viewportSize.height
-            if (maxScroll <= 0f) return@derivedStateOf 0f
-            val scrolled = first.index * avgItemHeight - first.offset - info.beforeContentPadding
-            (scrolled / maxScroll).coerceIn(0f, 1f)
-        }
-    }
-    val scope = rememberCoroutineScope()
-    var scrollJob by remember { mutableStateOf<Job?>(null) }
-    ScrollbarHandle(
-        scrollFraction = scrollFraction,
-        canScroll = canScroll,
-        isScrollInProgress = state.isScrollInProgress,
-        onScrollFractionChange = { fraction ->
-            val info = state.layoutInfo
-            val visible = info.visibleItemsInfo
-            if (visible.isNotEmpty() && info.totalItemsCount > 0) {
-                val avgItemHeight = visible.sumOf { it.size }.toFloat() / visible.size
-                val maxScroll = avgItemHeight * info.totalItemsCount - info.viewportSize.height
-                if (avgItemHeight > 0f && maxScroll > 0f) {
-                    // 与显示同一口径反算下标，拖柄才会停在手指所在的位置
-                    val index = ((fraction * maxScroll + info.beforeContentPadding) / avgItemHeight)
-                        .roundToInt()
-                        .coerceIn(0, info.totalItemsCount - 1)
-                    scrollJob?.cancel()
-                    scrollJob = scope.launch { state.scrollToItem(index) }
-                }
+    LazyScrollbar(
+        state = state,
+        totalItemsCount = { state.layoutInfo.totalItemsCount },
+        scrollToItem = { index, offset -> state.scrollToItem(index, offset) },
+        itemScrollInfo = { index ->
+            state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.let {
+                Triple(-it.offset, 0, (it.size - 1).coerceAtLeast(0))
             }
         },
         modifier = modifier,
-        bottomInset = bottomInset
+        bottomInset = bottomInset,
+        scrollToBoundary = { end ->
+            val lastIndex = state.layoutInfo.totalItemsCount - 1
+            if (lastIndex >= 0) {
+                state.scrollToItem(if (end) lastIndex else 0)
+                if (end) {
+                    val info = state.layoutInfo
+                    val remaining = (info.visibleItemsInfo.maxOfOrNull { it.size } ?: 0) +
+                        info.afterContentPadding
+                    state.scrollBy(remaining.toFloat())
+                }
+            }
+        }
     )
 }
 
@@ -154,115 +133,115 @@ fun VerticalScrollbar(
     modifier: Modifier = Modifier,
     bottomInset: Dp = 0.dp
 ) {
-    val canScroll = state.canScrollForward || state.canScrollBackward
-    // 网格要按"行"算：item 下标每行跳列数次，直接用下标会让拖柄一行一行地窜，
-    // 所以先用首行列数换出行下标，再把行高与行数当像素口径。
-    val scrollFraction by remember(state) {
-        derivedStateOf {
-            val info = state.layoutInfo
-            val visible = info.visibleItemsInfo
-            val first = visible.firstOrNull()
-            if (first == null || visible.isEmpty() || info.viewportSize.height <= 0) return@derivedStateOf 0f
-            val columns = columnsInFirstRow(info.visibleItemsInfo)
-            val avgLineHeight = visible.sumOf { it.size.height }.toFloat() / visible.size
-            if (avgLineHeight <= 0f) return@derivedStateOf 0f
-            val lineCount = ceil(info.totalItemsCount / columns.toFloat()).toInt()
-            val maxScroll = avgLineHeight * lineCount - info.viewportSize.height
-            if (maxScroll <= 0f) return@derivedStateOf 0f
-            val lineIndex = first.index / columns
-            val scrolled = lineIndex * avgLineHeight - first.offset.y - info.beforeContentPadding
-            (scrolled / maxScroll).coerceIn(0f, 1f)
-        }
-    }
-    val scope = rememberCoroutineScope()
-    var scrollJob by remember { mutableStateOf<Job?>(null) }
-    ScrollbarHandle(
-        scrollFraction = scrollFraction,
-        canScroll = canScroll,
-        isScrollInProgress = state.isScrollInProgress,
-        onScrollFractionChange = { fraction ->
-            val info = state.layoutInfo
-            val visible = info.visibleItemsInfo
-            if (visible.isNotEmpty() && info.totalItemsCount > 0) {
-                val columns = columnsInFirstRow(visible)
-                val avgLineHeight = visible.sumOf { it.size.height }.toFloat() / visible.size
-                val lineCount = ceil(info.totalItemsCount / columns.toFloat()).toInt()
-                val maxScroll = avgLineHeight * lineCount - info.viewportSize.height
-                if (avgLineHeight > 0f && maxScroll > 0f) {
-                    val lineIndex = ((fraction * maxScroll + info.beforeContentPadding) / avgLineHeight)
-                        .roundToInt()
-                        .coerceAtLeast(0)
-                    val index = (lineIndex * columns).coerceIn(0, info.totalItemsCount - 1)
-                    scrollJob?.cancel()
-                    scrollJob = scope.launch { state.scrollToItem(index) }
-                }
+    LazyScrollbar(
+        state = state,
+        totalItemsCount = { state.layoutInfo.totalItemsCount },
+        scrollToItem = { index, offset -> state.scrollToItem(index, offset) },
+        itemScrollInfo = { index ->
+            state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.let {
+                Triple(-it.offset.y, 0, (it.size.height - 1).coerceAtLeast(0))
             }
         },
         modifier = modifier,
-        bottomInset = bottomInset
+        bottomInset = bottomInset,
+        scrollToBoundary = { end ->
+            val lastIndex = state.layoutInfo.totalItemsCount - 1
+            if (lastIndex >= 0) {
+                state.scrollToItem(if (end) lastIndex else 0)
+                if (end) {
+                    val info = state.layoutInfo
+                    val remaining = (info.visibleItemsInfo.maxOfOrNull { it.size.height } ?: 0) +
+                        info.afterContentPadding
+                    state.scrollBy(remaining.toFloat())
+                }
+            }
+        }
     )
-}
-
-/** 首行可见项数即列数：同一行的项 offset.y 相同，且 visibleItemsInfo 按下标升序。 */
-private fun columnsInFirstRow(visibleItems: List<LazyGridItemInfo>): Int {
-    val first = visibleItems.firstOrNull() ?: return 1
-    return visibleItems.count { it.offset.y == first.offset.y }.coerceAtLeast(1)
 }
 
 // ==================== LazyStaggeredGridState ====================
 
-/**
- * 瀑布流的滚动块重载。
- *
- * 瀑布流各列独立堆叠、没有"行"的概念：这里把可见项占用的列数取成「最大 lane + 1」，
- * 再把「项数 ÷ 列数」当行数、项高平均值当行高，与 [LazyGridState] 重载同一估算口径
- * （各列高矮不一时按平均值算，拖柄不会因某列进出视口而上下窜）。
- */
+/** 瀑布流使用布局自身的滚动指标，避免将独立堆叠的列误当成等高行。 */
 @Composable
 fun VerticalScrollbar(
     state: LazyStaggeredGridState,
     modifier: Modifier = Modifier,
     bottomInset: Dp = 0.dp
 ) {
-    val canScroll = state.canScrollForward || state.canScrollBackward
+    LazyScrollbar(
+        state = state,
+        totalItemsCount = { state.layoutInfo.totalItemsCount },
+        scrollToItem = { index, offset -> state.scrollToItem(index, offset) },
+        itemScrollInfo = { index ->
+            val visible = state.layoutInfo.visibleItemsInfo
+            visible.firstOrNull { it.index == index }?.let { item ->
+                val offset = -item.offset.y
+                // 只在所有可见列的已测量覆盖区内大跳，不能沿巨卡旁的短项列逐项测量。
+                val minOffset = (visible.maxOf { it.offset.y } - item.offset.y)
+                    .coerceAtMost(offset)
+                val maxOffset = (visible.minOf { it.offset.y + it.size.height } - item.offset.y - 1)
+                    .coerceAtLeast(offset)
+                Triple(offset, minOffset, maxOffset)
+            }
+        },
+        modifier = modifier,
+        bottomInset = bottomInset,
+        scrollToBoundary = { end ->
+            val lastIndex = state.layoutInfo.totalItemsCount - 1
+            if (lastIndex >= 0) {
+                state.scrollToItem(if (end) lastIndex else 0)
+                if (end) {
+                    val info = state.layoutInfo
+                    val remaining = (info.visibleItemsInfo.maxOfOrNull { it.size.height } ?: 0) +
+                        info.afterContentPadding
+                    state.scrollBy(remaining.toFloat())
+                }
+            }
+        }
+    )
+}
+
+/**
+ * 布局指标包含内容间距和前后 padding；按像素差驱动，保留高卡片内的滚动位置。
+ * 未测量项的总高仍是框架估算，因此两端单独定位，不能依赖估算值判断是否已经到底。
+ */
+@Composable
+private fun LazyScrollbar(
+    state: ScrollableState,
+    totalItemsCount: () -> Int,
+    scrollToItem: suspend (Int, Int) -> Unit,
+    itemScrollInfo: (Int) -> Triple<Int, Int, Int>?,
+    modifier: Modifier,
+    bottomInset: Dp,
+    scrollToBoundary: suspend (Boolean) -> Unit
+) {
     val scrollFraction by remember(state) {
         derivedStateOf {
-            val info = state.layoutInfo
-            val visible = info.visibleItemsInfo
-            val first = visible.firstOrNull()
-            if (first == null || visible.isEmpty() || info.viewportSize.height <= 0) return@derivedStateOf 0f
-            val lanes = laneCount(visible)
-            val avgItemHeight = visible.sumOf { it.size.height }.toFloat() / visible.size
-            if (avgItemHeight <= 0f) return@derivedStateOf 0f
-            val lineCount = ceil(info.totalItemsCount / lanes.toFloat()).toInt()
-            val maxScroll = avgItemHeight * lineCount - info.viewportSize.height
-            if (maxScroll <= 0f) return@derivedStateOf 0f
-            val lineIndex = first.index / lanes
-            val scrolled = lineIndex * avgItemHeight - first.offset.y - info.beforeContentPadding
-            (scrolled / maxScroll).coerceIn(0f, 1f)
+            val indicator = state.scrollIndicatorState
+            val maxScroll = indicator?.let { it.contentSize - it.viewportSize } ?: 0
+            when {
+                !state.canScrollBackward -> 0f
+                !state.canScrollForward -> 1f
+                indicator == null || maxScroll <= 0 -> 0f
+                else -> (indicator.scrollOffset.toFloat() / maxScroll).coerceIn(0f, 1f)
+            }
         }
     }
     val scope = rememberCoroutineScope()
-    var scrollJob by remember { mutableStateOf<Job?>(null) }
+    var scrollJob by remember(state) { mutableStateOf<Job?>(null) }
     ScrollbarHandle(
         scrollFraction = scrollFraction,
-        canScroll = canScroll,
+        canScroll = state.canScrollForward || state.canScrollBackward,
         isScrollInProgress = state.isScrollInProgress,
         onScrollFractionChange = { fraction ->
-            val info = state.layoutInfo
-            val visible = info.visibleItemsInfo
-            if (visible.isNotEmpty() && info.totalItemsCount > 0) {
-                val lanes = laneCount(visible)
-                val avgItemHeight = visible.sumOf { it.size.height }.toFloat() / visible.size
-                val lineCount = ceil(info.totalItemsCount / lanes.toFloat()).toInt()
-                val maxScroll = avgItemHeight * lineCount - info.viewportSize.height
-                if (avgItemHeight > 0f && maxScroll > 0f) {
-                    val lineIndex = ((fraction * maxScroll + info.beforeContentPadding) / avgItemHeight)
-                        .roundToInt()
-                        .coerceAtLeast(0)
-                    val index = (lineIndex * lanes).coerceIn(0, info.totalItemsCount - 1)
-                    scrollJob?.cancel()
-                    scrollJob = scope.launch { state.scrollToItem(index) }
+            scrollJob?.cancel()
+            scrollJob = scope.launch {
+                when {
+                    fraction <= 0f -> scrollToBoundary(false)
+                    fraction >= 1f -> scrollToBoundary(true)
+                    else -> scrollLazyToFraction(
+                        state, fraction, totalItemsCount, scrollToItem, itemScrollInfo
+                    )
                 }
             }
         },
@@ -271,9 +250,57 @@ fun VerticalScrollbar(
     )
 }
 
-/** 可见项占用的列数：lane 从 0 连续编号，最大 lane + 1 即列数 */
-private fun laneCount(visibleItems: List<LazyStaggeredGridItemInfo>): Int =
-    (visibleItems.maxOfOrNull { it.lane } ?: 0) + 1
+/** 大跨距先跳项，再最多微调一屏，避免 lazy 布局为一次快滚逐项测量整个列表。 */
+private suspend fun scrollLazyToFraction(
+    state: ScrollableState,
+    fraction: Float,
+    totalItemsCount: () -> Int,
+    scrollToItem: suspend (Int, Int) -> Unit,
+    // 返回当前项内偏移和已测量范围允许的最小、最大绝对偏移；null 表示目标项不可见。
+    itemScrollInfo: (Int) -> Triple<Int, Int, Int>?
+) {
+    val count = totalItemsCount()
+    if (count <= 0) return
+    var indicator = state.scrollIndicatorState ?: return
+    var maxScroll = (indicator.contentSize - indicator.viewportSize).coerceAtLeast(0)
+    if (count == 1) {
+        // 唯一项的高度已经测得；项内跳转不会经过任何中间项。
+        scrollToItem(0, (fraction * maxScroll).roundToInt())
+        return
+    }
+    if (maxScroll == 0) {
+        // 混合 span 等布局可能低估总高，但不应因此让可滚动内容完全无法拖动。
+        scrollToItem((fraction * (count - 1)).roundToInt(), 0)
+        return
+    }
+    var delta = fraction * maxScroll - indicator.scrollOffset
+    var limit = indicator.viewportSize.coerceAtLeast(1).toFloat()
+    if (delta < -limit || delta > limit) {
+        val index = (fraction * maxScroll / indicator.contentSize * count)
+            .toInt().coerceIn(0, count - 1)
+        var item = itemScrollInfo(index)
+        // 已可见的高项不能每次归零，否则连续拖动始终只能停在第一屏。
+        if (item == null) {
+            scrollToItem(index, 0)
+            item = itemScrollInfo(index)
+        }
+        indicator = state.scrollIndicatorState ?: return
+        maxScroll = (indicator.contentSize - indicator.viewportSize).coerceAtLeast(0)
+        if (maxScroll == 0) return
+        delta = fraction * maxScroll - indicator.scrollOffset
+        if (item != null) {
+            val offset = (item.first + delta).roundToInt().coerceIn(item.second, item.third)
+            if (offset != item.first) scrollToItem(index, offset)
+        }
+        // 项内绝对跳转也只允许使用已测量覆盖区；其余差值仍最多微调一屏。
+        indicator = state.scrollIndicatorState ?: return
+        maxScroll = (indicator.contentSize - indicator.viewportSize).coerceAtLeast(0)
+        if (maxScroll == 0) return
+        delta = fraction * maxScroll - indicator.scrollOffset
+        limit = indicator.viewportSize.coerceAtLeast(1).toFloat()
+    }
+    state.scrollBy(delta.coerceIn(-limit, limit))
+}
 
 // ==================== ScrollState ====================
 

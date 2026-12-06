@@ -70,7 +70,14 @@ import kotlin.math.min
 
 @Suppress("MemberVisibilityCanBePrivate")
 object ReadBook : CoroutineScope by MainScope() {
+    internal val progressGuard = ReadingProgressGuard()
     var book: Book? = null
+        set(value) {
+            synchronized(progressGuard) {
+                progressGuard.onBookChanged(value)
+                field = value
+            }
+        }
     var callBack: CallBack? = null
     var inBookshelf = false
     var chapterSize = 0
@@ -119,6 +126,7 @@ object ReadBook : CoroutineScope by MainScope() {
      * @param book 书籍
      */
     fun resetData(book: Book) {
+        progressGuard.invalidate()
         releaseAndCancel()
         // 换书前落库上一本书未入库的阅读会话
         ReadSessionRecorder.flush()
@@ -239,6 +247,10 @@ object ReadBook : CoroutineScope by MainScope() {
         }
     }
 
+    /** 云进度的校验与应用必须和换书互斥。 */
+    internal fun setProgress(progress: BookProgress, session: ReadingProgressSession): Boolean =
+        progressGuard.runIfCurrent(session, progress) { setProgress(progress) }
+
     /**
      * 设置进度
      * @param progress 书籍进度
@@ -346,29 +358,38 @@ object ReadBook : CoroutineScope by MainScope() {
     ) {
         if (!AppConfig.syncBookProgress) return
         val book = book ?: return
-        Coroutine.async {
+        val session = progressGuard.capture(book)
+        Coroutine.async(this, start = CoroutineStart.LAZY) {
             AppWebDav.getBookProgress(book)
         }.onError {
             AppLog.put("拉取阅读进度失败", it)
         }.onSuccess { progress ->
-            if (progress == null || progress.durChapterIndex < book.durChapterIndex ||
-                (progress.durChapterIndex == book.durChapterIndex
-                        && progress.durChapterPos < book.durChapterPos)
-            ) {
-                // 服务器没有进度或者进度比服务器快，上传现有进度
-                Coroutine.async {
-                    AppWebDav.uploadBookProgress(BookProgress(book), uploadSuccessAction)
-                    book.update()
+            synchronized(progressGuard) {
+                if (!progressGuard.matches(session, progress)) return@onSuccess
+                if (progress == null || progress.durChapterIndex < book.durChapterIndex ||
+                    (progress.durChapterIndex == book.durChapterIndex
+                            && progress.durChapterPos < book.durChapterPos)
+                ) {
+                    // 服务器没有进度或者进度比服务器快，上传现有进度
+                    val snapshot = BookProgress(book)
+                    launch(IO) {
+                        if (!progressGuard.matches(session)) return@launch
+                        AppWebDav.uploadBookProgress(snapshot) {
+                            book.syncTime = System.currentTimeMillis()
+                            if (progressGuard.matches(session)) uploadSuccessAction?.invoke()
+                        }
+                        book.update()
+                    }
+                } else if (progress.durChapterIndex > book.durChapterIndex ||
+                    progress.durChapterPos > book.durChapterPos
+                ) {
+                    // 进度比服务器慢，执行传入动作
+                    newProgressAction?.invoke(progress)
+                } else {
+                    syncSuccessAction?.invoke()
                 }
-            } else if (progress.durChapterIndex > book.durChapterIndex ||
-                progress.durChapterPos > book.durChapterPos
-            ) {
-                // 进度比服务器慢，执行传入动作
-                newProgressAction?.invoke(progress)
-            } else {
-                syncSuccessAction?.invoke()
             }
-        }
+        }.start()
     }
 
     /**
@@ -1359,6 +1380,7 @@ object ReadBook : CoroutineScope by MainScope() {
      * 注册回调
      */
     fun register(cb: CallBack) {
+        progressGuard.invalidate()
         callBack?.notifyBookChanged()
         callBack = cb
     }
@@ -1368,6 +1390,7 @@ object ReadBook : CoroutineScope by MainScope() {
      */
     fun unregister(cb: CallBack) {
         if (callBack === cb) {
+            progressGuard.invalidate()
             callBack = null
         }
         releaseAndCancel()

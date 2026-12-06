@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,7 +47,6 @@ fun CacheItemCard(
     item: CacheItem,
     onExpandClick: () -> Unit,
     onClearClick: () -> Unit,
-    onDetailClearClick: (String) -> Unit,
     onOpenPathClick: (String) -> Unit
 ) {
     val borderColor = if (item.isExpanded) {
@@ -208,31 +206,12 @@ fun CacheItemCard(
                 }
             }
 
-            if (item.isExpanded && item.details != null && item.details.isNotEmpty()) {
-                HorizontalDivider()
-
-                Column(
-                    modifier = Modifier
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                        .padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    item.details.forEach { detail ->
-                        CacheDetailItem(
-                            detail = detail,
-                            iconColor = Color(item.iconColor),
-                            onClearClick = { onDetailClearClick(detail.id) },
-                            onOpenPathClick = { path -> onOpenPathClick(path) }
-                        )
-                    }
-                }
-            }
         }
     }
 }
 
 @Composable
-private fun CacheDetailItem(
+fun CacheDetailRow(
     detail: CacheDetail,
     iconColor: Color,
     onClearClick: () -> Unit,

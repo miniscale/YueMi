@@ -22,6 +22,7 @@
 package io.legado.app.ui.widget.components.explore
 
 import io.legado.app.lib.theme.eInkGrayscale
+import io.legado.app.ui.widget.components.DisableModalBottomSheetNavigationBarContrast
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -144,6 +145,7 @@ fun ExploreKindSelectSheet(
         // 去掉 Top 侧即可切断该反馈回路。
         contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom) },
     ) {
+        DisableModalBottomSheetNavigationBarContrast()
         // 顶部用不受消耗链影响的静态状态栏高度补偿（asPaddingValues 不扣除
         // consumeWindowInsets 传入的 offset），满屏时标题不会顶到状态栏下
         val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()

@@ -551,7 +551,9 @@ interface JsExtensions : JsEncodeUtils {
         val response = rateLimiter.withLimitBlocking {
             rhinoContextOrNull?.ensureActive()
             Jsoup.connect(urlStr)
-                .sslSocketFactory(SSLHelper.unsafeSSLSocketFactory)
+                .apply {
+                    if (AppConfig.unsafeSsl) sslSocketFactory(SSLHelper.unsafeSSLSocketFactory)
+                }
                 .timeout(timeout ?: 30000)
                 .ignoreContentType(true)
                 .followRedirects(false)
@@ -581,7 +583,9 @@ interface JsExtensions : JsEncodeUtils {
         val response = rateLimiter.withLimitBlocking {
             rhinoContextOrNull?.ensureActive()
             Jsoup.connect(urlStr)
-                .sslSocketFactory(SSLHelper.unsafeSSLSocketFactory)
+                .apply {
+                    if (AppConfig.unsafeSsl) sslSocketFactory(SSLHelper.unsafeSSLSocketFactory)
+                }
                 .timeout(timeout ?: 30000)
                 .ignoreContentType(true)
                 .followRedirects(false)
@@ -611,7 +615,9 @@ interface JsExtensions : JsEncodeUtils {
         val response = rateLimiter.withLimitBlocking {
             rhinoContextOrNull?.ensureActive()
             Jsoup.connect(urlStr)
-                .sslSocketFactory(SSLHelper.unsafeSSLSocketFactory)
+                .apply {
+                    if (AppConfig.unsafeSsl) sslSocketFactory(SSLHelper.unsafeSSLSocketFactory)
+                }
                 .timeout(timeout ?: 30000)
                 .ignoreContentType(true)
                 .followRedirects(false)

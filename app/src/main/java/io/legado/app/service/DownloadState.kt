@@ -1,24 +1,32 @@
 package io.legado.app.service
 
 import android.app.DownloadManager
+import androidx.annotation.Keep
+import io.legado.app.constant.AppLog
 import io.legado.app.model.Download
+import io.legado.app.utils.GSON
+import io.legado.app.utils.fromJsonArray
+import io.legado.app.utils.getPrefString
+import io.legado.app.utils.putPrefString
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import splitties.init.appCtx
 import splitties.systemservices.downloadManager
 
 /**
- * 下载任务数据类
- * @param id 系统DownloadManager返回的任务ID
- * @param url 下载URL
+ * 下载任务，同时作为本地历史记录的序列化模型。
+ * @param id 系统 DownloadManager 返回的任务 ID
+ * @param url 下载 URL
  * @param fileName 文件名
- * @param notificationId 通知ID
+ * @param notificationId 通知 ID
  * @param startTime 开始时间
  * @param status 下载状态
- * @param progress 下载进度(0-100)
- * @param totalSize 文件总大小(字节)
- * @param downloadedSize 已下载大小(字节)
+ * @param progress 下载进度（0-100）
+ * @param totalSize 文件总大小（字节）
+ * @param downloadedSize 已下载大小（字节）
  */
+@Keep
 data class DownloadTask(
     val id: Long,
     val url: String,
@@ -29,42 +37,52 @@ data class DownloadTask(
     val progress: Int = 0,
     val totalSize: Long = 0L,
     val downloadedSize: Long = 0L,
-    val speed: Long = 0,              // 下载速度 bytes/s
-    val sourceUrl: String = "",       // 来源页面 URL
-    val downloadUrl: String = ""      // 文件直链 URL
+    val speed: Long = 0,
+    val sourceUrl: String = "",
+    val downloadUrl: String = ""
 )
 
-/**
- * 下载状态枚举
- */
+/** 下载状态；枚举名称写入历史记录，混淆时必须保留。 */
+@Keep
 enum class DownloadStatus {
-    PENDING,      // 等待中
-    RUNNING,      // 下载中
-    PAUSED,       // 已暂停
-    SUCCESSFUL,   // 已完成
-    FAILED        // 下载失败
+    PENDING,
+    RUNNING,
+    PAUSED,
+    SUCCESSFUL,
+    FAILED
 }
 
 /**
- * 下载状态管理单例
- * 负责管理下载任务的内存存储和状态更新
- * 使用StateFlow提供响应式数据，供UI层订阅
+ * 应用级下载状态入口。
+ * 历史独立于服务与通知生命周期保存，只有用户明确移除记录时才删除。
  */
-object DownloadState {
-    
-    // 任务列表的StateFlow，供UI订阅
-    private val _tasks = MutableStateFlow<List<DownloadTask>>(emptyList())
+object DownloadState : DownloadTaskState(
+    readHistory = {
+        GSON.fromJsonArray<DownloadTask>(appCtx.getPrefString("downloadHistory", "[]"))
+            .onFailure { AppLog.put("读取下载记录失败", it) }
+            .getOrDefault(emptyList())
+    },
+    saveHistory = { appCtx.putPrefString("downloadHistory", GSON.toJson(it)) }
+)
+
+/**
+ * 下载任务状态容器，通过存储回调隔离持久化依赖，便于验证进程重建后的恢复行为。
+ * 所有读写使用同一把锁，避免服务更新与页面查询、清理交错覆盖历史。
+ * 仅任务增删和状态/来源变更写入存储，进度轮询不重复写盘。
+ */
+open class DownloadTaskState(
+    readHistory: () -> List<DownloadTask> = { emptyList() },
+    private val saveHistory: (List<DownloadTask>) -> Unit = {},
+    private val readSystemStatus: (Long) -> DownloadStatus? = ::querySystemDownloadStatus,
+    private val removeSystemDownload: (Long) -> Unit = { downloadManager.remove(it) }
+) {
+    private val taskMap = readHistory().associateByTo(mutableMapOf()) { it.id }
+    private val _tasks = MutableStateFlow(taskMap.values.sortedByDescending { it.startTime })
     val tasks: StateFlow<List<DownloadTask>> = _tasks.asStateFlow()
-
-    // 任务Map，key为downloadId，value为DownloadTask
-    private val taskMap = mutableMapOf<Long, DownloadTask>()
-
-    // 用于计算瞬时速度：记录上一次轮询的已下载字节数
     private val lastDownloadedMap = mutableMapOf<Long, Long>()
 
-    /**
-     * 添加新下载任务
-     */
+    /** 添加并保存任务，确保下载在页面或应用关闭后仍可恢复。 */
+    @Synchronized
     fun addTask(
         id: Long,
         url: String,
@@ -73,7 +91,7 @@ object DownloadState {
         sourceUrl: String = "",
         downloadUrl: String = ""
     ) {
-        val task = DownloadTask(
+        taskMap[id] = DownloadTask(
             id = id,
             url = url,
             fileName = fileName,
@@ -82,13 +100,11 @@ object DownloadState {
             sourceUrl = sourceUrl,
             downloadUrl = downloadUrl
         )
-        taskMap[id] = task
-        updateFlow()
+        updateFlow(persist = true)
     }
 
-    /**
-     * 更新任务状态和进度，附带速度计算
-     */
+    /** 更新状态与进度；终态保存最终字节数，速度只保留在当前进程。 */
+    @Synchronized
     fun updateTask(
         id: Long,
         status: DownloadStatus,
@@ -99,18 +115,16 @@ object DownloadState {
         downloadUrl: String? = null
     ) {
         taskMap[id]?.let { existing ->
-            // 计算瞬时速度: 与上一次的差值 / 轮询间隔(1s)
             val lastDownloaded = lastDownloadedMap[id] ?: 0L
             val speed = if (status == DownloadStatus.RUNNING && downloadedSize > lastDownloaded) {
                 downloadedSize - lastDownloaded
             } else if (status == DownloadStatus.RUNNING) {
-                existing.speed // 保持上次速度（防止瞬间为0跳动）
+                existing.speed
             } else {
                 0L
             }
             lastDownloadedMap[id] = downloadedSize
-
-            taskMap[id] = existing.copy(
+            val updated = existing.copy(
                 status = status,
                 progress = progress,
                 totalSize = totalSize,
@@ -119,106 +133,130 @@ object DownloadState {
                 sourceUrl = sourceUrl ?: existing.sourceUrl,
                 downloadUrl = downloadUrl ?: existing.downloadUrl
             )
-            updateFlow()
+            taskMap[id] = updated
+            updateFlow(persist = existing.status != status ||
+                existing.sourceUrl != updated.sourceUrl || existing.downloadUrl != updated.downloadUrl)
         }
     }
 
-    /**
-     * 移除任务
-     */
-    fun removeTask(id: Long) {
-        taskMap.remove(id)
-        lastDownloadedMap.remove(id)
-        updateFlow()
+    /** 只移除历史记录，不删除已下载文件。 */
+    @Synchronized
+    fun removeTask(id: Long) = removeTasks(listOf(id))
+
+    /** 批量移除历史时只保存一次，避免逐条重写整份记录。 */
+    @Synchronized
+    fun removeTasks(ids: Collection<Long>) {
+        var changed = false
+        ids.forEach { id ->
+            if (taskMap.remove(id) != null) changed = true
+            lastDownloadedMap.remove(id)
+        }
+        if (changed) updateFlow(persist = true)
     }
 
-    /**
-     * 获取单个任务
-     */
+    @Synchronized
     fun getTask(id: Long): DownloadTask? = taskMap[id]
 
-    /**
-     * 获取所有任务列表
-     */
+    @Synchronized
     fun getAllTasks(): List<DownloadTask> = taskMap.values.toList()
 
-    /**
-     * 检查指定URL是否已在下载列表中
-     */
+    @Synchronized
     fun hasTask(url: String): Boolean = taskMap.values.any { it.url == url }
 
-    /**
-     * 清空所有任务
-     */
+    /** 清空历史记录，不删除已下载文件。 */
+    @Synchronized
     fun clear() {
         taskMap.clear()
         lastDownloadedMap.clear()
-        updateFlow()
+        updateFlow(persist = true)
+    }
+
+    private fun updateFlow(persist: Boolean) {
+        val snapshot = taskMap.values.sortedByDescending { it.startTime }
+        if (persist) saveHistory(snapshot.map { it.copy(speed = 0L) })
+        _tasks.value = snapshot
     }
 
     /**
-     * 更新StateFlow，按开始时间倒序排列
+     * 取消未完成下载；完成记录仅移除历史，避免系统同时删除文件。
+     * @param onlyIfActive 通知划除只取消活跃任务，保留已完成或失败的历史。
+     * @return 是否移除了任务；终态通知划除返回 false。
      */
-    private fun updateFlow() {
-        _tasks.value = taskMap.values.toList().sortedByDescending { it.startTime }
-    }
-
-    /**
-     * 取消下载
-     * 调用系统DownloadManager移除任务，并从内存中删除
-     */
-    fun cancelDownload(id: Long) {
-        downloadManager.remove(id)
+    @Synchronized
+    fun cancelDownload(id: Long, onlyIfActive: Boolean = false): Boolean {
+        val savedStatus = taskMap[id]?.status
+        // 页面和服务轮询有先后，进程退出期间系统也可能已经完成下载。
+        val status = if (savedStatus == DownloadStatus.SUCCESSFUL || savedStatus == DownloadStatus.FAILED) {
+            savedStatus
+        } else {
+            readSystemStatus(id) ?: savedStatus
+        }
+        if (onlyIfActive && (status == DownloadStatus.SUCCESSFUL || status == DownloadStatus.FAILED)) {
+            return false
+        }
+        if (status != DownloadStatus.SUCCESSFUL) {
+            removeSystemDownload(id)
+        }
         removeTask(id)
+        return true
     }
 
-    /**
-     * 重试下载
-     * 先移除旧任务，再重新启动下载
-     */
+    /** 移除旧任务后重新启动下载。 */
+    @Synchronized
     fun retryDownload(context: android.content.Context, id: Long) {
         val task = taskMap[id] ?: return
-        downloadManager.remove(id)
-        removeTask(id)
+        cancelDownload(id)
         Download.start(context, task.url, task.fileName, task.sourceUrl.ifEmpty { null })
     }
 
     /**
-     * 查询所有任务的状态
-     * 通过系统DownloadManager查询每个任务的进度和状态
-     * @return 更新后的任务列表
+     * 根据系统状态刷新记录，包括应用未运行期间完成的任务。
+     * 系统查询为空时仍返回本地历史，防止系统清理记录后页面显示为空。
      */
+    @Synchronized
     fun queryAllTaskStatus(): List<DownloadTask> {
         if (taskMap.isEmpty()) return emptyList()
-        
         val ids = taskMap.keys.toLongArray()
         val query = DownloadManager.Query().setFilterById(*ids)
-        
         downloadManager.query(query).use { cursor ->
-            if (!cursor.moveToFirst()) return emptyList()
-            
-            val idIndex = cursor.getColumnIndex(DownloadManager.COLUMN_ID)
-            val progressIndex = cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
-            val fileSizeIndex = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
-            val statusIndex = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
-            
-            do {
-                val taskId = cursor.getLong(idIndex)
-                val downloaded = cursor.getLong(progressIndex)
-                val total = cursor.getLong(fileSizeIndex)
-                val progress = DownloadProgress.calculate(downloaded, total)
-                val status = when (cursor.getInt(statusIndex)) {
-                    DownloadManager.STATUS_PAUSED -> DownloadStatus.PAUSED
-                    DownloadManager.STATUS_PENDING -> DownloadStatus.PENDING
-                    DownloadManager.STATUS_RUNNING -> DownloadStatus.RUNNING
-                    DownloadManager.STATUS_SUCCESSFUL -> DownloadStatus.SUCCESSFUL
-                    DownloadManager.STATUS_FAILED -> DownloadStatus.FAILED
-                    else -> DownloadStatus.PENDING
-                }
-                updateTask(taskId, status, progress, total, downloaded)
-            } while (cursor.moveToNext())
+            if (cursor.moveToFirst()) {
+                val idIndex = cursor.getColumnIndex(DownloadManager.COLUMN_ID)
+                val progressIndex = cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+                val fileSizeIndex = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                val statusIndex = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
+                do {
+                    val taskId = cursor.getLong(idIndex)
+                    val downloaded = cursor.getLong(progressIndex)
+                    val total = cursor.getLong(fileSizeIndex)
+                    val progress = DownloadProgress.calculate(downloaded, total)
+                    val status = when (cursor.getInt(statusIndex)) {
+                        DownloadManager.STATUS_PAUSED -> DownloadStatus.PAUSED
+                        DownloadManager.STATUS_PENDING -> DownloadStatus.PENDING
+                        DownloadManager.STATUS_RUNNING -> DownloadStatus.RUNNING
+                        DownloadManager.STATUS_SUCCESSFUL -> DownloadStatus.SUCCESSFUL
+                        DownloadManager.STATUS_FAILED -> DownloadStatus.FAILED
+                        else -> DownloadStatus.PENDING
+                    }
+                    updateTask(taskId, status, progress, total, downloaded)
+                } while (cursor.moveToNext())
+            }
         }
-        
         return getAllTasks()
+    }
+}
+
+/** 移除任务前核对系统状态，避免用过期的内存状态删除已完成文件。 */
+private fun querySystemDownloadStatus(id: Long): DownloadStatus? {
+    val query = DownloadManager.Query().setFilterById(id)
+    downloadManager.query(query).use { cursor ->
+        if (!cursor.moveToFirst()) return null
+        return when (cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))) {
+            DownloadManager.STATUS_PAUSED -> DownloadStatus.PAUSED
+            DownloadManager.STATUS_PENDING -> DownloadStatus.PENDING
+            DownloadManager.STATUS_RUNNING -> DownloadStatus.RUNNING
+            DownloadManager.STATUS_SUCCESSFUL -> DownloadStatus.SUCCESSFUL
+            DownloadManager.STATUS_FAILED -> DownloadStatus.FAILED
+            else -> null
+        }
     }
 }

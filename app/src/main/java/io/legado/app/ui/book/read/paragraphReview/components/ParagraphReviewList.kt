@@ -51,6 +51,7 @@ import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewListEntry
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewPullDismiss
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewUiState
 import io.legado.app.ui.book.read.paragraphReview.paragraphReplyTarget
+import io.legado.app.ui.book.read.paragraphReview.paragraphReviewPrefetchEntries
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewListProjector
 import io.legado.app.ui.theme.AppDimens
 import io.legado.app.ui.theme.composeActionShape
@@ -126,13 +127,20 @@ internal fun ParagraphReviewList(
             val rows = latestEntries
             val layout = listState.layoutInfo
             // 同时核对 key 与索引：待完成的布局信息仍可能对应旧列表中的同一索引。
-            if (layout.totalItemsCount == rows.size) layout.visibleItemsInfo.mapNotNull { visible ->
-                rows.getOrNull(visible.index)?.takeIf { entry ->
-                    entry.key == visible.key && (entry is ParagraphReviewListEntry.Footer || entry is ParagraphReviewListEntry.ReplyFooter)
+            if (layout.totalItemsCount == rows.size) {
+                val visibleFooters = layout.visibleItemsInfo.mapNotNull { visible ->
+                    rows.getOrNull(visible.index)?.takeIf { entry ->
+                        entry.key == visible.key && (entry is ParagraphReviewListEntry.Footer || entry is ParagraphReviewListEntry.ReplyFooter)
+                    }
                 }
+                val lastVisible = layout.visibleItemsInfo.lastOrNull()
+                // 不等到底才发请求；只向前看三行，回复与主列表仍遵守原有 loading/error 门禁。
+                visibleFooters + if (lastVisible != null) {
+                    paragraphReviewPrefetchEntries(rows, lastVisible.index, lastVisible.key)
+                } else emptyList()
             } else emptyList()
-        }.distinctUntilChanged().collect { visibleFooters ->
-            visibleFooters.forEach { entry ->
+        }.distinctUntilChanged().collect { candidateFooters ->
+            candidateFooters.forEach { entry ->
                 when (entry) {
                     is ParagraphReviewListEntry.Footer -> if (!entry.loading && entry.hasMore && !entry.failed) {
                         latestOnAction(ParagraphReviewAction.LoadMore)

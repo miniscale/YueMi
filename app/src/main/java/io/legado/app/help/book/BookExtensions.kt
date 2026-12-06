@@ -323,7 +323,7 @@ fun Book.updateTo(newBook: Book): Book {
     return newBook
 }
 
-fun Book.hasVariable(key: String): Boolean = variableMap.contains(key) || RuleBigDataHelp.hasBookVariable(bookUrl, key)
+fun Book.hasVariable(key: String): Boolean = variableMap.containsKey(key) || RuleBigDataHelp.hasBookVariable(bookUrl, key)
 
 /**
  * 生成未经过目录名缓存的名称：清理后的书名前最多 9 个字符，加书籍地址的 16 位摘要。

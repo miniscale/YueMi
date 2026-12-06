@@ -1,6 +1,7 @@
 package io.legado.app.help.storage
 
 import io.legado.app.data.repository.CoverGalleryRepository
+import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonObject
@@ -64,8 +65,8 @@ object BackupSelectorConfig {
         BackupItem("dictRule", "dictRule.json", "词典规则", "数据库", "📖"),
         BackupItem("servers", "servers.json", "服务器配置", "数据库", "🖥️"),
         BackupItem("runtimeSourceCache", "runtimeSourceCache.json", "书源运行数据", "数据库", "⚡"),
-        BackupItem("readConfig", "readConfig.json", "阅读样式配置", "配置", "🎨"),
-        BackupItem("readShareConfig", "readShareConfig.json", "阅读分享配置", "配置", "📤"),
+        BackupItem("readConfig", ReadBookConfig.configFileName, "阅读样式配置", "配置", "🎨"),
+        BackupItem("readShareConfig", ReadBookConfig.shareConfigFileName, "共享阅读配置", "配置", "📤"),
         BackupItem("themeConfig", "themeConfig.json", "主题配置", "配置", "🎨"),
         BackupItem("coverRule", "coverRule.json", "封面规则", "配置", "🖼️"),
         BackupItem("directLinkRule", "directLinkRule.json", "直链规则", "配置", "🔗"),

@@ -331,13 +331,16 @@
         <!-- 搜索界面 -->
         <activity
             android:name=".ui.config.bubble.BubbleManageActivity"
+            android:theme="@style/AppTheme.ReviewSettings"
             android:launchMode="standard" />
         <activity
             android:name=".ui.config.review.ReviewSettingsActivity"
+            android:theme="@style/AppTheme.ReviewSettings"
             android:exported="false"
             android:launchMode="standard" />
         <activity
             android:name=".ui.config.review.NativeReviewCardSettingsActivity"
+            android:theme="@style/AppTheme.ReviewSettings"
             android:exported="false"
             android:launchMode="standard" />
         <activity

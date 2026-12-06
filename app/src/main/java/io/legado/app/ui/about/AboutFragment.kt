@@ -60,8 +60,7 @@ class AboutFragment : PreferenceFragmentCompat() {
         when (preference.key) {
             "contributors" -> openUrl(R.string.contributors_url)
             "update_log" -> {
-                val mdText = String(requireContext().assets.open("web/help/md/updateLog.md").readBytes())
-                showDialogFragment(TextDialog(getString(R.string.update_log), mdText, TextDialog.Mode.MD, "updateLog"))
+                showDialogFragment(TextDialog.updateLog(getString(R.string.update_log)))
             }
             "check_update" -> checkUpdate()
             "mail" -> requireContext().sendMail(getString(R.string.email))

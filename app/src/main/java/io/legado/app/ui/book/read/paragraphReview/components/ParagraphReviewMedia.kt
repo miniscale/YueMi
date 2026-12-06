@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -94,6 +95,10 @@ private fun ParagraphReviewImage(url: String, reviewId: String, isReply: Boolean
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val imageWidth = if (isReply) maxWidth.coerceAtMost(AppDimens.paragraphReviewReplyMediaMaxSize) else maxWidth
         val maxHeight = if (isReply) AppDimens.paragraphReviewReplyMediaMaxSize else AppDimens.paragraphReviewMediaMaxHeight
+        val decodeSize = with(LocalDensity.current) {
+            IntSize(imageWidth.roundToPx(), maxHeight.roundToPx())
+                .takeIf { it.width > 0 && it.height > 0 }
+        }
         val loadedRatio = ratio
         val imageHeight = if (loadedRatio == null) {
             paragraphImagePreviewHeight(imageWidth.value, maxHeight.value)?.dp
@@ -114,8 +119,9 @@ private fun ParagraphReviewImage(url: String, reviewId: String, isReply: Boolean
                     modifier = imageModifier,
                     model = url, contentDescription = null,
                     placeholderRes = R.drawable.ic_image, errorRes = R.drawable.image_loading_error,
-                    // 首次解码使用 Fit，避免 Crop 为超长图分配按整宽缩放、高达十万像素的 Drawable。
+                    // 先按最终显示上界解码，比例回调只调整布局，不触发同图二次请求；Fit 保持原比例且不裁切。
                     contentScale = ContentScale.Fit,
+                    decodeSize = decodeSize,
                     onImageDimensions = { width, height ->
                         if (ratio == null && width > 0 && height > 0) ratio = width.toFloat() / height
                     },
