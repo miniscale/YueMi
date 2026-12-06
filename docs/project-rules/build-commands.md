@@ -6,7 +6,9 @@
 
 ## 1. Gradle 构建命令
 
-Gradle wrapper（Windows 下为 `gradlew.bat`）。Android 应用编译使用 JDK 17 toolchain；app 的 JVM 单元测试通过 `Test.javaLauncher` 使用 JDK 25，以运行 Cronet 159 所含 Java 25 classfile 的 API stub。Gradle Daemon 使用 `gradle/gradle-daemon-jvm.properties` 指定的 JVM（当前为 25）。该文件的 Daemon JVM criteria 优先于 `JAVA_HOME` 与 `org.gradle.java.home`；设置 `JAVA_HOME=JDK17` 不代表 Daemon 也运行于 17，勿混同编译目标、测试运行时与构建进程版本。
+Gradle wrapper（Windows 下为 `gradlew.bat`）。app、book、rhino 的 JDK toolchain 与 Java source/target 统一配置为 25，Kotlin JVM 目标由 toolchain 推导为 25；app 的 JVM 单元测试通过 `Test.javaLauncher` 显式使用 JDK 25，其余模块沿用同版本工具链。Gradle Daemon 使用 `gradle/gradle-daemon-jvm.properties` 指定的 JVM 25，CI 的 setup-java 也统一安装 Temurin 25。Daemon JVM criteria 优先于 `JAVA_HOME` 与 `org.gradle.java.home`，本地开发应安装 JDK 25。
+
+全部目标 25 的配置不能沿用先前“构建 JVM 25、编译目标 17”的基准测试作为兼容性证明。验收须重新覆盖 Debug、单元测试、Release R8、全量 lint 及设备回归；不能为通过构建而跳过 classfile/元数据/API 兼容性检查。
 
 | 命令                                          | 说明                                                                                                                                                            |
 | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -71,8 +73,8 @@ product flavors 维度为 "app"：
 | `appMax`    | `io.legado.app.yuedu`   | 共存包，**主要开发目标** |
 | `appS`      | `io.legado.app.yuedu.a` | 另一个共存包             |
 
-- SDK 级别：minSdk 24 / targetSdk 37 / compileSdk 37 / JVM 17 toolchain。
-- `coreLibraryDesugaring` 已开启。JDK/toolchain 版本、语言特性转换与 Java API 回填是不同维度；不能据此认为全部 Java 17 API 都能运行于 API 24。新增 API 调用先对照 [API 兼容规范](./api-compat-rules.md) 与实际 desugaring 支持范围。
+- SDK 级别：minSdk 24 / targetSdk 37 / compileSdk 37 / JVM 25 toolchain 与编译目标。
+- `coreLibraryDesugaring` 已开启。JDK/toolchain 版本、语言特性转换与 Java API 回填是不同维度；不能据此认为全部 Java 25 API 都能运行于 API 24；尤其不可把桌面 JDK 新增 API 当作 Android 已提供的 API。新增 API 调用先对照 [API 兼容规范](./api-compat-rules.md) 与实际 desugaring 支持范围。
 - debug/release 两种构建类型均追加 `applicationIdSuffix`（`.debug` / `.release`），所以安装包如 `io.legado.app.yuedu.debug`，不是裸 flavor id。
 - Release：`minifyEnabled` + `shrinkResources` + ProGuard（`app/proguard-rules.pro`、`app/cronet-proguard-rules.pro`），启用 `android.r8.optimizedResourceShrinking=true`，联合分析代码与资源可达性；Debug：不混淆。
 - 无签名凭据时可用 `:app:optimizeAppMaxReleaseResources` 验证 Release R8、资源转换及 AAPT2 优化；它不生成可安装的 Release APK。对比 `-Pandroid.r8.optimizedResourceShrinking=false/true` 时逐轮保存 DEX 和 `optimized_processed_res`，用 `aapt2 dump resources` 检查按名称加载的资源及其引用内容。现有 14 个启动图标（默认图标及 13 个备选入口）同时由 Manifest 静态引用；新增仅动态引用的资源须按实际用途补精确保留规则，不要全量保留资源。

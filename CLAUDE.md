@@ -12,7 +12,7 @@ CLAUDE.md 是项目级稳定契约，不是状态记录。只收录：固定规�
 
 ## Build Commands
 
-Gradle wrapper（Windows 下 `gradlew.bat`），JDK 17。常用命令（完整矩阵与解释见 [docs/project-rules/build-commands.md](docs/project-rules/build-commands.md)）：
+Gradle wrapper（Windows 下 `gradlew.bat`），JDK 25（构建、编译工具链及 JVM 目标统一为 25）。常用命令（完整矩阵与解释见 [docs/project-rules/build-commands.md](docs/project-rules/build-commands.md)）：
 
 ```bash
 ./gradlew assembleAppMaxDebug      # 主开发目标；assembleDebug 聚合所有 flavor

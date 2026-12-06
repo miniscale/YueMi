@@ -108,8 +108,8 @@ data class ImageColumn(
             val clippedOut = canvas.quickReject(destination, Canvas.EdgeType.AA)
             if (clippedOut) return
             try {
-                if (plan.drawTo(canvas, destination,
-                        io.legado.app.model.NativeReviewCard.isNativeSource(src))) return
+                // 行高已按原生计划确定，头像失效后也必须沿用同一几何，不能换回不同比例的 SVG。
+                if (plan.drawTo(canvas, destination, allowPlaceholder = true)) return
             } catch (e: Exception) {
                 appCtx.toastOnUi(e.localizedMessage)
                 return
@@ -120,13 +120,7 @@ data class ImageColumn(
         val bitmap = if (isAnimated && drawable != null) {
             null
         } else {
-            nativeCard?.takeUnless { directCard }?.let { plan ->
-                if (io.legado.app.model.NativeReviewCard.isNativeSource(src)) {
-                    ImageProvider.getNativeCardWithPlaceholder(plan)
-                } else {
-                    ImageProvider.getNativeCard(plan)
-                }
-            } ?: ImageProvider.getImage(
+            nativeCard?.let(ImageProvider::getNativeCardWithPlaceholder) ?: ImageProvider.getImage(
                 book,
                 src,
                 width,

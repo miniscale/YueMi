@@ -119,7 +119,7 @@ android {
     namespace = 'io.legado.app'
     kotlin {
         jvmToolchain {
-            languageVersion.set(JavaLanguageVersion.of(17))
+            languageVersion.set(JavaLanguageVersion.of(25))
         }
     }
 
@@ -265,8 +265,8 @@ android {
         // Flag to enable support for the new language APIs
         coreLibraryDesugaringEnabled = true
         // Sets Java compatibility
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_25
+        targetCompatibility = JavaVersion.VERSION_25
     }
     packaging {
         resources.excludes.add('META-INF/*')
@@ -293,7 +293,7 @@ android {
         }
     }
 
-    // Cronet 159 的 JVM 测试类包含 Java 25 字节码；仅提高单测运行时，Android 编译 toolchain 仍为 Java 17。
+    // 单测运行时与应用编译工具链统一为 Java 25，支持 Cronet 159 的测试类。
     tasks.withType(Test).configureEach {
         javaLauncher = javaToolchains.launcherFor {
             languageVersion = JavaLanguageVersion.of(25)

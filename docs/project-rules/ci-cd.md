@@ -61,7 +61,7 @@ CI 里用到的检查工具分散在各 workflow 中，这里集中登记，方�
 
 - CI 中 commitlint 与 help-doc-sync 依赖 Node 环境：lint.yaml 先 `npm ci --ignore-scripts` 安装（`package-lock.json` 已入库，勿忽略）。
 - Gradle 相关 job 通过 `actions/cache` 缓存 `~/.gradle`，加速重复构建。
-- workflow 的 setup-java 步骤安装 JDK 17（temurin）；应用编译 toolchain 也为 17，但 Gradle Daemon 另受 `gradle/gradle-daemon-jvm.properties` 的 JVM criteria 控制（当前为 25）。不要用 setup-java 的版本代替实际 Daemon 版本；完整说明见 [build-commands.md](./build-commands.md)。
+- 六个 Java 构建工作流（test、release、build-onlyDebug、unit-test、lint、cronet）的 setup-java 统一安装 JDK 25（temurin）；app、book、rhino 的编译工具链及 JVM 目标也统一为 25。Gradle Daemon 仍由 `gradle/gradle-daemon-jvm.properties` 的 JVM 25 criteria 控制；完整说明及升级验收要求见 [build-commands.md](./build-commands.md)。
 
 ## 构建失败与 APK 产物检查
 

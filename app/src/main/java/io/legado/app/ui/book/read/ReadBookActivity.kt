@@ -1831,7 +1831,7 @@ class ReadBookActivity :
     }
 
     private fun tryNativeParagraphReview(src: String, click: String? = null): Boolean {
-        val paragraphId = ParagraphReviewProtocol.parseMarker(src) ?: return false
+        val paragraphId = ParagraphReviewProtocol.readerParagraphId(src) ?: return false
         val legacyClick = ParagraphReviewNavigator.matchingClick(src, click) ?: return false
         val book = ReadBook.book ?: return false
         val source = ReadBook.bookSource ?: return false

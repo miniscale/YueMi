@@ -11,7 +11,7 @@
 | minSdk       | **24**                                                | 所有代码必须在 Android 7.0 能跑                              |
 | targetSdk    | **37**                                                | 平台行为收紧按 targetSdk 37 生效（见 §5）                    |
 | AGP / Kotlin | 9.2.1 / 2.3.21                                        | 16KB 对齐检查可用                                            |
-| Desugaring   | `desugar_jdk_libs_nio` **2.1.5**，JVM 17 工具链       | `java.time` / `java.nio.file`（Path/Files/ZipFS）可用，见 §3 |
+| Desugaring   | `desugar_jdk_libs_nio` **2.1.5**，JVM 25 工具链及目标 | `java.time` / `java.nio.file`（Path/Files/ZipFS）可用，见 §3 |
 | Manifest     | 存在 `tools:overrideLibrary="com.qmdeve.liquidglass"` | ⚠️ 有人绕过 manifest merger 的 minSdk 冲突，见 §4            |
 
 ## 2. 新 API 调用的强制规则
@@ -31,6 +31,7 @@
 - **可用**：`java.time` 全系、`java.nio.file.Path/Files/ZipFileSystem`、`String.formatted()` 等 JVM 语言 API。
 - **不可用（desugar 不覆盖）**：`java.sql`、`java.util.logging`、部分 `java.nio.channels`（`AsynchronousChannelGroup`、`SocketChannel` 的异步 API）、`javax.net.ssl` 的部分新类。
 - **规则**：引入新的 JDK API 前先查 [Core Library Desugaring support list](https://developer.android.com/studio/write/core-library-desugaring)，不支持的直接 `NoClassDefFoundError`——**单测（JVM 上跑）发现不了，只有 API 24 真机能发现**。
+- JVM 25 编译目标不代表 Android 提供全部 Java 25 API，也不代表 D8/R8 的兼容性已通过验证；必须实际验证 Debug dex、Release R8 和旧系统运行行为。
 - 已启用 desugar 不代表可以乱用：`Files.newInputStream` 这类在 minSdk 24 上是有性能损耗的（运行时替换实现），高频 IO 路径用 `File` / `FileInputStream` 原生 API。
 
 ## 4. 依赖的 minSdk 红线

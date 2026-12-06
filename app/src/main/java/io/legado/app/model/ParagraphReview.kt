@@ -10,7 +10,7 @@ import com.google.gson.JsonParser
 import java.net.URI
 
 /**
- * 段评桥接的受限协议。标记必须主动声明能力；旧 showBrowser 脚本不能凭函数名被劫持。
+ * 段评桥接的受限协议。标记必须主动声明能力；旧标题气泡仅允许进入书源能力门禁。
  *
  * 协议与书源分开校验，未知版本、错页和缺失列表均视为不支持，交还旧页面处理。
  * 媒体只能使用不带用户凭据的 HTTP(S) 地址，避免传递 file/content/javascript URI。
@@ -23,9 +23,26 @@ object ParagraphReviewProtocol {
     private const val MAX_TEXT = 32_000
     private val identifier = Regex("[0-9]{1,24}")
     private val markerPrefixes = listOf("dp:", "bubble:", "data:image/svg+xml;base64,", "native://review,")
+    private val legacyTitlePrefixes = listOf("dp:", "bubble:", "data:image/svg+xml;base64,")
+    private val legacyTitleClickPattern = Regex("""\s*showBrowser\s*\(\s*-1\s*\)\s*;?\s*""")
 
     /** 仅返回显式声明本协议且段落标识有效的标记，普通旧式点击脚本不构成授权。 */
     fun parseMarker(src: String): String? = markerOptions(src)?.text("paragraphId")
+
+    /** 旧标题气泡独立保存在章节表中，允许它先进入能力门禁；不据此直接批准原生页面。 */
+    fun readerParagraphId(src: String): String? = parseMarker(src)
+        ?: legacyTitleClick(src)?.let { "-1" }
+
+    /** 只兼容无协议字段的本地标题气泡，不接管网络图片、未知协议或其他段号。 */
+    internal fun legacyTitleClick(src: String): String? = runCatching {
+        if (src.length > MAX_PAYLOAD || legacyTitlePrefixes.none(src::startsWith)) return null
+        val start = src.indexOf(",{")
+        if (start < 0) return null
+        val options = objectFrom(src.substring(start + 1))
+        if (options.has("nativeReview") || options.has("paragraphId")) return null
+        val action = options.text("pclick").ifBlank { options.text("click") }
+        action.takeIf(legacyTitleClickPattern::matches)
+    }.getOrNull()
 
     /** 仅从已校验的协议标记提取旧动作；动作是否为固定 showBrowser 调用仍由导航器校验。 */
     internal fun markerClick(src: String): String? = runCatching {

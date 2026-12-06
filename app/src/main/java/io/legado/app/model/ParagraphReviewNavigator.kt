@@ -27,17 +27,18 @@ object ParagraphReviewNavigator {
     private val cache = ParagraphReviewTokenCache<ParagraphReviewDestination>()
     private val clickPattern = Regex("""\s*showBrowser\s*\(\s*(-10|-1|[0-9]{1,24})\s*\)\s*;?\s*""")
 
-    /** 只接受与主动启用元数据中段落 id 一致的固定 showBrowser(ID) 动作。 */
+    /** 校验显式标记或旧标题气泡的固定动作；原生开关仍由书源能力门禁决定。 */
     fun matchingClick(src: String, click: String? = null): String? {
-        val paragraphId = ParagraphReviewProtocol.parseMarker(src) ?: return null
+        val paragraphId = ParagraphReviewProtocol.readerParagraphId(src) ?: return null
         val action = click?.takeIf { it.isNotBlank() }
-            ?: ParagraphReviewProtocol.markerClick(src) ?: return null
+            ?: ParagraphReviewProtocol.markerClick(src)
+            ?: ParagraphReviewProtocol.legacyTitleClick(src) ?: return null
         return action.takeIf { clickPattern.matchEntire(it)?.groupValues?.get(1) == paragraphId }
     }
 
     /** dp/SVG 被渲染为软件气泡时，仅把协议身份和已校验动作带入新载体。 */
     fun preserveMarker(src: String, bubbleUrl: String): String {
-        val paragraphId = ParagraphReviewProtocol.parseMarker(src) ?: return bubbleUrl
+        val paragraphId = ParagraphReviewProtocol.readerParagraphId(src) ?: return bubbleUrl
         val click = matchingClick(src) ?: return bubbleUrl
         // 只保留已校验的固定动作，绝不携带任意选项脚本。
         val options = com.google.gson.JsonObject().apply {
@@ -60,7 +61,7 @@ object ParagraphReviewNavigator {
         val book = ReadBook.book ?: return false
         val chapter = ReadBook.curTextChapter?.chapter ?: return false
         if (matchingClick(locator.legacySrc, locator.legacyClick) == null ||
-            ParagraphReviewProtocol.parseMarker(locator.legacySrc) != locator.paragraphId ||
+            ParagraphReviewProtocol.readerParagraphId(locator.legacySrc) != locator.paragraphId ||
             !host.isParagraphReviewContextActive(locator)
         ) return false
         val readerContext = ParagraphReviewReaderContext(source, book, chapter)
@@ -88,7 +89,7 @@ object ParagraphReviewNavigator {
     ): Boolean {
         if (locator.context?.paragraphId != locator.paragraphId ||
             matchingClick(locator.legacySrc, locator.legacyClick) == null ||
-            ParagraphReviewProtocol.parseMarker(locator.legacySrc) != locator.paragraphId
+            ParagraphReviewProtocol.readerParagraphId(locator.legacySrc) != locator.paragraphId
         ) return false
         if (activity.isFinishing || activity.isDestroyed || !host.isParagraphReviewContextActive(locator)) return false
         val fragmentManager = activity.supportFragmentManager

@@ -2,6 +2,7 @@ package io.legado.app.ui.book.read.page.entities.column
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -19,8 +20,6 @@ import io.legado.app.ui.book.read.page.ContentTextView
 import io.legado.app.ui.book.read.page.entities.TextLine
 import io.legado.app.utils.canvasrecorder.CanvasRecorder
 import io.legado.app.utils.canvasrecorder.CanvasRecorderFactory
-import io.legado.app.utils.dpToPx
-import io.legado.app.utils.spToPx
 import io.mockk.Runs
 import io.mockk.every
 import io.mockk.just
@@ -46,6 +45,7 @@ class ImageColumnVisibilityTest {
 
     private val context = mockk<Context>(relaxed = true)
     private val preferences = mockk<SharedPreferences>(relaxed = true)
+    private var originalOptimizeRender = false
     private lateinit var bitmap: Bitmap
     private lateinit var column: ImageColumn
     private lateinit var view: ContentTextView
@@ -58,6 +58,10 @@ class ImageColumnVisibilityTest {
         every { PreferenceManager.getDefaultSharedPreferences(context) } returns preferences
         every { preferences.getInt(any(), any()) } answers { secondArg() }
         every { context.filesDir } returns temporaryFolder.root
+        mockkObject(AppConfig)
+        every { AppConfig.bitmapCacheSize } returns 50
+        originalOptimizeRender = AppConfig.optimizeRender
+        AppConfig.optimizeRender = true
         isolateTextLineInitialization()
         mockkObject(CanvasRecorderFactory)
         every { CanvasRecorderFactory.create(any()) } returns mockk<CanvasRecorder>(relaxed = true)
@@ -87,22 +91,21 @@ class ImageColumnVisibilityTest {
             every { maskFilter } returns null
             every { shader } returns null
         }
-        mockkObject(AppConfig)
-        every { AppConfig.optimizeRender } returns true
         ReadBook.book = Book(bookUrl = "image-column-test")
     }
 
     @After
     fun tearDown() {
         ReadBook.book = null
-        unmockkObject(AppConfig)
         unmockkObject(ImageProvider)
+        AppConfig.optimizeRender = originalOptimizeRender
+        unmockkObject(AppConfig)
         unmockkObject(CanvasRecorderFactory)
         unmockkConstructor(TextPaint::class)
         unmockkStatic(Typeface::class)
         unmockkObject(ReadBookConfig)
         unmockkObject(DefaultData)
-        unmockkStatic("io.legado.app.utils.ConvertExtensionsKt")
+        unmockkStatic(Resources::class)
         unmockkStatic(PreferenceManager::class)
         unmockkStatic("splitties.init.AppCtxKt")
     }
@@ -168,9 +171,9 @@ class ImageColumnVisibilityTest {
         val native = column.copy(src = "native://review,{}", isAnimated = false, nativeCard = plan)
         native.textLine = column.textLine.apply { isImage = true }
         every { ImageProvider.getNativeCardWithPlaceholder(plan) } returns bitmap
-        every { AppConfig.optimizeRender } returns false
+        AppConfig.optimizeRender = false
         native.draw(view, canvas(reject = false))
-        every { AppConfig.optimizeRender } returns true
+        AppConfig.optimizeRender = true
         native.textLine.hasAnimatedColumn = true
         native.draw(view, canvas(reject = false))
         verify(exactly = 0) { plan.drawTo(any(), any(), any()) }
@@ -205,8 +208,20 @@ class ImageColumnVisibilityTest {
         val plan = mockk<io.legado.app.model.NativeReviewCardRenderer.Prepared>()
         val native = column.copy(src = "data:image/svg+xml;base64,PHN2Zy8+", isAnimated = false, nativeCard = plan)
         native.textLine = column.textLine.apply { isImage = true }
-        every { AppConfig.optimizeRender } returns false
+        AppConfig.optimizeRender = false
         every { ImageProvider.getNativeCard(plan) } returns null
+        every { ImageProvider.getNativeCardWithPlaceholder(plan) } returns bitmap
+        native.draw(view, canvas(reject = false))
+        verify(exactly = 1) { ImageProvider.getNativeCardWithPlaceholder(plan) }
+        verify(exactly = 0) { ImageProvider.getImage(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `failed legacy direct draw still uses native bitmap fallback`() {
+        val plan = mockk<io.legado.app.model.NativeReviewCardRenderer.Prepared>()
+        val native = column.copy(src = "data:image/svg+xml;base64,PHN2Zy8+", isAnimated = false, nativeCard = plan)
+        native.textLine = column.textLine.apply { isImage = true }
+        every { plan.drawTo(any(), any(), true) } returns false
         every { ImageProvider.getNativeCardWithPlaceholder(plan) } returns bitmap
         native.draw(view, canvas(reject = false))
         verify(exactly = 1) { ImageProvider.getNativeCardWithPlaceholder(plan) }
@@ -215,9 +230,11 @@ class ImageColumnVisibilityTest {
 
     /** 保留真实图片列绘制入口，只隔离空行占位对象附带的 Android 配置与画笔初始化。 */
     private fun isolateTextLineInitialization() {
-        mockkStatic("io.legado.app.utils.ConvertExtensionsKt")
-        every { any<Float>().dpToPx() } answers { firstArg<Float>() }
-        every { any<Float>().spToPx() } answers { firstArg<Float>() }
+        // 直接隔离显示资源，让单位换算走已有的无显示指标回退，避免静态扩展未拦截时访问 Android 桩。
+        mockkStatic(Resources::class)
+        every { Resources.getSystem() } returns mockk<Resources> {
+            every { displayMetrics } returns null
+        }
         mockkObject(DefaultData)
         every { DefaultData.readConfigs } returns List(6) { ReadBookConfig.Config() }
         mockkObject(ReadBookConfig)

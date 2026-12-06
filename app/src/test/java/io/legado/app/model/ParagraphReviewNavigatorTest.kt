@@ -98,6 +98,37 @@ class ParagraphReviewNavigatorTest {
         assertNull(ParagraphReviewNavigator.matchingClick(title.replace("showBrowser(-1)", "showBrowser(-1);/*,{\"ignored\":1}*/")))
     }
 
+    @Test fun `cached title bubbles reach capability gate without an old native marker`() {
+        val action = "showBrowser(-1)"
+        for (prefix in listOf("dp:3", "data:image/svg+xml;base64,PHN2Zy8+", "bubble://paragraph?num=3")) {
+            val src = """$prefix,{"click":"$action"}"""
+            assertEquals(action, ParagraphReviewNavigator.matchingClick(src))
+            assertEquals(action, ParagraphReviewNavigator.matchingClick(src, action))
+            val converted = ParagraphReviewNavigator.preserveMarker(src, "bubble://paragraph?num=3")
+            assertEquals("-1", ParagraphReviewProtocol.parseMarker(converted))
+            assertEquals(action, ParagraphReviewNavigator.matchingClick(converted))
+            assertNull(ParagraphReviewNavigator.matchingClick(src, "showBrowser(0)"))
+            assertNull(ParagraphReviewNavigator.matchingClick(src.replace(action, "showBrowser(1)")))
+            assertNull(ParagraphReviewNavigator.matchingClick(src.replace(action, "showBrowser(-1);evil()")))
+            assertNull(ParagraphReviewNavigator.matchingClick(src.replace("{", "{\"nativeReview\":\"unknown\",")))
+        }
+        assertNull(ParagraphReviewNavigator.matchingClick("""https://example.org/image.png,{"click":"showBrowser(-1)"}"""))
+    }
+
+    @Test fun `cached title compatibility keeps click priority and explicit protocol boundaries`() {
+        val title = """dp:3,{"pclick":" showBrowser ( -1 ); ","click":"showBrowser(0)"}"""
+        assertNull(ParagraphReviewProtocol.parseMarker(title))
+        assertEquals("-1", ParagraphReviewProtocol.readerParagraphId(title))
+        assertEquals(" showBrowser ( -1 ); ", ParagraphReviewNavigator.matchingClick(title))
+        assertEquals("showBrowser(-1)", ParagraphReviewNavigator.matchingClick(
+            """dp:3,{"pclick":" ","click":"showBrowser(-1)"}"""))
+        assertNull(ParagraphReviewNavigator.matchingClick(
+            """dp:3,{"pclick":"evil()","click":"showBrowser(-1)"}"""))
+        assertNull(ParagraphReviewNavigator.matchingClick(
+            """dp:3,{"paragraphId":"-1","click":"showBrowser(-1)"}"""))
+        assertNull(ParagraphReviewNavigator.matchingClick("""dp:3,{"click":"showBrowser(-1)"""))
+    }
+
     @Test fun `software bubbles retain identity and validated original action for both entry paths`() {
         val src = """dp:9,{"nativeReview":"qidian-paragraph-v1","paragraphId":"7","pclick":"showBrowser(7)","untrusted":"evil()"}"""
         val bubble = ParagraphReviewNavigator.preserveMarker(src, "bubble://paragraph?num=9&status=normal")
