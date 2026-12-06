@@ -10,7 +10,7 @@ android {
     namespace = 'com.script'
     kotlin {
         jvmToolchain {
-            languageVersion.set(JavaLanguageVersion.of(17))
+            languageVersion.set(JavaLanguageVersion.of(25))
         }
     }
     defaultConfig {
@@ -21,8 +21,8 @@ android {
 
     compileOptions {
         coreLibraryDesugaringEnabled = true
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
+        sourceCompatibility JavaVersion.VERSION_25
+        targetCompatibility JavaVersion.VERSION_25
     }
     lint {
         checkDependencies = true
@@ -33,6 +33,9 @@ android {
     }
     tasks.withType(JavaCompile).tap {
         configureEach {
+            javaCompiler = javaToolchains.compilerFor {
+                languageVersion = JavaLanguageVersion.of(25)
+            }
             options.compilerArgs << "-Xlint:deprecation"
         }
     }

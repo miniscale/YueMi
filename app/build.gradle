@@ -289,6 +289,10 @@ android {
     }
     tasks.withType(JavaCompile).tap {
         configureEach {
+            // Hilt 的附加 Java 编译任务也必须使用 25，不能回落到启动器 JDK。
+            javaCompiler = javaToolchains.compilerFor {
+                languageVersion = JavaLanguageVersion.of(25)
+            }
             //options.compilerArgs << "-Xlint:unchecked"
         }
     }
