@@ -9,6 +9,11 @@ data class ChapterMarkers(
     val hasVideo: Boolean = false,
     val badge: String = "",
 ) {
+    /** 彩蛋是内容类型，显示电视图标；保留原始徽标供目录搜索使用。 */
+    val isEasterEgg: Boolean get() = badge.trim() == "彩蛋" || badge.trim() == "彩蛋章"
+    val showVideoIcon: Boolean get() = hasVideo || isEasterEgg
+    val displayBadge: String get() = if (isEasterEgg) "" else badge
+
     companion object {
         private const val IMAGE = "legado.toc.hasImage"
         private const val VIDEO = "legado.toc.hasVideo"

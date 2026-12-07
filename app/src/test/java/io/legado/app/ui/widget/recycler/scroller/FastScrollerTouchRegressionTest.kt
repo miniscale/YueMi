@@ -34,11 +34,16 @@ class FastScrollerTouchRegressionTest {
         scroller = spyk(raw, recordPrivateCalls = true)
         setField("mScrollbar", scrollbar)
         setField("mHandleView", handle)
+        setField("mBubbleView", mockk<android.widget.TextView>(relaxed = true))
         setField("mScrollbarAnimator", animator)
         setField("mScrollbarHider", Runnable {})
         every { scroller.handler } returns handler
         every { scroller.requestDisallowInterceptTouchEvent(any()) } returns Unit
-        every { scroller["setHandleSelected"](any<Boolean>()) } returns Unit
+        var selected = false
+        every { handle.isSelected } answers { selected }
+        every { scroller["setHandleSelected"](any<Boolean>()) } answers {
+            selected = firstArg()
+        }
         every { scroller["setViewPositions"](any<Float>()) } returns Unit
         every { scroller["setRecyclerViewPosition"](any<Float>()) } returns Unit
         every { scrollbar.visibility } answers { visibility }
@@ -101,10 +106,85 @@ class FastScrollerTouchRegressionTest {
         verify(exactly = 0) { scroller["setHandleSelected"](true) }
     }
 
+    @Test
+    fun `persistent scrollbar is hidden when content fits viewport`() {
+        val recyclerView = mockk<androidx.recyclerview.widget.RecyclerView>(relaxed = true)
+        setField("mRecyclerView", recyclerView)
+        scroller.setFadeScrollbar(false)
+        assertEquals(View.INVISIBLE, visibility)
+    }
+
+    @Test
+    fun `hiding scrollbar does not expand a disabled bubble`() {
+        val bubble = mockk<android.widget.TextView>(relaxed = true)
+        every { bubble.visibility } returns View.GONE
+        setField("mBubbleView", bubble)
+        scroller.setFadeScrollbar(false)
+        verify(exactly = 0) { bubble.visibility = View.INVISIBLE }
+    }
+
+    @Test
+    fun `persistent scrollbar stays available at either scroll endpoint`() {
+        val recyclerView = mockk<androidx.recyclerview.widget.RecyclerView>(relaxed = true)
+        setField("mRecyclerView", recyclerView)
+        every { recyclerView.canScrollVertically(1) } returns true
+        scroller.setFadeScrollbar(false)
+        assertEquals(View.VISIBLE, visibility)
+        every { recyclerView.canScrollVertically(1) } returns false
+        every { recyclerView.canScrollVertically(-1) } returns true
+        scroller.setFadeScrollbar(false)
+        assertEquals(View.VISIBLE, visibility)
+    }
+
+    @Test
+    fun `persistent scrollbar follows content becoming short then long`() {
+        val recyclerView = mockk<androidx.recyclerview.widget.RecyclerView>(relaxed = true)
+        setField("mRecyclerView", recyclerView)
+        setField("mBubbleView", mockk<android.widget.TextView>(relaxed = true))
+        every { recyclerView.canScrollVertically(1) } returns true
+        scroller.setFadeScrollbar(false)
+        every { recyclerView.canScrollVertically(1) } returns false
+        refreshVisibility()
+        assertEquals(View.INVISIBLE, visibility)
+        every { recyclerView.canScrollVertically(1) } returns true
+        refreshVisibility()
+        assertEquals(View.VISIBLE, visibility)
+    }
+
+    @Test
+    fun `content becoming short ends drag and rejects remaining gesture events`() {
+        val recyclerView = mockk<androidx.recyclerview.widget.RecyclerView>(relaxed = true)
+        setField("mRecyclerView", recyclerView)
+        assertTrue(scroller.onTouchEvent(down(90f)))
+        refreshVisibility()
+        assertEquals(View.INVISIBLE, visibility)
+        verify(exactly = 1) { scroller.requestDisallowInterceptTouchEvent(false) }
+        val move = mockk<MotionEvent> { every { action } returns MotionEvent.ACTION_MOVE }
+        val up = mockk<MotionEvent> { every { action } returns MotionEvent.ACTION_UP }
+        assertFalse(scroller.onTouchEvent(move))
+        assertFalse(scroller.onTouchEvent(up))
+    }
+
+    @Test
+    fun `fade mode does not reveal scrollbar on layout refresh`() {
+        val recyclerView = mockk<androidx.recyclerview.widget.RecyclerView>(relaxed = true)
+        setField("mRecyclerView", recyclerView)
+        every { recyclerView.canScrollVertically(1) } returns true
+        scroller.setFadeScrollbar(true)
+        refreshVisibility()
+        assertEquals(View.INVISIBLE, visibility)
+    }
+
     private fun down(x: Float) = mockk<MotionEvent> {
         every { action } returns MotionEvent.ACTION_DOWN
         every { getX() } returns x
         every { y } returns 240f
+    }
+
+    private fun refreshVisibility() {
+        FastScroller::class.java.getDeclaredMethod("updateScrollbarVisibility").apply {
+            isAccessible = true
+        }.invoke(scroller)
     }
 
     private fun setField(name: String, value: Any) {

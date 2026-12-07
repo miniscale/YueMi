@@ -271,10 +271,10 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
         binding.run {
             val markers = ChapterMarkers.from(item)
             if (markers.hasImage && !item.isVolume) ivChapterImage.visible() else ivChapterImage.gone()
-            if (markers.hasVideo && !item.isVolume) ivChapterVideo.visible() else ivChapterVideo.gone()
-            tvChapterBadge.text = markers.badge
-            if (markers.badge.isNotEmpty() && !item.isVolume) tvChapterBadge.visible() else tvChapterBadge.gone()
-            tvChapterBadge.setTextColor(context.accentColor)
+            if (markers.showVideoIcon && !item.isVolume) ivChapterVideo.visible() else ivChapterVideo.gone()
+            ivChapterVideo.contentDescription = if (markers.isEasterEgg) markers.badge else context.getString(R.string.rule_has_video)
+            tvChapterBadge.text = markers.displayBadge
+            if (markers.displayBadge.isNotEmpty() && !item.isVolume) tvChapterBadge.visible() else tvChapterBadge.gone()
             val isDur = callback.durChapterIndex() == item.index
             val cached = callback.isLocalBook
                     || item.isVolume

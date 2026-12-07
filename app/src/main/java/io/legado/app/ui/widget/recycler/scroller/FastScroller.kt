@@ -63,6 +63,7 @@ class FastScroller : LinearLayout {
 
     private val mScrollListener = object : RecyclerView.OnScrollListener() {
         override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+            if (!updateScrollbarVisibility()) return
             if (!mHandleView.isSelected && isEnabled) {
                 setViewPositions(getScrollProportion(recyclerView))
             }
@@ -70,7 +71,7 @@ class FastScroller : LinearLayout {
 
         override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
             super.onScrollStateChanged(recyclerView, newState)
-            if (isEnabled) {
+            if (isEnabled && updateScrollbarVisibility()) {
                 when (newState) {
                     RecyclerView.SCROLL_STATE_DRAGGING -> {
                         handler.removeCallbacks(mScrollbarHider)
@@ -187,30 +188,65 @@ class FastScroller : LinearLayout {
         mSectionIndexer = sectionIndexer
     }
 
+    private val mLayoutChangeListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+        updateScrollbarVisibility()
+    }
+
     fun attachRecyclerView(recyclerView: RecyclerView) {
         mRecyclerView = recyclerView
-        mRecyclerView!!.addOnScrollListener(mScrollListener)
+        recyclerView.addOnScrollListener(mScrollListener)
+        recyclerView.addOnLayoutChangeListener(mLayoutChangeListener)
         post {
-            // set initial positions for bubble and handle
+            updateScrollbarVisibility()
             setViewPositions(getScrollProportion(mRecyclerView))
         }
     }
 
     fun detachRecyclerView() {
-        if (mRecyclerView != null) {
-            mRecyclerView!!.removeOnScrollListener(mScrollListener)
-            mRecyclerView = null
+        mRecyclerView?.let {
+            it.removeOnScrollListener(mScrollListener)
+            it.removeOnLayoutChangeListener(mLayoutChangeListener)
         }
+        mRecyclerView = null
+        updateScrollbarVisibility()
     }
 
     /**
-     * Hide the scrollbar when not scrolling.
-     *
-     * @param fadeScrollbar True to hide the scrollbar, false to show
+     * 设置空闲时是否淡出；内容无法滚动时始终隐藏。
      */
     fun setFadeScrollbar(fadeScrollbar: Boolean) {
         mFadeScrollbar = fadeScrollbar
-        mScrollbar.visibility = if (fadeScrollbar) View.INVISIBLE else View.VISIBLE
+        handler?.removeCallbacks(mScrollbarHider)
+        cancelAnimation(mScrollbarAnimator)
+        mScrollbarAnimator = null
+        mScrollbar.visibility = View.INVISIBLE
+        updateScrollbarVisibility()
+    }
+
+    private fun updateScrollbarVisibility(): Boolean {
+        val recyclerView = mRecyclerView
+        // 两个方向都检查，避免列表位于顶部或底部时误判为不可滚动。
+        val canScroll = recyclerView != null &&
+            (recyclerView.canScrollVertically(-1) || recyclerView.canScrollVertically(1))
+        if (!canScroll) {
+            handler?.removeCallbacks(mScrollbarHider)
+            cancelAnimation(mScrollbarAnimator)
+            mScrollbarAnimator = null
+            cancelAnimation(mBubbleAnimator)
+            mBubbleAnimator = null
+            mScrollbar.visibility = View.INVISIBLE
+            if (mBubbleView.isVisible) mBubbleView.visibility = View.INVISIBLE
+            if (mHandleView.isSelected) {
+                requestDisallowInterceptTouchEvent(false)
+                setHandleSelected(false)
+                mFastScrollStateChangeListener?.onFastScrollStop(this)
+            }
+        } else if (!mFadeScrollbar) {
+            mScrollbar.visibility = View.VISIBLE
+            mScrollbar.alpha = 1f
+            mScrollbar.translationX = 0f
+        }
+        return canScroll
     }
 
     /**
@@ -337,12 +373,14 @@ class FastScroller : LinearLayout {
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
+                if (!mHandleView.isSelected) return false
                 val y = event.y
                 setViewPositions(y)
                 setRecyclerViewPosition(y)
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (!mHandleView.isSelected) return false
                 requestDisallowInterceptTouchEvent(false)
                 setHandleSelected(false)
                 if (mFadeScrollbar) {
@@ -486,19 +524,13 @@ class FastScroller : LinearLayout {
     }
 
     private fun showScrollbar() {
-        mRecyclerView?.let { mRecyclerView ->
-            if (mRecyclerView.computeVerticalScrollRange() - mViewHeight > 0) {
-                val transX = getScrollbarTranslationOffset()
-                mScrollbar.translationX = transX
-                mScrollbar.visibility = View.VISIBLE
-                mScrollbarAnimator = mScrollbar.animate().translationX(0f).alpha(1f)
-                    .setDuration(sScrollbarAnimDuration.toLong())
-                    .setListener(object : AnimatorListenerAdapter() {
-
-                        // adapter required for new alpha value to stick
-                    })
-            }
-        }
+        if (!updateScrollbarVisibility()) return
+        val transX = getScrollbarTranslationOffset()
+        mScrollbar.translationX = transX
+        mScrollbar.visibility = View.VISIBLE
+        mScrollbarAnimator = mScrollbar.animate().translationX(0f).alpha(1f)
+            .setDuration(sScrollbarAnimDuration.toLong())
+            .setListener(object : AnimatorListenerAdapter() {})
     }
 
     private fun hideScrollbar() {

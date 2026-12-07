@@ -667,16 +667,18 @@ onBeforeRouteLeave(async (to, from, next) => {
 </script>
 
 <style lang="scss" scoped>
-.review-panel { position: fixed; right: 0; top: 0; width: min(440px, 100vw); height: 100dvh; z-index: 2100; }
+// 先提供 vh 回退，避免不支持 dvh 的浏览器丢失段评滚动区和分屏边界。
+.review-panel { position: fixed; right: 0; top: 0; width: min(440px, 100vw); height: 100vh; height: 100dvh; z-index: 2100; }
 // 与响应式宽度同步切换 class，使文字锚点能先于滚动容器重排捕获。
 .chapter-wrapper.review-open:not(.review-stacked) { padding-right: calc(440px + 4%); }
 .chapter-wrapper.review-stacked {
+  height: 52vh;
   height: 52dvh;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.review-stacked .review-panel { top: 52dvh; height: 48dvh; width: 100%; }
-.chapter-wrapper.review-stacked .read-bar { bottom: 48dvh; }
+.review-stacked .review-panel { top: 52vh; top: 52dvh; height: 48vh; height: 48dvh; width: 100%; }
+.chapter-wrapper.review-stacked .read-bar { bottom: 48vh; bottom: 48dvh; }
 
 
 
@@ -873,6 +875,7 @@ onBeforeRouteLeave(async (to, from, next) => {
 .pop-setting.el-popper {
   box-sizing: border-box;
   max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
   max-height: calc(100dvh - 32px);
   padding: 0;
   overflow: hidden;

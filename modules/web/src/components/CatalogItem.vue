@@ -14,7 +14,7 @@
       <span class="chapter-title" :title="cata.title">{{ cata.title }}</span>
       <span v-if="markers.hasImage || markers.hasVideo || markers.badge" class="chapter-markers">
         <img v-if="markers.hasImage" :src="imageIcon" alt="含图片" title="含图片" />
-        <img v-if="markers.hasVideo" :src="videoIcon" alt="含视频" title="含视频" />
+        <img v-if="markers.hasVideo" :src="videoIcon" alt="视频或彩蛋" title="视频或彩蛋" />
         <span v-if="markers.badge" class="chapter-badge" :title="markers.badge">{{ markers.badge }}</span>
       </span>
     </div>
@@ -86,6 +86,10 @@ const items = computed(() => catas.value.map(chapter => ({ chapter, markers: cha
   white-space: nowrap;
   font-size: 12px;
   line-height: 20px;
-  color: #df3545;
+  color: #fff;
+  background: #d93036;
+  border-radius: 4px;
+  padding: 1px 5px;
+  box-sizing: border-box;
 }
 </style>

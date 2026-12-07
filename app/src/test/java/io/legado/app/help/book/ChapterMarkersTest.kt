@@ -6,6 +6,20 @@ import org.junit.Test
 
 class ChapterMarkersTest {
     @Test
+    fun `easter egg badges use television icon while custom text stays intact`() {
+        for (badge in listOf("彩蛋", "彩蛋章")) {
+            val markers = ChapterMarkers(badge = badge)
+            assertEquals(true, markers.showVideoIcon)
+            assertEquals("", markers.displayBadge)
+            assertEquals(badge, markers.badge)
+        }
+        val custom = ChapterMarkers(badge = "月票番外")
+        assertEquals(false, custom.showVideoIcon)
+        assertEquals("月票番外", custom.displayBadge)
+        assertEquals(true, ChapterMarkers(hasVideo = true, badge = "全订番外").showVideoIcon)
+    }
+
+    @Test
     fun `markers survive serialization and clearing`() {
         val chapter = BookChapter()
         ChapterMarkers.set(chapter, true, true, "月票番外")

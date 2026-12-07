@@ -12,6 +12,7 @@
 - **必须**优先使用 `MaterialTheme.colorScheme.xxx` 获取色值。
 - **禁止**直接调用 `colorResource(R.color.xxx)` 绕过主题系统。（例外：`Color.Transparent`、`Color.Black`、`Color.White` 等标准色允许直用）
 - **禁止** 在 Composable 函数体内用 `Color(0xFFxxxxxx)` 硬编码，色值必须来自 `ThemeEntity` 或 `MaterialTheme`。
+- **局部例外：段评文字徽章身份色**集中于 `ui/theme/ParagraphReviewBadgeStyle.kt`：粉丝称号用橙色卡片，其他文字徽章用蓝色卡片，与来源图片徽章一样保持固定身份色；前景与底色成对定义，继续经过主题入口的墨水屏灰阶合成。不得将此例外扩展到页面或通用控件。
 
 ### 7.2 魔法数字
 

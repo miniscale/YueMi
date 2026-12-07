@@ -355,6 +355,8 @@ const loadFontFromURL = () => {
 .settings-wrapper {
   box-sizing: border-box;
   width: min(520px, calc(100vw - 32px));
+  /* 旧版华为浏览器不识别 dvh，先保留可滚动的视口高度约束。 */
+  max-height: calc(100vh - 32px);
   max-height: calc(100dvh - 32px);
   display: flex;
   flex-direction: column;

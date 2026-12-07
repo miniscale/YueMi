@@ -1,6 +1,5 @@
 package io.legado.app.ui.book.read.paragraphReview.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -46,6 +45,7 @@ import io.legado.app.domain.model.ParagraphReviewBadge
 import io.legado.app.domain.model.ParagraphReviewItem
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewAction
 import io.legado.app.ui.theme.AppDimens
+import io.legado.app.ui.theme.ParagraphReviewBadgeStyle
 import io.legado.app.ui.theme.composeActionShape
 import io.legado.app.ui.widget.components.AppImage
 
@@ -103,7 +103,7 @@ internal fun ParagraphReviewIdentity(
         if (badges.isNotEmpty()) Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AppDimens.paragraphReviewIdentitySpacing),
+            horizontalArrangement = Arrangement.spacedBy(AppDimens.paragraphReviewBadgeSpacing),
         ) {
             badges.forEachIndexed { index, badge ->
                 key(index, badge.name, badge.imageUrl) {
@@ -143,7 +143,7 @@ private fun ParagraphReviewBadgeChip(
     isReply: Boolean,
     onClick: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
+    val colors = ParagraphReviewBadgeStyle
     val description = stringResource(R.string.native_paragraph_review_badge_description, badge.name)
     val imageUrl = badge.imageUrl?.takeIf(String::isNotBlank)
     var ratio by remember(imageUrl) { mutableStateOf<Float?>(null) }
@@ -151,7 +151,7 @@ private fun ParagraphReviewBadgeChip(
     val badgeDecodeSize = with(LocalDensity.current) {
         IntSize(AppDimens.paragraphReviewBadgeMaxWidth.roundToPx(), imageHeight.roundToPx())
     }
-    Box(modifier = modifier.sizeIn(minWidth = AppDimens.paragraphReviewTouchTarget,
+    Box(modifier = modifier.sizeIn(minWidth = AppDimens.paragraphReviewBadgeMinWidth,
         minHeight = AppDimens.paragraphReviewTouchTarget)
         .semantics(mergeDescendants = true) { contentDescription = description }
         // 段评界面有意关闭按压阴影，同时保留原生点击语义。
@@ -167,15 +167,21 @@ private fun ParagraphReviewBadgeChip(
                     if (ratio == null && width > 0 && height > 0) ratio = width.toFloat() / height.toFloat()
                 })
         } else {
+            // 沿用来源强调标记，并兼容明确提供粉丝称号名称或说明的旧来源。
+            val isFanTitle = badge.highlighted || badge.description.contains("作家粉丝") ||
+                badge.description.contains("粉丝称号") || badge.name.contains("作家粉丝") ||
+                badge.name.contains("粉丝称号")
             Surface(shape = composeActionShape(),
-                color = if (badge.highlighted) colors.secondaryContainer else colors.surfaceContainer,
-                border = BorderStroke(AppDimens.manageCardBorderWidth, colors.outlineVariant)) {
-                Text(badge.name, modifier = Modifier.widthIn(max = AppDimens.paragraphReviewBadgeMaxWidth)
-                    .padding(horizontal = AppDimens.paragraphReviewBadgePaddingHorizontal,
-                        vertical = AppDimens.paragraphReviewBadgePaddingVertical),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (badge.highlighted) colors.onSecondaryContainer else colors.primary)
+                color = if (isFanTitle) colors.fanContainer else colors.textContainer) {
+                Box(modifier = Modifier.height(imageHeight)
+                    .widthIn(min = AppDimens.paragraphReviewBadgeMinWidth,
+                        max = AppDimens.paragraphReviewBadgeMaxWidth)
+                    .padding(horizontal = AppDimens.paragraphReviewBadgePaddingHorizontal),
+                    contentAlignment = Alignment.Center) {
+                    Text(badge.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isFanTitle) colors.fanContent else colors.textContent)
+                }
             }
         }
     }

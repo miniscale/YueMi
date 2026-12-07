@@ -599,6 +599,7 @@ object AppDimens {
     val paragraphReviewBadgePaddingHorizontal: Dp = 6.dp
     val paragraphReviewBadgePaddingVertical: Dp = 2.dp
     val paragraphReviewIdentitySpacing: Dp = 4.dp
+    val paragraphReviewBadgeSpacing: Dp = 2.dp
     val paragraphReviewNameMinWidth: Dp = 64.dp
     val paragraphReviewBadgeHeight: Dp = 22.dp
     val paragraphReviewReplyBadgeHeight: Dp = 18.dp

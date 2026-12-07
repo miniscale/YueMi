@@ -8,11 +8,13 @@ export function chapterMarkers(chapter: BookChapter) {
     const variables: unknown = JSON.parse(chapter.variable)
     if (!variables || typeof variables !== 'object' || Array.isArray(variables)) return empty
     const values = variables as Record<string, unknown>
+    const badge = typeof values['legado.toc.chapterBadge'] === 'string'
+      ? values['legado.toc.chapterBadge'].trim() : ''
+    const isEasterEgg = badge === '彩蛋' || badge === '彩蛋章'
     return {
       hasImage: values['legado.toc.hasImage'] === 'true',
-      hasVideo: values['legado.toc.hasVideo'] === 'true',
-      badge: typeof values['legado.toc.chapterBadge'] === 'string'
-        ? values['legado.toc.chapterBadge'].trim() : '',
+      hasVideo: values['legado.toc.hasVideo'] === 'true' || isEasterEgg,
+      badge: isEasterEgg ? '' : badge,
     }
   } catch {
     return empty

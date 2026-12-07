@@ -93,7 +93,24 @@ test('opening paragraph reviews reserves a reading pane and supports a small-scr
   const chapter = read('../src/views/BookChapter.vue')
   assert.match(chapter, /'review-open':\s*!!activeReview/)
   assert.match(chapter, /readingViewportWidth/)
-  assert.match(chapter, /\.chapter-wrapper\.review-stacked \.read-bar \{ bottom: 48dvh; \}/)
+  assert.match(chapter, /\.chapter-wrapper\.review-stacked \.read-bar \{ bottom: 48vh; bottom: 48dvh; \}/)
+})
+
+test('reader panels retain viewport constraints when dynamic viewport units are unsupported', () => {
+  let checked = 0
+  for (const path of ['../src/components/ReadSettings.vue', '../src/views/BookChapter.vue']) {
+    const styles = [...read(path).matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)]
+      .map(match => match[1]).join('\n').replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const block of styles.matchAll(/\{([^{}]*)\}/g)) {
+      const declarations = block[1].split(';').map(value => value.trim()).filter(Boolean)
+      declarations.forEach((value, index) => {
+        if (!/\d+dvh/.test(value)) return
+        assert.equal(declarations[index - 1], value.replaceAll('dvh', 'vh'), `${path}: ${value}`)
+        checked++
+      })
+    }
+  }
+  assert.equal(checked, 7)
 })
 
 test('catalog exposes an explicit current-chapter action without snapping on every update', () => {

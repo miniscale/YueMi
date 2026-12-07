@@ -26,7 +26,7 @@ test('single and paired catalog items render accessible icons and escaped badge 
   for (const source of [chapter, { index: 0, catas: [chapter, { ...chapter, index: 2, url: 'chapter:2', variable: '' }] }]) {
     const html = await render(source)
     assert.match(html, /alt="含图片"/)
-    assert.match(html, /alt="含视频"/)
+    assert.match(html, /alt="视频或彩蛋"/)
     assert.match(html, /番外&lt;script&gt;内容&lt;\/script&gt;/)
     assert.doesNotMatch(html, /<script>/)
     assert.equal((html.match(/class="chapter-markers"/g) || []).length, 1)
