@@ -2,7 +2,8 @@
 
 kotlin = "2.3.21"
 ksp = "2.3.6"
-agp = "9.2.1"
+# AGP 与 Gradle Wrapper 须配套升级，版本要求见构建规范。
+agp = "9.5.3"
 appcompat = "1.7.1"
 colorpicker = "1.1.0"
 constraintlayout = "2.2.1"

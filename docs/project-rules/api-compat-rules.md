@@ -10,7 +10,7 @@
 | compileSdk   | 37                                                    | 可以编译到新 API                                             |
 | minSdk       | **24**                                                | 所有代码必须在 Android 7.0 能跑                              |
 | targetSdk    | **37**                                                | 平台行为收紧按 targetSdk 37 生效（见 §5）                    |
-| AGP / Kotlin | 9.2.1 / 2.3.21                                        | 16KB 对齐检查可用                                            |
+| AGP / Kotlin | 9.5.3 / 2.3.21                                        | 配套 Gradle 9.6.0；16KB 对齐检查可用                         |
 | Desugaring   | `desugar_jdk_libs_nio` **2.1.5**，JVM 25 工具链及目标 | `java.time` / `java.nio.file`（Path/Files/ZipFS）可用，见 §3 |
 | Manifest     | 存在 `tools:overrideLibrary="com.qmdeve.liquidglass"` | ⚠️ 有人绕过 manifest merger 的 minSdk 冲突，见 §4            |
 
