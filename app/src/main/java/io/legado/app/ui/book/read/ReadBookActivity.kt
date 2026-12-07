@@ -124,6 +124,7 @@ import io.legado.app.utils.applyTint
 import io.legado.app.utils.argbHexString
 import io.legado.app.utils.buildMainHandler
 import io.legado.app.utils.dismissDialogFragment
+import io.legado.app.utils.fullScreen
 import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.getPrefString
 import io.legado.app.utils.iconItemOnLongClick
@@ -370,19 +371,41 @@ class ReadBookActivity :
         super.onWindowFocusChanged(hasFocus)
         upSystemUiVisibility()
         if (hasFocus) {
+            binding.readView.upStatusBar()
             binding.readMenu.upBrightnessState()
         } else if (!menuLayoutIsVisible) {
             ReadBook.cancelPreDownloadTask()
         }
     }
 
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        if (!isInMultiWindowMode && fullScreen) {
+            fullScreen()
+        }
+        upSystemUiVisibility(isInMultiWindowMode, !menuLayoutIsVisible, bottomDialog > 0)
+        upNavigationBarColor()
+        binding.readView.upStatusBar(isInMultiWindowMode)
+        postUpStatusBar()
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         upSystemUiVisibility()
         binding.readView.upStatusBar()
+        postUpStatusBar()
         // 横竖屏切换时提前清除缓存的预加载章节，防止后续章节切换使用旧容器尺寸的排版数据
         // ReadView.onSizeChanged 也会触发相同逻辑，此处作为兜底保障时序更早执行
         ReadBook.clearAdjacentTextChapters()
+    }
+
+    private fun postUpStatusBar() {
+        // 小窗展开动画结束前边距可能仍为旧尺寸，排队重同步并请求重新分发。
+        binding.readView.post {
+            if (!isFinishing && !isDestroyed) {
+                binding.readView.upStatusBar()
+            }
+        }
     }
 
     override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
@@ -422,6 +445,7 @@ class ReadBookActivity :
             }
         }
         upSystemUiVisibility()
+        binding.readView.upStatusBar()
         registerReceiver(timeBatteryReceiver, timeBatteryReceiver.filter)
         binding.readView.upTime()
         // 粘性广播经 LiveEventBus 传递初始电量在部分机型上不可靠，直接查一次系统电量，

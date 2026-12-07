@@ -31,7 +31,6 @@ import io.legado.app.ui.book.read.page.provider.ChapterProvider
 import io.legado.app.ui.widget.BatteryView
 import io.legado.app.utils.activity
 import io.legado.app.utils.applyNavigationBarPadding
-import io.legado.app.utils.applyStatusBarPadding
 import io.legado.app.utils.dpToPx
 import io.legado.app.utils.gone
 import io.legado.app.utils.setOnApplyWindowInsetsListenerCompat
@@ -50,6 +49,7 @@ class PageView(context: Context) : FrameLayout(context) {
     private var readerInfoViews = emptyArray<ReaderInfoView>()
     private var readerInfoColor = 0
     private var isMainView = false
+    private var lastWindowInsets: WindowInsetsCompat? = null
     var isScroll = false
 
     val headerHeight: Int
@@ -65,8 +65,12 @@ class PageView(context: Context) : FrameLayout(context) {
 
     init {
         if (!isInEditMode) {
+            binding.vwRoot.setOnApplyWindowInsetsListenerCompat { _, windowInsets ->
+                lastWindowInsets = windowInsets
+                applyWindowInsets(windowInsets)
+                windowInsets
+            }
             upStyle()
-            binding.vwStatusBar.applyStatusBarPadding()
             binding.vwNavigationBar.applyNavigationBarPadding()
         }
     }
@@ -102,7 +106,6 @@ class PageView(context: Context) : FrameLayout(context) {
             vwBottomDivider.backgroundColor = tipDividerColor
             upStatusBar()
             upNavigationBar()
-            upPaddingDisplayCutouts()
             llHeader.setPadding(
                 it.headerPaddingLeft.dpToPx(),
                 it.headerPaddingTop.dpToPx(),
@@ -123,35 +126,65 @@ class PageView(context: Context) : FrameLayout(context) {
     }
 
     /**
-     * 显示状态栏时隐藏header
+     * 同步顶部系统栏占位与刘海屏避让。
+     *
+     * @param isInMultiWindow 显式指定多窗口状态；为 null 时从宿主 Activity 读取
      */
-    fun upStatusBar() = with(binding.vwStatusBar) {
-//        setPadding(paddingLeft, context.statusBarHeight, paddingRight, paddingBottom)
-        isGone = ReadBookConfig.hideStatusBar || readBookActivity?.isInMultiWindow == true
+    fun upStatusBar(isInMultiWindow: Boolean? = null) {
+        val multiWindow = isInMultiWindow ?: (readBookActivity?.isInMultiWindow == true)
+        val dispatchedInsets = lastWindowInsets
+        if (dispatchedInsets != null) {
+            applyWindowInsets(dispatchedInsets, multiWindow)
+        } else {
+            binding.vwStatusBar.isGone = ReadBookConfig.hideStatusBar || multiWindow
+            if (!ReadBookConfig.isNineBgImg && !AppConfig.paddingDisplayCutouts) {
+                binding.vwRoot.setPadding(0, 0, 0, 0)
+            }
+        }
+        if (binding.vwRoot.isAttachedToWindow) {
+            ViewCompat.requestApplyInsets(binding.vwRoot)
+        }
     }
 
     fun upNavigationBar() {
         binding.vwNavigationBar.isGone = ReadBookConfig.hideNavigationBar
     }
 
-    fun upPaddingDisplayCutouts() {
-        if (ReadBookConfig.isNineBgImg) {
-            ViewCompat.setOnApplyWindowInsetsListener(binding.vwRoot, null)
-            return
-        }
-        if (AppConfig.paddingDisplayCutouts) {
-            binding.vwRoot.setOnApplyWindowInsetsListenerCompat { _, windowInsets ->
-                val insets = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout())
-                binding.vwRoot.setPadding(
-                    insets.left,
-                    if (binding.vwStatusBar.isGone) insets.top else 0,
-                    insets.right,
-                    insets.bottom
-                )
-                windowInsets
+    /**
+     * 在常显根视图统一处理顶部系统栏与刘海，避免隐藏占位视图后漏收边距。
+     * 返回的 Insets 不消耗，导航栏仍由自己的占位视图处理。
+     */
+    private fun applyWindowInsets(
+        windowInsets: WindowInsetsCompat,
+        isInMultiWindow: Boolean = readBookActivity?.isInMultiWindow == true,
+    ) {
+        val topSystemBarHeight = resolveTopSystemBarHeight(
+            hideStatusBar = ReadBookConfig.hideStatusBar,
+            isInMultiWindow = isInMultiWindow,
+            statusBarTop = windowInsets.getInsets(WindowInsetsCompat.Type.statusBars()).top,
+            statusBarTopIgnoringVisibility =
+                windowInsets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars()).top,
+            captionBarTop = windowInsets.getInsets(WindowInsetsCompat.Type.captionBar()).top,
+        )
+        with(binding.vwStatusBar) {
+            if (paddingTop != topSystemBarHeight) {
+                setPadding(paddingLeft, topSystemBarHeight, paddingRight, paddingBottom)
             }
+            if (isGone != (topSystemBarHeight <= 0)) {
+                isGone = topSystemBarHeight <= 0
+            }
+        }
+        // 九宫格背景自身提供内边距，保留背景图的布局语义。
+        if (ReadBookConfig.isNineBgImg) return
+        if (AppConfig.paddingDisplayCutouts) {
+            val cutout = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            binding.vwRoot.setPadding(
+                cutout.left,
+                resolveCutoutTopPadding(cutout.top, topSystemBarHeight),
+                cutout.right,
+                cutout.bottom,
+            )
         } else {
-            ViewCompat.setOnApplyWindowInsetsListener(binding.vwRoot, null)
             binding.vwRoot.setPadding(0, 0, 0, 0)
         }
     }
@@ -550,3 +583,25 @@ class PageView(context: Context) : FrameLayout(context) {
 
     val selectStartPos get() = binding.contentTextView.selectStart
 }
+
+/** 统一计算全屏、分屏与小窗的顶部占位，恢复全屏过渡期回退到稳定状态栏高度。 */
+internal fun resolveTopSystemBarHeight(
+    hideStatusBar: Boolean,
+    isInMultiWindow: Boolean,
+    statusBarTop: Int,
+    statusBarTopIgnoringVisibility: Int,
+    captionBarTop: Int,
+): Int {
+    val caption = captionBarTop.coerceAtLeast(0)
+    if (hideStatusBar && !isInMultiWindow) return caption
+    val visibleTop = maxOf(statusBarTop.coerceAtLeast(0), caption)
+    if (visibleTop > 0) return visibleTop
+    if (!isInMultiWindow) return statusBarTopIgnoringVisibility.coerceAtLeast(0)
+    return 0
+}
+
+/** 刘海只补足顶部系统栏尚未占用的安全区，避免重复留白。 */
+internal fun resolveCutoutTopPadding(
+    cutoutTop: Int,
+    topSystemBarHeight: Int,
+): Int = (cutoutTop.coerceAtLeast(0) - topSystemBarHeight.coerceAtLeast(0)).coerceAtLeast(0)

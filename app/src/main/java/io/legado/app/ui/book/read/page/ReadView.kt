@@ -361,10 +361,10 @@ class ReadView(context: Context, attrs: AttributeSet) :
     /**
      * 更新状态栏
      */
-    fun upStatusBar() {
-        curPage.upStatusBar()
-        prevPage.upStatusBar()
-        nextPage.upStatusBar()
+    fun upStatusBar(isInMultiWindow: Boolean? = null) {
+        curPage.upStatusBar(isInMultiWindow)
+        prevPage.upStatusBar(isInMultiWindow)
+        nextPage.upStatusBar(isInMultiWindow)
     }
 
     /**

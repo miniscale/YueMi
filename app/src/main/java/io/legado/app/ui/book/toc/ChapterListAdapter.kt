@@ -274,8 +274,6 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
             if (markers.hasVideo && !item.isVolume) ivChapterVideo.visible() else ivChapterVideo.gone()
             tvChapterBadge.text = markers.badge
             if (markers.badge.isNotEmpty() && !item.isVolume) tvChapterBadge.visible() else tvChapterBadge.gone()
-            ivChapterImage.setColorFilter(context.accentColor)
-            ivChapterVideo.setColorFilter(context.accentColor)
             tvChapterBadge.setTextColor(context.accentColor)
             val isDur = callback.durChapterIndex() == item.index
             val cached = callback.isLocalBook

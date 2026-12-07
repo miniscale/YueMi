@@ -65,7 +65,7 @@
             android:layout_height="20dp"
             android:layout_marginStart="4dp"
             android:contentDescription="@string/rule_has_image"
-            android:src="@drawable/ic_image"
+            android:src="@drawable/ic_chapter_image"
             android:visibility="gone" />
 
         <ImageView
@@ -74,7 +74,7 @@
             android:layout_height="20dp"
             android:layout_marginStart="4dp"
             android:contentDescription="@string/rule_has_video"
-            android:src="@drawable/ic_play_24dp"
+            android:src="@drawable/ic_chapter_video"
             android:visibility="gone" />
 
         <TextView
