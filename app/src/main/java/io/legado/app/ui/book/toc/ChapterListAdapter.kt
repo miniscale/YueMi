@@ -12,6 +12,7 @@ import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.databinding.ItemChapterListBinding
 import io.legado.app.help.book.ContentProcessor
+import io.legado.app.help.book.ChapterMarkers
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.lib.theme.ThemeUtils
@@ -58,6 +59,7 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
                         && oldItem.tag == newItem.tag
                         && oldItem.wordCount == newItem.wordCount
                         && oldItem.isVolume == newItem.isVolume
+                        && ChapterMarkers.from(oldItem) == ChapterMarkers.from(newItem)
             }
 
         }
@@ -267,6 +269,14 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
         payloads: MutableList<Any>
     ) {
         binding.run {
+            val markers = ChapterMarkers.from(item)
+            if (markers.hasImage && !item.isVolume) ivChapterImage.visible() else ivChapterImage.gone()
+            if (markers.hasVideo && !item.isVolume) ivChapterVideo.visible() else ivChapterVideo.gone()
+            tvChapterBadge.text = markers.badge
+            if (markers.badge.isNotEmpty() && !item.isVolume) tvChapterBadge.visible() else tvChapterBadge.gone()
+            ivChapterImage.setColorFilter(context.accentColor)
+            ivChapterVideo.setColorFilter(context.accentColor)
+            tvChapterBadge.setTextColor(context.accentColor)
             val isDur = callback.durChapterIndex() == item.index
             val cached = callback.isLocalBook
                     || item.isVolume

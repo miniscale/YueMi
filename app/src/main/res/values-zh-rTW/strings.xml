@@ -476,6 +476,9 @@
     <string name="check_key_word">校驗關鍵字(checkKeyWord)</string>
     <string name="rule_actions">操作(actions)</string>
     <string name="rule_is_pay">購買標誌(isPay)</string>
+    <string name="rule_has_image">含圖片（hasImage）</string>
+    <string name="rule_has_video">含影片（hasVideo）</string>
+    <string name="rule_chapter_badge">章節徽標（chapterBadge）</string>
     <!-- source end-->
 
     <!--error string start-->

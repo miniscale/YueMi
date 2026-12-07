@@ -14,6 +14,7 @@ import io.legado.app.data.repository.debug.FlowLogRecorder
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.exception.TocEmptyException
 import io.legado.app.help.book.BookHelp
+import io.legado.app.help.book.ChapterMarkers
 import io.legado.app.help.book.ChapterCacheMigrator
 import io.legado.app.help.book.ContentProcessor
 import io.legado.app.help.book.simulatedTotalChapterNum
@@ -27,6 +28,8 @@ import io.legado.app.model.analyzeRule.AnalyzeUrl
 import io.legado.app.model.debug.DataFlowStage
 import io.legado.app.model.debug.FieldFillRecord
 import io.legado.app.model.debug.recordField
+import io.legado.app.utils.GSON
+import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.isTrue
 import io.legado.app.utils.mapAsync
 import kotlinx.coroutines.delay
@@ -634,6 +637,9 @@ object BookChapterList {
             val urlRule = analyzeRule.splitSourceRule(tocRule.chapterUrl)
             val vipRule = analyzeRule.splitSourceRule(tocRule.isVip)
             val payRule = analyzeRule.splitSourceRule(tocRule.isPay)
+            val imageRule = analyzeRule.splitSourceRule(tocRule.hasImage)
+            val videoRule = analyzeRule.splitSourceRule(tocRule.hasVideo)
+            val badgeRule = analyzeRule.splitSourceRule(tocRule.chapterBadge)
             val upTimeRule = analyzeRule.splitSourceRule(tocRule.updateTime)
             val isVolumeRule = analyzeRule.splitSourceRule(tocRule.isVolume)
             val tocCountWords = AppConfig.tocCountWords
@@ -707,6 +713,12 @@ object BookChapterList {
                     if (isPay.isTrue()) {
                         bookChapter.isPay = true
                     }
+                    ChapterMarkers.set(
+                        bookChapter,
+                        analyzeRule.getString(imageRule).isTrue(),
+                        analyzeRule.getString(videoRule).isTrue(),
+                        analyzeRule.getString(badgeRule),
+                    )
                     chapterList.add(bookChapter)
                 }
             }
@@ -725,6 +737,10 @@ object BookChapterList {
                 }
                 Debug.log(bookSource.bookSourceUrl, "◇是否VIP:${chapterList[0].isVip}", log)
                 Debug.log(bookSource.bookSourceUrl, "◇是否购买:${chapterList[0].isPay}", log)
+                val markers = ChapterMarkers.from(chapterList[0])
+                Debug.log(bookSource.bookSourceUrl, "◇含图片:${markers.hasImage}", log)
+                Debug.log(bookSource.bookSourceUrl, "◇含视频:${markers.hasVideo}", log)
+                Debug.log(bookSource.bookSourceUrl, "◇章节徽标:${markers.badge}", log)
             }
         }
         return Pair(chapterList, nextUrlList)
@@ -753,7 +769,12 @@ object BookChapterList {
                 map["${chapter.index}_${chapter.title}"]?.let { (w, v, i) ->
                     chapter.run {
                         w?.let { wordCount = it }
-                        v?.let { variable = it }
+                        v?.let {
+                            ChapterMarkers.mergeVariables(
+                                this,
+                                GSON.fromJsonObject<Map<String, String>>(it).getOrNull().orEmpty(),
+                            )
+                        }
                         i?.let { imgUrl = it }
                     }
                 }

@@ -98,7 +98,8 @@ object ApiUsageScanner {
         ),
         "toc" to setOf(
             "preUpdateJs", "preCheckJs", "chapterList", "chapterName", "formatJs",
-            "isVolume", "updateTime", "isVip", "isPay", "nextTocUrl"
+            "isVolume", "updateTime", "isVip", "isPay", "hasImage", "hasVideo",
+            "chapterBadge", "nextTocUrl"
         ),
         "content" to setOf(
             "content", "nextContentUrl", "subContent", "replaceRegex", "ChapterName",

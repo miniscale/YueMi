@@ -57,6 +57,7 @@ execute {
    **Activity / Fragment 没有 `execute` 可用**：一次性任务优先下沉到 `ViewModel` 用 `execute`（UI 持有 `viewModel` 即可 `viewModel.execute { … }`）；确需在界面就地做的用 `lifecycleScope.launch { withContext(IO) { … } }`。
    **例外——Compose 屏幕**：Compose 侧的 ViewModel 不继承 `BaseViewModel`，没有 `execute` 可用；一次性增删改用 `viewModelScope.launch` + `try-catch`（更新 `UiState` + 抛 `Event`），见 `compose/state-events.md` §4.1.1。两者不冲突：`execute` 的 scope 默认就是 `viewModelScope`，取消语义相同，区别只在错误出口（回调链 vs try-catch）。
 2. **`execute` 内禁止在 UI 线程做耗时操作。** 默认 `context = Dispatchers.IO`，网络/DB/文件 IO 直接写；CPU 密集（EPUB 解析、大量文本处理）显式传 `context = Dispatchers.Default`。
+   `runOnUI` 是可从任意线程调用的主线程调度边界，以方法上的 `@AnyThread` 明确调用方契约、参数上的 `@MainThread` 明确回调契约；回调仅在主线程执行。不要把回调内 View / Toast 的线程要求反向传播为后台调用方的 Main 限制，也不要用注解代替实际线程切换。Lint 不能识别其 `Looper` 线程身份校验时，只在已确认主线程的直接回调调用语句上局部豁免 `ThreadConstraint`，保留方法及参数契约，并用真机测试覆盖主线程同步执行、后台线程转交主线程两条路径。位图压缩、`Bitmap.sameAs` 及文件写入仍应在工作线程执行，仪器测试同样遵守。
 3. **禁止 `GlobalScope`、禁止 `CoroutineScope(Dispatchers.Main + SupervisorJob())` 手动全局 scope。**
    需要 Application 级后台任务（如缓存清理、定时同步）用 **WorkManager**，不要用长生命周期协程硬扛。
 4. **禁止 `runBlocking` 出现在任何非测试代码中。**

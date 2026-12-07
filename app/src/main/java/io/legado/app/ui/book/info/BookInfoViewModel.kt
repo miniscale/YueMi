@@ -258,9 +258,15 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
         scope: CoroutineScope = viewModelScope,
     ) {
         if (book.isLocal) {
-            LocalBook.upBookInfo(book)
-            bookData.postValue(book)
-            loadChapter(book)
+            execute(scope = scope) {
+                LocalBook.upBookInfo(book)
+            }.onSuccess {
+                bookData.postValue(book)
+                loadChapter(book, scope = scope)
+            }.onError {
+                AppLog.put("加载本地书籍信息失败", it)
+                context.toastOnUi(R.string.error_get_book_info)
+            }
         } else {
             val bookSource = bookSource ?: let {
                 chapterListData.postValue(emptyList())

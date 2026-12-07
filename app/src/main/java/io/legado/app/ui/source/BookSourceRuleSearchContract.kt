@@ -82,6 +82,9 @@ object BookSourceRuleSearchContract {
             "updateTime" to "更新时间",
             "isVip" to "是否VIP",
             "isPay" to "购买标识",
+            "hasImage" to "含图片",
+            "hasVideo" to "含视频",
+            "chapterBadge" to "章节徽标",
             "nextTocUrl" to "目录下一页规则"
         ),
         "content" to listOf(

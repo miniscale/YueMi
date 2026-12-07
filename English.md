@@ -70,6 +70,8 @@ You can customize the book source, set your own rules, and capture web page data
 
 #### Android
 
+Legado Max requires Android 9 (API 28) or later. New versions cannot be installed on Android 7 or 8.
+
 - [IzzyOnDroid F-Droid Repository](https://apt.izzysoft.de/fdroid/index/apk/io.legado.app.release)
 
 #### IOS

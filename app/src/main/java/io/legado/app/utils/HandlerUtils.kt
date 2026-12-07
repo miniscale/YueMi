@@ -5,6 +5,8 @@ package io.legado.app.utils
 import android.os.Build.VERSION.SDK_INT
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.AnyThread
+import androidx.annotation.MainThread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.launch
@@ -35,9 +37,15 @@ fun buildMainHandler(): Handler {
 
 private val mainHandler by lazy { buildMainHandler() }
 
-/** 主线程调用时立即执行，否则将任务提交到主线程队列。 */
-fun runOnUI(function: () -> Unit) {
+/**
+ * 允许任意线程调用；主线程调用时立即执行，否则将任务提交到主线程队列。
+ * 分别声明任意线程调用与主线程回调的契约，避免将 UI 要求反向传播给后台调用方。
+ */
+@AnyThread
+fun runOnUI(@MainThread function: () -> Unit) {
     if (isMainThread) {
+        // ThreadConstraint 无法识别 Looper 线程身份校验，仅豁免此处已确认在主线程的调用。
+        @Suppress("ThreadConstraint")
         function()
     } else {
         mainHandler.post(function)

@@ -54,6 +54,8 @@ object NativeReviewCardRenderer {
         val placeholderFallback: Prepared? = null,
         private val acquireDraw: (() -> ((Canvas) -> Unit)?)? = null,
         private val bindAvatars: ((Map<String, Bitmap>) -> Prepared)? = null,
+        /** 当前模板实际显示的头像地址，供可见卡片补载；不包含隐藏头像。 */
+        val avatarUrls: List<String> = emptyList(),
         private val draw: (Canvas) -> Unit
     ) {
         /** 只绑定头像快照，复用文字布局、几何与绘制锁，不重新解析或测量。 */
@@ -681,6 +683,7 @@ object NativeReviewCardRenderer {
             } else null
             return Prepared(size, "$RENDER_VERSION:$avatarKey", placeholderFallback = placeholder,
                 bindAvatars = ::bind,
+                avatarUrls = snapshots.map { it.url }.filter { it.isNotBlank() }.distinct(),
                 acquireDraw = {
                     val pinned = snapshots.map { it.bitmap?.get() }
                     if (snapshots.indices.all { index ->

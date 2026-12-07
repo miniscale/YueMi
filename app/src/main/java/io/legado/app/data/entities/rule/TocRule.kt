@@ -17,7 +17,10 @@ data class TocRule(
     var isVip: String? = null,
     var isPay: String? = null,
     var updateTime: String? = null,
-    var nextTocUrl: String? = null
+    var nextTocUrl: String? = null,
+    var hasImage: String? = null,
+    var hasVideo: String? = null,
+    var chapterBadge: String? = null
 ) : Parcelable {
 
     companion object {

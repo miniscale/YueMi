@@ -504,6 +504,9 @@
     <string name="check_key_word">Check key word(checkKeyWord)</string>
     <string name="rule_actions">Actions(actions)</string>
     <string name="rule_is_pay">Is pay(isPay)</string>
+    <string name="rule_has_image">Contains images (hasImage)</string>
+    <string name="rule_has_video">Contains video (hasVideo)</string>
+    <string name="rule_chapter_badge">Chapter badge (chapterBadge)</string>
     <!-- source end-->
 
     <!--error string start-->

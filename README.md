@@ -32,6 +32,8 @@
 
 ## 版本说明
 
+- 最低支持 Android 9（API 28）；Android 7 / 8 设备不可安装新版本。
+
 - 本项目基于 [lyc版](https://gitee.com/lyc486/legado) 持续开发，在此基础上有更多实用和强大功能
 - **appLegacy版**：包名 `io.legado.app`，与原版相同，可覆盖更新
 - **appMax版**：包名 `io.legado.app.yuedu`，共存包名，不会覆盖原版

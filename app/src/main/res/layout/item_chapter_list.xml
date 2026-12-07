@@ -45,9 +45,49 @@
         android:singleLine="true"
         app:layout_constraintBottom_toTopOf="@+id/barrier"
         app:layout_constraintStart_toEndOf="@+id/iv_locked"
-        app:layout_constraintEnd_toStartOf="@+id/iv_checked"
+        app:layout_constraintEnd_toStartOf="@+id/chapter_markers"
         app:layout_constraintTop_toTopOf="parent"
         tools:text="标题" />
+
+    <LinearLayout
+        android:id="@+id/chapter_markers"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        app:layout_constraintTop_toTopOf="@id/tv_chapter_name"
+        app:layout_constraintBottom_toBottomOf="@id/tv_chapter_name"
+        app:layout_constraintEnd_toStartOf="@id/iv_checked">
+
+        <ImageView
+            android:id="@+id/iv_chapter_image"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginStart="4dp"
+            android:contentDescription="@string/rule_has_image"
+            android:src="@drawable/ic_image"
+            android:visibility="gone" />
+
+        <ImageView
+            android:id="@+id/iv_chapter_video"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginStart="4dp"
+            android:contentDescription="@string/rule_has_video"
+            android:src="@drawable/ic_play_24dp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/tv_chapter_badge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:maxEms="6"
+            android:ellipsize="end"
+            android:singleLine="true"
+            android:textSize="12sp"
+            android:visibility="gone" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/tv_tag"

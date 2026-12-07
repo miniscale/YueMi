@@ -653,6 +653,9 @@ class CodeEditActivity :
                 SelectItem("更新时间", "updateTime"),
                 SelectItem("是否VIP", "isVip"),
                 SelectItem("购买标识", "isPay"),
+                SelectItem("含图片", "hasImage"),
+                SelectItem("含视频", "hasVideo"),
+                SelectItem("章节徽标", "chapterBadge"),
                 SelectItem("目录下一页规则", "nextTocUrl")
             )
             "content" -> listOf(
@@ -958,6 +961,9 @@ class CodeEditActivity :
             "updateTime" to "更新时间",
             "isVip" to "是否VIP",
             "isPay" to "购买标识",
+            "hasImage" to "含图片",
+            "hasVideo" to "含视频",
+            "chapterBadge" to "章节徽标",
             "nextTocUrl" to "目录下一页规则",
             "content" to "正文规则",
             "nextContentUrl" to "正文下一页URL规则",

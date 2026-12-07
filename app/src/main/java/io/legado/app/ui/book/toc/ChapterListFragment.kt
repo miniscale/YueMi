@@ -18,6 +18,7 @@ import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.databinding.FragmentChapterListBinding
 import io.legado.app.help.book.BookHelp
+import io.legado.app.help.book.ChapterSearch
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.readSimulating
 import io.legado.app.help.book.isVideo
@@ -206,14 +207,13 @@ class ChapterListFragment : VMBaseFragment<TocViewModel>(R.layout.fragment_chapt
                     (currentBook?.simulatedTotalChapterNum() ?: Int.MAX_VALUE) - 1
                 }
                 AppLog.putReaderDebug("[TOC-Frag] upChapterList: bookUrl=${viewModel.bookUrl}, totalChapterNum=${book?.totalChapterNum}, end=$end")
-                when {
-                    searchKey.isNullOrBlank() ->
-                        appDb.bookChapterDao.getChapterList(viewModel.bookUrl, 0, end).also {
-                            chapterList = it
-                            AppLog.putReaderDebug("[TOC-Frag] DB查询结果: count=${it.size}")
-                        }
-
-                    else -> appDb.bookChapterDao.search(viewModel.bookUrl, searchKey, 0, end)
+                val chapters = appDb.bookChapterDao.getChapterList(viewModel.bookUrl, 0, end)
+                if (searchKey.isNullOrBlank()) {
+                    chapterList = chapters
+                    AppLog.putReaderDebug("[TOC-Frag] DB查询结果: count=${chapters.size}")
+                    chapters
+                } else {
+                    chapters.filter { ChapterSearch.matches(it, searchKey) }
                 }
             }.let {
                 adapter.setChapterItems(it, applyCollapse = searchKey.isNullOrBlank())

@@ -1,48 +1,48 @@
-# API 兼容性规范（minSdk 24 / targetSdk 37）
+# API 兼容性规范（minSdk 28 / targetSdk 37）
 
-> 本项目的编译期是 **compileSdk 37**，但用户的设备最低是 **minSdk 24（Android 7.0）**。
-> compileSdk 高 ≠ 可以用高 API。所有新 API 调用在 API 24 设备上要么 Crash（`NoSuchMethodError`），要么被 lint 拦下——线上用户不会帮你测试。
+> 本项目的编译期是 **compileSdk 37**，用户设备最低为 **minSdk 28（Android 9）**；app、book、rhino 三个 Android 模块统一此下限。
+> compileSdk 高 ≠ 可以用高 API。调用高于 API 28 的框架 API 时，必须检查设备版本并提供低版本兜底，不能只凭编译成功判断兼容。
 
 ## 1. 项目现状（`app/build.gradle` + `gradle/libs.versions.toml`）
 
-| 项           | 值                                                    | 影响                                                         |
-| ------------ | ----------------------------------------------------- | ------------------------------------------------------------ |
-| compileSdk   | 37                                                    | 可以编译到新 API                                             |
-| minSdk       | **24**                                                | 所有代码必须在 Android 7.0 能跑                              |
-| targetSdk    | **37**                                                | 平台行为收紧按 targetSdk 37 生效（见 §5）                    |
-| AGP / Kotlin | 9.5.3 / 2.3.21                                        | 配套 Gradle 9.6.0；16KB 对齐检查可用                         |
-| Desugaring   | `desugar_jdk_libs_nio` **2.1.5**，JVM 25 工具链及目标 | `java.time` / `java.nio.file`（Path/Files/ZipFS）可用，见 §3 |
-| Manifest     | 存在 `tools:overrideLibrary="com.qmdeve.liquidglass"` | ⚠️ 有人绕过 manifest merger 的 minSdk 冲突，见 §4            |
+| 项           | 值                                                    | 影响                                                                              |
+| ------------ | ----------------------------------------------------- | --------------------------------------------------------------------------------- |
+| compileSdk   | 37                                                    | 可以编译到新 API                                                                  |
+| minSdk       | **28**                                                | 所有代码必须在 Android 9 能跑；Android 7 / 8 不可安装新版本                       |
+| targetSdk    | **37**                                                | 平台行为收紧按 targetSdk 37 生效（见 §5）                                         |
+| AGP / Kotlin | 9.5.3 / 2.4.21                                        | 配套 Gradle 9.6.0；升级组合须实际验证                                             |
+| Desugaring   | `desugar_jdk_libs_nio` **2.1.5**，JVM 25 工具链及目标 | `java.time` / `java.nio.file`（Path/Files/ZipFS）可用，见 §3                      |
+| Manifest     | 已移除 liquidglass 的 `tools:overrideLibrary`         | liquidglass 1.0.3 AAR Manifest 的 minSdk 为 24，低于项目下限 28，无需覆盖依赖检查 |
 
 ## 2. 新 API 调用的强制规则
 
-1. **调用新框架 API 前，先查证它是哪个 API level 开放的。** 优先查 [developer.android.com API Reference](https://developer.android.com/reference)（方法/类顶部标注 **Added in API level XX**）；官网查不到时回退 AOSP 源码或依赖库源码，别凭记忆猜。查到开放级别高于 24 的，就按下面规则写版本分支。
+1. **调用新框架 API 前，先查证它是哪个 API level 开放的。** 优先查 [developer.android.com API Reference](https://developer.android.com/reference)（方法/类顶部标注 **Added in API level XX**）；官网查不到时回退 AOSP 源码或依赖库源码，别凭记忆猜。查到开放级别高于 28 的，就按下面规则写版本分支。
 2. **`Build.VERSION.SDK_INT` 分支是默认写法，不是例外写法。**
-   调用任何 `@RequiresApi` 高于 24 的框架 API，必须有运行时版本判断，并明确低版本兜底。API 24 已是最低版本，不能再用 `SDK_INT >= N` 的恒真分支示范兼容处理；API 34 广播注册的分支要求见规则 4。
+   调用任何 `@RequiresApi` 高于 28 的框架 API，必须有运行时版本判断，并明确低版本兜底。API 28 已是最低版本，不能再用 `SDK_INT >= N` 或 `SDK_INT >= P` 的恒真分支示范兼容处理；API 34 广播注册的分支要求见规则 4。提高 minSdk 不要求在本次升级中批量改写存量 SDK 分支。
 
 3. **同一逻辑的版本分支不许散落多层。** 三处以上出现同一 SDK 判断时，收进一个 Compat 对象（项目内已有先例：`lib/permission/Permissions.kt` 按 API 分支返回能力位）。散落五层的 if/else，半年后没人说得清哪条路径在线上生效。
 
 4. **禁止 `@SuppressLint("NewApi")` 当万能胶。** `NewApi` lint 是最后防线，不是让你绕过去的。`NetworkChangedListener` 里的 `@SuppressLint("UnspecifiedRegisterReceiverFlag")` 属于 API 34 注册广播必须声明 flag 的逃逸，**新代码禁止效仿**——正确做法是 `if (SDK_INT >= UPSIDE_DOWN_CAKE) registerReceiver(r, f, ContextCompat.RECEIVER_NOT_EXPORTED) else registerReceiver(r, f)`。
 
-5. **分支条件写 `>=` 边界时，想清楚"低版本路径"。** 只写高版本分支、低版本静默 skip 是最常见的兼容事故（功能在 Android 7 上"没反应"但不 Crash，比 Crash 难查十倍）。低版本必须有：兜底行为 / 明确降级 / 明确报错三选一。
+5. **分支条件写 `>=` 边界时，想清楚"低版本路径"。** 只写高版本分支、低版本静默 skip 是最常见的兼容事故（功能在 Android 9 上"没反应"但不 Crash，比 Crash 难查十倍）。低版本必须有：兜底行为 / 明确降级 / 明确报错三选一。
 
 ## 3. Desugaring 覆盖范围（`desugar_jdk_libs_nio` 2.1.5）
 
 - **可用**：`java.time` 全系、`java.nio.file.Path/Files/ZipFileSystem`、`String.formatted()` 等 JVM 语言 API。
 - **不可用（desugar 不覆盖）**：`java.sql`、`java.util.logging`、部分 `java.nio.channels`（`AsynchronousChannelGroup`、`SocketChannel` 的异步 API）、`javax.net.ssl` 的部分新类。
-- **规则**：引入新的 JDK API 前先查 [Core Library Desugaring support list](https://developer.android.com/studio/write/core-library-desugaring)，不支持的直接 `NoClassDefFoundError`——**单测（JVM 上跑）发现不了，只有 API 24 真机能发现**。
-- JVM 25 编译目标不代表 Android 提供全部 Java 25 API，也不代表 D8/R8 的兼容性已通过验证；必须实际验证 Debug dex、Release R8 和旧系统运行行为。
-- 已启用 desugar 不代表可以乱用：`Files.newInputStream` 这类在 minSdk 24 上是有性能损耗的（运行时替换实现），高频 IO 路径用 `File` / `FileInputStream` 原生 API。
+- **规则**：引入新的 JDK API 前先查 [Core Library Desugaring support list](https://developer.android.com/studio/write/core-library-desugaring)，并核对 Android 平台是否提供对应 API；既不由平台提供、也未被回填的 API 可能导致 `NoClassDefFoundError`。**单测（JVM 上跑）不能代替 API 28 设备验证**。
+- JVM 25 编译目标不代表 Android 提供全部 Java 25 API，也不代表 D8/R8 的兼容性已通过验证；必须实际验证 Debug dex、Release R8 和最低支持系统运行行为。
+- 已启用 desugar 不代表每次调用都经过回填；需结合 API 28 平台实现和实际转换结果判断。高频 IO 路径应核查实际开销，不能沿用 API 24 的性能结论。
 
 ## 4. 依赖的 minSdk 红线
 
-1. **任何新依赖的 minSdk 必须 ≤ 24**，AGP manifest merger 会直接构建失败。构建失败是好事，别绕。
-2. **禁止新增 `tools:overrideLibrary`。** manifest 里现有的那处（`liquidglass`）是欠债：它压制了 minSdk 冲突，意味着该库在 API 24 设备上调高版本 API 时会直接 Crash，而且 Crash 堆栈指向的是那个库。见到新依赖想加这行，先问：能不能换库？能不能 fork？
-3. AndroidX 库升级时注意 minSdk 跟版：部分库（如 `androidx.compose.material3` 新版、`androidx.security` 新版）会把 minSdk 提到 23/26。升级依赖后 manifest merger 报错就是信号，**不许用 overrideLibrary 糊过去**。
+1. **任何新依赖的 minSdk 必须 ≤ 28**，AGP manifest merger 会直接构建失败。构建失败是好事，别绕。
+2. **禁止新增 `tools:overrideLibrary`。** liquidglass 1.0.3 AAR Manifest 的 minSdk 为 24，项目 minSdk 28 已满足要求，旧的 manifest 覆盖声明已移除。后续以实际依赖 Manifest 和 API 使用为准，不能用 overrideLibrary 掩盖新冲突。
+3. AndroidX 库升级时注意 minSdk 跟版：以实际解析的 AAR Manifest / 元数据为准，依赖要求高于 28 时必须处理。升级依赖后 manifest merger 报错就是信号，**不许用 overrideLibrary 糊过去**。
 
 ## 5. targetSdk 37 的平台行为收紧（发版前必查）
 
-targetSdk 决定平台行为，**这些在 API 24 老设备上不存在、在新设备上强制执行**：
+targetSdk 决定平台行为，**以下高版本平台要求仍须按设备 API 与 targetSdk 核查，不能因 minSdk 提高为 28 而省略**：
 
 | 项                                           | 要求                                                                                            | 项目现状                                                                                                                                                                                                                                                                                                                                                |
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -55,6 +55,6 @@ targetSdk 决定平台行为，**这些在 API 24 老设备上不存在、在新
 ## 6. CI / Review 红线
 
 - lint `NewApi`、`MissingPermission` 规则**禁止在项目中整体 disable**（`lint.xml` 检查）。单点 `SuppressLint` 必须写理由注释。
-- 发版前真机矩阵至少覆盖：**API 24 / 26 / 29 / 31 / 34** 各一台（或模拟器）。API 24 是 desugar 与旧 API 路径的唯一验证点，不能省。
+- 发版前真机矩阵至少覆盖：**API 28 / 29 / 31 / 34** 各一台（或模拟器），并按 §5 补充高版本平台与 16KB 页大小环境。API 28 是最低支持系统的验证点，不能省；API 24 / 26 不再列入可安装版本的验收矩阵。
 - 新增 native 库（so）时，PR 必须附 16KB 对齐验证结果。
 - `AppDatabase.kt` 里 `if (SDK_INT >= M) db.setLocale(...)` 的注释提到"在 21 上报错"——**API 21/22 已低于 minSdk，这类死分支和过期注释在触碰该文件时顺手清掉**，别留着误导人。

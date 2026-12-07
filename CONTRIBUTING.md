@@ -20,8 +20,8 @@
 
 | 依赖        | 版本要求                                                                          |
 | ----------- | --------------------------------------------------------------------------------- |
-| JDK         | **17**                                                                            |
-| Android SDK | 平台随 `app/build.gradle` 的 `compileSdk`；首次构建前需接受 license               |
+| JDK         | **25**（构建、编译工具链及 JVM 目标统一）                                         |
+| Android SDK | compileSdk / targetSdk 37，minSdk 28（Android 9）；首次构建前需接受 license       |
 | Gradle      | 使用项目自带 wrapper（Windows 用 `gradlew.bat`）                                  |
 | Node / pnpm | 仅改 `modules/web/`（内置 HTTP/WS 前端，Vue 3 + Vite）时需要：Node ≥ 20、pnpm ≥ 9 |
 

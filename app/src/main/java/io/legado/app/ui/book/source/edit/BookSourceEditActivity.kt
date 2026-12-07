@@ -892,6 +892,9 @@ class BookSourceEditActivity :
             add(EditEntity("updateTime", tr.updateTime, R.string.rule_update_time))
             add(EditEntity("isVip", tr.isVip, R.string.rule_is_vip))
             add(EditEntity("isPay", tr.isPay, R.string.rule_is_pay))
+            add(EditEntity("hasImage", tr.hasImage, R.string.rule_has_image))
+            add(EditEntity("hasVideo", tr.hasVideo, R.string.rule_has_video))
+            add(EditEntity("chapterBadge", tr.chapterBadge, R.string.rule_chapter_badge))
             add(EditEntity("nextTocUrl", tr.nextTocUrl, R.string.rule_next_toc_url))
         }
         // 正文页
@@ -1152,6 +1155,9 @@ class BookSourceEditActivity :
                 "updateTime" -> tocRule.updateTime = it.value
                 "isVip" -> tocRule.isVip = it.value
                 "isPay" -> tocRule.isPay = it.value
+                "hasImage" -> tocRule.hasImage = it.value
+                "hasVideo" -> tocRule.hasVideo = it.value
+                "chapterBadge" -> tocRule.chapterBadge = it.value
                 "nextTocUrl" -> tocRule.nextTocUrl =
                     viewModel.ruleComplete(it.value, tocRule.chapterList, 2)
             }

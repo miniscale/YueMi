@@ -42,7 +42,9 @@ class FastScrollerTouchRegressionTest {
         every { scroller["setViewPositions"](any<Float>()) } returns Unit
         every { scroller["setRecyclerViewPosition"](any<Float>()) } returns Unit
         every { scrollbar.visibility } answers { visibility }
-        every { scrollbar.visibility = any() } answers { visibility = firstArg() }
+        every { scrollbar.visibility = View.VISIBLE } answers { visibility = View.VISIBLE }
+        every { scrollbar.visibility = View.INVISIBLE } answers { visibility = View.INVISIBLE }
+        every { scrollbar.visibility = View.GONE } answers { visibility = View.GONE }
         every { scrollbar.x } returns 80f
         every { scrollbar.width } returns 32
         every { handle.x } returns 7f

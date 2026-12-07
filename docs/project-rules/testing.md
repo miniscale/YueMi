@@ -14,7 +14,7 @@
 
 ## 2. 工具与约定
 
-- **Mock 框架**：Mockk
+- **Mock 框架**：MockK 1.14.13（仅 `testImplementation`，版本目录 `mockk`）；其 JVM agent 由发布 POM 引入 Byte Buddy 1.18.2。升级 Kotlin / JDK 时须同时验证静态函数、对象与构造器插桩；不得把 Mock 失效后落入 Android 桩方法的异常误判为业务失败，也不能通过跳过失败测试验收。
 - **协程测试**：kotlinx-coroutines-test
 - **覆盖率**：数字不作验收指标（口径与 compose/testing.md §16.4 一致）；真实约束是新增 ViewModel / 修改状态机的 PR 必须有对应测试
 - **内存泄漏检测**：LeakCanary，仅 `debugImplementation`，只开在 debug 构建

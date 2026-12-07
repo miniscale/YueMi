@@ -56,6 +56,8 @@ import kotlinx.coroutines.Dispatchers.Main
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import splitties.init.appCtx
 import java.io.File
@@ -209,6 +211,9 @@ object VideoPlay : CoroutineScope by MainScope() {
         player.setOverrideExtension(mediaExtensionOfUrl(url))
     }
     private var isLoading = false
+    @Volatile
+    private var playRequest = Any()
+    private val resourceUrlMutex = Mutex()
     private val loadScope = CoroutineScope(SupervisorJob() + IO)
     var videoUrl: String? = null // 播放链接
     var singleUrl = false
@@ -283,6 +288,8 @@ object VideoPlay : CoroutineScope by MainScope() {
      * 开始播放
      */
     fun startPlay(player: StandardGSYVideoPlayer) {
+        val request = Any().also { playRequest = it }
+        isLoading = false
         if (source == null) return
         danmakuStr = null
         danmakuFile = null
@@ -410,21 +417,20 @@ object VideoPlay : CoroutineScope by MainScope() {
             return
         }
         val bookSource = source as BookSource
-        // 已经离线缓存的章节直接播本地缓存，不再解析链接（链接可能已过期）；
-        // 缓存按缓存当时的地址做 key，所以这里取"确实有缓存的地址"，章节表里的地址变了也能读到缓存；
-        // 清单功能之前缓存的老书连地址都没留下，只有一章时按缓存内容反推一次
-        val cachedUrl = CacheManifestHelper.cachedMediaUrl(book, chapter)
-            ?: CacheManifestHelper.recoverLegacyMediaUrl(book)
-        if (cachedUrl != null) {
-            videoUrl = cachedUrl
-            when (val danmaku = chapter.getDanmaku()) {
-                is String -> danmakuStr = danmaku
-                is File -> danmakuFile = danmaku
-            }
-            Coroutine.async(loadScope, IO) {
-                // 请求头仍按书源规则生成：缓存不完整需要回源时，缺 Referer/Cookie 会被拒。
-                // 取不到请求头不影响本地播放，失败就用空请求头
-                val headers = runCatching {
+        isLoading = true
+        Coroutine.async(loadScope, IO) {
+            // 清单、正文兜底和历史地址恢复都会读磁盘或数据库，必须一起留在 IO。
+            // 优先使用缓存当时的地址，避免已过期的链接被重新解析。
+            val cachedUrl = CacheManifestHelper.cachedMediaUrl(book, chapter)
+                ?: CacheManifestHelper.recoverLegacyMediaUrl(book)
+            val mUrl: String
+            val playUrl: String
+            val headers: Map<String, String>
+            if (cachedUrl != null) {
+                mUrl = cachedUrl
+                playUrl = cachedUrl
+                // 缓存不完整时回源仍需 Referer/Cookie；头部解析失败不影响本地播放。
+                headers = runCatching {
                     AnalyzeUrl(
                         cachedUrl,
                         source = bookSource,
@@ -432,15 +438,9 @@ object VideoPlay : CoroutineScope by MainScope() {
                         chapter = chapter,
                     ).headerMap
                 }.getOrDefault(emptyMap())
-                playVideo(player, book, cachedUrl, chapter, headers)
-            }
-            isLoading = false
-            return
-        }
-        WebBook.getContent(loadScope, bookSource, book, chapter)
-            .onSuccess(IO) { content ->
-                val content = content.trim()
-                val mUrl = if (content.isEmpty()) {
+            } else {
+                val content = WebBook.getContentAwait(bookSource, book, chapter).trim()
+                mUrl = if (content.isEmpty()) {
                     throw ContentEmptyException("正文为空")
                 } else if (content.startsWith("<")) { // 当作mpd文本
                     val name = MD5Utils.md5Encode(content) + ".mpd"
@@ -450,30 +450,44 @@ object VideoPlay : CoroutineScope by MainScope() {
                 } else {
                     content
                 }
-                videoUrl = mUrl
                 val analyzeUrl = AnalyzeUrl(
                     mUrl,
-                    source = source,
+                    source = bookSource,
                     ruleData = book,
                     chapter = chapter,
                 )
-                when (val danmaku = chapter.getDanmaku()) {
-                    is String -> danmakuStr = danmaku
-                    is File -> danmakuFile = danmaku
+                playUrl = analyzeUrl.url
+                headers = analyzeUrl.headerMap
+                // 真实网络地址用于离线缓存；临时 mpd 文件退出即删，不能写入章节表。
+                if (playUrl.isAbsUrl()) {
+                    resourceUrlMutex.withLock {
+                        // 旧写入若已开始，新请求必须等它结束后再写；后到的旧结果直接丢弃。
+                        // 对象地址相同也要写：旧请求可能已有写入在途，但尚未更新对象。
+                        if (playRequest === request) {
+                            appDb.bookChapterDao.upResourceUrl(chapter.bookUrl, chapter.url, playUrl)
+                            if (playRequest === request) chapter.resourceUrl = playUrl
+                        }
+                    }
                 }
-                val playUrl = analyzeUrl.url
-                // 解析出的真实地址写回章节，离线缓存与缓存判定都依赖它。
-                // 正文是 mpd 文本时 playUrl 是刚落盘的本地临时文件（file://，退出播放即被清理），
-                // 它既不是媒体地址、也无法再解析出来，写进章节表会污染缓存判定与缓存清单，所以只写网络地址
-                if (playUrl.isAbsUrl() && chapter.resourceUrl != playUrl) {
-                    chapter.resourceUrl = playUrl
-                    appDb.bookChapterDao.upResourceUrl(chapter.bookUrl, chapter.url, playUrl)
-                }
-                playVideo(player, book, playUrl, chapter, analyzeUrl.headerMap)
-            }.onError {
+            }
+            val danmaku = chapter.getDanmaku()
+            withContext(Main) {
+                // 选集可能已切换，连同地址和弹幕一起丢弃旧请求的结果，防止串播。
+                if (playRequest !== request || this@VideoPlay.book !== book ||
+                    this@VideoPlay.chapter !== chapter || source !== bookSource
+                ) return@withContext
+                videoUrl = mUrl
+                danmakuStr = danmaku as? String
+                danmakuFile = danmaku as? File
+                playVideo(player, book, playUrl, chapter, headers)
+            }
+        }.onError {
+            if (playRequest === request) {
                 AppLog.put("获取资源链接出错\n$it", it, true)
             }
-        isLoading = false
+        }.onFinally {
+            if (playRequest === request) isLoading = false
+        }
     }
 
     /**
@@ -623,7 +637,9 @@ object VideoPlay : CoroutineScope by MainScope() {
     }
 
     fun stopLoading() {
+        playRequest = Any()
         loadScope.coroutineContext.cancelChildren()
+        isLoading = false
     }
 
     fun initSource(sourceKey: String?, sourceType: Int?, bookUrl: String?, record: String?): Boolean {

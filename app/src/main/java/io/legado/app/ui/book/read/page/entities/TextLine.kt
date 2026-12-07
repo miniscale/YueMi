@@ -217,6 +217,10 @@ data class TextLine(
                 @Suppress("DEPRECATION") // API 23 可用的重载。
                 val clippedOut = canvas.quickReject(image.start, 0f, image.end, height, Canvas.EdgeType.AA)
                 if (clippedOut) return
+                // 行缓存命中时不会再调用 ImageColumn.draw，头像补载必须在真实可见性检查后登记。
+                if (image.nativeCard?.avatarUrls?.isNotEmpty() == true) {
+                    view.registerAnimatedColumn(image)
+                }
             }
         }
         if (AppConfig.optimizeRender && !hasAnimatedColumn) {

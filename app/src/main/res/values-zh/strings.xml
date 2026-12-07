@@ -503,6 +503,9 @@
     <string name="check_key_word">校验关键字（checkKeyWord）</string>
     <string name="rule_actions">操作（actions）</string>
     <string name="rule_is_pay">购买标识（isPay）</string>
+    <string name="rule_has_image">含图片（hasImage）</string>
+    <string name="rule_has_video">含视频（hasVideo）</string>
+    <string name="rule_chapter_badge">章节徽标（chapterBadge）</string>
     <!-- source end-->
 
     <!--error string start-->

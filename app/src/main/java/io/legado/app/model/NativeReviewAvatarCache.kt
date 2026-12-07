@@ -33,7 +33,7 @@ import kotlin.coroutines.resume
  * 原生评论头像的进程内缓存，只接收字面 HTTP(S) 地址，绝不进入可执行书源规则的图片链路。
  *
  * 所有卡片共享 4MiB 像素预算和有限元数据；同一地址合并下载，失败短暂记忆。每次下载
- * 最多 2MiB、1 秒，整卡最多等待 1.2 秒，并随排版协程取消。缓存持有头像强引用，
+ * 最多 2MiB、5 秒，可见卡片补载最多等待 6 秒；排版仍受章节短预算限制。缓存持有头像强引用，
  * 绘制计划持弱引用；淘汰时交由 GC 释放，避免回收仍在绘制中的位图。
  */
 object NativeReviewAvatarCache {
@@ -42,7 +42,7 @@ object NativeReviewAvatarCache {
     private const val MAX_DOWNLOAD_BYTES = 2 * 1024 * 1024
     private const val MAX_EDGE = 192
     private const val SUCCESS_TTL_MS = 15 * 60_000L
-    private const val FAILURE_TTL_MS = 30_000L
+    private const val FAILURE_TTL_MS = 5_000L
     private val locks = Array(32) { Mutex() }
     private val entries = LinkedHashMap<String, Entry>(32, 0.75f, true)
     private var pixelBytes = 0L
@@ -51,9 +51,9 @@ object NativeReviewAvatarCache {
     // 独立客户端不引入书源请求头、选项、JavaScript 以及常规请求的 60 秒超时。
     private val client by lazy {
         OkHttpClient.Builder()
-            .callTimeout(1_000, TimeUnit.MILLISECONDS)
-            .connectTimeout(1_000, TimeUnit.MILLISECONDS)
-            .readTimeout(1_000, TimeUnit.MILLISECONDS)
+            .callTimeout(5_000, TimeUnit.MILLISECONDS)
+            .connectTimeout(5_000, TimeUnit.MILLISECONDS)
+            .readTimeout(5_000, TimeUnit.MILLISECONDS)
             .retryOnConnectionFailure(false)
             .build()
     }
@@ -75,8 +75,15 @@ object NativeReviewAvatarCache {
     /** 加载元数据允许的最多三个头像；整体超时前已成功取得的结果仍会保留。 */
     suspend fun loadAll(urls: List<String>): Map<String, Bitmap> = loadAll(urls, null)
 
+    /** 可见卡片在正文显示后补载，使用独立预算，不阻塞排版。 */
+    internal suspend fun loadVisible(urls: List<String>): Map<String, Bitmap> = loadAll(urls, null, 6_000)
+
     /** 章节预算耗尽后仍读取成功及失败缓存，冷缓存不再阻塞正文。 */
-    internal suspend fun loadAll(urls: List<String>, budget: NativeReviewAvatarBudget?): Map<String, Bitmap> {
+    internal suspend fun loadAll(
+        urls: List<String>,
+        budget: NativeReviewAvatarBudget?,
+        waitMillis: Long = 1_200,
+    ): Map<String, Bitmap> {
         currentCoroutineContext().ensureActive()
         val result = ConcurrentHashMap<String, Bitmap>()
         val missing = urls.distinct().take(3).filter { raw ->
@@ -93,7 +100,7 @@ object NativeReviewAvatarCache {
                     }.awaitAll()
                 }
             }
-            if (budget == null) withTimeoutOrNull(1_200) { fetch() } else budget.await(fetch)
+            if (budget == null) withTimeoutOrNull(waitMillis) { fetch() } else budget.await(fetch)
         }
         currentCoroutineContext().ensureActive()
         return result.toMap()

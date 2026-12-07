@@ -1,5 +1,6 @@
 package io.legado.app.ui.book.read.page.entities.column
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.RectF
@@ -9,6 +10,7 @@ import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import io.legado.app.help.config.AppConfig
 import io.legado.app.model.ImageProvider
+import io.legado.app.model.NativeReviewAvatarCache
 import io.legado.app.model.NativeReviewCardRenderer
 import io.legado.app.model.ReadBook
 import io.legado.app.ui.book.read.page.ContentTextView
@@ -16,6 +18,12 @@ import io.legado.app.ui.book.read.page.entities.TextLine
 import io.legado.app.ui.book.read.page.entities.TextLine.Companion.emptyTextLine
 import io.legado.app.utils.dpToPx
 import io.legado.app.utils.toastOnUi
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import splitties.init.appCtx
 import java.lang.ref.WeakReference
 
@@ -34,6 +42,12 @@ data class ImageColumn(
 
     override var textLine: TextLine = emptyTextLine
     private var attachedViewRef: WeakReference<ContentTextView>? = null
+    private var avatarViewRef: WeakReference<ContentTextView>? = null
+    private var avatarJob: Job? = null
+    private var avatarGeneration = 0L
+    // 只在可见绑定期间保活，避免全局 LRU 淘汰后头像在当前页面消失。
+    private var visibleAvatars: Map<String, Bitmap> = emptyMap()
+    private var refreshedNativeCard: NativeReviewCardRenderer.Prepared? = null
     private val animatedImage by lazy {
         AnimatedImageBinding<ContentTextView, ImageProvider.GifResource>(
             onAttach = { view, resource ->
@@ -87,7 +101,7 @@ data class ImageColumn(
             if (clippedOut) return
         }
 
-        val plan = nativeCard
+        val plan = refreshedNativeCard ?: nativeCard
         val imagePaint = view.imagePaint
         // 整体透明度、滤镜和混合效果需作用于最终位图，因此保留缓存位图路径，
         // 避免为每张直接绘制的卡片额外建立离屏图层。
@@ -120,7 +134,7 @@ data class ImageColumn(
         val bitmap = if (isAnimated && drawable != null) {
             null
         } else {
-            nativeCard?.let(ImageProvider::getNativeCardWithPlaceholder) ?: ImageProvider.getImage(
+            plan?.let(ImageProvider::getNativeCardWithPlaceholder) ?: ImageProvider.getImage(
                 book,
                 src,
                 width,
@@ -166,7 +180,9 @@ data class ImageColumn(
         return x > start && x < end + 20.dpToPx()
     }
 
+    /** 动图与原生头像共用可见图片列的宿主生命周期。 */
     fun attachAnimatedView(view: ContentTextView) {
+        if (nativeCard != null) attachAvatarView(view)
         if (!isAnimated || !view.isShown || view.windowVisibility != android.view.View.VISIBLE) return
         val owner = view.findViewTreeLifecycleOwner() ?: return
         val book = ReadBook.book ?: return
@@ -183,8 +199,58 @@ data class ImageColumn(
     }
 
     fun detachAnimatedView(view: ContentTextView) {
+        if (avatarViewRef?.get() === view) releaseAvatarView()
         if (!isAnimated) return
         animatedImage.detach(view)
+    }
+
+    private fun attachAvatarView(view: ContentTextView) {
+        val plan = nativeCard ?: return
+        val urls = plan.avatarUrls.filter { NativeReviewAvatarCache.literalUrl(it) != null }
+        if (urls.isEmpty() || !view.isShown || view.windowVisibility != android.view.View.VISIBLE) return
+        if (avatarViewRef?.get() === view) return
+        val owner = view.findViewTreeLifecycleOwner() ?: return
+        releaseAvatarView()
+        avatarViewRef = WeakReference(view)
+        val generation = avatarGeneration
+        // Main.immediate 缓存命中可能不挂起，先保存 Job 再启动。
+        val request = owner.lifecycleScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                repeat(3) { attempt ->
+                    if (attempt > 0) delay(if (attempt == 1) 5_100L else 15_000L)
+                    val loaded = NativeReviewAvatarCache.loadVisible(urls)
+                    ensureActive()
+                    if (generation != avatarGeneration) return@launch
+                    val host = avatarViewRef?.get() ?: return@launch
+                    if (loaded.isNotEmpty()) {
+                        visibleAvatars = visibleAvatars + loaded
+                        refreshedNativeCard = plan.withAvatars(visibleAvatars)
+                        textLine.invalidateSelf()
+                        host.postInvalidateOnAnimation()
+                    }
+                    if (urls.all { visibleAvatars.containsKey(it) }) return@launch
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // 头像为可选内容；失败保留占位，重新进入可见区域时允许再次补载。
+            }
+        }
+        avatarJob = request
+        request.start()
+    }
+
+    private fun releaseAvatarView() {
+        avatarGeneration++
+        avatarJob?.cancel()
+        avatarJob = null
+        avatarViewRef?.clear()
+        avatarViewRef = null
+        visibleAvatars = emptyMap()
+        if (refreshedNativeCard != null) {
+            refreshedNativeCard = null
+            textLine.invalidateSelf()
+        }
     }
 
 }
