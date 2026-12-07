@@ -24,6 +24,10 @@
 - [Github分支GEd520](https://github.com/GEd520/legados)
 - [Github分支Suml-1](https://github.com/Suml-1/Legado_Max)
 
+**2026/12/8**
+
+- feat(Web): 阅读器目录同步显示书源章节图片、电视图标与文字徽标，沿用原色素材，长标题省略时保留内容标记
+
 **2026/12/7**
 
 - fix(阅读): 修复悬浮小窗、分屏及恢复全屏后正文首行与顶部系统栏重叠的问题，刘海屏避让不再重复留白

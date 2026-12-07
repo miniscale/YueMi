@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+  <title>图片图标（根据 PNG 重绘）</title>
+  <defs>
+    <clipPath id="frame">
+      <rect x="2" y="4" width="20" height="16" rx="2.5"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#frame)" fill="#DF3545">
+    <path d="M2 12.6 6.1 9.9a1.5 1.5 0 0 1 1.8.1L19.5 20H2Z"/>
+    <path d="m12.2 16 3.2-3a1.3 1.3 0 0 1 1.8 0l4.8 4.4V20h-5.3Z"/>
+    <circle cx="15.9" cy="8.6" r="1.8"/>
+  </g>
+  <rect x="2" y="4" width="20" height="16" rx="2.5" stroke="#DF3545" stroke-width="2"/>
+</svg>
