@@ -25,6 +25,8 @@ android {
         targetCompatibility JavaVersion.VERSION_25
     }
     lint {
+        // Lint 执行 JVM 与本模块编译目标保持一致。
+        toolchain.languageVersion.set(JavaLanguageVersion.of(25))
         checkDependencies = true
         targetSdk 37
     }

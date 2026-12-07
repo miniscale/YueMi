@@ -23,11 +23,11 @@ jobs:
           # 0 = 拉全量历史：spotless ratchetFrom 与 commitlint --from 需要比较基线
           fetch-depth: 0
 
-      - name: Set up JDK 17
+      - name: Set up JDK 25 for Gradle and Lint
         uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
-          java-version: 17
+          java-version: 25
 
       - name: Cache Gradle Dependencies
         uses: actions/cache@v4
@@ -63,6 +63,8 @@ jobs:
       - name: Run Compile Check
         run: |
           chmod +x gradlew
+          java -version
+          ./gradlew --version
           # 只执行编译源码任务，不打包，最快速度验证 Kotlin 语法和依赖情况
           ./gradlew compileDebugSources --parallel --daemon --warning-mode all
 

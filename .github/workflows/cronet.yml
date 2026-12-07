@@ -16,12 +16,12 @@ jobs:
       - name: Check Cronet Updates
         run: source .github/scripts/cronet.sh
 
-      - name: Set up JDK 17
+      - name: Set up JDK 25 for Gradle and Lint
         if: ${{ env.cronet == 'ok' }}
         uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
-          java-version: 17
+          java-version: 25
 
       - uses: gradle/actions/setup-gradle@v5
         if: ${{ env.cronet == 'ok' }}
@@ -30,6 +30,8 @@ jobs:
         if: ${{ env.cronet == 'ok' }}
         run: |
           chmod +x gradlew
+          java -version
+          ./gradlew --version
           ./gradlew app:downloadCronet
 
       - name: Create Pull Request

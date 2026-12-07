@@ -24,11 +24,11 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Set up JDK 17
+      - name: Set up JDK 25 for Gradle and Lint
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: 17
+          java-version: 25
 
       - name: Cache Gradle Dependencies
         uses: actions/cache@v4
@@ -46,6 +46,8 @@ jobs:
       - name: Run JVM Unit Tests
         run: |
           chmod +x gradlew
+          java -version
+          ./gradlew --version
           # appMax 与 EPUB 模块均执行 JVM 回归；androidTest 仍需设备。
           ./gradlew :app:testAppMaxDebugUnitTest :modules:book:testDebugUnitTest --parallel --daemon
 

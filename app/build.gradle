@@ -277,6 +277,8 @@ android {
         androidTest.assets.srcDirs += files("$projectDir/schemas".toString())
     }
     lint {
+        // Lint 的执行 JVM 也须匹配编译目标，不能仅依赖启动 Gradle 的 JDK。
+        toolchain.languageVersion.set(JavaLanguageVersion.of(25))
         // 自适应范围：仅改 app 主源码→快跑（不连带依赖模块、不分析测试源码）；否则全量
         def scope = lintResolveScope()
         checkDependencies = scope[0]

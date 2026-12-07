@@ -6,7 +6,7 @@
 
 ## 1. Gradle 构建命令
 
-Gradle wrapper（Windows 下为 `gradlew.bat`）。app、book、rhino 的 JDK toolchain 与 Java source/target 统一配置为 25，Kotlin JVM 目标由 toolchain 推导为 25；三个模块的所有 `JavaCompile`（包括 Hilt 生成的附加编译任务）还通过 `javaCompiler` 显式绑定 25，避免仅修改 Kotlin 工具链后 Java 编译器仍选择旧 JDK；app 的 JVM 单元测试通过 `Test.javaLauncher` 显式使用 JDK 25，其余模块沿用同版本工具链。Gradle Daemon 使用 `gradle/gradle-daemon-jvm.properties` 指定的 JVM 25，CI 的 setup-java 也统一安装 Temurin 25。Daemon JVM criteria 优先于 `JAVA_HOME` 与 `org.gradle.java.home`，本地开发应安装 JDK 25。
+Gradle wrapper（Windows 下为 `gradlew.bat`）。app、book、rhino 的 JDK toolchain 与 Java source/target 统一配置为 25，Kotlin JVM 目标由 toolchain 推导为 25；三个模块的所有 `JavaCompile`（包括 Hilt 生成的附加编译任务）还通过 `javaCompiler` 显式绑定 25，避免仅修改 Kotlin 工具链后 Java 编译器仍选择旧 JDK；app 的 JVM 单元测试通过 `Test.javaLauncher` 显式使用 JDK 25，其余模块沿用同版本工具链。本地存在 `gradle/gradle-daemon-jvm.properties` 时，由其中的 JVM 25 criteria 控制 Gradle Daemon；该文件目前被 `.gitignore` 排除，CI 不应依赖本地文件，而由六个工作流的 setup-java 安装 Temurin 25。Daemon JVM criteria 优先于 `JAVA_HOME` 与 `org.gradle.java.home`，本地开发应安装 JDK 25。三个 Android 模块还通过 `android.lint.toolchain.languageVersion` 显式指定 Lint 执行 JVM 为 25，避免目标 25 的代码交给较旧的 Lint JVM 分析；不得用关闭 Release Lint 或降低检查范围来规避版本不匹配。
 
 全部目标 25 的配置不能沿用先前“构建 JVM 25、编译目标 17”的基准测试作为兼容性证明。验收须重新覆盖 Debug、单元测试、Release R8、全量 lint 及设备回归；不能为通过构建而跳过 classfile/元数据/API 兼容性检查。
 
