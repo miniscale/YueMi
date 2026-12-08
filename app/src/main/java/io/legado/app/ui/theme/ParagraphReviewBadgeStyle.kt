@@ -12,7 +12,7 @@ internal object ParagraphReviewBadgeStyle {
     val fontSize = 9.sp
     val lineHeight = 11.sp
     val letterSpacing = 0.sp
-    val fanContainer = Color(0xFFFF9A6B)
+    val fanContainer = Color(0xFFFF7845)
     val fanContent = Color(0xFF4B210D)
     val textContainer = Color(0xFFD8EAFE)
     val textContent = Color(0xFF183D64)

@@ -139,6 +139,9 @@
     <string name="restore_confirmation">确认恢复吗？</string>
     <string name="restore_message">恢复书架会覆盖现有书架。</string>
     <string name="backup_success">备份成功</string>
+    <string name="backup_cloud_offline">本地备份已保存；当前离线，云端备份未完成</string>
+    <string name="backup_cloud_unauthorized">本地备份已保存；请配置 WebDAV 授权后重试云端备份</string>
+    <string name="backup_cloud_failed">本地备份已保存；云端备份失败，请查看应用日志后重试</string>
     <string name="backup_fail">备份失败\n%s</string>
     <string name="backup_local_only">仅备份本地</string>
     <string name="on_restore">正在恢复</string>

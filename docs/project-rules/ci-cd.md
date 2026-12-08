@@ -74,7 +74,14 @@ CI 里用到的检查工具分散在各 workflow 中，这里集中登记，方�
 - Release 打包必须显式提供 `RELEASE_STORE_FILE`、`RELEASE_KEY_ALIAS`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_PASSWORD`（Gradle project properties 或同名环境变量）。不再自动使用仓库 keystore、默认别名或默认口令；缺项/空值或文件不存在时，在 Release 打包任务执行前失败。Debug 使用 Android 本地 debug keystore，IDE 同步和单元测试不需要发布密钥。
 - `test.yml` 与 `release.yml` 使用 GitHub Actions secrets：`RELEASE_KEYSTORE_BASE64`（原有发布 keystore 的 Base64）、`RELEASE_KEY_ALIAS`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_PASSWORD`。由 `.github/scripts/prepare-release-signing.sh` 恢复到 runner 临时目录，并通过 `ORG_GRADLE_PROJECT_RELEASE_*` 传给 Gradle；不写入仓库 `gradle.properties`，构建后始终清理临时 keystore。`test.yml` 的 debug 分支跳过密钥准备。
 - 配置 secrets 前必须核对线上证书与现有安装的升级兼容性；此流程不生成或轮换证书。未配置 secrets 时发布会失败，不会自动换密钥。
-- 签名配置静态回归：`node --test scripts/release-signing.test.mjs`；不启动 Gradle，覆盖默认回退禁用、Release 任务门禁、Debug 独立性和 CI secret 传递。
+- keystore 准备步骤只通过 `GITHUB_ENV` 导出临时文件路径，并拒绝路径中的 CR/LF；别名和口令直接绑定到实际执行 Gradle 的 step，不依赖前一步的 `env` 继承，也不写入环境文件。
+- 签名配置回归：`node --test scripts/release-signing.test.mjs`；不启动 Gradle，覆盖默认回退禁用、Release 任务门禁、Debug 独立性、独立 step 的签名输入传递和环境文件注入防护。
+
+## 发布附件上传
+
+- `test.yml` 与 `release.yml` 的 `gitee` job 各自 checkout 并安装 Node 20 后调用 `.github/scripts/upload-release-assets.mjs`；其他 job 的工作区和运行时不能作为其前置条件。
+- 上传逐一检查 HTTP 状态及返回附件的 ID、名称和下载 URL；任意附件拒收、网络失败或无效响应都使步骤失败。日志只报告状态，不输出响应正文或认证信息。
+- 本地回归：`node --test scripts/release-upload.test.mjs scripts/release-signing.test.mjs`，使用本地假服务覆盖成功、拒收、断连和混合结果，不调用真实发布服务。
 
 ## 使用注意
 

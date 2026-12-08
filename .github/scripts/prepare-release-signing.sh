@@ -9,6 +9,14 @@ set -euo pipefail
 : "${RUNNER_TEMP:?RUNNER_TEMP is required}"
 : "${GITHUB_ENV:?GITHUB_ENV is required}"
 
+# GITHUB_ENV 只传单行路径；别名和口令由 Gradle step 直接绑定 secrets，避免换行注入。
+case "$RUNNER_TEMP" in
+    *$'\n'*|*$'\r'*)
+        echo '::error::RUNNER_TEMP must be a single line' >&2
+        exit 1
+        ;;
+esac
+
 umask 077
 store_file="$RUNNER_TEMP/release-signing.jks"
 if ! printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$store_file"; then

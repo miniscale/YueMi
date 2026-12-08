@@ -64,6 +64,7 @@ class CheckSourceService : BaseService() {
     private var checkJob: Job? = null
     private var originSize = 0
     private var finishCount = 0
+    private val pauseGate = CheckSourcePauseGate()
 
     private val notificationBuilder by lazy {
         NotificationCompat.Builder(this, AppConst.channelIdReadAloud)
@@ -88,7 +89,22 @@ class CheckSourceService : BaseService() {
                 check(it)
             }
 
-            IntentAction.resume -> upNotification()
+            IntentAction.pause -> {
+                if (checkJob?.isActive == true) {
+                    pauseGate.pause()
+                    postEventOrderly(EventBus.CHECK_SOURCE_PAUSED, 0)
+                    upNotification()
+                }
+            }
+
+            IntentAction.resume -> {
+                if (checkJob?.isActive == true) {
+                    pauseGate.resume()
+                    postEventOrderly(EventBus.CHECK_SOURCE_RESUMED, 0)
+                    upNotification()
+                }
+            }
+
             IntentAction.stop -> stopSelf()
         }
         return super.onStartCommand(intent, flags, startId)
@@ -107,6 +123,8 @@ class CheckSourceService : BaseService() {
             toastOnUi("已有书源在校验,等完成后再试")
             return
         }
+        // 与暂停命令同在服务主线程重置，避免后台启动较晚时覆盖已确认的暂停。
+        pauseGate.resume()
         checkJob = lifecycleScope.launch(searchCoroutine) {
             flow {
                 for (origin in ids) {
@@ -120,6 +138,8 @@ class CheckSourceService : BaseService() {
                 notificationMsg = getString(R.string.progress_show, "", 0, originSize)
                 upNotification()
             }.onEachParallel(threadCount) {
+                // 暂停只卡住尚未开始的书源，当前已进入 checkSource 的任务继续完成。
+                pauseGate.awaitIfPaused()
                 val result = checkSource(it)
                 postEventOrderly(EventBus.CHECK_SOURCE_RESULT, result)
             }.onEach {
@@ -211,7 +231,7 @@ class CheckSourceService : BaseService() {
         return kotlin.runCatching {
             withTimeout(ReadConstants.DOMAIN_CHECK_TIMEOUT_MS) {
                 val url = URI(domain.substringBefore("#"))
-                val port = url.port.takeIf { it > 0 } ?: 80
+                val port = resolveCheckSourcePort(url)
                 Socket().use { socket ->
                     socket.connect(InetSocketAddress(url.host, port), ReadConstants.SOCKET_CONNECT_TIMEOUT_MS)
                     true
@@ -229,10 +249,13 @@ class CheckSourceService : BaseService() {
         //检测源地址可访问性
         if (CheckSource.checkDomain) {
             val domain = source.bookSourceUrl
-            if (!domain.startsWith("http", ignoreCase = true)) {
-                throw NoStackTraceException("源地址不是http链接")
+            val uri = URI(domain.substringBefore("#"))
+            try {
+                resolveCheckSourcePort(uri)
+            } catch (e: IllegalArgumentException) {
+                throw NoStackTraceException(e.message ?: "书源地址协议无效")
             }
-            else if (isDomainReachable(domain)) {
+            if (isDomainReachable(domain)) {
                 source.removeGroup("域名失效")
             } else {
                 source.addGroup("域名失效")

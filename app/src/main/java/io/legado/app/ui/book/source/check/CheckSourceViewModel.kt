@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import io.legado.app.base.BaseViewModel
 import io.legado.app.constant.AppLog
+import io.legado.app.constant.IntentAction
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.BookSource
 import io.legado.app.help.coroutine.Coroutine
@@ -34,7 +35,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -196,7 +196,28 @@ sealed class CheckSourceUIState {
  *
  * @param application Application上下文
  */
-class CheckSourceViewModel(application: Application) : BaseViewModel(application) {
+class CheckSourceViewModel internal constructor(
+    application: Application,
+    initializeFromDatabase: Boolean,
+    private val command: (String, List<String>) -> Unit,
+    private val readDebugResult: ((BookSource) -> CheckResult?)?,
+    private val log: (String) -> Unit
+) : BaseViewModel(application) {
+
+    constructor(application: Application) : this(
+        application = application,
+        initializeFromDatabase = true,
+        command = { action, urls ->
+            when (action) {
+                IntentAction.start -> CheckSource.start(application, urls)
+                IntentAction.pause -> CheckSource.pause(application)
+                IntentAction.resume -> CheckSource.resume(application)
+                IntentAction.stop -> CheckSource.stop(application)
+            }
+        },
+        readDebugResult = null,
+        log = { AppLog.put(it) }
+    )
 
     private val _uiState = MutableStateFlow<CheckSourceUIState>(CheckSourceUIState.Idle())
     val uiState: StateFlow<CheckSourceUIState> = _uiState.asStateFlow()
@@ -215,12 +236,19 @@ class CheckSourceViewModel(application: Application) : BaseViewModel(application
 
     private var selectedSources: List<BookSource> = emptyList()
     private val checkResultMap = mutableMapOf<String, CheckResult>()
+    private val statisticsAccumulator = CheckStatisticsAccumulator()
     private var lastCheckedUrls: List<String> = emptyList()
     private var progressUpdateJob: Coroutine<Unit>? = null
+    private var snapshotDirty = false
+    private var publishedResults: List<CheckResult> = emptyList()
+    private var pendingProgress: CheckProgress? = null
+    private var pendingMessage: String? = null
 
     init {
-        loadAvailableSources()
-        loadResultsFromDatabase()
+        if (initializeFromDatabase) {
+            loadAvailableSources()
+            loadResultsFromDatabase()
+        }
     }
 
     private fun loadAvailableSources() {
@@ -241,7 +269,7 @@ class CheckSourceViewModel(application: Application) : BaseViewModel(application
     private fun loadResultsFromDatabase() {
         execute {
             try {
-                AppLog.put("从数据库加载书源检测结果")
+                log("从数据库加载书源检测结果")
                 val sources = appDb.bookSourceDao.allEnabled
 
                 if (sources.isNotEmpty()) {
@@ -263,23 +291,27 @@ class CheckSourceViewModel(application: Application) : BaseViewModel(application
                                 errorType = parseErrorType(debugMessage)
                             )
 
-                            checkResultMap[source.bookSourceUrl] = result
                             loadedResults.add(result)
                         }
                     }
 
                     if (hasResults) {
                         withContext(Dispatchers.Main) {
+                            loadedResults.forEach { result ->
+                                checkResultMap[result.sourceUrl] = result
+                                statisticsAccumulator.record(result)
+                            }
                             val results = loadedResults.sortedByDescending { it.checkTime }
-                            val statistics = calculateStatistics(results)
+                            publishedResults = results
+                            val statistics = statisticsAccumulator.snapshot()
                             _uiState.value = CheckSourceUIState.Completed(results, statistics)
                             applyFilter(results)
-                            AppLog.put("从数据库加载了${loadedResults.size}个检测结果")
+                            log("从数据库加载了${loadedResults.size}个检测结果")
                         }
                     }
                 }
             } catch (e: Exception) {
-                AppLog.put("加载检测结果失败: ${e.message}")
+                log("加载检测结果失败: ${e.message}")
             }
         }
     }
@@ -325,16 +357,22 @@ class CheckSourceViewModel(application: Application) : BaseViewModel(application
 
     fun startCheck(sources: List<BookSource>) {
         val currentState = _uiState.value
-        if (currentState is CheckSourceUIState.Checking) {
-            AppLog.put("书源检测已在进行中，忽略重复启动请求")
+        if (currentState is CheckSourceUIState.Checking || currentState is CheckSourceUIState.Paused) {
+            log("书源检测已在进行中，忽略重复启动请求")
             return
         }
 
-        AppLog.put("开始书源检测，共${sources.size}个书源")
+        log("开始书源检测，共${sources.size}个书源")
 
         selectedSources = sources
         lastCheckedUrls = sources.map { it.bookSourceUrl }
         checkResultMap.clear()
+        statisticsAccumulator.clear()
+        snapshotDirty = false
+        publishedResults = emptyList()
+        pendingProgress = null
+        pendingMessage = null
+        filteredResults = emptyList()
 
         val initialProgress = CheckProgress(total = sources.size)
         val initialStatistics = CheckStatistics(totalCount = sources.size)
@@ -347,46 +385,46 @@ class CheckSourceViewModel(application: Application) : BaseViewModel(application
         )
 
         val sourceUrls = sources.map { it.bookSourceUrl }
-        CheckSource.start(getApplication(), sourceUrls)
-        AppLog.put("已启动CheckSourceService服务，共${sources.size}个书源")
+        command(IntentAction.start, sourceUrls)
+        log("已启动CheckSourceService服务，共${sources.size}个书源")
 
         startProgressUpdateTask()
     }
 
     fun stopCheck() {
-        AppLog.put("停止书源检测")
-        CheckSource.stop(getApplication())
+        log("停止书源检测")
+        command(IntentAction.stop, emptyList())
         progressUpdateJob?.cancel()
         progressUpdateJob = null
 
-        val currentState = _uiState.value
-        val results = if (currentState is CheckSourceUIState.Checking) {
-            currentState.results
-        } else {
-            emptyList()
-        }
-        val statistics = calculateStatistics(results)
-
-        _uiState.value = CheckSourceUIState.Completed(results, statistics)
-        applyFilter(results)
-        AppLog.put("书源检测已停止，共检测${statistics.totalCount}个书源，成功${statistics.successCount}个")
+        publishSnapshot(force = true, nextState = CheckState.COMPLETED)
+        val statistics = (_uiState.value as CheckSourceUIState.Completed).statistics
+        log("书源检测已停止，共检测${statistics.totalCount}个书源，成功${statistics.successCount}个")
     }
 
     fun pauseCheck() {
-        AppLog.put("暂停书源检测")
-        val currentState = _uiState.value
-        if (currentState is CheckSourceUIState.Checking) {
-            _uiState.value = CheckSourceUIState.Paused(
-                progress = currentState.progress,
-                results = currentState.results,
-                statistics = currentState.statistics
-            )
+        log("请求暂停书源检测，等待服务确认")
+        if (_uiState.value is CheckSourceUIState.Checking) {
+            command(IntentAction.pause, emptyList())
+        }
+    }
+
+    /** 服务确认已停止领取新书源后再切换 UI 状态。 */
+    fun onCheckPaused() {
+        if (_uiState.value is CheckSourceUIState.Checking) {
+            publishSnapshot(force = true, nextState = CheckState.PAUSED)
         }
     }
 
     fun resumeCheck() {
-        AppLog.put("恢复书源检测")
-        CheckSource.resume(getApplication())
+        log("请求恢复书源检测，等待服务确认")
+        if (_uiState.value is CheckSourceUIState.Paused) {
+            command(IntentAction.resume, emptyList())
+        }
+    }
+
+    /** 服务确认恢复领取新书源后再切换 UI 状态。 */
+    fun onCheckResumed() {
         val currentState = _uiState.value
         if (currentState is CheckSourceUIState.Paused) {
             _uiState.value = CheckSourceUIState.Checking(
@@ -395,12 +433,13 @@ class CheckSourceViewModel(application: Application) : BaseViewModel(application
                 results = currentState.results,
                 statistics = currentState.statistics
             )
+            startProgressUpdateTask()
         }
     }
 
     fun reCheck() {
         if (lastCheckedUrls.isEmpty()) {
-            AppLog.put("没有上次检测的书源列表，无法重新检测")
+            log("没有上次检测的书源列表，无法重新检测")
             return
         }
 
@@ -414,7 +453,7 @@ class CheckSourceViewModel(application: Application) : BaseViewModel(application
                     startCheck(sources)
                 }
             } else {
-                AppLog.put("无法找到上次检测的书源")
+                log("无法找到上次检测的书源")
             }
         }
     }
@@ -425,7 +464,7 @@ class CheckSourceViewModel(application: Application) : BaseViewModel(application
                 withContext(Dispatchers.Main) {
                     startCheck(listOf(source))
                 }
-            } ?: AppLog.put("无法找到要重新检测的书源: $sourceUrl")
+            } ?: log("无法找到要重新检测的书源: $sourceUrl")
         }
     }
 
@@ -437,52 +476,32 @@ class CheckSourceViewModel(application: Application) : BaseViewModel(application
     }
 
     fun onCheckResult(event: CheckSourceResultEvent) {
-        val result = event.toCheckResult()
-        checkResultMap[event.sourceUrl] = result
-
-        val results = checkResultMap.values.sortedByDescending { it.checkTime }
-        val statistics = calculateStatistics(results)
-
-        when (val state = _uiState.value) {
-            is CheckSourceUIState.Checking -> {
-                val progress = state.progress.copy(
-                    current = results.size.coerceAtMost(state.progress.total),
-                    currentSourceName = event.sourceName
-                )
-                _uiState.value = CheckSourceUIState.Checking(
-                    progress = progress,
-                    currentMessage = event.message ?: "校验成功",
-                    results = results,
-                    statistics = statistics
-                )
-            }
-            is CheckSourceUIState.Paused -> {
-                _uiState.value = CheckSourceUIState.Paused(
-                    progress = state.progress,
-                    results = results,
-                    statistics = statistics
-                )
-            }
-            else -> {
-                _uiState.value = CheckSourceUIState.Completed(results, statistics)
-            }
+        recordResult(event.toCheckResult())
+        val progress = when (val state = _uiState.value) {
+            is CheckSourceUIState.Checking -> state.progress
+            is CheckSourceUIState.Paused -> state.progress
+            else -> null
         }
-
-        applyFilter(results)
+        if (progress != null) {
+            pendingProgress = (pendingProgress ?: progress).copy(
+                current = checkResultMap.size.coerceAtMost(progress.total),
+                currentSourceName = event.sourceName
+            )
+            pendingMessage = event.message ?: "校验成功"
+        } else {
+            // 完成后的迟到事件没有轮询承接，直接发布最终修正。
+            publishSnapshot()
+        }
     }
 
     fun onCheckComplete() {
-        AppLog.put("书源检测完成")
+        log("书源检测完成")
         progressUpdateJob?.cancel()
         progressUpdateJob = null
 
-        val currentState = _uiState.value
-        val results = checkResultMap.values.sortedByDescending { it.checkTime }
-        val statistics = calculateStatistics(results)
-
-        _uiState.value = CheckSourceUIState.Completed(results, statistics)
-        applyFilter(results)
-        AppLog.put("书源检测完成统计：总数${statistics.totalCount}，成功${statistics.successCount}，失败${statistics.failedCount}，成功率${statistics.successRateText}")
+        publishSnapshot(force = true, nextState = CheckState.COMPLETED)
+        val statistics = (_uiState.value as CheckSourceUIState.Completed).statistics
+        log("书源检测完成统计：总数${statistics.totalCount}，成功${statistics.successCount}，失败${statistics.failedCount}，成功率${statistics.successRateText}")
     }
 
     fun applyResultFilter(filter: ResultFilter) {
@@ -497,13 +516,61 @@ class CheckSourceViewModel(application: Application) : BaseViewModel(application
     }
 
     fun clearResults() {
-        AppLog.put("清空书源检测结果")
+        log("清空书源检测结果")
         progressUpdateJob?.cancel()
         progressUpdateJob = null
         checkResultMap.clear()
+        statisticsAccumulator.clear()
+        snapshotDirty = false
+        publishedResults = emptyList()
+        pendingProgress = null
+        pendingMessage = null
         lastCheckedUrls = emptyList()
         _uiState.value = CheckSourceUIState.Idle()
         filteredResults = emptyList()
+    }
+
+    private fun recordResult(result: CheckResult) {
+        if (checkResultMap[result.sourceUrl] == result) return
+        checkResultMap[result.sourceUrl] = result
+        statisticsAccumulator.record(result)
+        snapshotDirty = true
+    }
+
+    /** 仅有新结果时排序和筛选；暂停确认及终态强制接收最后一批进度。 */
+    private fun publishSnapshot(force: Boolean = false, nextState: CheckState? = null) {
+        if (!snapshotDirty && pendingProgress == null && !force) return
+        val state = _uiState.value
+        if (state is CheckSourceUIState.Idle && nextState != CheckState.COMPLETED) return
+        if (snapshotDirty) {
+            publishedResults = checkResultMap.values.sortedByDescending { it.checkTime }
+            applyFilter(publishedResults)
+        }
+        val statistics = statisticsAccumulator.snapshot()
+        _uiState.value = when {
+            nextState == CheckState.COMPLETED -> CheckSourceUIState.Completed(publishedResults, statistics)
+            nextState == CheckState.PAUSED && state is CheckSourceUIState.Checking -> CheckSourceUIState.Paused(
+                progress = pendingProgress ?: state.progress,
+                results = publishedResults,
+                statistics = statistics
+            )
+            state is CheckSourceUIState.Checking -> state.copy(
+                progress = pendingProgress ?: state.progress,
+                currentMessage = pendingMessage ?: state.currentMessage,
+                results = publishedResults,
+                statistics = statistics
+            )
+            state is CheckSourceUIState.Paused -> state.copy(
+                progress = pendingProgress ?: state.progress,
+                results = publishedResults,
+                statistics = statistics
+            )
+            state is CheckSourceUIState.Completed -> state.copy(results = publishedResults, statistics = statistics)
+            else -> state
+        }
+        snapshotDirty = false
+        pendingProgress = null
+        pendingMessage = null
     }
 
     private fun parseProgressMessage(message: String, currentState: CheckSourceUIState.Checking) {
@@ -512,7 +579,7 @@ class CheckSourceViewModel(application: Application) : BaseViewModel(application
 
         if (match != null) {
             val (sourceName, current, total) = match.destructured
-            val newProgress = currentState.progress.copy(
+            val newProgress = (pendingProgress ?: currentState.progress).copy(
                 current = current.toIntOrNull() ?: currentState.progress.current,
                 total = total.toIntOrNull() ?: currentState.progress.total,
                 currentSourceName = sourceName.trim()
@@ -520,36 +587,30 @@ class CheckSourceViewModel(application: Application) : BaseViewModel(application
 
             updateCurrentSourceResult(sourceName.trim())
 
-            val results = checkResultMap.values.sortedByDescending { it.checkTime }
-            val statistics = calculateStatistics(results)
-
-            _uiState.value = CheckSourceUIState.Checking(
-                progress = newProgress,
-                currentMessage = message,
-                results = results,
-                statistics = statistics
-            )
-            applyFilter(results)
+            pendingProgress = newProgress
+            pendingMessage = message
         }
     }
 
     private fun updateCurrentSourceResult(sourceName: String) {
-        val source = selectedSources.find { it.bookSourceName == sourceName }
-        if (source != null) {
-            val debugMessage = Debug.debugMessageMap[source.bookSourceUrl]
-            val respondTime = Debug.getRespondTime(source.bookSourceUrl)
-
-            val result = CheckResult(
-                sourceUrl = source.bookSourceUrl,
-                sourceName = source.bookSourceName,
-                isSuccess = debugMessage?.contains("成功") == true,
-                respondTime = respondTime,
-                errorMessage = if (debugMessage?.contains("成功") == true) null else debugMessage,
-                errorType = parseErrorType(debugMessage)
-            )
-
-            checkResultMap[source.bookSourceUrl] = result
+        val source = selectedSources.find { it.bookSourceName == sourceName } ?: return
+        if (!checkResultMap.containsKey(source.bookSourceUrl)) {
+            debugResult(source)?.let(::recordResult)
         }
+    }
+
+    private fun debugResult(source: BookSource): CheckResult? {
+        readDebugResult?.let { return it(source) }
+        val message = Debug.debugMessageMap[source.bookSourceUrl] ?: return null
+        val success = message.contains("成功")
+        return CheckResult(
+            sourceUrl = source.bookSourceUrl,
+            sourceName = source.bookSourceName,
+            isSuccess = success,
+            respondTime = Debug.getRespondTime(source.bookSourceUrl),
+            errorMessage = if (success) null else message,
+            errorType = parseErrorType(message)
+        )
     }
 
     private fun parseErrorType(message: String?): ErrorType {
@@ -606,69 +667,25 @@ class CheckSourceViewModel(application: Application) : BaseViewModel(application
         }
     }
 
-    private fun calculateStatistics(results: List<CheckResult>): CheckStatistics {
-        val successCount = results.count { it.isSuccess }
-        val failedCount = results.count { !it.isSuccess }
-        val timeoutCount = results.count { it.errorType == ErrorType.TIMEOUT }
-        val avgTime = if (results.isNotEmpty()) {
-            results.map { it.respondTime }.average().toLong()
-        } else {
-            0
-        }
-
-        return CheckStatistics(
-            totalCount = results.size,
-            successCount = successCount,
-            failedCount = failedCount,
-            timeoutCount = timeoutCount,
-            avgRespondTime = avgTime
-        )
-    }
-
     private fun startProgressUpdateTask() {
         progressUpdateJob?.cancel()
-        progressUpdateJob = execute {
+        // 结果 map 与 EventBus 回调均在 Main 串行访问，避免快照遍历并发修改。
+        progressUpdateJob = execute(context = Dispatchers.Main) {
             while (isActive) {
                 delay(300)
 
                 val currentState = _uiState.value
-                if (currentState !is CheckSourceUIState.Checking) {
+                if (currentState !is CheckSourceUIState.Checking && currentState !is CheckSourceUIState.Paused) {
                     break
                 }
-
-                selectedSources.forEach { source ->
-                    val debugMessage = Debug.debugMessageMap[source.bookSourceUrl]
-                    if (debugMessage != null && !checkResultMap.containsKey(source.bookSourceUrl)) {
-                        val respondTime = Debug.getRespondTime(source.bookSourceUrl)
-
-                        val result = CheckResult(
-                            sourceUrl = source.bookSourceUrl,
-                            sourceName = source.bookSourceName,
-                            isSuccess = debugMessage.contains("成功"),
-                            respondTime = respondTime,
-                            errorMessage = if (debugMessage.contains("成功")) null else debugMessage,
-                            errorType = parseErrorType(debugMessage)
-                        )
-
-                        checkResultMap[source.bookSourceUrl] = result
+                if (currentState is CheckSourceUIState.Checking) {
+                    selectedSources.forEach { source ->
+                        if (!checkResultMap.containsKey(source.bookSourceUrl)) {
+                            debugResult(source)?.let(::recordResult)
+                        }
                     }
                 }
-
-                val results = checkResultMap.values.sortedByDescending { it.checkTime }
-                val statistics = calculateStatistics(results)
-
-                withContext(Dispatchers.Main) {
-                    val state = _uiState.value
-                    if (state is CheckSourceUIState.Checking) {
-                        _uiState.value = CheckSourceUIState.Checking(
-                            progress = state.progress,
-                            currentMessage = state.currentMessage,
-                            results = results,
-                            statistics = statistics
-                        )
-                        applyFilter(results)
-                    }
-                }
+                publishSnapshot()
             }
         }
     }

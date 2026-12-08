@@ -121,6 +121,9 @@
     <string name="restore_confirmation">確認還原嗎？</string>
     <string name="restore_message">還原成功會覆蓋原有書架。</string>
     <string name="backup_success">備份成功</string>
+    <string name="backup_cloud_offline">本機備份已儲存；目前離線，雲端備份未完成</string>
+    <string name="backup_cloud_unauthorized">本機備份已儲存；請設定 WebDAV 授權後重試雲端備份</string>
+    <string name="backup_cloud_failed">本機備份已儲存；雲端備份失敗，請查看應用程式記錄後重試</string>
     <string name="backup_fail">備份失敗\n%s</string>
     <string name="backup_local_only">僅備份本地</string>
     <string name="on_restore">正在還原</string>

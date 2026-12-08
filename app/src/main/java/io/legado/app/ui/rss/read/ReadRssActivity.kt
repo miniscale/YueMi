@@ -216,7 +216,17 @@ class ReadRssActivity :
                             re.lastIndex=0;
                             var s=document.createElement('span');
                             s.className='legado-hl';
-                            s.innerHTML=t.replace(re,'<mark style="background:#ffeb3b;color:#000">$&</mark>');
+                            var lastIndex=0, match;
+                            while((match=re.exec(t))!==null){
+                                s.appendChild(document.createTextNode(t.slice(lastIndex,match.index)));
+                                var mark=document.createElement('mark');
+                                mark.style.background='#ffeb3b';
+                                mark.style.color='#000';
+                                mark.textContent=match[0];
+                                s.appendChild(mark);
+                                lastIndex=match.index+match[0].length;
+                            }
+                            s.appendChild(document.createTextNode(t.slice(lastIndex)));
                             n.parentNode.replaceChild(s,n);
                             count++;
                         }

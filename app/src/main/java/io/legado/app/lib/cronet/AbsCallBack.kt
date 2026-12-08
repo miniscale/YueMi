@@ -58,6 +58,7 @@ abstract class AbsCallBack(
     private var followRedirect = false
     private var enableCookieJar = false
     private var redirectRequest: Request? = null
+    private var redirectBaseRequest: Request = originalRequest
 
     init {
         if (readTimeoutMillis == 0) {
@@ -122,11 +123,12 @@ abstract class AbsCallBack(
         if (!followRedirect) {
             onError(IOException("Too many redirect"))
         } else {
-            val response = toResponse(originalRequest, info, urlResponseInfoChain)
+            val response = toResponse(redirectBaseRequest, info, urlResponseInfoChain)
             if (enableCookieJar) {
                 CookieManager.saveResponse(response)
             }
-            redirectRequest = buildRedirectRequest(response, originalRequest.method, newLocationUrl)
+            redirectRequest = buildRedirectRequest(response, redirectBaseRequest.method, newLocationUrl)
+            redirectBaseRequest = redirectRequest!!
         }
         request.cancel()
     }
@@ -389,21 +391,21 @@ abstract class AbsCallBack(
             method: String,
             newLocationUrl: String
         ): Request {
+            val target = userResponse.request.url.resolve(newLocationUrl)
+                ?: throw ProtocolException("Invalid redirect URL: $newLocationUrl")
+            val requestBuilder = io.legado.app.help.http.RedirectRequestPolicy.builder(userResponse.request, target)
             // 多数重定向会丢弃请求体；是否保留由后续方法和响应码规则决定。
-            val requestBuilder = userResponse.request.newBuilder()
             if (HttpMethod.permitsRequestBody(method)) {
                 val responseCode = userResponse.code
                 val maintainBody = HttpMethod.redirectsWithBody(method) ||
-                        responseCode == HTTP_PERM_REDIRECT ||
-                        responseCode == HTTP_TEMP_REDIRECT
+                    responseCode == HTTP_PERM_REDIRECT || responseCode == HTTP_TEMP_REDIRECT
                 if (HttpMethod.redirectsToGet(method)
                     && responseCode != HTTP_PERM_REDIRECT
                     && responseCode != HTTP_TEMP_REDIRECT
                 ) {
                     requestBuilder.method("GET", null)
                 } else {
-                    val requestBody = if (maintainBody) userResponse.request.body else null
-                    requestBuilder.method(method, requestBody)
+                    requestBuilder.method(method, if (maintainBody) userResponse.request.body else null)
                 }
                 if (!maintainBody) {
                     requestBuilder.removeHeader("Transfer-Encoding")
@@ -411,8 +413,7 @@ abstract class AbsCallBack(
                     requestBuilder.removeHeader("Content-Type")
                 }
             }
-
-            return requestBuilder.url(newLocationUrl).build()
+            return requestBuilder.build()
         }
 
         private fun toResponse(

@@ -60,6 +60,15 @@ object CheckSource {
     }
 
     /**
+     * 请求服务暂停领取新书源；已在途的书源继续完成。
+     */
+    fun pause(context: Context) {
+        context.startService<CheckSourceService> {
+            action = IntentAction.pause
+        }
+    }
+
+    /**
      * 恢复书源校验
      * @param context 上下文
      */

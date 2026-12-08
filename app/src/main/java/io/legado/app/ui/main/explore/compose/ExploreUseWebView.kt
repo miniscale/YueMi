@@ -28,10 +28,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import io.legado.app.R
+import io.legado.app.constant.AppLog
 import io.legado.app.data.entities.BaseSource
 import io.legado.app.data.entities.BookSource
-import io.legado.app.help.WebCacheManager
+import io.legado.app.help.webView.LocalHtmlBridgePolicy
 import io.legado.app.help.webView.PooledWebView
 import io.legado.app.help.webView.Scope
 import io.legado.app.help.webView.WebJsExtensions
@@ -47,12 +50,15 @@ import io.legado.app.help.webView.WebViewPool.scheduleInlineContentFit
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.ui.association.OnLineImportActivity
 import io.legado.app.ui.theme.AppDimens
+import io.legado.app.ui.web.ActivityScriptBridgeHost
 import io.legado.app.utils.GSON
 import io.legado.app.utils.InfoMap
 import io.legado.app.utils.MD5Utils
 import io.legado.app.utils.longSnackbar
 import io.legado.app.utils.openUrl
 import io.legado.app.utils.startActivity
+import io.legado.app.utils.toastOnUi
+import org.json.JSONObject
 
 /**
  * `useweb` 内容的进程内高度缓存。
@@ -139,7 +145,10 @@ internal fun ExploreUseWebContent(
             .height(with(LocalDensity.current) { webViewHeightPx.toDp() }),
         factory = { container },
         onRelease = {
-            // 视图离开组合（折叠、滑出屏幕、页面销毁）即归还 WebView，与 View 版的回收时机一致
+            // 先移除监听器，尚未挂入窗口就被回收的实例也不能残留桥。
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+                pooledWebView?.realWebView?.let { WebViewCompat.removeWebMessageListener(it, "legadoRssBridge") }
+            }
             controller.releaseWebView(pageLayoutKey)
             pooledWebView = null
         },
@@ -192,13 +201,63 @@ private fun createExploreWebHost(
         syncExploreWebHeight(webView, onHeightMeasured)
         container.requestLayout()
     }
-    webView.addJavascriptInterface(WebCacheManager, nameCache)
-    webView.addJavascriptInterface(source as BaseSource, nameSource)
-    webView.addJavascriptInterface(WebJsExtensions(source, activity, webView, host = io.legado.app.ui.web.ActivityScriptBridgeHost(activity, source)), nameJava)
+    webView.removeJavascriptInterface(nameCache)
+    webView.removeJavascriptInterface(nameSource)
+    webView.removeJavascriptInterface(nameJava)
+    val bridgeReady = installExploreMessageBridge(webView, source, activity, generation)
+    webView.settings.javaScriptEnabled = bridgeReady
+    if (!bridgeReady) {
+        activity?.toastOnUi(R.string.browser_secure_bridge_unavailable)
+    }
     container.addView(webView)
     val baseUrl = source.bookSourceUrl.takeIf { it.startsWith("http", true) }
     webView.loadDataWithBaseURL(baseUrl, html, "text/html", "utf-8", baseUrl)
     return pooledWebView
+}
+
+/** 复用 RSS 协议，原生侧同时约束来源、主框架和池化代次，回包只发送给原 frame。 */
+private fun installExploreMessageBridge(
+    webView: WebView,
+    source: BookSource,
+    activity: AppCompatActivity?,
+    generation: Long,
+): Boolean {
+    val origin = WebJsExtensions.rssOrigin(source.bookSourceUrl) ?: return false
+    if (activity == null || !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return false
+    val extensions = WebJsExtensions(
+        source, activity, webView,
+        host = ActivityScriptBridgeHost(activity, source),
+    )
+    WebViewCompat.removeWebMessageListener(webView, "legadoRssBridge")
+    WebViewCompat.addWebMessageListener(webView, "legadoRssBridge", setOf(origin)) {
+            current, message, sourceOrigin, isMainFrame, replyProxy ->
+        if (currentInlineContentGeneration(current) != generation ||
+            WebJsExtensions.rssOrigin(current.url) != origin ||
+            !WebJsExtensions.isRssBridgeCallerAllowed(origin, sourceOrigin.toString(), isMainFrame)
+        ) return@addWebMessageListener
+        runCatching {
+            val request = JSONObject(message.data ?: return@addWebMessageListener)
+            val id = request.getString("id")
+            val args = request.getJSONArray("args")
+            val params = Array(args.length()) { index -> if (args.isNull(index)) null else args.getString(index) }
+            extensions.requestFromTrustedPage(request.getString("method"), params) { success, data ->
+                if (currentInlineContentGeneration(current) == generation &&
+                    WebJsExtensions.rssOrigin(current.url) == origin
+                ) {
+                    replyProxy.postMessage(JSONObject().put("id", id).put("success", success)
+                        .put("data", data.toString()).toString())
+                }
+            }
+        }.onFailure { AppLog.put("发现页安全脚本桥请求失败", it) }
+    }
+    webView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(view: View) = Unit
+        override fun onViewDetachedFromWindow(view: View) {
+            WebViewCompat.removeWebMessageListener(webView, "legadoRssBridge")
+            webView.removeOnAttachStateChangeListener(this)
+        }
+    })
+    return true
 }
 
 /** 给 useweb 的 WebView 套上稳定图层，避免底栏玻璃采样时频闪（详见 [WebViewPool.applyInlineContentHardwareLayer]） */
@@ -239,22 +298,34 @@ private class ExploreInlineWebViewClient(
     private val onHeightMeasured: (Int) -> Unit,
 ) : WebViewClient() {
 
-    private val jsStr = buildString {
-        append(buildUseWebInjection(source))
-        if (pageJs.isNotBlank()) {
-            append('\n')
-            append(pageJs)
-        }
-    }
+    private val jsStr = pageJs
 
     /** 当前 WebView 是否仍是本客户端所属的那一代内容（池化复用/回收后即为 false） */
     private fun isCurrent(webView: WebView): Boolean = currentInlineContentGeneration(webView) == generation
 
+    override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): android.webkit.WebResourceResponse? {
+        if (request?.isForMainFrame == true) {
+            return android.webkit.WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0)))
+        }
+        return super.shouldInterceptRequest(view, request)
+    }
+
     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-        request?.let {
+        if (request?.isForMainFrame != true) return true
+        request.let {
             val uri = it.url
             return when (uri.scheme) {
-                "http", "https" -> false
+                "http", "https" -> {
+                    if (it.isForMainFrame) {
+                        view?.let { webView ->
+                            webView.removeJavascriptInterface(nameCache)
+                            webView.removeJavascriptInterface(nameSource)
+                            webView.removeJavascriptInterface(nameJava)
+                        }
+                        activity?.openUrl(uri)
+                    }
+                    true
+                }
                 "legado", "yuedu" -> {
                     activity?.startActivity<OnLineImportActivity> { data = uri }
                     true
@@ -367,13 +438,15 @@ private fun buildExploreUseWebPageInjection(pageKey: String, initialPage: Int): 
             const __useWebPageKey = $keyJson;
             const __useWebDefaultPage = $safePage;
             const __readUseWebPage = () => {
-                const cachedPage = parseInt(cache.getFromMemory(__useWebPageKey), 10);
+                let storedPage;
+                try { storedPage = sessionStorage.getItem(__useWebPageKey); } catch(e) {}
+                const cachedPage = parseInt(storedPage, 10);
                 return Number.isFinite(cachedPage) && cachedPage > 0 ? cachedPage : __useWebDefaultPage;
             };
             const __writeUseWebPage = value => {
                 const nextPage = parseInt(value, 10);
                 const safeNextPage = Number.isFinite(nextPage) && nextPage > 0 ? nextPage : __useWebDefaultPage;
-                cache.putMemory(__useWebPageKey, String(safeNextPage));
+                try { sessionStorage.setItem(__useWebPageKey, String(safeNextPage)); } catch(e) {}
                 return safeNextPage;
             };
             Object.defineProperty(window, 'page', {
@@ -396,7 +469,7 @@ private fun buildExploreUseWebPageInjection(pageKey: String, initialPage: Int): 
                     }
                 });
             }
-            if (java && typeof java.open === 'function' && !java.__exploreUseWebPageWrapped) {
+            if (window.java && typeof java.open === 'function' && !java.__exploreUseWebPageWrapped) {
                 const __rawOpen = java.open.bind(java);
                 java.open = function(name, url, title, origin) {
                     if (name === 'explore' && typeof url === 'string') {
@@ -434,9 +507,6 @@ private fun wrapExploreUseWebHtml(html: String, source: BookSource?, pageJs: Str
             append(pageJs.trim())
         }
     }
-    if (injection.isBlank()) {
-        return "$inlineStyle\n$html"
-    }
-    val safeInjection = Regex("(?i)</script>").replace(injection, "<\\\\/script>")
-    return "$inlineStyle\n<script>\n$safeInjection\n</script>\n$html"
+    val safeInjection = Regex("(?i)</script").replace(injection) { "<\\/script" }
+    return LocalHtmlBridgePolicy.protect("$inlineStyle\n<script>\n$safeInjection\n</script>\n$html")
 }

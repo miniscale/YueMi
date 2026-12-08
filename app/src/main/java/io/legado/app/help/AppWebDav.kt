@@ -43,6 +43,9 @@ import kotlinx.coroutines.withContext
 import splitties.init.appCtx
 import java.io.File
 
+/** 云端备份结果；只有上传或已存在才表示云端内容得到确认。 */
+enum class WebDavBackupOutcome { Uploaded, AlreadyPresent, Offline, Unauthorized, Failed }
+
 /**
  * WebDav 云端备份、阅读进度及资源上传入口。
  *
@@ -318,17 +321,17 @@ object AppWebDav {
      * @throws Exception 上传失败时抛出异常
      */
     @Throws(Exception::class)
-    suspend fun backUpWebDav(fileName: String) {
-        if (!NetworkUtils.isAvailable()) return
+    suspend fun backUpWebDav(fileName: String): WebDavBackupOutcome {
+        if (!NetworkUtils.isAvailable()) return WebDavBackupOutcome.Offline
         val config = connectionConfig
-        val authorization = config.authorization ?: return
+        val authorization = config.authorization ?: return WebDavBackupOutcome.Unauthorized
         val manifest = BackupManifest.read(File(Backup.backupPath, BackupManifest.FILE_NAME))
         // 内容签名与云端最新备份一致时跳过上传（典型场景：数据没有变化的重复备份）
         val unchanged = manifest != null &&
             runCatching { latestManifestSignature(config) }.getOrNull() == manifest.contentSignature()
         if (unchanged) {
             AppLog.put("备份内容未变化，跳过云端上传")
-            return
+            return WebDavBackupOutcome.AlreadyPresent
         }
         val zipFile = File(Backup.zipFilePath)
         var uploadFile = zipFile
@@ -353,6 +356,7 @@ object AppWebDav {
             encryptedTemp?.let { FileUtils.delete(it.absolutePath) }
         }
         cleanupOldBackups(config)
+        return WebDavBackupOutcome.Uploaded
     }
 
     /**

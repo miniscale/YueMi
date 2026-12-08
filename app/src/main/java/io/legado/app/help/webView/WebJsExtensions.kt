@@ -56,10 +56,10 @@ class WebJsExtensions(
     /**
      * 弹出底部 WebView 对话框
      *
-     * 受信模板内联页面只注入了同步的 java/source/cache（无异步桥），需要异步请求能力时可用本函数，
-     * 对话框内会注入完整 JS 桥，preloadJs 中可直接使用 ajaxAwait 等异步函数。
+     * 受信内联模板通过来源受限的 Promise 通道调用本函数，
+     * 对话框的 preloadJs 可继续使用 ajaxAwait 等异步函数。
      *
-     * JS 接口方法运行在 WebView 的 JavaBridge 线程，必须切回主线程再弹 DialogFragment。
+     * 宿主统一切回主线程弹出 DialogFragment，兼容消息回调和旧桥的线程来源。
      */
     @JavascriptInterface
     fun showBrowser(url: String, html: String?, preloadJs: String?, config: String?) {
@@ -98,6 +98,14 @@ class WebJsExtensions(
                         .evalJS(
                             p0 ?: throw NoStackTraceException("error null")
                         ).toString()
+                }
+                "openAwait" -> {
+                    open(p0 ?: throw NoStackTraceException("error name null"), p1, p2, p3)
+                    ""
+                }
+                "showBrowserAwait" -> {
+                    showBrowser(p0 ?: throw NoStackTraceException("error url null"), p1, p2, p3)
+                    ""
                 }
                 "ajaxAwait" -> {
                     ajax(
@@ -337,12 +345,22 @@ class WebJsExtensions(
 
         val getInjectionString = "try{var cache=$nameCache,source=$nameSource,java=$nameJava;}catch(e){}"
 
+        /** useweb 复用 RSS 的 Promise 协议，不再读取原始 java/source/cache 对象。 */
         fun buildUseWebInjection(source: BaseSource?): String {
             return buildString {
-                append(getInjectionString)
+                append("(function(){\n")
+                append(RSS_JS_INJECTION)
+                append("\nObject.assign(window, {run, ajaxAwait, connectAwait, getAwait, " +
+                    "headAwait, postAwait, webViewAwait, webViewGetSourceAwait, decryptStrAwait, " +
+                    "encryptBase64Await, encryptHexAwait, createSignHexAwait, downloadFileAwait, " +
+                    "readTxtFileAwait, importScriptAwait, getStringAwait});\n")
+                // 旧模板的导航调用仍可使用，返回值改为 Promise；不模拟同步原生接口。
+                append("window.java = {open: (...args) => request('openAwait', args), " +
+                    "showBrowser: (...args) => request('showBrowserAwait', args)};\n")
+                append("})();\n")
                 SharedJsScope.getJsLibString(source?.jsLib)?.takeIf { it.isNotBlank() }?.let {
-                    append('\n')
                     append(it)
+                    append('\n')
                 }
             }
         }

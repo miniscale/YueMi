@@ -77,3 +77,4 @@ node_modules/
 /.local/
 /.dsh-ops/
 /CON
+/.scratch/

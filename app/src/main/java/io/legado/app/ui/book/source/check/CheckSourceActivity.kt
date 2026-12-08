@@ -28,6 +28,14 @@ class CheckSourceActivity : BaseComposeActivity() {
             currentViewModel?.onCheckResult(result)
         }
 
+        observeEvent<Int>(EventBus.CHECK_SOURCE_PAUSED) {
+            currentViewModel?.onCheckPaused()
+        }
+
+        observeEvent<Int>(EventBus.CHECK_SOURCE_RESUMED) {
+            currentViewModel?.onCheckResumed()
+        }
+
         observeEvent<Int>(EventBus.CHECK_SOURCE_DONE) {
             currentViewModel?.onCheckComplete()
         }

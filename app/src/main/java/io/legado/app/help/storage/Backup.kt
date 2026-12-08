@@ -10,6 +10,7 @@ import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.AppWebDav
+import io.legado.app.help.WebDavBackupOutcome
 import io.legado.app.help.DirectLinkUpload
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.LocalConfig
@@ -32,6 +33,7 @@ import io.legado.app.utils.getPrefString
 import io.legado.app.utils.getSharedPreferences
 import io.legado.app.utils.isContentScheme
 import io.legado.app.utils.normalizeFileName
+import io.legado.app.utils.openInputStream
 import io.legado.app.utils.openOutputStream
 import io.legado.app.utils.outputStream
 import io.legado.app.utils.writeToOutputStream
@@ -45,6 +47,7 @@ import splitties.init.appCtx
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -88,6 +91,19 @@ data class BookCacheIndex(
     val folderName: String,
     val chapters: List<ChapterCacheInfo> = emptyList()  // 章节信息列表
 )
+
+/** 本地包成功后隔离云端阶段异常；取消仍传播，避免把取消记为重试失败。 */
+internal suspend fun runCloudBackupAfterLocalSuccess(
+    cloudBackup: suspend () -> Unit,
+    onFailure: (Exception) -> Unit
+) {
+    try {
+        cloudBackup()
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        onFailure(e)
+    }
+}
 
 /**
  * 备份管理类
@@ -440,7 +456,7 @@ object Backup {
             Coroutine.async {
                 workMutex.withLock {
                     if (shouldBackup()) {
-                        runBackup(context, AppConfig.backupPath, localOnly = false, onProgress = null)
+                        runBackup(context, AppConfig.backupPath, localOnly = false, onProgress = null, onCloudOutcome = null)
                     }
                 }
             }.onError {
@@ -461,12 +477,11 @@ object Backup {
         context: Context,
         path: String?,
         localOnly: Boolean = false,
+        onCloudOutcome: ((WebDavBackupOutcome) -> Unit)? = null,
         onProgress: ((String) -> Unit)? = null
     ) {
         workMutex.withLock {
-            withContext(IO) {
-                runBackup(context, path, localOnly, onProgress)
-            }
+            withContext(IO) { runBackup(context, path, localOnly, onProgress, onCloudOutcome) }
         }
     }
 
@@ -485,7 +500,8 @@ object Backup {
         context: Context,
         path: String?,
         localOnly: Boolean,
-        onProgress: ((String) -> Unit)?
+        onProgress: ((String) -> Unit)?,
+        onCloudOutcome: ((WebDavBackupOutcome) -> Unit)?
     ) {
         val localScope = BackupSelectorConfig.Scope.Local
         val webDavScope = BackupSelectorConfig.Scope.WebDav
@@ -496,7 +512,8 @@ object Backup {
                 localOnly = localOnly,
                 scope = localScope,
                 copyToLocal = true,
-                onProgress = onProgress
+                onProgress = onProgress,
+                onCloudOutcome = onCloudOutcome
             )
         } else {
             // 本地：按本地勾选打包，保存到本地备份目录
@@ -506,16 +523,27 @@ object Backup {
                 localOnly = true,
                 scope = localScope,
                 copyToLocal = true,
-                onProgress = onProgress
+                onProgress = onProgress,
+                onCloudOutcome = onCloudOutcome
             )
             // 云端：按云端勾选另打一个包上传，不再覆盖本地备份文件
-            backup(
-                context = context,
-                path = null,
-                localOnly = false,
-                scope = webDavScope,
-                copyToLocal = false,
-                onProgress = onProgress
+            runCloudBackupAfterLocalSuccess(
+                cloudBackup = {
+                    backup(
+                        context = context,
+                        path = null,
+                        localOnly = false,
+                        scope = webDavScope,
+                        copyToLocal = false,
+                        onProgress = onProgress,
+                        onCloudOutcome = onCloudOutcome
+                    )
+                },
+                onFailure = { e ->
+                    LocalConfig.backupRetryCount = LocalConfig.backupRetryCount + 1
+                    AppLog.put("本地备份已完成，但云端备份包生成失败\n$e", e)
+                    onCloudOutcome?.invoke(WebDavBackupOutcome.Failed)
+                }
             )
         }
     }
@@ -544,7 +572,8 @@ object Backup {
         localOnly: Boolean = false,
         scope: BackupSelectorConfig.Scope = BackupSelectorConfig.Scope.Local,
         copyToLocal: Boolean = true,
-        onProgress: ((String) -> Unit)? = null
+        onProgress: ((String) -> Unit)? = null,
+        onCloudOutcome: ((WebDavBackupOutcome) -> Unit)? = null
     ) {
         LogUtils.d(TAG, "开始备份 path:$path")
         val now = System.currentTimeMillis()
@@ -692,7 +721,10 @@ object Backup {
             }
 
             onProgress?.invoke(BackupInfoHelper.getDisplayName("zip"))
-            if (ZipUtils.zipFiles(paths, zipFilePath)) {
+            if (!ZipUtils.zipFiles(paths, zipFilePath)) {
+                throw IOException("备份压缩失败")
+            }
+            run {
                 val coroutineContext = currentCoroutineContext()
                 BackupExportSecurity.protectArchive(File(zipFilePath), encryptWhole, password) {
                     coroutineContext.ensureActive()
@@ -727,13 +759,21 @@ object Backup {
                 if (!localOnly) {
                     try {
                         onProgress?.invoke(BackupInfoHelper.getDisplayName("webDavBackup"))
-                        AppWebDav.backUpWebDav(zipFileName)
-                        LocalConfig.lastCloudBackupSuccess = System.currentTimeMillis()
-                        LocalConfig.backupRetryCount = 0
+                        val outcome = AppWebDav.backUpWebDav(zipFileName)
+                        when (outcome) {
+                            WebDavBackupOutcome.Uploaded,
+                            WebDavBackupOutcome.AlreadyPresent -> {
+                                LocalConfig.lastCloudBackupSuccess = System.currentTimeMillis()
+                                LocalConfig.backupRetryCount = 0
+                            }
+                            else -> LocalConfig.backupRetryCount = LocalConfig.backupRetryCount + 1
+                        }
+                        onCloudOutcome?.invoke(outcome)
                     } catch (e: Exception) {
                         if (e is kotlinx.coroutines.CancellationException) throw e
                         LocalConfig.backupRetryCount = LocalConfig.backupRetryCount + 1
                         AppLog.put("上传备份至webdav失败\n$e", e)
+                        onCloudOutcome?.invoke(WebDavBackupOutcome.Failed)
                     }
                 }
             }
@@ -848,33 +888,26 @@ object Backup {
     @Throws(Exception::class)
     @Suppress("SameParameterValue")
     private fun copyBackup(context: Context, uri: Uri, fileName: String) {
-        val treeDoc = DocumentFile.fromTreeUri(context, uri)!!
-        treeDoc.findFile(fileName)?.delete()
-        val fileDoc = treeDoc.createFile("", fileName)
-        if (fileDoc == null) {
-            LogUtils.e(
-                TAG,
-                "copyBackup SAF 创建文件失败: uri=$uri, fileName=$fileName, " +
-                    "canWrite=${treeDoc.canWrite()}, " +
-                    "isDirectory=${treeDoc.isDirectory}, " +
-                    "exists=${treeDoc.exists()}, " +
-                    "children=${treeDoc.listFiles().size}"
-            )
-            throw NoStackTraceException("创建文件失败")
-        }
-        val outputS = fileDoc.openOutputStream()
-        if (outputS == null) {
-            LogUtils.e(
-                TAG,
-                "copyBackup SAF 打开OutputStream失败: uri=$uri, fileName=$fileName, " +
-                    "fileExists=${fileDoc.exists()}, fileCanWrite=${fileDoc.canWrite()}"
-            )
-            throw NoStackTraceException("打开OutputStream失败")
-        }
-        outputS.use {
-            FileInputStream(zipFilePath).use { inputS ->
-                inputS.copyTo(outputS)
+        val treeDoc = DocumentFile.fromTreeUri(context, uri)
+            ?: throw NoStackTraceException("无法访问备份目录")
+        val store = object : BackupPublication.Store<DocumentFile> {
+            override fun find(name: String): DocumentFile? = treeDoc.findFile(name)
+            override fun create(name: String): DocumentFile = treeDoc.createFile("application/zip", name)
+                ?: throw NoStackTraceException("创建备份暂存文件失败")
+            override fun read(node: DocumentFile) = node.openInputStream()
+                ?: throw NoStackTraceException("无法读取备份暂存文件")
+            override fun write(node: DocumentFile) = node.openOutputStream()
+                ?: throw NoStackTraceException("无法写入备份暂存文件")
+            override fun rename(node: DocumentFile, name: String): DocumentFile {
+                if (!node.renameTo(name)) throw IOException("SAF 重命名备份文件失败: $name")
+                return node
             }
+            override fun delete(node: DocumentFile) {
+                if (!node.delete()) throw IOException("SAF 删除备份文件失败: ${node.name}")
+            }
+        }
+        BackupPublication.publish(File(zipFilePath), fileName, store) {
+            AppLog.put("备份文件清理失败: ${it.localizedMessage}", it)
         }
     }
 
@@ -888,12 +921,7 @@ object Backup {
     @Throws(Exception::class)
     @Suppress("SameParameterValue")
     private fun copyBackup(rootFile: File, fileName: String) {
-        FileInputStream(File(zipFilePath)).use { inputS ->
-            val file = FileUtils.createFileIfNotExist(rootFile, fileName)
-            FileOutputStream(file).use { outputS ->
-                inputS.copyTo(outputS)
-            }
-        }
+        BackupPublication.publish(File(zipFilePath), fileName, BackupPublication.FileStore(rootFile))
     }
 
     /**

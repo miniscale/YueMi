@@ -19,6 +19,7 @@ import io.legado.app.constant.AppLog
 import io.legado.app.constant.PreferKey
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.AppWebDav
+import io.legado.app.help.WebDavBackupOutcome
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.LocalConfig
 import io.legado.app.help.coroutine.Coroutine
@@ -391,10 +392,20 @@ class BackupConfigFragment : PreferenceFragment(),
         val localOnly = backupLocalOnly
         backupJob = lifecycleScope.launch {
             try {
-                Backup.backupLocked(requireContext(), backupPath, localOnly = localOnly) { itemName ->
+                var cloudOutcome: WebDavBackupOutcome? = null
+                Backup.backupLocked(
+                    requireContext(), backupPath, localOnly = localOnly,
+                    onCloudOutcome = { cloudOutcome = it }
+                ) { itemName ->
                     updateWaitDialog(getString(R.string.backup), itemName)
                 }
-                appCtx.toastOnUi(R.string.backup_success)
+                val message = when (cloudOutcome) {
+                    WebDavBackupOutcome.Offline -> R.string.backup_cloud_offline
+                    WebDavBackupOutcome.Unauthorized -> R.string.backup_cloud_unauthorized
+                    WebDavBackupOutcome.Failed -> R.string.backup_cloud_failed
+                    else -> R.string.backup_success
+                }
+                appCtx.toastOnUi(message)
             } catch (e: Throwable) {
                 ensureActive()
                 AppLog.put("备份出错\n${e.localizedMessage}", e)

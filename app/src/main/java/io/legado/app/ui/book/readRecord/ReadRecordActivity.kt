@@ -21,8 +21,13 @@ class ReadRecordActivity : BaseComposeActivity() {
             onBookClick = { bookName, bookAuthor ->
                 lifecycleScope.launch {
                     val book = withContext(Dispatchers.IO) {
-                        appDb.bookDao.findByNameAndAuthor(bookName, bookAuthor).first()
-                            ?: appDb.bookDao.findByName(bookName).firstOrNull()
+                        resolveReadRecordBook(
+                            bookAuthor = bookAuthor,
+                            findExact = {
+                                appDb.bookDao.findByNameAndAuthor(bookName, bookAuthor).first()
+                            },
+                            findByName = { appDb.bookDao.findByName(bookName) },
+                        )
                     }
                     if (book == null) {
                         SearchActivity.start(this@ReadRecordActivity, bookName)

@@ -11,14 +11,13 @@ import io.legado.app.R
 import io.legado.app.base.BaseComposeActivity
 import io.legado.app.constant.AppLog
 import io.legado.app.help.config.ShareNoteTemplateManager
+import io.legado.app.help.config.ThemeImportBudget
 import io.legado.app.lib.dialogs.alert
 import io.legado.app.lib.dialogs.selector
 import io.legado.app.ui.book.read.ShareNoteImageRenderer
 import io.legado.app.ui.code.CodeEditActivity
 import io.legado.app.ui.code.CodeEditLauncher
 import io.legado.app.ui.file.HandleFileContract
-import io.legado.app.utils.readBytes
-import io.legado.app.utils.readText
 import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -54,11 +53,23 @@ class ShareNoteTemplateManageActivity : BaseComposeActivity() {
                     withContext(Dispatchers.IO) {
                         val name = uri.lastPathSegment.orEmpty().lowercase()
                         if (name.endsWith(".zip")) {
-                            val temp = File(cacheDir, "share_note_template_import.zip")
-                            temp.writeBytes(uri.readBytes(this@ShareNoteTemplateManageActivity))
-                            ShareNoteTemplateManager.importZip(temp)
+                            val temp = File.createTempFile("share_note_template_import_", ".zip", cacheDir)
+                            try {
+                                contentResolver.openInputStream(uri)?.use { input ->
+                                    temp.outputStream().use { output ->
+                                        require(ThemeImportBudget.copy(input, output, ShareNoteTemplateManager.MAX_TEMPLATE_ZIP_BYTES) <= ShareNoteTemplateManager.MAX_TEMPLATE_ZIP_BYTES) {
+                                            "模板压缩包过大"
+                                        }
+                                    }
+                                } ?: error("无法读取模板文件")
+                                ShareNoteTemplateManager.importZip(temp)
+                            } finally {
+                                temp.delete()
+                            }
                         } else {
-                            ShareNoteTemplateManager.importHtml(uri.readText(this@ShareNoteTemplateManageActivity))
+                            contentResolver.openInputStream(uri)?.use {
+                                String(ThemeImportBudget.read(it, ShareNoteTemplateManager.MAX_TEMPLATE_HTML_BYTES), Charsets.UTF_8)
+                            }?.let { ShareNoteTemplateManager.importHtml(it) } ?: error("无法读取模板文件")
                         }
                     }
                 }.onSuccess {

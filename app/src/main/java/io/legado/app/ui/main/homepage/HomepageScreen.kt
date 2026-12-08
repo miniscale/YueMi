@@ -25,10 +25,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -356,12 +355,11 @@ fun HomepageScreen(
                 },
             )
         } else {
-            // 混合列表 模式：所有模块在一个列表中展示，无限类型模块排在底部
+            // 混合列表模式：所有模块共享一个垂直懒网格，瀑布流书籍按单卡片进入可见窗口。
             val sortedModules = uiState.modules.sortedBy { module ->
                 if (HomepageViewModel.isInfinite(module.type.key, null)) 1 else 0
             }
-            // 使用 rememberLazyListState 保存滚动位置，避免 Fragment 重建时丢失
-            val listState = rememberLazyListState()
+            val listState = rememberLazyStaggeredGridState()
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -372,21 +370,24 @@ fun HomepageScreen(
                     onRefresh = { viewModel.onRefresh() },
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    LazyColumn(
+                    HomepageStaggeredGrid(
+                        modules = sortedModules,
                         state = listState,
-                        contentPadding = PaddingValues(
-                            top = 8.dp,
-                            bottom = 8.dp + with(androidx.compose.ui.platform.LocalDensity.current) { bottomPaddingPx.toDp() },
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        items(sortedModules, key = { it.globalId }) { module ->
+                        bottomPaddingPx = bottomPaddingPx,
+                        onBookClick = viewModel::onBookClick,
+                        onBookLongClick = { book ->
+                            selectedBook = book
+                            selectedBookShelfState = viewModel.getCurrentBookShelfState(book)
+                            showBookSheet = true
+                        },
+                        onModuleHeaderClick = { title, sourceUrl, exploreUrl ->
+                            viewModel.onModuleHeaderClick(sourceUrl, exploreUrl, title)
+                        },
+                        renderModuleContent = { module ->
                             HomepageModuleItem(
                                 module = module,
                                 viewModel = viewModel,
-                                onBookClick = { book ->
-                                    viewModel.onBookClick(book)
-                                },
+                                onBookClick = viewModel::onBookClick,
                                 onBookLongClick = { book ->
                                     selectedBook = book
                                     selectedBookShelfState = viewModel.getCurrentBookShelfState(book)
@@ -395,11 +396,12 @@ fun HomepageScreen(
                                 onModuleHeaderClick = { title, sourceUrl, exploreUrl ->
                                     viewModel.onModuleHeaderClick(sourceUrl, exploreUrl, title)
                                 },
+                                showHeader = false,
                             )
-                        }
-                    }
+                        },
+                        onLoadMore = viewModel::loadMoreModule,
+                    )
                 }
-                // 悬浮回到顶部按钮
                 ScrollToTopFab(
                     listState = listState,
                     modifier = Modifier
@@ -527,7 +529,7 @@ private fun SourceTabLayout(
 
     val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
     // 跟踪当前页面的滚动状态，用于悬浮回到顶部按钮
-    val currentPageListState = remember { mutableStateOf<LazyListState?>(null) }
+    val currentPageListState = remember { mutableStateOf<LazyStaggeredGridState?>(null) }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -610,11 +612,10 @@ private fun SourceTabLayout(
                 val currentSetName = currentSet?.sourceName
                 // 使用 rememberSaveable 保存每个页面的滚动位置
                 val listStateKey = "homepage_tab_${currentSet?.sourceUrl ?: pageIndex}"
-                val listState = rememberSaveable(saver = LazyListState.Saver) {
-                    LazyListState()
+                val listState = rememberSaveable(listStateKey, saver = LazyStaggeredGridState.Saver) {
+                    LazyStaggeredGridState()
                 }
                 // 更新当前页面的滚动状态引用，用于悬浮回到顶部按钮
-                // 直接在组合期间赋值，确保页面重组时引用始终同步
                 if (pagerState.settledPage == pageIndex) {
                     currentPageListState.value = listState
                 }
@@ -626,28 +627,29 @@ private fun SourceTabLayout(
                     onRefresh = { onRefresh(currentSetName) },
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    LazyColumn(
+                    HomepageStaggeredGrid(
+                        modules = currentModules,
                         state = listState,
-                        contentPadding = PaddingValues(
-                            top = 8.dp,
-                            bottom = 8.dp + with(androidx.compose.ui.platform.LocalDensity.current) { bottomPaddingPx.toDp() },
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        items(currentModules, key = { it.globalId }) { module ->
+                        bottomPaddingPx = bottomPaddingPx,
+                        onBookClick = viewModel::onBookClick,
+                        onBookLongClick = onBookLongClick,
+                        onModuleHeaderClick = { title, sourceUrl, exploreUrl ->
+                            viewModel.onModuleHeaderClick(sourceUrl, exploreUrl, title)
+                        },
+                        renderModuleContent = { module ->
                             HomepageModuleItem(
                                 module = module,
                                 viewModel = viewModel,
-                                onBookClick = { book ->
-                                    viewModel.onBookClick(book)
-                                },
+                                onBookClick = viewModel::onBookClick,
                                 onBookLongClick = onBookLongClick,
                                 onModuleHeaderClick = { title, sourceUrl, exploreUrl ->
                                     viewModel.onModuleHeaderClick(sourceUrl, exploreUrl, title)
                                 },
+                                showHeader = false,
                             )
-                        }
-                    }
+                        },
+                        onLoadMore = viewModel::loadMoreModule,
+                    )
                 }
             }
         }
@@ -673,6 +675,7 @@ private fun HomepageModuleItem(
     onBookClick: (SearchBook) -> Unit,
     onBookLongClick: (SearchBook) -> Unit,
     onModuleHeaderClick: (title: String?, sourceUrl: String, exploreUrl: String?) -> Unit,
+    showHeader: Boolean = true,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         // 排行榜多 Tab 模式下，获取当前选中 Tab 的 exploreUrl
@@ -687,43 +690,45 @@ private fun HomepageModuleItem(
                 (!isRankingTabs || (rankingTabState?.tabs?.size ?: 0) <= 1)
             )
 
-        // 模块标题
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 2.dp)
-                .then(
-                    if (module.type != HomepageModuleType.ButtonGroup) {
-                        Modifier.clickable {
-                            onModuleHeaderClick(
-                                module.title,
-                                module.sourceUrl,
-                                rankingCurrentExploreUrl ?: module.exploreUrl,
-                            )
-                        }
-                    } else {
-                        Modifier
-                    },
-                ),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = module.title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (hasArrow) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                    contentDescription = stringResource(R.string.homepage_more),
-                    tint = pageSecondaryTextColor(),
-                    modifier = Modifier.padding(start = 8.dp),
+        if (showHeader) {
+            // 模块标题
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp)
+                    .then(
+                        if (module.type != HomepageModuleType.ButtonGroup) {
+                            Modifier.clickable {
+                                onModuleHeaderClick(
+                                    module.title,
+                                    module.sourceUrl,
+                                    rankingCurrentExploreUrl ?: module.exploreUrl,
+                                )
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = module.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
+                if (hasArrow) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = stringResource(R.string.homepage_more),
+                        tint = pageSecondaryTextColor(),
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
             }
         }
 
@@ -817,50 +822,8 @@ private fun HomepageModuleItem(
                             },
                         )
 
-                        HomepageModuleType.Waterfall -> {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                // 瀑布流布局 - 使用 Column+Row 实现两列，避免 LazyGrid 嵌套需要固定高度
-                                val displayBooks = state.books
-                                val leftColumn = displayBooks.filterIndexed { index, _ -> index % 2 == 0 }
-                                val rightColumn = displayBooks.filterIndexed { index, _ -> index % 2 == 1 }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        leftColumn.forEach { item ->
-                                            WaterfallItem(
-                                                book = item,
-                                                onClick = { onBookClick(item.book) },
-                                                onLongClick = { onBookLongClick(item.book) },
-                                            )
-                                        }
-                                    }
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        rightColumn.forEach { item ->
-                                            WaterfallItem(
-                                                book = item,
-                                                onClick = { onBookClick(item.book) },
-                                                onLongClick = { onBookLongClick(item.book) },
-                                            )
-                                        }
-                                    }
-                                }
-                                // 加载更多
-                                if (state.hasMore) {
-                                    LoadMoreFooter(
-                                        isLoading = state.isLoadingMore,
-                                        onClick = { viewModel.loadMoreModule(module.globalId) },
-                                    )
-                                }
-                            }
-                        }
+                        // 瀑布流书籍由外层 HomepageStaggeredGrid 按单卡片懒加载。
+                        HomepageModuleType.Waterfall -> Unit
 
                         HomepageModuleType.ButtonGroup -> {}
                         HomepageModuleType.Unknown -> {}
@@ -1142,12 +1105,12 @@ private fun AutoLoadMoreContainer(
  * 当列表向下滚动超过一定距离时显示，点击后平滑滚动到列表顶部。
  * 背景和图标颜色均通过项目主题系统自适应。
  *
- * @param listState 关联的 LazyListState
+ * @param listState 关联的 LazyStaggeredGridState
  * @param modifier 额外的修饰符
  */
 @Composable
 private fun ScrollToTopFab(
-    listState: LazyListState,
+    listState: LazyStaggeredGridState,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()

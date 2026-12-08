@@ -18,6 +18,8 @@ object ShareNoteTemplateManager {
 
     const val BUILTIN_DIR_NAME = "builtin_default"
     private const val TEMPLATE_FILE_NAME = "template.html"
+    const val MAX_TEMPLATE_HTML_BYTES = 1024L * 1024
+    const val MAX_TEMPLATE_ZIP_BYTES = 32L * 1024 * 1024
     private const val PREF_ACTIVE_TEMPLATE = "shareNoteTemplateActive"
     private const val PREF_LAST_TEMPLATE = "shareNoteTemplateLast"
     private const val PREF_STYLE_PALETTE = "shareNoteStylePalette"
@@ -222,10 +224,13 @@ object ShareNoteTemplateManager {
     }
 
     fun readTemplateHtml(entry: Entry): String {
-        return if (entry.source == Source.BUILTIN || entry.dirName == BUILTIN_DIR_NAME) {
-            readBuiltinHtml()
+        val file = if (entry.source == Source.BUILTIN || entry.dirName == BUILTIN_DIR_NAME) {
+            null
         } else {
-            File(entry.localDir ?: localDir(entry.dirName), TEMPLATE_FILE_NAME).readText()
+            File(entry.localDir ?: localDir(entry.dirName), TEMPLATE_FILE_NAME)
+        }
+        return if (file == null) readBuiltinHtml() else file.inputStream().use {
+            String(ThemeImportBudget.read(it, MAX_TEMPLATE_HTML_BYTES), Charsets.UTF_8)
         }
     }
 
@@ -238,6 +243,9 @@ object ShareNoteTemplateManager {
     }
 
     fun addOrUpdate(html: String, oldEntry: Entry? = null): Entry {
+        require(html.length <= MAX_TEMPLATE_HTML_BYTES && html.toByteArray(Charsets.UTF_8).size <= MAX_TEMPLATE_HTML_BYTES) {
+            "模板 HTML 过大"
+        }
         val meta = parseMeta(html)
         require(meta.type.equals("note", ignoreCase = true)) { "只支持摘录分享模板" }
         val editableOld = oldEntry?.takeIf {
@@ -290,27 +298,23 @@ object ShareNoteTemplateManager {
     }
 
     suspend fun importZip(zipFile: File): Entry = withContext(IO) {
-        val unzipDir = tempDir.getFile("import_${System.currentTimeMillis()}").apply {
-            if (exists()) FileUtils.delete(this, deleteRootDir = true)
-            mkdirs()
-        }
+        require(zipFile.isFile && zipFile.length() <= MAX_TEMPLATE_ZIP_BYTES) { "模板压缩包过大或不可读" }
+        val unzipDir = ShareNoteTemplateZipImporter.createWorkDirectory(tempDir)
         try {
-            ZipUtils.unZipToPath(zipFile, unzipDir)
-            val templateFile = unzipDir.walkTopDown().firstOrNull {
-                it.isFile && it.name.equals(TEMPLATE_FILE_NAME, ignoreCase = true)
+            val files = ShareNoteTemplateZipImporter.extract(zipFile.inputStream(), unzipDir)
+            val templateFile = files.firstOrNull {
+                it.name.equals(TEMPLATE_FILE_NAME, ignoreCase = true)
             } ?: throw IllegalArgumentException("模板包内没有 template.html")
-            val html = templateFile.readText()
+            val html = ShareNoteTemplateZipImporter.readHtml(templateFile)
             val meta = parseMeta(html)
             require(meta.type.equals("note", ignoreCase = true)) { "只支持摘录分享模板" }
-            val dirName = uniqueDirName(
-                meta.name.normalizeFileName().ifBlank { "share_note_${System.currentTimeMillis()}" }
-            )
-            val target = localDir(dirName)
-            if (target.exists()) FileUtils.delete(target, deleteRootDir = true)
-            target.mkdirs()
-            templateFile.parentFile?.copyRecursively(target, overwrite = true)
-            File(target, TEMPLATE_FILE_NAME).writeText(html)
-            Entry(meta.copy(updatedAt = System.currentTimeMillis()), Source.LOCAL, dirName, target)
+            val baseName = meta.name.normalizeFileName().ifBlank { "share_note" }
+                .let { if (it in setOf("temp", ".preview", BUILTIN_DIR_NAME, ".", "..")) "share_note" else it }
+            val target = ShareNoteTemplateZipImporter.publish(rootDir, baseName) { directory ->
+                check(templateFile.parentFile!!.copyRecursively(directory, overwrite = false)) { "模板资源复制失败" }
+                File(directory, TEMPLATE_FILE_NAME).writeText(html)
+            }
+            Entry(meta.copy(updatedAt = System.currentTimeMillis()), Source.LOCAL, target.name, target)
         } finally {
             FileUtils.delete(unzipDir, deleteRootDir = true)
         }
@@ -392,7 +396,7 @@ object ShareNoteTemplateManager {
     private fun readLocalEntry(dir: File): Entry? {
         val template = File(dir, TEMPLATE_FILE_NAME)
         if (!template.exists()) return null
-        val meta = runCatching { parseMeta(template.readText()) }.getOrNull() ?: return null
+        val meta = runCatching { parseMeta(ShareNoteTemplateZipImporter.readHtml(template)) }.getOrNull() ?: return null
         return Entry(
             meta = meta.copy(updatedAt = template.lastModified()),
             source = Source.LOCAL,

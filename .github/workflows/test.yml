@@ -179,6 +179,10 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+      - name: Set up Node for checked uploads
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
       - name: Set up JDK 25 for Gradle and Lint
         uses: actions/setup-java@v5
         with:
@@ -200,21 +204,24 @@ jobs:
         run: |
           echo "清空18PlusList.txt"
           echo "">$GITHUB_WORKSPACE/app/src/main/assets/18PlusList.txt
-      - name: Release Apk Sign
-        run: |
-          echo "给apk增加签名"
-          cp $GITHUB_WORKSPACE/.github/workflows/legado.jks $GITHUB_WORKSPACE/app/legado.jks
-          cat >> $GITHUB_WORKSPACE/gradle.properties << EOF
-          RELEASE_STORE_FILE=./legado.jks
-          RELEASE_KEY_ALIAS=legado
-          RELEASE_STORE_PASSWORD=gedoor_legado
-          RELEASE_KEY_PASSWORD=gedoor_legado
-          EOF
+      - name: Prepare protected release signing
+        if: matrix.type != 'debug'
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          ORG_GRADLE_PROJECT_RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: bash .github/scripts/prepare-release-signing.sh
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
 
       - name: Build With Gradle
+        # 直接绑定到消费 step，避免口令经 GITHUB_ENV 文件转义或跨 step 丢失。
+        env:
+          ORG_GRADLE_PROJECT_RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -266,6 +273,10 @@ jobs:
           for file in "${{ github.workspace }}"/app/build/outputs/mapping/*/mapping.txt; do
             mv "$file" ${{ github.workspace }}/mapping/mapping.txt
           done
+
+      - name: Clean temporary release signing key
+        if: always() && matrix.type != 'debug'
+        run: rm -f "$RUNNER_TEMP/release-signing.jks"
 
       - name: Move Missing Rules Files
         if: always()
@@ -482,6 +493,11 @@ jobs:
     if: github.event_name != 'pull_request' && needs.prepare.outputs.gitee == 'yes'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v5
+      - name: Set up Node for checked uploads
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
       - uses: actions/download-artifact@v8
         with:
           # pattern: 'legado.app.release*'
@@ -579,22 +595,7 @@ jobs:
             exit 1
           fi
 
-          # 并行上传所有APK文件
-          echo "🚀 开始并行上传APK文件..."
-          PIDS=()
-          for APK_FILE in apk/*.apk; do
-            set +e
-            curl -sS --fail --tlsv1.2 --retry 2 --retry-delay 3 --connect-timeout 30 --max-time 6000 -X POST \
-              -F "file=@$APK_FILE" \
-              "${API_BASE}/releases/${RELEASE_ID}/attach_files?access_token=${GITEE_TOKEN}" &
-            PIDS+=($!)
-            set -e
-          done
-          
-          for PID in "${PIDS[@]}"; do
-            wait $PID
-          done
-          echo "✅ 所有APK上传完成"
+          RELEASE_UPLOAD_URL="${API_BASE}/releases/${RELEASE_ID}/attach_files?access_token=${GITEE_TOKEN}" node .github/scripts/upload-release-assets.mjs apk/*.apk
 
           # 删除最旧的Release，保留最近的10个版本
           echo "🔄 开始清理旧版本..."

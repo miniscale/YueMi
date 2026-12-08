@@ -141,6 +141,9 @@
     <string name="restore_confirmation">Restore confirmation</string>
     <string name="restore_message">Restoring the bookshelf data will overwrite the current Bookshelf.</string>
     <string name="backup_success">Backup succeed</string>
+    <string name="backup_cloud_offline">Local backup saved; cloud backup skipped while offline</string>
+    <string name="backup_cloud_unauthorized">Local backup saved; configure WebDAV authorization to complete cloud backup</string>
+    <string name="backup_cloud_failed">Local backup saved; cloud backup failed. Check the app log and retry</string>
     <string name="backup_fail">Backup failed\n%s</string>
     <string name="backup_local_only">Backup local only</string>
     <string name="on_restore">Restoring</string>

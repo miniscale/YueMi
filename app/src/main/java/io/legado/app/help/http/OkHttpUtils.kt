@@ -21,6 +21,7 @@ import okio.buffer
 import okio.source
 import java.io.File
 import java.io.IOException
+import java.net.ProtocolException
 import java.nio.charset.Charset
 import java.util.zip.ZipInputStream
 import kotlin.coroutines.resumeWithException
@@ -47,28 +48,38 @@ suspend fun OkHttpClient.newCallResponse(
     
     for (i in 0..retry) {
         response = newCall(currentRequest).also(onCallCreated).await()
-        
+
         if (response.isSuccessful) {
             return response
         }
-        
+
         if (response.code == 307 || response.code == 308) {
             response.header("Location")?.let { location ->
-                val redirectRequest = currentRequest.newBuilder()
-                    .url(location)
-                    .method(currentRequest.method, currentRequest.body)
-                    .headers(currentRequest.headers)
-                    .build()
+                val redirectRequest = try {
+                    val target = response.request.url.resolve(location)
+                        ?: throw ProtocolException("Invalid redirect URL: $location")
+                    RedirectRequestPolicy.builder(response.request, target)
+                        .method(response.request.method, response.request.body)
+                        .build()
+                } catch (e: Exception) {
+                    response.close()
+                    throw e
+                }
                 response.close()
-                response = newCall(redirectRequest).also(onCallCreated).await()
-                
+                currentRequest = if (CookieManager.isEnabled(redirectRequest)) {
+                    CookieManager.loadRequest(redirectRequest)
+                } else {
+                    redirectRequest
+                }
+                response = newCall(currentRequest).also(onCallCreated).await()
+
                 if (response.isSuccessful) {
                     return response
                 }
-                
-                currentRequest = redirectRequest
             }
         }
+
+        if (i < retry) response?.close()
     }
     
     return response!!
