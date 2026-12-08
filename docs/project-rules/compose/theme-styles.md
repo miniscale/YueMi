@@ -17,7 +17,7 @@
 ### 7.2 魔法数字
 
 - 所有 dimens 必须集中定义在 `ui/theme/AppDimens.kt` 的 `AppDimens`（**已建立**，目录树见 `structure.md` §1；原就地定义的 `PageDimens` 已并入并删除，禁止再另起平行对象）。
-- **局部例外：段评文字徽章**的固定 3dp 小圆角形状与 10sp / 12sp 紧凑字号、行高集中于 `ui/theme/ParagraphReviewBadgeStyle.kt`，以匹配来源身份标记；正文、通用标签和图片徽章不适用。字体仍继承主题 `labelSmall` 的字体族与权重，并遵循系统字号缩放。
+- **局部例外：段评文字徽章**的固定 3dp 小圆角形状与 9sp / 11sp 紧凑字号、行高集中于 `ui/theme/ParagraphReviewBadgeStyle.kt`，以匹配来源身份标记；正文、通用标签和图片徽章不适用。字体仍继承主题 `labelSmall` 的字体族与权重，并遵循系统字号缩放。
 - 所有 shapes 必须集中定义在 `ui/theme/ComposeShapes.kt`（**已建立**）。圆角值不得在 Compose 侧另设常量，一律经 `composePanelShape()` / `composeActionShape()` 从 `lib/theme/UiCorner` 取，与 XML 侧保持同源。
 - **禁止**在 Composable 体内裸写 `16.dp`、`12.dp`、`0.8f`。
 - 动画参数（时长档位、easing、spring、无限动画）**必须**遵循 §7.6，禁止调用点随手写 `tween(200, ...)`、`tween(600, ...)` 这类无档位时长。

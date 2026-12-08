@@ -53,7 +53,7 @@ object DebugLogPanelDialog {
         if (activity.isFinishing || activity.isDestroyed || isShowingFor(activity)) return
         clearPanel()
         val rootView = activity.window.decorView as? ViewGroup ?: return
-        DebugFloatingBallManager.hide()
+        DebugFloatingBallManager.suspendForPanel()
         try {
             val owner = PanelViewModelStoreOwner(activity.application)
             panelOwner = owner

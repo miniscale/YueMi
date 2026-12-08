@@ -1,5 +1,8 @@
 package io.legado.app.ui.debuglog.components
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,12 +21,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,9 +40,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.legado.app.R
 import io.legado.app.constant.PreferKey
 import io.legado.app.ui.debuglog.DebugBallPosition
@@ -55,10 +53,12 @@ fun DebugFloatingBall(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     isVisible: Boolean = true,
-    unreadCount: Int = 0
+    unreadCount: Int = 0,
+    isInteractive: Boolean = true
 ) {
     if (!isVisible) return
 
+    val interactionSource = remember { MutableInteractionSource() }
     val ballSize = AppDimens.debugBallSize
     var offset by remember { mutableStateOf(Offset.Zero) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
@@ -112,16 +112,7 @@ fun DebugFloatingBall(
         initialized = true
     }
 
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val restoreOnResume by rememberUpdatedState { restorePosition() }
-    DisposableEffect(lifecycleOwner) {
-        // 其他页面可能移动过球；复用 composition 时也要同步最新坐标。
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) restoreOnResume()
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
+    // 应用内只有这一份位置；切页和面板显隐不再从持久化值回灌拖动状态。
     LaunchedEffect(containerSize, ballSizePx) {
         if (containerSize.width <= 0 || containerSize.height <= 0) return@LaunchedEffect
         if (initialized) {
@@ -150,8 +141,9 @@ fun DebugFloatingBall(
                     }
                     .size(ballSize)
                     // 仅球的触摸区域排除返回手势，不影响页面其他位置的边缘返回。
-                    .systemGestureExclusion()
-                    .pointerInput(ballSizePx, snapThresholdPx, containerSize) {
+                    .then(if (isInteractive) Modifier.systemGestureExclusion() else Modifier)
+                    .pointerInput(ballSizePx, snapThresholdPx, containerSize, isInteractive) {
+                        if (!isInteractive) return@pointerInput
                         detectDragGestures(
                             onDragCancel = {
                                 offset = snapToEdge(offset)
@@ -172,7 +164,12 @@ fun DebugFloatingBall(
                             }
                         )
                     }
-                    .clickable(onClick = onClick),
+                    .clickable(
+                        enabled = isInteractive,
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = onClick
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 // 触摸层保持完整矩形，圆形裁剪与半隐藏位移只作用于视觉层。
@@ -186,7 +183,9 @@ fun DebugFloatingBall(
                         .shadow(AppDimens.debugBallElevation, CircleShape, ambientColor = startColor, spotColor = endColor)
                         .clip(CircleShape)
                         .background(gradient)
-                        .border(AppDimens.debugBallBorderWidth, ringColor, CircleShape),
+                        .border(AppDimens.debugBallBorderWidth, ringColor, CircleShape)
+                        // 点击层不裁剪；反馈跟随半隐藏的圆形外观，避免出现向内偏移的矩形灰块。
+                        .indication(interactionSource, LocalIndication.current),
                     contentAlignment = Alignment.Center
                 ) {
                     Surface(

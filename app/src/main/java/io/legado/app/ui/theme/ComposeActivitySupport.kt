@@ -302,6 +302,10 @@ private class ComposeGlobalUiController(
         DebugFloatingBallManager.onActivityPaused(activity)
     }
 
+    override fun onStop(owner: LifecycleOwner) {
+        DebugFloatingBallManager.onActivityStopped(activity)
+    }
+
     override fun onDestroy(owner: LifecycleOwner) {
         DebugFloatingBallManager.onActivityDestroyed(activity)
         DebugLogPanelDialog.onActivityDestroyed(activity)

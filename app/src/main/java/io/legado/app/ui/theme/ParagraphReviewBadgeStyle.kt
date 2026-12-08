@@ -9,10 +9,10 @@ import androidx.compose.ui.unit.sp
 internal object ParagraphReviewBadgeStyle {
     // 参照图片勋章使用小圆角，不随通用按钮圆角设置变成胶囊。
     val shape = RoundedCornerShape(3.dp)
-    val fontSize = 10.sp
-    val lineHeight = 12.sp
+    val fontSize = 9.sp
+    val lineHeight = 11.sp
     val letterSpacing = 0.sp
-    val fanContainer = Color(0xFFFB8B58)
+    val fanContainer = Color(0xFFFF9A6B)
     val fanContent = Color(0xFF4B210D)
     val textContainer = Color(0xFFD8EAFE)
     val textContent = Color(0xFF183D64)

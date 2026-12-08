@@ -139,6 +139,11 @@ abstract class BaseActivity<VB : ViewBinding>(
         DebugFloatingBallManager.onActivityPaused(this)
     }
 
+    override fun onStop() {
+        super.onStop()
+        DebugFloatingBallManager.onActivityStopped(this)
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         DebugFloatingBallManager.onActivityDestroyed(this)
