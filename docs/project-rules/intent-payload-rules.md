@@ -31,6 +31,7 @@ Android 组件间 `Intent`/`Bundle` 的 extras 最终通过 **Binder 事务**在
 
 - **别和只读预览的 `cacheKey` 混用**：`CodeEditViewModel` 里既有的 `"cacheKey"` 分支会强制 `writable = false`（`TextDialog` 只读预览在用）。可编辑大文本必须走独立 key `textCacheKey` 以保持 `writable = true`，否则编辑器会变只读、无法保存回传。
 - **`singleTask` 复用实例的缓存滞留**：`CodeEditActivity` 是 `singleTask` 且无 `onNewIntent` 重读，编辑器已在栈顶被再次拉起时不重读新参，新写入的内存条目不会被读后即删（最多 260KB/次，落在 50MB LRU 内可回收）。属存量语义，量大时留意。
+- **日志只读查看**：`DebugLogTextActivity` 复用代码编辑器界面，使用 `standard` 实例与只读 `cacheKey` 通道，避免日志悬浮面板在代码编辑器上再次打开时复用 `singleTask` 并显示旧文本；不替换原编辑页的未保存内容。
 - **内存中转不是持久化**：`CacheManager.putMemory` 只在同进程内存存活期间有效，进程被杀即失效——读取失败的降级分支（toast「未获取到查看文本」）要保留。
 - **`adb shell am start` 的 shell 参数上限约 128KB**，无法用它复现超长文本崩溃；超长场景验证走真实 UI 路径（见 `docs/architecture/adb免点击验证数据驱动功能.md`）。
 

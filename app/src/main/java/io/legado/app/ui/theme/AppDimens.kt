@@ -258,8 +258,8 @@ object AppDimens {
     /** 状态下标（角标 / 加载指示器）距条目边缘的间距 */
     val shelfBadgeMargin: Dp = 5.dp
 
-    /** 列表条目加载指示器尺寸 */
-    val shelfListLoadingSize: Dp = 26.dp
+    /** 列表加载指示器小于书名行高，避免刷新时撑高标题行、推动下方信息 */
+    val shelfListLoadingSize: Dp = 16.dp
 
     /** 网格条目加载指示器尺寸 */
     val shelfGridLoadingSize: Dp = 22.dp

@@ -55,7 +55,7 @@ import kotlinx.coroutines.launch
  * 提供代码编辑功能，支持语法高亮、搜索替换、格式化等
  * 使用 Sora Editor 作为编辑器核心，支持 TextMate 语法高亮
  */
-class CodeEditActivity :
+open class CodeEditActivity :
     VMBaseActivity<ActivityCodeEditBinding, CodeEditViewModel>(),
     KeyboardToolPop.CallBack, ChangeThemeDialog.CallBack, SettingsDialog.CallBack {
     companion object {

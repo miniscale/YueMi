@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="native_review_card_settings_title">Native card settings</string>
+    <string name="review_settings_title">Reviews and bubbles</string>
+    <string name="native_review_card_settings_entry_summary">Open card settings: visibility, font size, and line spacing for each content item</string>
+    <string name="native_review_card_offline_preview">Offline sample preview · reuses the body-card renderer (hidden types can still be previewed and edited)</string>
+</resources>

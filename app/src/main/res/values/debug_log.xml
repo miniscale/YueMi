@@ -1,16 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="debug_log_export_failed">Failed to export debug log: %1$s</string>
-    <string name="debug_log_response">Response</string>
-    <string name="debug_log_copy_response">Copy response</string>
-    <string name="debug_log_copying_response">Copying response…</string>
-    <string name="debug_log_response_hint">Copy the captured text on demand. Response bodies are not shown here.</string>
-    <string name="debug_log_response_unavailable">Response unavailable: not captured, evicted, or binary. Send the request again with debug logging enabled.</string>
-    <string name="debug_log_response_unread">The response has not been read yet. Try again after the request finishes.</string>
-    <string name="debug_log_response_empty">The response body is empty.</string>
-    <string name="debug_log_response_copied">Response copied.</string>
-    <string name="debug_log_response_partial_copied">Copied only the captured fragment; the response has not been fully read.</string>
-    <string name="debug_log_response_truncated_copied">Copied only the captured first 64 KiB; the response was truncated.</string>
-    <string name="debug_log_response_partial_truncated_copied">Copied only the captured first 64 KiB; the response was truncated and has not been fully read.</string>
-    <string name="debug_log_response_copy_failed">Failed to copy the response. Please try again.</string>
+    <string name="debug_log_export_failed">导出调试日志失败：%1$s</string>
+    <string name="debug_log_response">响应</string>
+    <string name="debug_log_copy_response">复制响应</string>
+    <string name="debug_log_copying_response">正在复制响应…</string>
+    <string name="debug_log_response_hint">显示已采集响应，过长时截断。点击正文可在代码编辑器查看。</string>
+    <string name="debug_log_response_unavailable">响应不可用：未采集、已被淘汰或为二进制内容。请开启调试日志后重新发起请求。</string>
+    <string name="debug_log_response_unread">响应尚未读取，请在请求完成后重试。</string>
+    <string name="debug_log_response_empty">响应正文为空。</string>
+    <string name="debug_log_response_copied">已复制响应。</string>
+    <string name="debug_log_response_partial_copied">仅复制已采集片段，响应尚未完整读取。</string>
+    <string name="debug_log_response_truncated_copied">仅复制已采集的前 64 KiB，响应已截断。</string>
+    <string name="debug_log_response_partial_truncated_copied">仅复制已采集的前 64 KiB，响应已截断且尚未完整读取。</string>
+    <string name="debug_log_response_copy_failed">复制响应失败，请重试。</string>
+    <string name="debug_log_view_title">日志详情</string>
+    <string name="debug_log_open_editor">在代码编辑器查看</string>
+    <string name="debug_log_copy_exception">复制异常</string>
+    <string name="debug_log_exception_title">异常信息</string>
+    <string name="debug_log_response_incomplete">仅显示已采集片段（最多 64 KiB），响应已截断或尚未完整读取。</string>
+    <string name="debug_log_response_loading">正在加载响应…</string>
+    <string name="debug_log_response_load_failed">加载响应失败，请重试复制或重新打开日志。</string>
 </resources>

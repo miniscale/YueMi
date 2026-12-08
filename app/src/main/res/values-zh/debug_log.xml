@@ -4,7 +4,7 @@
     <string name="debug_log_response">响应</string>
     <string name="debug_log_copy_response">复制响应</string>
     <string name="debug_log_copying_response">正在复制响应…</string>
-    <string name="debug_log_response_hint">点击时复制已采集的文本，响应正文不在此显示。</string>
+    <string name="debug_log_response_hint">显示已采集响应，过长时截断。点击正文可在代码编辑器查看。</string>
     <string name="debug_log_response_unavailable">响应不可用：未采集、已被淘汰或为二进制内容。请开启调试日志后重新发起请求。</string>
     <string name="debug_log_response_unread">响应尚未读取，请在请求完成后重试。</string>
     <string name="debug_log_response_empty">响应正文为空。</string>
@@ -13,4 +13,11 @@
     <string name="debug_log_response_truncated_copied">仅复制已采集的前 64 KiB，响应已截断。</string>
     <string name="debug_log_response_partial_truncated_copied">仅复制已采集的前 64 KiB，响应已截断且尚未完整读取。</string>
     <string name="debug_log_response_copy_failed">复制响应失败，请重试。</string>
+    <string name="debug_log_view_title">日志详情</string>
+    <string name="debug_log_open_editor">在代码编辑器查看</string>
+    <string name="debug_log_copy_exception">复制异常</string>
+    <string name="debug_log_exception_title">异常信息</string>
+    <string name="debug_log_response_incomplete">仅显示已采集片段（最多 64 KiB），响应已截断或尚未完整读取。</string>
+    <string name="debug_log_response_loading">正在加载响应…</string>
+    <string name="debug_log_response_load_failed">加载响应失败，请重试复制或重新打开日志。</string>
 </resources>

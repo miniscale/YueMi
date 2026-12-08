@@ -2,10 +2,10 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
 
 	<string-array name="clipboard_import_mode_entries">
-		<item>每次询问</item>
-		<item>始终自动导入</item>
-		<item>从不读取</item>
-	</string-array>
+        <item>每次询问</item>
+        <item>始终自动导入</item>
+        <item>从不读取</item>
+    </string-array>
 
 	<string-array name="clipboard_import_mode_values">
 		<item>ask</item>
@@ -18,12 +18,12 @@
 	</string-array>
 
 	<string-array name="book_type">
-		<item>Text</item>
-		<item>Audio</item>
-		<item>Image</item>
-		<item>File</item>
-		<item>Video</item>
-	</string-array>
+        <item>文本</item>
+        <item>音频</item>
+        <item>图片</item>
+        <item>文件</item>
+        <item>视频</item>
+    </string-array>
 
 	<string-array name="layout_type">
 		<item>列表</item>
@@ -40,9 +40,9 @@
 	</string-array>
 
 	<string-array name="group_style">
-		<item>Tab</item>
-		<item>Folder</item>
-	</string-array>
+        <item>标签</item>
+        <item>文件夹</item>
+    </string-array>
 
 	<string-array name="book_view">
 		<item>@string/layout_list</item>
@@ -73,10 +73,10 @@
 	</string-array>
 
 	<string-array name="text_suffix">
-		<item>.txt</item>
-		<item>.json</item>
-		<item>.xml</item>
-	</string-array>
+        <item>.txt</item>
+        <item>.json</item>
+        <item>.xml</item>
+    </string-array>
 
 	<string-array name="convert_s">
 		<item>@string/jf_convert_o</item>
@@ -85,25 +85,25 @@
 	</string-array>
 
 	<string-array name="theme_mode">
-		<item>Follow system</item>
-		<item>Bright mode</item>
-		<item>Dark mode</item>
-	</string-array>
+        <item>跟随系统</item>
+        <item>亮色主题</item>
+        <item>暗色主题</item>
+    </string-array>
 
 	<string-array name="NavBarColors">
-		<item>Auto</item>
-		<item>Black</item>
-		<item>White</item>
-		<item>Following</item>
-	</string-array>
+        <item>自动</item>
+        <item>黑色</item>
+        <item>白色</item>
+        <item>跟随背景</item>
+    </string-array>
 
 	<string-array name="screen_time_out">
-		<item>Default</item>
-		<item>1 min</item>
-		<item>5 min</item>
-		<item>10 min</item>
-		<item>Always</item>
-	</string-array>
+        <item>默认</item>
+        <item>1分钟</item>
+        <item>5分钟</item>
+        <item>10分钟</item>
+        <item>常亮</item>
+    </string-array>
 
 	<string-array name="screen_direction_title">
 		<item>@string/screen_unspecified</item>
@@ -129,11 +129,11 @@
     </string-array>
 
 	<string-array name="double_page_title">
-		<item>Single page</item>
-		<item>Double page</item>
-		<item>Double page in landscape</item>
-		<item>Double page on tablet or landscape</item>
-	</string-array>
+        <item>全局单页</item>
+        <item>全局双页</item>
+        <item>横屏双页</item>
+        <item>平板/横屏双页</item>
+    </string-array>
 
 	<string-array name="progress_bar_behavior_title">
 		<item>@string/adjust_chapter_page</item>
@@ -141,80 +141,80 @@
 	</string-array>
 
 	<string-array name="icon_names" tools:ignore="Typos">
-		<item>iconMain</item>
-		<item>icon1</item>
-		<item>icon2</item>
-		<item>icon3</item>
-		<item>icon4</item>
-		<item>icon5</item>
-		<item>icon6</item>
+        <item>iconMain</item>
+        <item>icon1</item>
+        <item>icon2</item>
+        <item>icon3</item>
+        <item>icon4</item>
+        <item>icon5</item>
+        <item>icon6</item>
         <item>icon7</item>
-		<item>icon8</item>
-		<item>icon9</item>
-		<item>Folio</item>
-		<item>Shelf</item>
-		<item>Ink</item>
-		<item>Seal</item>
-	</string-array>
+        <item>icon8</item>
+        <item>icon9</item>
+        <item>折页</item>
+        <item>书架</item>
+        <item>墨滴</item>
+        <item>印鉴</item>
+    </string-array>
 
 	<string-array name="chinese_mode">
-		<item>Off</item>
-		<item>Traditional to Simplified</item>
-		<item>Simplified to Traditional</item>
-	</string-array>
+        <item>关闭</item>
+        <item>繁体转简体</item>
+        <item>简体转繁体</item>
+    </string-array>
 
 	<string-array name="system_typefaces">
-		<item>Default font</item>
-		<item>Serif font</item>
-		<item>Monospaced font</item>
-	</string-array>
+        <item>系统默认字体</item>
+        <item>系统衬线字体</item>
+        <item>系统等宽字体</item>
+    </string-array>
 
 	<string-array name="read_tip">
-		<item>Blank</item>
-		<item>Book name</item>
-		<item>Title</item>
-		<item>Time</item>
-		<item>Battery Icon Only</item>
-		<item>Battery Inside</item>
-		<item>Battery%</item>
-		<item>Pages</item>
-		<item>Progress(%)</item>
-		<item>Progress(xx/yyy)</item>
-		<item>Pages and progress</item>
-		<item>Time and Battery Inside</item>
-		<item>Time and Battery Icon Only</item>
-		<item>Time and Battery%</item>
-	</string-array>
+        <item>无</item>
+        <item>书名</item>
+        <item>标题</item>
+        <item>时间</item>
+        <item>仅电量图标</item>
+        <item>电量内显</item>
+        <item>电量%</item>
+        <item>页数</item>
+        <item>进度(%)</item>
+        <item>进度(xx/yyy)</item>
+        <item>页数及进度</item>
+        <item>时间及电量内显</item>
+        <item>时间和仅电量图标</item>
+        <item>时间及电量%</item>
+    </string-array>
 
 	<string-array name="text_font_weight">
-		<item>Normal</item>
-		<item>Bold</item>
-		<item>Light</item>
-	</string-array>
+        <item>正常</item>
+        <item>粗体</item>
+        <item>细体</item>
+    </string-array>
 
 	<string-array name="text_font_weight_fine">
-		<item>Thin</item>
-		<item>Extra Light</item>
-		<item>Light</item>
-		<item>Normal</item>
-		<item>Medium</item>
-		<item>Semi Bold</item>
-		<item>Bold</item>
-		<item>Extra Bold</item>
-	</string-array>
+        <item>极细</item>
+        <item>超细</item>
+        <item>细体</item>
+        <item>正常</item>
+        <item>中等</item>
+        <item>半粗</item>
+        <item>粗体</item>
+        <item>超粗</item>
+    </string-array>
 
 	<string-array name="language">
-		<item>Auto</item>
-		<item>Simplified_Chinese</item>
-		<item>Traditional_Chinese</item>
-		<item>English</item>
-	</string-array>
+        <item>跟随系统</item>
+        <item>简体中文</item>
+        <item>繁体中文</item>
+        <item>英文</item>
+    </string-array>
 
 	<string-array name="rule_type">
-		<item>BookSource</item>
-		<item>RssSource</item>
-		<item>ReplaceRule</item>
-	</string-array>
+        <item>书源</item>
+        <item>订阅源</item>
+        <item>替换规则</item>
+    </string-array>
 
 
 
@@ -232,27 +232,27 @@
 	</string-array>
 
 	<string-array name="tip_color">
-		<item>Same color as content</item>
-		<item>Customize</item>
-	</string-array>
+        <item>跟随内容</item>
+        <item>自定义</item>
+    </string-array>
 
 	<string-array name="tip_divider_color">
-		<item>Default</item>
-		<item>Same color as content</item>
-		<item>Customize</item>
-	</string-array>
+        <item>默认</item>
+        <item>跟随内容</item>
+        <item>自定义</item>
+    </string-array>
 
 	<string-array name="highlight_rule_underline_modes">
-		<item>None</item>
-		<item>Solid underline</item>
-		<item>Dashed underline</item>
-		<item>Wave underline</item>
-		<item>Double underline</item>
-		<item>Custom SVG</item>
-		<item>Strikethrough</item>
-		<item>Italic</item>
-		<item>Box</item>
-	</string-array>
+        <item>无</item>
+        <item>实线下划线</item>
+        <item>虚线下划线</item>
+        <item>波浪下划线</item>
+        <item>双下划线</item>
+        <item>自定义SVG</item>
+        <item>删除线</item>
+        <item>斜体</item>
+        <item>方框</item>
+    </string-array>
 
 	<string-array name="bookshelf_icon_style_entries">
 		<item>@string/bookshelf_icon_style_new</item>
@@ -277,7 +277,7 @@
 	</string-array>
 
     <string-array name="backup_keep_count_entries">
-        <item>Unlimited</item>
+        <item>不限制</item>
         <item>3</item>
         <item>5</item>
         <item>10</item>
@@ -290,17 +290,17 @@
         <item>30</item>
     </string-array>
     <string-array name="restore_policy_entries">
-        <item>Merge (keep local-only data)</item>
-        <item>Overwrite (remove local-only data)</item>
+        <item>合并（保留本地独有数据）</item>
+        <item>覆盖（删除本地独有数据）</item>
     </string-array>
     <string-array name="restore_policy_values">
         <item>merge</item>
         <item>replace</item>
     </string-array>
     <string-array name="title_split_modes">
-        <item>Off</item>
-        <item>By position</item>
-        <item>By mark</item>
-        <item>By regex</item>
+        <item>关闭</item>
+        <item>按位置分段</item>
+        <item>按标记分段</item>
+        <item>按正则分段</item>
     </string-array>
 </resources>

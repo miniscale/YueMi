@@ -6,7 +6,7 @@
     <string name="tip_perm_request_storage">阅读需要访问存储卡权限，请前往“设置”—“应用权限”，打开所需权限</string>
 
     <!--Other-->
-    <string name="menu_backup">Home</string>
+    <string name="menu_backup">首页</string>
     <string name="menu_restore">恢复</string>
     <string name="menu_import_old">导入阅读数据</string>
     <string name="webdav_cache_backup">离线缓存书籍备份</string>
@@ -2012,6 +2012,15 @@
     <string name="rr_heatmap_sun">日</string>
     <string name="rr_heatmap_year_month">%1$d年%2$d月</string>
     <string name="rr_heatmap_date_format">M月d日 E</string>
+    <string name="rr_heatmap_period_day">日</string>
+    <string name="rr_heatmap_period_week">周</string>
+    <string name="rr_heatmap_period_month">月</string>
+    <string name="rr_heatmap_period_year">年</string>
+    <string name="rr_heatmap_year">%1$d年</string>
+    <string name="rr_heatmap_short_date_format">M/d</string>
+    <string name="rr_heatmap_date_range">%1$s - %2$s</string>
+    <string name="rr_heatmap_prev_period">上一周期</string>
+    <string name="rr_heatmap_next_period">下一周期</string>
 
     <!-- Date Format -->
     <string name="rr_date_format_md">M月d日</string>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="review_nav_scope">Global display settings</string>
+    <string name="review_nav_scope_description">Bubble styles and body-card visibility apply to all book sources; available data depends on the current source.</string>
+    <string name="review_nav_bubble">Bubble style</string>
+    <string name="review_nav_bubble_summary">Currently applied: %1$s · manage bubble appearance, images, and card templates</string>
+    <string name="review_nav_cards">Body card display</string>
+    <string name="review_nav_cards_summary">%1$d card types enabled · display types, filters, and typography</string>
+    <string name="review_nav_source">Current source card data</string>
+    <string name="review_nav_source_data">Current source card rules</string>
+    <string name="review_nav_context_missing">Current source context is unavailable: complete book and chapter identity was not provided, or the source, book, or chapter is no longer valid. Reopen this page from a valid reading chapter.</string>
+    <string name="review_nav_god">Top comment</string>
+    <string name="review_nav_author_review">Author review</string>
+    <string name="review_nav_author_say">Author says</string>
+    <string name="review_nav_chapter_say">Chapter comments</string>
+    <string name="review_nav_provider_body">Provider: use body</string>
+    <string name="review_nav_provider_rule">Provider: independent rule</string>
+    <string name="review_nav_provider_invalid">Provider: invalid configuration</string>
+    <string name="review_nav_diagnostic">Most recent existing diagnostic</string>
+    <string name="review_nav_no_diagnostic">No diagnostic exists for this source, book, chapter, current rules, and account. This page does not fetch data.</string>
+    <string name="review_nav_more">More settings</string>
+</resources>

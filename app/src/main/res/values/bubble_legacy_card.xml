@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="bubble_legacy_card_template">Legacy card template</string>
-    <string name="bubble_legacy_card_owner">Bubble package: %1$s</string>
-    <string name="bubble_legacy_card_scope">This template belongs to the bubble package, not the current global card settings. Viewing or copying it does not change either. Import loads only the template into a global card draft; you must still apply that draft. Personal typography, visibility and SVG options are not imported.</string>
-    <string name="bubble_legacy_card_preview_hint">Offline sample rendered with this template and default 16 sp typography; no personal settings are loaded.</string>
-    <string name="bubble_legacy_card_invalid">This legacy template failed strict v1 validation. You can view and copy its full text, but preview and import are unavailable.</string>
-    <string name="bubble_legacy_card_json">Full template text (read only)</string>
-    <string name="bubble_legacy_card_import">Import to draft</string>
-    <string name="bubble_legacy_card_copied">Legacy template copied</string>
+    <string name="bubble_legacy_card_template">旧版卡片模板</string>
+    <string name="bubble_legacy_card_owner">所属气泡包：%1$s</string>
+    <string name="bubble_legacy_card_scope">这是该气泡包携带的旧版模板，不是当前全局卡片设置。查看和复制不会修改两者。导入仅载入全局卡片草稿，仍须手动应用；不导入个人字号、行距、显示开关或 SVG 转换选项。</string>
+    <string name="bubble_legacy_card_preview_hint">以下为实际渲染器生成的离线示例，使用此模板与默认 16 sp 排版，不读取个人设置。</string>
+    <string name="bubble_legacy_card_invalid">此旧模板未通过严格 v1 校验。仍可查看和复制完整原文，无法预览或导入。</string>
+    <string name="bubble_legacy_card_json">完整模板原文（只读）</string>
+    <string name="bubble_legacy_card_import">预览导入草稿</string>
+    <string name="bubble_legacy_card_copied">已复制旧版模板</string>
 </resources>

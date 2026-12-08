@@ -32,7 +32,7 @@ object DebugResponseStore {
     /**
      * 按事件 id 获取当前前缀；未采集或已回收返回 null。
      * 空文本且未 complete 表示正文尚未读取，空文本且 complete 表示空响应。
-     * 解码在锁外完成，调用方应只在复制操作时调用。
+     * 解码在锁外完成，调用方应在后台线程按需加载预览、复制或编辑器查看内容。
      */
     fun snapshot(eventId: String): Snapshot? {
         val snapshot = synchronized(entries) {

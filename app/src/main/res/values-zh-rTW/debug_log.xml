@@ -4,7 +4,7 @@
     <string name="debug_log_response">回應</string>
     <string name="debug_log_copy_response">複製回應</string>
     <string name="debug_log_copying_response">正在複製回應…</string>
-    <string name="debug_log_response_hint">點擊時複製已擷取的文字，回應內文不在此顯示。</string>
+    <string name="debug_log_response_hint">顯示已擷取回應，過長時截斷。點擊內文可在程式碼編輯器檢視。</string>
     <string name="debug_log_response_unavailable">回應無法使用：未擷取、已被淘汰或為二進位內容。請開啟偵錯日誌後重新發出請求。</string>
     <string name="debug_log_response_unread">回應尚未讀取，請在請求完成後重試。</string>
     <string name="debug_log_response_empty">回應內文為空。</string>
@@ -13,4 +13,11 @@
     <string name="debug_log_response_truncated_copied">僅複製已擷取的前 64 KiB，回應已截斷。</string>
     <string name="debug_log_response_partial_truncated_copied">僅複製已擷取的前 64 KiB，回應已截斷且尚未完整讀取。</string>
     <string name="debug_log_response_copy_failed">複製回應失敗，請重試。</string>
+    <string name="debug_log_view_title">日誌詳情</string>
+    <string name="debug_log_open_editor">在程式碼編輯器檢視</string>
+    <string name="debug_log_copy_exception">複製異常</string>
+    <string name="debug_log_exception_title">異常資訊</string>
+    <string name="debug_log_response_incomplete">僅顯示已擷取片段（最多 64 KiB），回應已截斷或尚未完整讀取。</string>
+    <string name="debug_log_response_loading">正在載入回應…</string>
+    <string name="debug_log_response_load_failed">載入回應失敗，請重試複製或重新開啟日誌。</string>
 </resources>

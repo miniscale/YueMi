@@ -45,6 +45,8 @@
 | [ci-build-parallel-and-r8-notes.md](./ci-build-parallel-and-r8-notes.md) | CI 打包并发控制（Actions Matrix）与 R8 混淆的决策背景笔记                                                     | 调 `.github/workflows/` 并发、排查混淆问题时（实配以 workflow 与 `proguard-rules.pro` 为准） |
 | [android-lint-门禁与提速.md](./android-lint-门禁与提速.md)               | Android Lint 门禁机制、范围自适应（`lintResolveScope()`/`-PlintFast`）、排障实录与"为什么慢/怎么真能快"的结论 | lint 跑不过/超慢、调 `app/build.gradle` 的 lint 配置、Windows 下跑 CLI lint 前               |
 
+- [上游增量检查与决策台账](../upstream/README.md)：选择性同步的检查游标、逐提交处理记录、证据指纹及失效复核；检查上游前先读，避免重复移植与覆盖本地增强。
+
 ## 四、文档治理方法论
 
 | 文件                                                             | 讲什么                                                               | 什么时候读                                         |

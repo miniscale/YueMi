@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="update_log_newer">Newer logs</string>
+    <string name="update_log_older">Older logs</string>
+    <string name="update_log_load_failed">Unable to load update log: %1$s</string>
+</resources>

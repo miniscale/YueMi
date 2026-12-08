@@ -1,10 +1,10 @@
 package io.legado.app.ui.debuglog.components
 
+import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Info
@@ -34,12 +35,12 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -49,33 +50,28 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import io.legado.app.R
-import io.legado.app.help.http.DebugResponseStore
+import io.legado.app.help.CacheManager
 import io.legado.app.model.debug.DebugCategory
 import io.legado.app.model.debug.DebugEvent
 import io.legado.app.model.debug.DebugLevel
 import io.legado.app.model.debug.DebugLogUtils
 import io.legado.app.model.debug.ToastContext
-import io.legado.app.model.debug.ToastRuleType
-import io.legado.app.model.debug.ToastSourceType
 import io.legado.app.model.debug.highlightText
+import io.legado.app.ui.debuglog.DebugLogTextActivity
 import io.legado.app.ui.theme.AppDimens
 import io.legado.app.utils.toastOnUi
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -87,6 +83,9 @@ fun DebugLogDetailDialog(
     onDismiss: () -> Unit,
     onCopy: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var opening by remember(log.id) { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -114,7 +113,7 @@ fun DebugLogDetailDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = when (log.level) {
                                     DebugLevel.ERROR -> Icons.Default.Error
@@ -130,13 +129,32 @@ fun DebugLogDetailDialog(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "日志详情",
+                                text = stringResource(R.string.debug_log_view_title),
                                 style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
                         Row {
+                            IconButton(enabled = !opening, onClick = {
+                                opening = true
+                                scope.launch {
+                                    try {
+                                        val text = withContext(Dispatchers.Default) { log.fullDetailText() }
+                                        openLogText(context, context.getString(R.string.debug_log_view_title), text)
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        context.toastOnUi(e.localizedMessage.orEmpty())
+                                    } finally {
+                                        opening = false
+                                    }
+                                }
+                            }) {
+                                Icon(Icons.Default.Code, contentDescription = stringResource(R.string.debug_log_open_editor))
+                            }
                             IconButton(onClick = { showSearch = !showSearch }) {
                                 Icon(Icons.Default.Search, contentDescription = "查找")
                             }
@@ -191,7 +209,7 @@ fun DebugLogDetailDialog(
                             .verticalScroll(scrollState)
                             .padding(16.dp)
                     ) {
-                    DetailSection(title = "基本信息", searchQuery = searchQuery) {
+                    DebugLogDetailSection(title = "基本信息", searchQuery = searchQuery) {
                         DetailRow("时间", DebugLogUtils.formatFullTime(log.time), searchQuery)
                         DetailRow("级别", log.level.displayName, searchQuery)
                         DetailRow("分类", log.category.displayName, searchQuery)
@@ -207,7 +225,7 @@ fun DebugLogDetailDialog(
 
                     Spacer(Modifier.height(12.dp))
 
-                    DetailSection(title = "消息", searchQuery = searchQuery) {
+                    DebugLogDetailSection(title = "消息", searchQuery = searchQuery) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.small,
@@ -216,7 +234,9 @@ fun DebugLogDetailDialog(
                             Text(
                                 text = highlightText(log.message, searchQuery),
                                 style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(8.dp)
+                                modifier = Modifier.padding(AppDimens.panelTopPadding).clickable {
+                                    openLogText(context, context.getString(R.string.debug_log_view_title), log.message)
+                                }.minimumInteractiveComponentSize()
                             )
                         }
                     }
@@ -226,11 +246,11 @@ fun DebugLogDetailDialog(
                     when (log.category) {
                         DebugCategory.NETWORK -> {
                             key(log.id) {
-                                NetworkResponseCopySection(log.id, searchQuery)
+                                NetworkResponseSection(log.id, searchQuery)
                             }
                             Spacer(Modifier.height(AppDimens.cardSpacing))
                             if (log.url != null) {
-                                DetailSection(title = "请求信息", searchQuery = searchQuery) {
+                                DebugLogDetailSection(title = "请求信息", searchQuery = searchQuery) {
                                     DetailRow("URL", log.url, searchQuery)
                                     DetailRow("方法", log.method ?: "-", searchQuery)
                                     DetailRow("状态码", log.statusCode?.toString() ?: "-", searchQuery)
@@ -240,7 +260,7 @@ fun DebugLogDetailDialog(
                                 // 请求详情板块
                                 if (log.userAgent != null || log.cookies != null || !log.requestHeaders.isNullOrEmpty()) {
                                     Spacer(Modifier.height(12.dp))
-                                    DetailSection(title = "请求详情", searchQuery = searchQuery) {
+                                    DebugLogDetailSection(title = "请求详情", searchQuery = searchQuery) {
                                         log.userAgent?.let {
                                             DetailRow("User-Agent", it, searchQuery)
                                         }
@@ -259,7 +279,7 @@ fun DebugLogDetailDialog(
 
                                 if (log.sourceName != null || log.sourceUrl != null) {
                                     Spacer(Modifier.height(12.dp))
-                                    DetailSection(title = "来源信息", searchQuery = searchQuery) {
+                                    DebugLogDetailSection(title = "来源信息", searchQuery = searchQuery) {
                                         log.sourceName?.let { DetailRow("书源名", it, searchQuery) }
                                         log.sourceUrl?.let { DetailRow("书源URL", it, searchQuery) }
                                     }
@@ -269,7 +289,7 @@ fun DebugLogDetailDialog(
 
                         DebugCategory.SOURCE, DebugCategory.RULE -> {
                             if (log.sourceName != null || log.sourceUrl != null || log.url != null) {
-                                DetailSection(title = "书源信息", searchQuery = searchQuery) {
+                                DebugLogDetailSection(title = "书源信息", searchQuery = searchQuery) {
                                     log.sourceName?.let { DetailRow("书源名", it, searchQuery) }
                                     log.sourceUrl?.let { DetailRow("书源URL", it, searchQuery) }
                                     log.url?.let { DetailRow("请求URL", it, searchQuery) }
@@ -282,7 +302,7 @@ fun DebugLogDetailDialog(
 
                         DebugCategory.RSS -> {
                             if (log.sourceName != null || log.sourceUrl != null || log.url != null) {
-                                DetailSection(title = "订阅源信息", searchQuery = searchQuery) {
+                                DebugLogDetailSection(title = "订阅源信息", searchQuery = searchQuery) {
                                     log.sourceName?.let { DetailRow("订阅源名", it, searchQuery) }
                                     log.sourceUrl?.let { DetailRow("订阅源URL", it, searchQuery) }
                                     log.url?.let { DetailRow("请求URL", it, searchQuery) }
@@ -297,14 +317,14 @@ fun DebugLogDetailDialog(
                             val toastContext = ToastContext.fromTagsMap(log.tags)
 
                             if (toastContext.activityName != null) {
-                                DetailSection(title = "显示位置", searchQuery = searchQuery) {
+                                DebugLogDetailSection(title = "显示位置", searchQuery = searchQuery) {
                                     DetailRow("界面", toastContext.activityName, searchQuery)
                                 }
                             }
 
                             if (toastContext.hasSourceContext()) {
                                 Spacer(Modifier.height(12.dp))
-                                DetailSection(title = "源信息", searchQuery = searchQuery) {
+                                DebugLogDetailSection(title = "源信息", searchQuery = searchQuery) {
                                     toastContext.sourceName?.let {
                                         DetailRow("源名称", it, searchQuery)
                                     }
@@ -323,7 +343,7 @@ fun DebugLogDetailDialog(
 
                         else -> {
                             if (log.sourceName != null || log.sourceUrl != null) {
-                                DetailSection(title = "来源信息", searchQuery = searchQuery) {
+                                DebugLogDetailSection(title = "来源信息", searchQuery = searchQuery) {
                                     log.sourceName?.let { DetailRow("来源名", it, searchQuery) }
                                     log.sourceUrl?.let { DetailRow("来源URL", it, searchQuery) }
                                 }
@@ -333,22 +353,30 @@ fun DebugLogDetailDialog(
 
                     if (log.throwable != null) {
                         Spacer(Modifier.height(12.dp))
-                        DetailSection(title = "异常信息", searchQuery = searchQuery) {
+                        DebugLogDetailSection(title = "异常信息", searchQuery = searchQuery) {
+                            val exceptionText = remember(log.throwable) { log.throwable.stackTraceToString() }
+                            val clipboard = LocalClipboardManager.current
+                            OutlinedButton(onClick = { clipboard.setText(AnnotatedString(exceptionText)) }) {
+                                Text(stringResource(R.string.debug_log_copy_exception))
+                            }
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
+                                    .clickable { openLogText(context, context.getString(R.string.debug_log_exception_title), exceptionText) }
+                                    .minimumInteractiveComponentSize(),
                                 shape = MaterialTheme.shapes.small,
                                 color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
                             ) {
                                 Text(
                                     text = highlightText(
-                                        log.throwable?.stackTraceToString() ?: "",
+                                        logTextPreview(exceptionText),
                                         searchQuery
                                     ),
                                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                                     color = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.padding(12.dp)
+                                    modifier = Modifier.padding(AppDimens.panelHorizontalPadding),
+                                    maxLines = LOG_PREVIEW_LINES,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -356,11 +384,13 @@ fun DebugLogDetailDialog(
 
                     if (!log.detail.isNullOrBlank()) {
                         Spacer(Modifier.height(12.dp))
-                        DetailSection(title = "详细内容", searchQuery = searchQuery) {
+                        DebugLogDetailSection(title = "详细内容", searchQuery = searchQuery) {
                             Text(
                                 text = highlightText(log.detail ?: "", searchQuery),
                                 style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    openLogText(context, context.getString(R.string.debug_log_view_title), log.detail.orEmpty())
+                                }.minimumInteractiveComponentSize()
                             )
                         }
                     }
@@ -401,71 +431,7 @@ fun DebugLogDetailDialog(
 }
 
 @Composable
-private fun NetworkResponseCopySection(eventId: String, searchQuery: String) {
-    val scope = rememberCoroutineScope()
-    val clipboardManager = LocalClipboardManager.current
-    var copying by remember(eventId) { mutableStateOf(false) }
-    var resultMessage by remember(eventId) { mutableStateOf<Int?>(null) }
-
-    DetailSection(title = stringResource(R.string.debug_log_response), searchQuery = searchQuery) {
-        Text(
-            text = stringResource(R.string.debug_log_response_hint),
-            style = MaterialTheme.typography.bodySmall
-        )
-        OutlinedButton(
-            enabled = !copying,
-            onClick = {
-                if (!copying) {
-                    copying = true
-                    resultMessage = null
-                    scope.launch {
-                        try {
-                            // 仅在复制时按需解码，不在组合状态中保存响应正文。
-                            val result: Pair<AnnotatedString?, Int> = withContext(Dispatchers.Default) {
-                                val snapshot = DebugResponseStore.snapshot(eventId)
-                                when {
-                                    snapshot == null -> null to R.string.debug_log_response_unavailable
-                                    snapshot.text.isEmpty() -> null to if (snapshot.complete) {
-                                        R.string.debug_log_response_empty
-                                    } else {
-                                        R.string.debug_log_response_unread
-                                    }
-                                    else -> AnnotatedString(snapshot.text) to when {
-                                        snapshot.truncated && !snapshot.complete ->
-                                            R.string.debug_log_response_partial_truncated_copied
-                                        snapshot.truncated -> R.string.debug_log_response_truncated_copied
-                                        !snapshot.complete -> R.string.debug_log_response_partial_copied
-                                        else -> R.string.debug_log_response_copied
-                                    }
-                                }
-                            }
-                            result.first?.let { clipboardManager.setText(it) }
-                            resultMessage = result.second
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            resultMessage = R.string.debug_log_response_copy_failed
-                        } finally {
-                            copying = false
-                        }
-                    }
-                }
-            }
-        ) {
-            Text(
-                stringResource(
-                    if (copying) R.string.debug_log_copying_response else R.string.debug_log_copy_response
-                )
-            )
-        }
-        resultMessage?.let { message ->
-            Text(text = stringResource(message), style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
-
-@Composable
-private fun DetailSection(
+internal fun DebugLogDetailSection(
     title: String,
     searchQuery: String,
     content: @Composable ColumnScope.() -> Unit
@@ -497,20 +463,20 @@ private fun DetailRow(
     value: String,
     searchQuery: String
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    val needsExpand = remember(value) { value.length > 80 || value.count { it == '\n' } > 2 }
-    val scrollState = rememberScrollState()
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .then(
-                if (needsExpand) Modifier.clickable { expanded = !expanded }
-                else Modifier
+            .combinedClickable(
+                onClick = { openLogText(context, label, value) },
+                onLongClick = {
+                    clipboardManager.setText(AnnotatedString(value))
+                }
             )
-            .padding(vertical = 6.dp),
+            .minimumInteractiveComponentSize()
+            .padding(vertical = AppDimens.panelTitleBottomPadding),
         verticalAlignment = Alignment.Top
     ) {
         Text(
@@ -524,20 +490,25 @@ private fun DetailRow(
             text = highlightText(value, searchQuery),
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier
-                .weight(1f)
-                .then(
-                    if (expanded) Modifier.horizontalScroll(scrollState)
-                    else Modifier
-                )
-                .combinedClickable(
-                    onClick = { if (needsExpand) expanded = !expanded },
-                    onLongClick = {
-                        clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(value))
-                        context.toastOnUi("已复制: $label")
-                    }
-                ),
-            overflow = if (expanded) TextOverflow.Clip else TextOverflow.Ellipsis,
-            maxLines = if (expanded) Int.MAX_VALUE else 3
+                .weight(1f),
+            overflow = TextOverflow.Ellipsis,
+            maxLines = 3
         )
+    }
+}
+
+/** 沿用只读文本预览通道，大文本通过缓存传递，避免 Binder 超限。 */
+internal fun openLogText(context: Context, title: String, text: String) {
+    val cacheKey = "debug_log_" + UUID.randomUUID()
+    CacheManager.putMemory(cacheKey, text)
+    try {
+        context.startActivity(Intent(context, DebugLogTextActivity::class.java).apply {
+            putExtra("cacheKey", cacheKey)
+            putExtra("title", title)
+            putExtra("languageName", "text.html.basic")
+        })
+    } catch (e: Exception) {
+        CacheManager.deleteMemory(cacheKey)
+        context.toastOnUi(e.localizedMessage.orEmpty())
     }
 }
