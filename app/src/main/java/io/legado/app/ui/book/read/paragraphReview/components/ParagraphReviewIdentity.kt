@@ -46,7 +46,6 @@ import io.legado.app.domain.model.ParagraphReviewItem
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewAction
 import io.legado.app.ui.theme.AppDimens
 import io.legado.app.ui.theme.ParagraphReviewBadgeStyle
-import io.legado.app.ui.theme.composeActionShape
 import io.legado.app.ui.widget.components.AppImage
 
 /** 保持头像的布局占位稳定，同时允许数据源提供的头像框环绕头像且不被裁剪。 */
@@ -171,15 +170,19 @@ private fun ParagraphReviewBadgeChip(
             val isFanTitle = badge.highlighted || badge.description.contains("作家粉丝") ||
                 badge.description.contains("粉丝称号") || badge.name.contains("作家粉丝") ||
                 badge.name.contains("粉丝称号")
-            Surface(shape = composeActionShape(),
+            val textHeight = if (isReply) AppDimens.paragraphReviewReplyTextBadgeHeight
+                else AppDimens.paragraphReviewTextBadgeHeight
+            Surface(shape = colors.shape,
                 color = if (isFanTitle) colors.fanContainer else colors.textContainer) {
-                Box(modifier = Modifier.height(imageHeight)
+                Box(modifier = Modifier.height(textHeight)
                     .widthIn(min = AppDimens.paragraphReviewBadgeMinWidth,
                         max = AppDimens.paragraphReviewBadgeMaxWidth)
                     .padding(horizontal = AppDimens.paragraphReviewBadgePaddingHorizontal),
                     contentAlignment = Alignment.Center) {
                     Text(badge.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = colors.fontSize, lineHeight = colors.lineHeight,
+                            letterSpacing = colors.letterSpacing),
                         color = if (isFanTitle) colors.fanContent else colors.textContent)
                 }
             }

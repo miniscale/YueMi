@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Badge
@@ -143,12 +144,13 @@ fun DebugFloatingBall(
             Box(
                 modifier = Modifier
                     // 在布局阶段读取，拖拽不必重组整棵球的内容。
-                    .offset { IntOffset(offset.x.roundToInt(), offset.y.roundToInt()) }
+                    .offset {
+                        val touch = DebugBallPosition.touchPosition(offset, containerSize, ballSizePx)
+                        IntOffset(touch.x.roundToInt(), touch.y.roundToInt())
+                    }
                     .size(ballSize)
-                    .shadow(AppDimens.debugBallElevation, CircleShape, ambientColor = startColor, spotColor = endColor)
-                    .clip(CircleShape)
-                    .background(gradient)
-                    .border(AppDimens.debugBallBorderWidth, ringColor, CircleShape)
+                    // 仅球的触摸区域排除返回手势，不影响页面其他位置的边缘返回。
+                    .systemGestureExclusion()
                     .pointerInput(ballSizePx, snapThresholdPx, containerSize) {
                         detectDragGestures(
                             onDragCancel = {
@@ -173,30 +175,45 @@ fun DebugFloatingBall(
                     .clickable(onClick = onClick),
                 contentAlignment = Alignment.Center
             ) {
-                Surface(
-                    modifier = Modifier.size(AppDimens.debugBallGlowSize),
-                    shape = CircleShape,
-                    color = glowColor
-                ) {}
-                Icon(
-                    imageVector = Icons.Default.Info,
-                    contentDescription = stringResource(R.string.debug_log),
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(AppDimens.debugBallIconSize)
-                )
-                if (unreadCount > 0) {
-                    Badge(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.align(Alignment.TopEnd).offset(
-                            x = -AppDimens.debugBallBadgeInset,
-                            y = AppDimens.debugBallBadgeInset
-                        )
-                    ) {
-                        Text(
-                            text = unreadCount.coerceAtMost(99).toString(),
-                            color = MaterialTheme.colorScheme.onError,
-                            style = MaterialTheme.typography.labelSmall
-                        )
+                // 触摸层保持完整矩形，圆形裁剪与半隐藏位移只作用于视觉层。
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            val touch = DebugBallPosition.touchPosition(offset, containerSize, ballSizePx)
+                            IntOffset((offset.x - touch.x).roundToInt(), (offset.y - touch.y).roundToInt())
+                        }
+                        .size(ballSize)
+                        .shadow(AppDimens.debugBallElevation, CircleShape, ambientColor = startColor, spotColor = endColor)
+                        .clip(CircleShape)
+                        .background(gradient)
+                        .border(AppDimens.debugBallBorderWidth, ringColor, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        modifier = Modifier.size(AppDimens.debugBallGlowSize),
+                        shape = CircleShape,
+                        color = glowColor
+                    ) {}
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = stringResource(R.string.debug_log),
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(AppDimens.debugBallIconSize)
+                    )
+                    if (unreadCount > 0) {
+                        Badge(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.align(Alignment.TopEnd).offset(
+                                x = -AppDimens.debugBallBadgeInset,
+                                y = AppDimens.debugBallBadgeInset
+                            )
+                        ) {
+                            Text(
+                                text = unreadCount.coerceAtMost(99).toString(),
+                                color = MaterialTheme.colorScheme.onError,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
                     }
                 }
             }

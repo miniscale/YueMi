@@ -28,6 +28,15 @@ class DebugBallPositionTest {
     }
 
     @Test
+    fun `half hidden ball keeps full touch target inside window`() {
+        val size = IntSize(400, 600)
+        assertEquals(Offset(0f, 300f), DebugBallPosition.touchPosition(Offset(-28f, 300f), size, 56f))
+        assertEquals(Offset(344f, 300f), DebugBallPosition.touchPosition(Offset(372f, 300f), size, 56f))
+        assertEquals(Offset(120f, 200f), DebugBallPosition.touchPosition(Offset(120f, 200f), size, 56f))
+        assertEquals(Offset.Zero, DebugBallPosition.touchPosition(Offset(-28f, 300f), IntSize(20, 20), 56f))
+    }
+
+    @Test
     fun `small window never throws or loses the whole ball`() {
         assertEquals(Offset(0f, 0f), DebugBallPosition.constrain(Offset(100f, -20f), IntSize(20, 20), 56f))
     }

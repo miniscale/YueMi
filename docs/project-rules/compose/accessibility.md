@@ -35,6 +35,7 @@ Row(
 - 可点击区域**最小 48×48 dp**（Material 标准）。
 - 小图标按钮（`size(18.dp)` 的编辑/删除等，存量 `BlockRuleConfigDialog` 就有）：图标保持视觉尺寸，外层 `Modifier.padding` 撑出命中区，或 Compose 1.7+ 用 `Modifier.minimumInteractiveComponentSize()`（1.6 及以下用 padding 写法，按项目当前依赖版本定）。
 - **禁止**靠缩小 `clip` 区域来"精确命中"——缩小触控区是反向优化，误触率直接上去。
+- 调试悬浮球贴边半隐藏时，只移动和裁剪视觉层；完整触摸层应限制在窗口内，维持 56dp 点击与拖动区域。系统手势排除仅应用于球的触摸层，禁止对全屏覆盖层排除返回手势。
 
 ### 15.4 字体缩放（强制）
 

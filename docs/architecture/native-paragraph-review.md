@@ -61,7 +61,7 @@
 
 ## 评论外观与兼容字段
 
-文字徽章使用与图片徽章等高的实色圆角卡片：主评 22dp、回复 18dp，文字垂直居中，保留 48dp 纵向点击区域和详情入口；横向按徽章内容紧凑测量（最小 24dp），徽章间距为 2dp，昵称到徽章仍保留 4dp。来源标记 `highlighted` 或名称／说明明确包含“作家粉丝”“粉丝称号”的文字徽章采用橙色，其余文字徽章采用蓝色；旧 `badges` 字符串数组同样适用。颜色集中于 `ui/theme/ParagraphReviewBadgeStyle.kt`，不随页面强调色变化，与来源图片徽章的固定身份色保持一致；墨水屏仍经过全局灰阶处理。
+文字徽章使用独立于图片徽章的紧凑实色小圆角标签（固定 3dp 圆角，参照图片勋章）：主评 18dp、回复 16dp，字号 10sp、行高 12sp、无额外字距，继承主题 labelSmall 字体族与权重并遵循系统字号缩放，文字垂直居中。形状集中于 ParagraphReviewBadgeStyle，不随通用按钮圆角改变；图片徽章仍为主评 22dp、回复 18dp。文字和图片均保留 48dp 纵向点击区域和详情入口；横向按徽章内容紧凑测量（最小 24dp），徽章间距为 2dp，昵称到徽章仍保留 4dp。来源标记 `highlighted` 或名称／说明明确包含“作家粉丝”“粉丝称号”的文字徽章采用橙色，其余文字徽章采用蓝色；旧 `badges` 字符串数组同样适用。颜色集中于 `ui/theme/ParagraphReviewBadgeStyle.kt`，不随页面强调色变化，与来源图片徽章的固定身份色保持一致；墨水屏仍经过全局灰阶处理。
 
 在 v1 中增量提供可选展示字段，旧响应缺失时沿用默认值：`avatarFrame`、`badgeDetails`（`name`、`imageUrl`、`description`、`highlighted`）、`floor`、`isGod`、`authorLiked`、`authorName`、`replyToName`、`replyToId`。旧 `badges` 字符串数组继续保留；有详细徽章时优先展示详细信息，不重复堆叠。头像框与徽章图片同样必须经过媒体 URL 校验，不能因为是装饰图就接受本地或脚本 URI。
 

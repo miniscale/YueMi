@@ -603,6 +603,9 @@ object AppDimens {
     val paragraphReviewNameMinWidth: Dp = 64.dp
     val paragraphReviewBadgeHeight: Dp = 22.dp
     val paragraphReviewReplyBadgeHeight: Dp = 18.dp
+    /** 文本徽章独立于带装饰的图片徽章，保持昵称旁的紧凑比例。 */
+    val paragraphReviewTextBadgeHeight: Dp = 18.dp
+    val paragraphReviewReplyTextBadgeHeight: Dp = 16.dp
     val paragraphReviewBadgeMinWidth: Dp = 24.dp
     val paragraphReviewBadgeMaxWidth: Dp = 88.dp
     const val PARAGRAPH_REVIEW_BADGE_PLACEHOLDER_RATIO = 2.5f
