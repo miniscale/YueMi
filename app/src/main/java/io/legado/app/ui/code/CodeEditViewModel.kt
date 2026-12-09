@@ -189,7 +189,9 @@ class CodeEditViewModel(application: Application) : BaseViewModel(application) {
      * @param wholeScript 是否为纯脚本，混合规则仅格式化显式 JS 片段
      */
     suspend fun formatCode(text: String, syntax: String, wholeScript: Boolean): String {
-        if (text.isBlank() || syntax == EditorLanguageDetector.MARKDOWN) return text
+        if (text.isBlank() || syntax == EditorLanguageDetector.MARKDOWN ||
+            syntax == EditorLanguageDetector.JSON
+        ) return text
         return if (syntax == EditorLanguageDetector.HTML) {
             formatCodeHtml(text) ?: error("HTML 格式化未返回结果")
         } else {

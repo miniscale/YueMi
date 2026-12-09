@@ -28,6 +28,37 @@ class EditorLanguageDetectorTest {
     }
 
     @Test
+    fun detectsJsonObjectsAndArrays() {
+        listOf(
+            "{}", "[]", "  {\"name\": \"阅读\"}", "[{\"enabled\": true}]",
+            "[1, 2, 3]", "[\"a\", null, false]", "\uFEFF\n{\"books\": []}",
+            "{\"text\": \"# 标题\"}"
+        ).forEach {
+            assertEquals("source.json", EditorLanguageDetector.detect(it))
+        }
+    }
+
+    @Test
+    fun jsonDetectionPreservesScriptContextAndCallerHint() {
+        val json = "{\"name\": \"阅读\"}"
+        assertEquals("source.js", EditorLanguageDetector.detect(json, fieldKey = "mainJs"))
+        assertEquals("source.js", EditorLanguageDetector.detect(json, forceJavaScript = true))
+        assertEquals("source.json", EditorLanguageDetector.detect("", "source.json"))
+        listOf("{name: '阅读'}", "[java.getString('title')]", "const items = [1];").forEach {
+            assertEquals("source.js", EditorLanguageDetector.detect(it))
+        }
+    }
+
+    @Test
+    fun jsonDetectionHandlesLongAndEscapedKeysWithinSampleLimit() {
+        assertEquals("source.json", EditorLanguageDetector.detect("{\"" + "a".repeat(10_000) + "\": 1}"))
+        assertEquals("source.js", EditorLanguageDetector.detect("{\"" + "a".repeat(100_000)))
+        assertEquals("source.json", EditorLanguageDetector.detect("{\"a\\\"b\": 1}"))
+        assertEquals("source.json", EditorLanguageDetector.detect("[false, true]"))
+        assertEquals("source.json", EditorLanguageDetector.detect("[-1.2e+3]"))
+    }
+
+    @Test
     fun ambiguousContentUsesCallerHintAndSamplingIsBounded() {
         assertEquals("text.html.markdown", EditorLanguageDetector.detect("正文", "text.html.markdown"))
         assertEquals("source.js", EditorLanguageDetector.detect(""))

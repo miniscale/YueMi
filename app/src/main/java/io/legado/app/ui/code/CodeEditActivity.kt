@@ -523,7 +523,7 @@ open class CodeEditActivity :
     private fun formatEditorOnOpen(automatic: Boolean = true) {
         if (!viewModel.writable || (automatic && !AppConfig.editFormatOnOpen)) return
         val syntax = viewModel.languageName
-        if (syntax == EditorLanguageDetector.MARKDOWN) return
+        if (syntax == EditorLanguageDetector.MARKDOWN || syntax == EditorLanguageDetector.JSON) return
         val content = editor.text
         if (content.length == 0) return
         val version = content.documentVersion
@@ -632,6 +632,7 @@ open class CodeEditActivity :
         val grammars = listOf(
             SelectItem(getString(R.string.editor_grammar_auto), "auto"),
             SelectItem("JavaScript", "source.js"),
+            SelectItem("JSON", EditorLanguageDetector.JSON),
             SelectItem("HTML", "text.html.basic"),
             SelectItem("Markdown", "text.html.markdown")
         )

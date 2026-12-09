@@ -6,6 +6,7 @@ package io.legado.app.ui.code
  */
 object EditorLanguageDetector {
     const val JAVASCRIPT = "source.js"
+    const val JSON = "source.json"
     const val HTML = "text.html.basic"
     const val MARKDOWN = "text.html.markdown"
     private const val SAMPLE_LENGTH = 16_384
@@ -15,6 +16,9 @@ object EditorLanguageDetector {
     )
     private val htmlStart = Regex("""^(?:<!doctype\s+html\b|<!--|</?(?:html|head|body|div|span|p|a|img|section|article|main|style|script|table|ul|ol|li|h[1-6]|br|input|form)\b[^>]*>)""", RegexOption.IGNORE_CASE)
     private val markdownLine = Regex("""(?m)^(?:#{1,6}\s+\S|```|~~~|>\s+\S|[-*+]\s+\S|\d+\.\s+\S)""")
+
+    // 只判断 JSON 容器的起始结构，允许编辑中的内容不完整；不扫描或解析全文。
+    private val jsonStart = Regex("""^(?:\{\s*(?:\}|"(?:[^"\\]|\\.)*+"\s*:)|\[\s*(?:\]|\{|\[|"|(?:true|false|null|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)\s*(?:,|\])))""")
 
     fun isScriptField(fieldKey: String?): Boolean = fieldKey in scriptFields
 
@@ -29,12 +33,13 @@ object EditorLanguageDetector {
         if (sample.startsWith("@js:", true) || sample.startsWith("<js>", true) ||
             sample.startsWith("@webjs:", true)
         ) return JAVASCRIPT
+        if (jsonStart.containsMatchIn(sample)) return JSON
         if (htmlStart.containsMatchIn(sample)) return HTML
         // JS 中的注释/字符串也可能含 Markdown，明确的脚本开头优先。
         if (Regex("""^(?:(?:const|let|var|function|class|return|import|export)\b|//|/\*)""").containsMatchIn(sample)) {
             return JAVASCRIPT
         }
         if (markdownLine.containsMatchIn(sample)) return MARKDOWN
-        return hint.takeIf { it == JAVASCRIPT || it == HTML || it == MARKDOWN } ?: JAVASCRIPT
+        return hint.takeIf { it == JAVASCRIPT || it == JSON || it == HTML || it == MARKDOWN } ?: JAVASCRIPT
     }
 }
