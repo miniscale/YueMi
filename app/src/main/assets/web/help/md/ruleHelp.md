@@ -1,6 +1,6 @@
 # 源规则帮助
 
-对象结果按键名读取，不依赖 JSON 库内部的 Map 实现；Gson 默认对象和定制反序列化对象均支持此方式。缺失键的文本结果为空，列表结果为空值。
+JSON 对象结果支持普通字段名直接取值，不依赖 JSON 库内部的 Map 实现；Gson 默认对象和定制反序列化对象均支持此方式。缺失字段的文本结果为空，列表结果为空值。JSONPath（如 `$.bName||$.BookName`）、显式 `@Json:` 和 JS 按各自模式执行，不会被当作完整键名；普通字段提取后仍可接正则替换和后续 JS。书源与订阅源共用此行为，HTML 的 CSS / XPath 解析方式不变。
 
 - [阅读3.0(Legado)规则说明](https://mgz0227.github.io/The-tutorial-of-Legado/)　
 - [书源帮助文档](https://mgz0227.github.io/The-tutorial-of-Legado/Rule/source.html)　

@@ -935,6 +935,20 @@ class AnalyzeRule(
         fun getParamSize(): Int {
             return ruleParam.size
         }
+
+        /** 仅将无路径、无组合、无脚本的单段规则视为对象字段名。 */
+        fun isSimpleMapKey(): Boolean {
+            return mode != Mode.Js &&
+                mode != Mode.WebJs &&
+                mode != Mode.XPath &&
+                ruleParam.isEmpty() &&
+                !rule.contains("||") &&
+                !rule.contains("&&") &&
+                !rule.contains("%%") &&
+                !rule.contains("$." ) &&
+                !rule.contains("$[") &&
+                !rule.contains("@")
+        }
     }
 
     enum class Mode {
