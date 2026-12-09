@@ -182,16 +182,14 @@ class CodeEditViewModel(application: Application) : BaseViewModel(application) {
 
     /**
      * 格式化代码
-     * 支持 JavaScript、HTML 等语言的格式化
-     * 使用 js-beautify 库进行格式化
+     * JavaScript 使用 js-beautify，JSON 与 HTML 使用本地解析器整理缩进。
      * @param text 主线程捕获的文档快照
      * @param syntax 本次格式化固定使用的语法
      * @param wholeScript 是否为纯脚本，混合规则仅格式化显式 JS 片段
      */
     suspend fun formatCode(text: String, syntax: String, wholeScript: Boolean): String {
-        if (text.isBlank() || syntax == EditorLanguageDetector.MARKDOWN ||
-            syntax == EditorLanguageDetector.JSON
-        ) return text
+        if (text.isBlank() || syntax == EditorLanguageDetector.MARKDOWN) return text
+        if (syntax == EditorLanguageDetector.JSON) return EditorCodeFormatter.formatJson(text)
         return if (syntax == EditorLanguageDetector.HTML) {
             formatCodeHtml(text) ?: error("HTML 格式化未返回结果")
         } else {

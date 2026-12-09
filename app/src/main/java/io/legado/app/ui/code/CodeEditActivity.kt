@@ -523,7 +523,7 @@ open class CodeEditActivity :
     private fun formatEditorOnOpen(automatic: Boolean = true) {
         if (!viewModel.writable || (automatic && !AppConfig.editFormatOnOpen)) return
         val syntax = viewModel.languageName
-        if (syntax == EditorLanguageDetector.MARKDOWN || syntax == EditorLanguageDetector.JSON) return
+        if (syntax == EditorLanguageDetector.MARKDOWN) return
         val content = editor.text
         if (content.length == 0) return
         val version = content.documentVersion

@@ -24,6 +24,10 @@
 - [Github分支GEd520](https://github.com/GEd520/legados)
 - [Github分支Suml-1](https://github.com/Suml-1/Legado_Max)
 
+**2026/12/10**
+
+- fix(编辑器): 修复 JSON 点击格式化无效，支持本地整理缩进及打开时自动格式化，无效内容保留原文并提示
+
 **2026/12/9**
 
 - feat(编辑器): 新增 JSON 语法选择、对象和数组自动识别、语法高亮及括号引号配对
