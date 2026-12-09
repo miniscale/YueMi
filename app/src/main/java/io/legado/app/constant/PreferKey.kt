@@ -306,6 +306,7 @@ object PreferKey {
     const val editNonPrintable = "editNonPrintable"
     const val editAutoWrap = "editAutoWrap"
     const val editAutoComplete = "editAutoComplete"
+    const val editFormatOnOpen = "editFormatOnOpen"
     const val showBoardLine = "showBoardLine"
     const val recordUrl = "recordUrl"
     const val textBoldFineTipShown = "textBoldFineTipShown"

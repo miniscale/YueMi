@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_check_syntax">检查 JS 语法</string>
+    <string name="editor_grammar_auto">默认（自动识别）</string>
+    <string name="editor_format_on_open">打开时自动格式化</string>
+    <string name="editor_format_failed">格式化失败，已保留原文：%1$s</string>
+    <string name="editor_format_obsolete">内容已变化，已跳过本次格式化</string>
+</resources>

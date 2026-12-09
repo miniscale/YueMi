@@ -72,7 +72,7 @@ class CodeView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
             if (highlightWhileTextChanging) {
                 if (mSyntaxPatternMap.isNotEmpty()) {
                     convertTabs(editableText, start, count)
-                    mUpdateHandler.postDelayed(mUpdateRunnable, mUpdateDelayTime.toLong())
+                    requestHighlight()
                 }
             }
             if (mRemoveErrorsWhenTextChanged) removeAllErrorLines()
@@ -85,7 +85,7 @@ class CodeView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
                 cancelHighlighterRender()
                 if (mSyntaxPatternMap.isNotEmpty()) {
                     convertTabs(editableText, start, count)
-                    mUpdateHandler.postDelayed(mUpdateRunnable, mUpdateDelayTime.toLong())
+                    requestHighlight()
                 }
             }
         }
@@ -224,10 +224,15 @@ class CodeView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     }
 
     private fun highlight(editable: Editable): Editable {
-        if (editable.isBlank()) return editable
-        if (editable.length !in 1..2000) {
+        // 长文本保持轻量输入，清理短文本阶段遗留的颜色，完整编辑交给 Sora。
+        if (editable.length > 2000) {
+            // 背景 Span 可能属于外部查找高亮，不能随语法颜色一起清除。
+            editable.getSpans(0, editable.length, ForegroundColorSpan::class.java).forEach {
+                editable.removeSpan(it)
+            }
             return editable
         }
+        if (editable.isBlank()) return editable
         try {
             clearSpans(editable)
             highlightErrorLines(editable)
@@ -240,8 +245,21 @@ class CodeView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
 
     private fun highlightWithoutChange(editable: Editable) {
         modified = false
-        highlight(editable)
-        modified = true
+        try {
+            highlight(editable)
+        } finally {
+            modified = true
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelHighlighterRender()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (mSyntaxPatternMap.isNotEmpty()) requestHighlight()
     }
 
     fun setTextHighlighted(text: CharSequence?) {
@@ -298,17 +316,15 @@ class CodeView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     }
 
     private fun convertTabs(editable: Editable, start: Int, count: Int) {
-        var startIndex = start
         if (tabWidth < 1) return
-        val s = editable.toString()
-        val stop = startIndex + count
-        while (s.indexOf("\t", startIndex).also { startIndex = it } > -1 && startIndex < stop) {
-            editable.setSpan(
-                TabWidthSpan(),
-                startIndex,
-                startIndex + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-            )
-            ++startIndex
+        // 只扫描本次插入范围，避免每敲一个字符都复制并搜索整个长脚本。
+        val stop = (start.toLong() + count).coerceAtMost(editable.length.toLong()).toInt()
+        for (index in start.coerceAtLeast(0) until stop) {
+            if (editable[index] == '\t') {
+                editable.setSpan(
+                    TabWidthSpan(), index, index + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            }
         }
     }
 

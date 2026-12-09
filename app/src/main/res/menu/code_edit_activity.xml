@@ -33,6 +33,17 @@
         app:showAsAction="never" />
 
     <item
+        android:id="@+id/menu_check_syntax"
+        android:title="@string/editor_check_syntax"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/menu_format_on_open"
+        android:title="@string/editor_format_on_open"
+        android:checkable="true"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/menu_format_code"
         android:title="@string/format_code"
         app:showAsAction="never" />

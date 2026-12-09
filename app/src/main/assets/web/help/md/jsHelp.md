@@ -1,5 +1,13 @@
 # js变量和函数
 
+## 代码编辑器
+
+- 语法选择中的「默认（自动识别）」在打开内容、切换规则字段或重新选择默认时，根据内容和字段用途识别 JavaScript、HTML、Markdown；明确的脚本字段始终按 JS 处理。无法确定时沿用入口提供的语法提示。手动选择语言后保持固定，切换字段恢复自动识别。
+- 开启自动补全后，JS 模式提供 `java.`、`source.`、`book.` 的部分常用成员及参数说明，补全只插入成员名。提示是常用 API 目录，实际可用对象仍取决于规则执行环境。
+- 更多菜单的「检查 JS 语法」使用当前运行引擎编译，不执行脚本。独立脚本检查全文，书源混合规则只检查显式 `<js>...</js>` 或 `@js:` 后的片段；选择器和 HTML、Markdown 不作为 JS 检查。问题列表可点击定位。语法通过不代表网络请求、变量值或规则运行结果正确。
+- 「打开时自动格式化」默认开启，可在代码编辑器更多菜单中关闭。打开可编辑内容或切换规则字段时异步格式化，手动「格式化」仍可使用；Markdown 和只读预览保持原文。格式化结果仅在当前文档未被修改时应用，可以撤销，保存前不写回书源。混合规则保留选择器、分隔符及外部空白，只格式化显式 JS 片段。JS 格式化沿用现有 WebView 与 js-beautify 服务，首次加载需要网络；加载失败会提示并保留原文。
+- 弹窗和字段输入框保留轻量编辑；连续输入只在停顿后高亮一次，超过 2000 字符不进行全文高亮。较长代码可通过原有全屏编辑入口进入 Sora 编辑器。
+
 > 阅读使用[HtmlUnit Rhino 分支（htmlunit-core-js 5.3.0-legado.4）](https://github.com/mgx0227/htmlunit-rhino-fork) 作为JavaScript引擎以便于[调用Java类和方法](https://m.jb51.net/article/92138.htm)，查看[ECMAScript兼容性表格](https://mozilla.github.io/rhino/compat/engines.html)　
 
 > [Rhino运行时](https://github.com/mozilla/rhino/blob/master/rhino/src/main/java/org/mozilla/javascript/ScriptRuntime.java)懒加载导入的Java类和方法（本分支引擎包名为 `org.htmlunit.corejs.javascript`，下表及链接沿用上游 `org/mozilla/javascript` 的类名）

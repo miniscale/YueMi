@@ -8,10 +8,8 @@ import io.github.rosemoe.sora.langs.textmate.registry.GrammarRegistry
 import io.github.rosemoe.sora.langs.textmate.registry.ThemeRegistry
 import io.github.rosemoe.sora.langs.textmate.registry.model.ThemeModel
 import io.github.rosemoe.sora.langs.textmate.registry.provider.AssetsFileResolver
-import io.github.rosemoe.sora.widget.CodeEditor
 import io.legado.app.R
 import io.legado.app.base.BaseViewModel
-import io.legado.app.constant.AppLog
 import io.legado.app.data.appDb
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.CacheManager
@@ -44,9 +42,24 @@ class CodeEditViewModel(application: Application) : BaseViewModel(application) {
 
     var initialText = ""
     var cursorPosition = 0
-    var language: TextMateLanguage? = null
+    var language: SourceEditorLanguage? = null
     var languageName = "source.js"
-    var initialLanguageName = "source.js"  // 保存初始语言，用于恢复默认
+    var initialLanguageName = "source.js"  // 调用方提示，识别不确定时回退
+    var automaticLanguage = true
+
+    /** 默认模式重新识别当前内容，手动模式保持用户选择。 */
+    fun resolveLanguage(text: CharSequence, reset: Boolean = false) {
+        if (reset) automaticLanguage = true
+        if (automaticLanguage) {
+            languageName = EditorLanguageDetector.detect(
+                text, initialLanguageName, fieldKey, jsSourceUrl != null
+            )
+        }
+        language = SourceEditorLanguage(
+            TextMateLanguage.create(languageName, AppConfig.editAutoComplete),
+            languageName == EditorLanguageDetector.JAVASCRIPT
+        )
+    }
     private val themeRegistry: ThemeRegistry = ThemeRegistry.getInstance()
     var writable = true
     var title: String? = null
@@ -114,11 +127,7 @@ class CodeEditViewModel(application: Application) : BaseViewModel(application) {
                     initialText = CodeEditLauncher.readText(intent)
                         ?: throw Exception(appCtx.getString(R.string.js_source_error_empty))
                 }
-                if (isHtmlStr(initialText)) {
-                    languageName = "text.html.basic"
-                } else {
-                    intent.getStringExtra("languageName")?.let { languageName = it }
-                }
+                intent.getStringExtra("languageName")?.let { languageName = it }
                 title = intent.getStringExtra("title")
                 sourceType = intent.getStringExtra("sourceType")
                 fieldKey = intent.getStringExtra("fieldKey")
@@ -138,8 +147,8 @@ class CodeEditViewModel(application: Application) : BaseViewModel(application) {
                     sourceJson = intent.getStringExtra("sourceJson")
                 }
             }
-            initialLanguageName = languageName  // 保存初始语言
-            language = TextMateLanguage.create(languageName, AppConfig.editAutoComplete)
+            initialLanguageName = languageName
+            resolveLanguage(initialText, reset = true)
             cursorPosition = intent.getIntExtra("cursorPosition", 0)
         }.onSuccess {
             success.invoke()
@@ -147,17 +156,6 @@ class CodeEditViewModel(application: Application) : BaseViewModel(application) {
             context.toastOnUi("error\n${it.localizedMessage}")
             it.printOnDebug()
         }
-    }
-
-    /**
-     * 判断文本是否为 HTML 格式
-     * @param text 待检测文本
-     * @return 是否为 HTML 格式
-     */
-    private fun isHtmlStr(text: String): Boolean {
-        val trimmedText = text.trim()
-        val htmlRegex = Regex("""^(?:\[[\s\d.]])?<(?:html|!DOCTYPE)""", RegexOption.IGNORE_CASE)
-        return htmlRegex.containsMatchIn(trimmedText) && trimmedText.endsWith(">")
     }
 
     /**
@@ -186,66 +184,16 @@ class CodeEditViewModel(application: Application) : BaseViewModel(application) {
      * 格式化代码
      * 支持 JavaScript、HTML 等语言的格式化
      * 使用 js-beautify 库进行格式化
-     * @param editor 代码编辑器实例
+     * @param text 主线程捕获的文档快照
+     * @param syntax 本次格式化固定使用的语法
+     * @param wholeScript 是否为纯脚本，混合规则仅格式化显式 JS 片段
      */
-    fun formatCode(editor: CodeEditor) {
-        execute {
-            val text = editor.text.toString()
-            if (languageName.contains("markdown")) {
-                context.toastOnUi("markdown不需要格式化")
-                return@execute text
-            }
-            val isHtml = languageName.contains("html")
-            if (isHtml) {
-                return@execute formatCodeHtml(text)
-            }
-            var result = ""
-            var start = 0
-            val indexS = text.indexOf("<js>")
-            if (indexS >= 0) {
-                if (indexS > 0) {
-                    result += text.substring(start, indexS).trim()
-                }
-                val indexE = text.indexOf("</js>", indexS)
-                val jsCode = text.substring(indexS + 4, indexE)
-                result += "<js>\n"
-                result += webFormatCode(jsCode)
-                result += "\n</js>"
-                start = indexE + 5
-            }
-            val indexS2 = text.indexOf("@js:")
-            if (indexS2 >= 0) {
-                if (indexS2 > start) {
-                    result += text.substring(start, indexS2).trim()
-                }
-                val jsCode = text.substring(indexS2 + 4)
-                result += "@js:\n"
-                result += webFormatCode(jsCode)
-                start = text.length
-            } else {
-                val indexS2 = text.indexOf("@webjs:")
-                if (indexS2 >= 0) {
-                    if (indexS2 > start) {
-                        result += text.substring(start, indexS2).trim()
-                    }
-                    val jsCode = text.substring(indexS2 + 7)
-                    result += "@webjs:\n"
-                    result += webFormatCode(jsCode)
-                    start = text.length
-                }
-            }
-            if (start == 0) {
-                result += webFormatCode(text)
-                start = text.length
-            }
-            if (text.length > start) {
-                result += text.substring(start).trim()
-            }
-            result
-        }.onSuccess {
-            editor.setText(it)
-        }.onError {
-            AppLog.put("格式化失败",it, true)
+    suspend fun formatCode(text: String, syntax: String, wholeScript: Boolean): String {
+        if (text.isBlank() || syntax == EditorLanguageDetector.MARKDOWN) return text
+        return if (syntax == EditorLanguageDetector.HTML) {
+            formatCodeHtml(text) ?: error("HTML 格式化未返回结果")
+        } else {
+            EditorCodeFormatter.formatJavaScript(text, wholeScript) { webFormatCode(it) }
         }
     }
 
@@ -255,13 +203,15 @@ class CodeEditViewModel(application: Application) : BaseViewModel(application) {
      * @param jsCode JavaScript 代码
      * @return 格式化后的代码
      */
-    private suspend fun webFormatCode(jsCode: String): String? {
-        CacheManager.putMemory("web_format_code", jsCode)
-        return BackstageWebView(
-            url = null,
-            html = """<html><body><script src="https://cdnjs.cloudflare.com/ajax/libs/js-beautify/1.15.4/beautify.min.js"></script>
+    private suspend fun webFormatCode(jsCode: String): String {
+        val cacheKey = "web_format_code_${java.util.UUID.randomUUID()}"
+        CacheManager.putMemory(cacheKey, jsCode)
+        try {
+            val result = BackstageWebView(
+                url = null,
+                html = """<html><body><script src="https://cdnjs.cloudflare.com/ajax/libs/js-beautify/1.15.4/beautify.min.js"></script>
                 <script>
-                window.re = js_beautify($nameCache.getFromMemory('web_format_code'), {
+                window.re = JSON.stringify({code: js_beautify($nameCache.getFromMemory('$cacheKey'), {
                 indent_size: 4,
                 indent_char: ' ',
                 preserve_newlines: true,
@@ -273,13 +223,23 @@ class CodeEditViewModel(application: Application) : BaseViewModel(application) {
                 end_with_newline: false,
                 wrap_line_length: 0,
                 comma_first: false
-                });
+                })});
                 </script></body></html>""".trimIndent(),
-            javaScript = "window.re",
-            cacheFirst = true,
-            timeout = 5000,
-            isRule = true
-        ).getStrResponse().body
+                javaScript = "window.re",
+                cacheFirst = true,
+                timeout = 5000,
+                isRule = true
+            ).getStrResponse().body
+            check(!result.isNullOrBlank()) { "JS 格式化未返回有效结果" }
+            // 用结构化结果区分有效源码 null/undefined 与 WebView 无返回值。
+            val formatted = com.google.gson.JsonParser.parseString(result).asJsonObject.get("code")
+            check(formatted != null && formatted.isJsonPrimitive && formatted.asJsonPrimitive.isString) {
+                "JS 格式化未返回有效代码"
+            }
+            return formatted.asString
+        } finally {
+            CacheManager.deleteMemory(cacheKey)
+        }
     }
 
     /**

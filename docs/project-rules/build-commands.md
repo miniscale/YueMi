@@ -76,6 +76,7 @@ product flavors 维度为 "app"：
 - SDK 级别：app、book、rhino 三个 Android 模块统一 minSdk 28（Android 9）；app 的 targetSdk 37 / compileSdk 37；JVM 25 toolchain 与编译目标。Android 7 / 8 设备不可安装新版本。
 - `coreLibraryDesugaring` 已开启。JDK/toolchain 版本、语言特性转换与 Java API 回填是不同维度；不能据此认为全部 Java 25 API 都能运行于 API 28；尤其不可把桌面 JDK 新增 API 当作 Android 已提供的 API。新增 API 调用先对照 [API 兼容规范](./api-compat-rules.md) 与实际 desugaring 支持范围。
 - debug/release 两种构建类型均追加 `applicationIdSuffix`（`.debug` / `.release`），所以安装包如 `io.legado.app.yuedu.debug`，不是裸 flavor id。
+- APK 的 DEX 在所有 flavor、Debug / Release 中统一通过 `android.packaging.dex.useLegacyPackaging = true` 压缩存放，优先控制直接分发的下载体积。minSdk 28 起 AGP 默认不压缩 DEX，不能依赖默认值；这与 Release 的 R8 代码裁剪是不同机制。该选择会放弃未压缩 DEX 避免系统额外解压副本的存储优势，下载体积减少不代表安装占用等比例减少。验收时检查 APK 中所有 `classes*.dex` 的 ZIP 压缩方式为 DEFLATED，而非 STORED；原生库的打包方式不随之调整。
 - Release：`minifyEnabled` + `shrinkResources` + ProGuard（`app/proguard-rules.pro`、`app/cronet-proguard-rules.pro`），启用 `android.r8.optimizedResourceShrinking=true`，联合分析代码与资源可达性；Debug：不混淆。
 - 无签名凭据时可用 `:app:optimizeAppMaxReleaseResources` 验证 Release R8、资源转换及 AAPT2 优化；它不生成可安装的 Release APK。对比 `-Pandroid.r8.optimizedResourceShrinking=false/true` 时逐轮保存 DEX 和 `optimized_processed_res`，用 `aapt2 dump resources` 检查按名称加载的资源及其引用内容。现有 14 个启动图标（默认图标及 13 个备选入口）同时由 Manifest 静态引用；新增仅动态引用的资源须按实际用途补精确保留规则，不要全量保留资源。
 

@@ -16,7 +16,6 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.textfield.TextInputEditText
 import io.github.rosemoe.sora.event.PublishSearchResultEvent
 import io.github.rosemoe.sora.event.SelectionChangeEvent
-import io.github.rosemoe.sora.langs.textmate.TextMateLanguage
 import io.github.rosemoe.sora.langs.textmate.registry.ThemeRegistry
 import io.github.rosemoe.sora.util.regex.RegexBackrefGrammar
 import io.github.rosemoe.sora.widget.CodeEditor
@@ -116,8 +115,13 @@ open class CodeEditActivity :
                     setSelection(pos.line, pos.column, true)
                 }, 360) // 进行延时,确保加载渲染完成,从而确保光标能显示跳转到长文本最后
             }
+            formatEditorOnOpen()
         }
         initView()
+        editor.subscribeEvent(io.github.rosemoe.sora.event.ContentChangeEvent::class.java) { _, _ ->
+            // 文本已变更，之前的诊断不再代表当前内容。
+            editor.diagnostics = null
+        }
     }
 
     /**
@@ -334,6 +338,7 @@ open class CodeEditActivity :
 
     override fun onPrepareOptionsMenu(menu: Menu): Boolean {
         menu.findItem(R.id.menu_auto_wrap)?.isChecked = AppConfig.editAutoWrap
+        menu.findItem(R.id.menu_format_on_open)?.isChecked = AppConfig.editFormatOnOpen
         return super.onPrepareOptionsMenu(menu)
     }
 
@@ -482,7 +487,14 @@ open class CodeEditActivity :
             R.id.menu_search -> search()
             R.id.menu_save -> save(false)
             R.id.menu_debug -> debugJsSource()
-            R.id.menu_format_code -> viewModel.formatCode(editor)
+            R.id.menu_format_code -> formatEditorOnOpen(automatic = false)
+            R.id.menu_format_on_open -> {
+                val enabled = !AppConfig.editFormatOnOpen
+                putPrefBoolean(PreferKey.editFormatOnOpen, enabled)
+                item.isChecked = enabled
+                if (enabled) formatEditorOnOpen()
+            }
+            R.id.menu_check_syntax -> checkScriptSyntax()
             R.id.menu_change_theme -> showDialogFragment(ChangeThemeDialog())
             R.id.menu_grammar -> showGrammarSelectDialog()
             R.id.menu_config_settings -> showDialogFragment(SettingsDialog(this, this))
@@ -505,6 +517,112 @@ open class CodeEditActivity :
         return super.onCompatOptionsItemSelected(item)
     }
 
+    private var formatRequestId = 0L
+
+    /** 打开时异步格式化；只对仍未变更的同一份文档应用结果，替换操作可撤销。 */
+    private fun formatEditorOnOpen(automatic: Boolean = true) {
+        if (!viewModel.writable || (automatic && !AppConfig.editFormatOnOpen)) return
+        val syntax = viewModel.languageName
+        if (syntax == EditorLanguageDetector.MARKDOWN) return
+        val content = editor.text
+        if (content.length == 0) return
+        val version = content.documentVersion
+        val snapshot = content.toString()
+        val requestId = ++formatRequestId
+        val explicitFragment = snapshot.trimStart().let {
+            it.startsWith("@js:", true) || it.startsWith("@webjs:", true) || it.startsWith("<js>", true)
+        }
+        val wholeScript = viewModel.jsSourceUrl != null ||
+            EditorLanguageDetector.isScriptField(viewModel.fieldKey) ||
+            (viewModel.sourceType !in setOf("bookSource", "rssSource") && !explicitFragment)
+        viewModel.executeLazy(scope = lifecycleScope, context = kotlinx.coroutines.Dispatchers.Default) {
+            // 自动模式不把日志、URL 等无法编译的普通文本当作 JS 改写。
+            if (automatic && syntax == EditorLanguageDetector.JAVASCRIPT && wholeScript &&
+                EditorScriptDiagnostics.check(snapshot, true).isNotEmpty()
+            ) return@executeLazy snapshot
+            viewModel.formatCode(snapshot, syntax, wholeScript)
+        }.onSuccess { formatted ->
+            if (isFinishing || isDestroyed || requestId != formatRequestId ||
+                (automatic && !AppConfig.editFormatOnOpen)
+            ) return@onSuccess
+            if (editor.text !== content || content.documentVersion != version ||
+                viewModel.languageName != syntax
+            ) {
+                if (!automatic) toastOnUi(getString(R.string.editor_format_obsolete))
+                return@onSuccess
+            }
+            if (formatted != snapshot) {
+                val cursor = content.indexer.getCharPosition(editor.cursor.left)
+                val line = cursor.line
+                val column = cursor.column
+                content.replace(0, content.length, formatted)
+                val targetLine = line.coerceAtMost(content.lineCount - 1)
+                editor.setSelection(targetLine, column.coerceAtMost(content.getColumnCount(targetLine)))
+            }
+        }.onError {
+            if (!isFinishing && !isDestroyed && requestId == formatRequestId &&
+                editor.text === content && content.documentVersion == version &&
+                (!automatic || AppConfig.editFormatOnOpen)
+            ) {
+                toastOnUi(getString(R.string.editor_format_failed, it.localizedMessage.orEmpty()))
+            }
+        }.start()
+    }
+
+    /** 编译检查使用当前文档快照；编辑或切换字段后丢弃旧结果，避免跳错位置。 */
+    private fun checkScriptSyntax() {
+        if (viewModel.languageName != EditorLanguageDetector.JAVASCRIPT) {
+            toastOnUi("请在 JavaScript 语法下检查 JS")
+            return
+        }
+        val content = editor.text
+        val version = content.documentVersion
+        val snapshot = content.toString()
+        val explicitFragment = snapshot.trimStart().let {
+            it.startsWith("@js:", true) || it.startsWith("<js>", true)
+        }
+        val wholeScript = viewModel.jsSourceUrl != null ||
+            EditorLanguageDetector.isScriptField(viewModel.fieldKey) ||
+            (viewModel.sourceType == null && !explicitFragment)
+        if (!wholeScript && !snapshot.contains("@js:", true) && !snapshot.contains("<js>", true)) {
+            toastOnUi("未发现可检查的显式 JS 片段")
+            return
+        }
+        viewModel.executeLazy(scope = lifecycleScope, context = kotlinx.coroutines.Dispatchers.Default) {
+            EditorScriptDiagnostics.check(snapshot, wholeScript)
+        }.onSuccess { problems ->
+            if (isFinishing || isDestroyed || editor.text !== content ||
+                content.documentVersion != version ||
+                viewModel.languageName != EditorLanguageDetector.JAVASCRIPT
+            ) return@onSuccess
+            val diagnostics = io.github.rosemoe.sora.lang.diagnostic.DiagnosticsContainer()
+            problems.forEach { problem ->
+                val line = problem.line.coerceIn(0, content.lineCount - 1)
+                val column = problem.column.coerceIn(0, content.getColumnCount(line))
+                val index = content.getCharIndex(line, column)
+                diagnostics.addDiagnostic(io.github.rosemoe.sora.lang.diagnostic.DiagnosticRegion(
+                    index, (index + 1).coerceAtMost(content.length),
+                    io.github.rosemoe.sora.lang.diagnostic.DiagnosticRegion.SEVERITY_ERROR, 0,
+                    io.github.rosemoe.sora.lang.diagnostic.DiagnosticDetail(problem.message)
+                ))
+            }
+            editor.diagnostics = diagnostics
+            if (problems.isEmpty()) {
+                toastOnUi(if (wholeScript) "JS 语法检查通过" else "显式 JS 片段检查通过（未检查选择器规则）")
+            } else {
+                selector("JS 语法问题（点击定位）", problems.map { "${it.line + 1}:${it.column + 1} ${it.message}" }) { _, which ->
+                    if (editor.text === content && content.documentVersion == version) {
+                        val problem = problems[which]
+                        val line = problem.line.coerceIn(0, content.lineCount - 1)
+                        editor.setSelection(line, problem.column.coerceIn(0, content.getColumnCount(line)))
+                    }
+                }
+            }
+        }.onError {
+            toastOnUi("语法检查失败：${it.localizedMessage}")
+        }.start()
+    }
+
     /**
      * 显示语法选择对话框
      * 提供常用语言列表，选择后切换编辑器语法高亮
@@ -512,22 +630,23 @@ open class CodeEditActivity :
      */
     private fun showGrammarSelectDialog() {
         val grammars = listOf(
-            SelectItem("默认", viewModel.initialLanguageName),
+            SelectItem(getString(R.string.editor_grammar_auto), "auto"),
             SelectItem("JavaScript", "source.js"),
             SelectItem("HTML", "text.html.basic"),
             SelectItem("Markdown", "text.html.markdown")
         )
         val titles = grammars.map { it.title }.toTypedArray()
-        val currentIndex = grammars.indexOfFirst { it.value == viewModel.languageName }
+        val currentIndex = if (viewModel.automaticLanguage) 0 else
+            grammars.indexOfFirst { it.value == viewModel.languageName }
         with(AndroidAlertBuilder(this)) {
             setTitle(R.string.grammar_select)
             singleChoiceItems(titles, currentIndex) { _, which ->
                 val selected = grammars[which]
-                if (selected.value != viewModel.languageName) {
-                    viewModel.languageName = selected.value
-                    viewModel.language = TextMateLanguage.create(selected.value, AppConfig.editAutoComplete)
-                    editor.setEditorLanguage(viewModel.language)
-                }
+                viewModel.automaticLanguage = selected.value == "auto"
+                if (!viewModel.automaticLanguage) viewModel.languageName = selected.value
+                viewModel.resolveLanguage(editor.text)
+                editor.diagnostics = null
+                editor.setEditorLanguage(viewModel.language)
                 this@CodeEditActivity.toastOnUi(selected.title)
             }
             show()
@@ -849,8 +968,12 @@ open class CodeEditActivity :
             viewModel.tabKey = tabKey
             // 更新初始文本，用于判断内容是否被修改
             viewModel.initialText = value ?: ""
+            viewModel.initialLanguageName = EditorLanguageDetector.JAVASCRIPT
+            viewModel.resolveLanguage(viewModel.initialText, reset = true)
+            editor.setEditorLanguage(viewModel.language)
             // 更新标题栏显示的字段名
             updateTitle(fieldKey)
+            formatEditorOnOpen()
             if (cursorPosition > 0) {
                 editor.post {
                     val pos = editor.cursor.indexer.getCharPosition(cursorPosition)

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_check_syntax">Check JS syntax</string>
+    <string name="editor_grammar_auto">Default (auto-detect)</string>
+    <string name="editor_format_on_open">Format automatically on open</string>
+    <string name="editor_format_failed">Formatting failed; original text retained: %1$s</string>
+    <string name="editor_format_obsolete">Content changed; formatting skipped</string>
+</resources>

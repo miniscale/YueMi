@@ -269,6 +269,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_25
     }
     packaging {
+        // minSdk 达到 28 后默认不压缩 DEX；显式保留压缩以控制直接分发的 APK 下载体积。
+        dex {
+            useLegacyPackaging = true
+        }
         resources.excludes.add('META-INF/*')
     }
     
