@@ -236,9 +236,6 @@ class AnalyzeRule(
                         result = replaceRegex(result.toString(), sourceRule)
                     }
                 }
-            } else if (result is Map<*, *>) {
-                // 键值直接访问
-                result = result[ruleList.first().rule]
             } else {
                 for (sourceRule in ruleList) {
                     putRule(sourceRule.putMap)
@@ -246,7 +243,10 @@ class AnalyzeRule(
                     result ?: continue
                     val rule = sourceRule.rule
                     if (rule.isNotEmpty()) {
-                        result = when (sourceRule.mode) {
+                        // 对象字段也逐段执行，确保替换和后续脚本不会被跳过。
+                        result = if (result is Map<*, *> && sourceRule.isSimpleMapKey()) {
+                            result[rule]
+                        } else when (sourceRule.mode) {
                             Mode.WebJs -> getWebJsResult(rule, result).let{
                                 GSON.fromJsonArray<String>(it).getOrNull() ?: it
                             }
@@ -335,9 +335,6 @@ class AnalyzeRule(
                     }?.let {
                         replaceRegex(it, sourceRule)
                     }
-                } else if (result is Map<*, *>) {
-                    // 键值直接访问
-                    result = result[ruleList.first().rule]?.toString()
                 } else {
                     var stepIndex = 0
                     for (sourceRule in ruleList) {
@@ -357,7 +354,10 @@ class AnalyzeRule(
                             
                             tracker.startStep(ruleType, rule, result)
                             
-                            result = when (sourceRule.mode) {
+                            // JSONPath 等复合规则按模式解析，只有普通字段名直接查键。
+                            result = if (result is Map<*, *> && sourceRule.isSimpleMapKey()) {
+                                result[rule]
+                            } else when (sourceRule.mode) {
                                 Mode.WebJs -> getWebJsResult(rule, result)
                                 Mode.Js -> evalJS(rule, result)
                                 Mode.Json -> getAnalyzeByJSonPath(result).getString(rule)
@@ -938,16 +938,13 @@ class AnalyzeRule(
 
         /** 仅将无路径、无组合、无脚本的单段规则视为对象字段名。 */
         fun isSimpleMapKey(): Boolean {
-            return mode != Mode.Js &&
-                mode != Mode.WebJs &&
-                mode != Mode.XPath &&
-                ruleParam.isEmpty() &&
+            return (mode == Mode.Default || mode == Mode.Json) &&
+                ruleType.all { it == defaultRuleType } &&
+                rule.isNotEmpty() &&
                 !rule.contains("||") &&
                 !rule.contains("&&") &&
                 !rule.contains("%%") &&
-                !rule.contains("$." ) &&
-                !rule.contains("$[") &&
-                !rule.contains("@")
+                rule.none { it in ".$[]@" }
         }
     }
 

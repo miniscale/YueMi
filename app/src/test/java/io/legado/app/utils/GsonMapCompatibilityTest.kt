@@ -23,6 +23,9 @@ class GsonMapCompatibilityTest {
     fun setUp() {
         mockkStatic(TextUtils::class)
         every { TextUtils.isEmpty(any()) } answers { firstArg<CharSequence?>().isNullOrEmpty() }
+        every { TextUtils.join(any<CharSequence>(), any<Iterable<*>>()) } answers {
+            secondArg<Iterable<*>>().joinToString(firstArg<CharSequence>().toString())
+        }
         mockkObject(FlowLogRecorder)
         every { FlowLogRecorder.isEnabled } returns false
         every { FlowLogRecorder.logRuleExecution(any(), any(), any(), any(), any(), any(), any()) } just Runs
@@ -111,6 +114,42 @@ class GsonMapCompatibilityTest {
         analyzer.setContent("<div><a href='/book'>HTML书名</a></div>")
         assertEquals("HTML书名", analyzer.getString("a@text"))
         assertEquals("HTML书名", analyzer.getString("@XPath://a/text()"))
+    }
+
+    @Test
+    fun bookmallItemsReuseRulesAcrossBooks() {
+        val analyzer = AnalyzeRule().setContent(
+            """{"data":{"cell_view":{"book_data":[{"book_name":"序列：吃神者","author":"不要大脑要小脑","book_id":"7346057588347259929"},{"book_name":"东莞厂妹","author":"墨问归","book_id":"7658365815607020606"}]}}}"""
+        )
+        val name = analyzer.splitSourceRule("$.book_name")
+        val author = analyzer.splitSourceRule("@Json:$.author")
+        val id = analyzer.splitSourceRule("$.book_id")
+        val items = analyzer.getElements("$.data.cell_view.book_data[*]")
+        assertEquals(2, items.size)
+        val expected = listOf(
+            listOf("序列：吃神者", "不要大脑要小脑", "7346057588347259929"),
+            listOf("东莞厂妹", "墨问归", "7658365815607020606")
+        )
+        items.forEachIndexed { index, item ->
+            analyzer.setContent(item)
+            assertEquals(expected[index], listOf(
+                analyzer.getString(name), analyzer.getString(author), analyzer.getString(id)
+            ))
+        }
+    }
+
+    @Test
+    fun nestedAndCombinedMapRulesAreNotLiteralKeys() {
+        val analyzer = AnalyzeRule().setContent(
+            """{"nested":{"title":"书名"},"items":["旧甲","旧乙"],"title":"旧书名"}"""
+        )
+        val input = analyzer.getElement("$")
+        assertEquals("书名", analyzer.getString("@Json:nested.title", input))
+        assertEquals("旧书名", analyzer.getString("@Json:missing||title", input))
+        assertEquals("新书名!", analyzer.getString("title##旧##新<js>result + '!'</js>", input))
+        assertEquals(listOf("新甲", "新乙"),
+            analyzer.getStringList("$.items[*]##旧##新", input))
+        assertEquals("固定值", analyzer.getString("{{'固定值'}}", input))
     }
 
     @Test
