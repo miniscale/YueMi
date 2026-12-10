@@ -438,8 +438,10 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
         }
         if (baseTotalChapterNum < chapters.size) {
             book.lastCheckCount = chapters.size - baseTotalChapterNum
-            book.latestChapterTime = System.currentTimeMillis()
         }
+        io.legado.app.model.webBook.ChapterUpdateTime.update(
+            book, chapters, previousChapterCount = baseTotalChapterNum,
+        )
         book.lastCheckTime = System.currentTimeMillis()
         book.totalChapterNum = chapters.size
         book.latestChapterTitle = chapters.getOrElse(book.simulatedTotalChapterNum() - 1) { chapters.last() }

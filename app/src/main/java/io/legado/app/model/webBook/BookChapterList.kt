@@ -219,8 +219,8 @@ object BookChapterList {
             )
         if (book.totalChapterNum < list.size) {
             book.lastCheckCount = list.size - book.totalChapterNum
-            book.latestChapterTime = System.currentTimeMillis()
         }
+        ChapterUpdateTime.update(book, list)
         book.lastCheckTime = System.currentTimeMillis()
         book.totalChapterNum = list.size
         book.latestChapterTitle =
@@ -532,8 +532,8 @@ object BookChapterList {
             )
         if (book.totalChapterNum < list.size) {
             book.lastCheckCount = list.size - book.totalChapterNum
-            book.latestChapterTime = System.currentTimeMillis()
         }
+        ChapterUpdateTime.update(book, list)
         book.lastCheckTime = System.currentTimeMillis()
         book.totalChapterNum = list.size
         book.latestChapterTitle =
