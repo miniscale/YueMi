@@ -164,6 +164,29 @@ object Backup {
      */
     internal val workMutex = Mutex()
 
+    /** 编排层拥有加密临时文件，传输层只接收已准备好的归档。 */
+    internal suspend fun uploadWebDavArchive(
+        fileName: String,
+        archive: File,
+        manifest: BackupManifest?,
+    ): WebDavBackupOutcome {
+        if (!io.legado.app.utils.NetworkUtils.isAvailable()) return WebDavBackupOutcome.Offline
+        if (!AppWebDav.isOk) return WebDavBackupOutcome.Unauthorized
+        val encrypted = File("${archive.path}.enc")
+        try {
+            val upload = if (AppConfig.backupEncrypt && !BackupCrypto.isEncrypted(archive)) {
+                val password = LocalConfig.password
+                if (password.isNullOrBlank()) throw io.legado.app.lib.webdav.WebDavException("未设置备份密码，无法上传加密备份")
+                val scope = currentCoroutineContext()
+                BackupCrypto.encrypt(archive, encrypted, password) { scope.ensureActive() }
+                encrypted
+            } else archive
+            return AppWebDav.backUpWebDav(fileName, upload, manifest)
+        } finally {
+            FileUtils.delete(encrypted.path)
+        }
+    }
+
     /** 备份文件名列表，定义所有需要备份的文件 */
     private val backupFileNames by lazy {
         arrayOf(
@@ -759,7 +782,8 @@ object Backup {
                 if (!localOnly) {
                     try {
                         onProgress?.invoke(BackupInfoHelper.getDisplayName("webDavBackup"))
-                        val outcome = AppWebDav.backUpWebDav(zipFileName)
+                        val outcome = uploadWebDavArchive(zipFileName, File(zipFilePath),
+                            BackupManifest.read(File(backupPath, BackupManifest.FILE_NAME)))
                         when (outcome) {
                             WebDavBackupOutcome.Uploaded,
                             WebDavBackupOutcome.AlreadyPresent -> {

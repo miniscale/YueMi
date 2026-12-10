@@ -1,5 +1,6 @@
 package io.legado.app.ui.association
 
+import kotlinx.coroutines.ensureActive
 import android.app.Application
 import androidx.core.net.toUri
 import io.legado.app.R
@@ -56,15 +57,8 @@ class OnLineImportViewModel(app: Application) : BaseAssociationViewModel(app) {
 
     fun importReadConfig(bytes: ByteArray, finally: (title: String, msg: String) -> Unit) {
         execute {
-            val config = ReadBookConfig.import(bytes)
-            ReadBookConfig.configList.forEachIndexed { index, c ->
-                if (c.name == config.name) {
-                    ReadBookConfig.configList[index] = config
-                    return@execute config.name
-                }
-                ReadBookConfig.configList.add(config)
-                return@execute config.name
-            }
+            val config = ReadBookConfig.import(bytes) { ensureActive() }
+            ReadBookConfig.importAndSave(config)
         }.onSuccess {
             finally.invoke(context.getString(R.string.success), "导入排版成功")
         }.onError {

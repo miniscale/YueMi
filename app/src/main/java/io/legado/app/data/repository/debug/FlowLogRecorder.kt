@@ -67,6 +67,15 @@ object FlowLogRecorder {
 
     val isEnabled: Boolean get() = AppConfig.debugLogFloatingBall
 
+    /** 在解析开始时锁定日志代次；关闭时不创建任何跟踪对象。 */
+    fun captureRuleGeneration(): Long? = synchronized(logDeque) {
+        if (isEnabled) generation else null
+    }
+
+    /** clear 或开关关闭后，旧解析不能向新会话回填执行树。 */
+    fun isRuleGenerationCurrent(expected: Long?): Boolean =
+        expected != null && isCurrentGeneration(expected)
+
     private fun sourceTypeOf(source: BaseSource?): SourceType {
         return if (source is RssSource) SourceType.RSS else SourceType.BOOK
     }
@@ -208,10 +217,11 @@ object FlowLogRecorder {
         error: Throwable? = null,
         book: Book? = null,
         bookChapter: BookChapter? = null,
-        bookSource: BookSource? = null
+        bookSource: BookSource? = null,
+        traceGeneration: Long? = null
     ) {
         val expectedGeneration = synchronized(logDeque) {
-            if (!isEnabled) return
+            if (!isEnabled || (traceGeneration != null && traceGeneration != generation)) return
             generation
         }
         

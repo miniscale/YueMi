@@ -69,7 +69,7 @@ class RestoreInputFailureTest {
     @Test fun unzipFailureIsVisibleAndDoesNotRestore() = runTest {
         val source = folder.newFile("broken.zip").apply { writeText("broken archive") }
         every { uri.path } returns source.path
-        every { ZipUtils.unZipToPath(any<File>(), any<String>(), any()) } throws IllegalStateException("bad zip")
+        every { ZipUtils.unZipToPath(any<File>(), any<String>(), any<ZipUtils.ExtractionLimits>(), any(), any()) } throws IllegalStateException("bad zip")
         Restore.restore(context, uri, RestorePolicy.Merge)
         assertInputFailure("bad zip")
     }
@@ -85,6 +85,24 @@ class RestoreInputFailureTest {
         assertSame(cancellation, caught)
         verify(exactly = 0) { AppLog.put(any(), any(), any(), any(), any()) }
         coVerify(exactly = 0) { Restore.restoreLocked(any(), any(), any()) }
+    }
+
+    @Test fun cancelledExtractionDeletesEntireStagingAndInputFiles() = runTest {
+        val source = folder.newFile("valid.zip").apply { writeText("plain payload") }
+        every { uri.path } returns source.path
+        every { ZipUtils.unZipToPath(any<File>(), any<String>(), any<ZipUtils.ExtractionLimits>(), any(), any()) } answers {
+            File(Backup.backupPath).mkdirs()
+            File(Backup.backupPath, "already-extracted").writeText("partial")
+            throw CancellationException("cancel extraction")
+        }
+        try {
+            Restore.prepareRestore(context, uri)
+            fail("Cancellation must propagate")
+        } catch (_: CancellationException) {
+            assertFalse(File(Backup.backupPath).exists())
+            assertFalse(File(Backup.zipFilePath).exists())
+            assertFalse(File("${Backup.zipFilePath}.dec").exists())
+        }
     }
 
     private fun assertInputFailure(reason: String) {

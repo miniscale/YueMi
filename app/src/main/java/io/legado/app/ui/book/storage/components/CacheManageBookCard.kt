@@ -49,6 +49,7 @@ fun CacheManageBookCard(
     onUpload: () -> Unit,
     onUseCache: () -> Unit,
     onDelete: () -> Unit,
+    onRetryCacheInfo: () -> Unit = {},
     modifier: Modifier = Modifier,
     isListScrolling: Boolean = false
 ) {
@@ -108,7 +109,9 @@ fun CacheManageBookCard(
                 }
                 Spacer(Modifier.height(AppDimens.manageRowSpacing))
                 Text(
-                    text = if (item.storageCalculated) {
+                    text = if (item.storageError != null) {
+                        stringResource(R.string.error) + ": " + item.storageError
+                    } else if (item.storageCalculated) {
                         stringResource(
                             R.string.cache_manage_cached_count_with_size,
                             item.cachedCount,
@@ -124,6 +127,13 @@ fun CacheManageBookCard(
                 )
                 Spacer(Modifier.height(AppDimens.manageRowSpacing))
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    if (item.storageError != null) {
+                        ManageActionButton(
+                            text = stringResource(R.string.retry),
+                            onClick = onRetryCacheInfo
+                        )
+                        Spacer(Modifier.width(AppDimens.manageActionSpacing))
+                    }
                     ManageActionButton(
                         text = stringResource(R.string.chapter_list),
                         onClick = onOpenChapters

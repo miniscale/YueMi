@@ -487,7 +487,7 @@ class BackupConfigFragment : PreferenceFragment(),
         waitDialog.setText(getString(R.string.fvd_downloading))
         waitDialog.show()
         val task = Coroutine.async {
-            AppWebDav.downloadAndUnzipBackup(name)
+            Restore.prepareWebDavRestore(name)
         }.onSuccess {
             if (AppConfig.restoreShowSelector) {
                 showRestoreSelectorFromPath(Backup.backupPath, currentRestorePolicy())

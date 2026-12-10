@@ -205,8 +205,8 @@ internal fun ParagraphReviewList(
                         expanded = false, onToggleReplies = null,
                     ) {
                         Box(Modifier.padding(start = AppDimens.paragraphReviewCardPadding + AppDimens.paragraphReviewReplyIndent,
-                            end = AppDimens.paragraphReviewCardPadding, top = AppDimens.paragraphReviewContentSpacing,
-                            bottom = AppDimens.paragraphReviewCardVerticalPadding)) {
+                            end = AppDimens.paragraphReviewCardPadding, top = AppDimens.paragraphReviewReplyToggleSpacing,
+                            bottom = AppDimens.paragraphReviewReplyToggleSpacing)) {
                             ParagraphReviewReplyToggle(entry.count, entry.rootIsGod) {
                                 onToggleReplies(entry.rootId)
                             }

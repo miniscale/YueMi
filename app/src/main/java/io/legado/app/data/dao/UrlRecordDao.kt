@@ -214,4 +214,33 @@ interface UrlRecordDao {
     @Query("SELECT DISTINCT method FROM url_records ORDER BY method")
     fun flowAllMethods(): Flow<List<String>>
 
+
+    /** 固定大小游标窗口；同毫秒记录按主键倒序，不使用 OFFSET。 */
+    @Query("""
+        SELECT * FROM url_records
+        WHERE (:domain IS NULL OR domain = :domain)
+        AND (:sourceName IS NULL OR sourceName = :sourceName)
+        AND (:method IS NULL OR method = :method)
+        AND (:success IS NULL OR (:success AND responseCode >= 200 AND responseCode < 300) OR (NOT :success AND (responseCode < 200 OR responseCode >= 300)))
+        AND (:keyword IS NULL OR url LIKE '%' || :keyword || '%' OR domain LIKE '%' || :keyword || '%' OR sourceName LIKE '%' || :keyword || '%')
+        AND (:beforeTime IS NULL OR timestamp < :beforeTime OR (timestamp = :beforeTime AND id < :beforeId))
+        ORDER BY timestamp DESC, id DESC LIMIT :limit
+    """)
+    fun flowFilterPage(
+        domain: String?, sourceName: String?, method: String?, success: Boolean?,
+        keyword: String?, beforeTime: Long?, beforeId: Long?, limit: Int
+    ): Flow<List<UrlRecord>>
+
+    @Query("""
+        SELECT COUNT(*) FROM url_records
+        WHERE (:domain IS NULL OR domain = :domain)
+        AND (:sourceName IS NULL OR sourceName = :sourceName)
+        AND (:method IS NULL OR method = :method)
+        AND (:success IS NULL OR (:success AND responseCode >= 200 AND responseCode < 300) OR (NOT :success AND (responseCode < 200 OR responseCode >= 300)))
+        AND (:keyword IS NULL OR url LIKE '%' || :keyword || '%' OR domain LIKE '%' || :keyword || '%' OR sourceName LIKE '%' || :keyword || '%')
+    """)
+    fun countFiltered(
+        domain: String?, sourceName: String?, method: String?, success: Boolean?, keyword: String?
+    ): Int
+
 }

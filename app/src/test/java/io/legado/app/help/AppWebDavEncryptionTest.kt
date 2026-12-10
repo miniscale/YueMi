@@ -75,7 +75,8 @@ class AppWebDavEncryptionTest {
         listOf(null, "", " \t\n").forEach { password ->
             every { LocalConfig.password } returns password
             val failure = try {
-                AppWebDav.backUpWebDav("backup-test.zip")
+                Backup.uploadWebDavArchive("backup-test.zip", File(Backup.zipFilePath),
+                    BackupManifest.read(File(folder.root, BackupManifest.FILE_NAME)))
                 null
             } catch (error: WebDavException) {
                 error
@@ -94,7 +95,8 @@ class AppWebDavEncryptionTest {
             uploaded = firstArg<File>().readBytes()
         }
         coEvery { anyConstructed<WebDav>().upload(any<ByteArray>(), any()) } just Runs
-        AppWebDav.backUpWebDav("backup-test.zip")
+        Backup.uploadWebDavArchive("backup-test.zip", File(Backup.zipFilePath),
+                    BackupManifest.read(File(folder.root, BackupManifest.FILE_NAME)))
         assertEquals("LGBK2", uploaded!!.take(5).toByteArray().toString(Charsets.UTF_8))
         assertArrayEquals(
             File(Backup.zipFilePath).readBytes(),
@@ -102,6 +104,26 @@ class AppWebDavEncryptionTest {
         )
         coVerify(exactly = 1) { anyConstructed<WebDav>().upload(any<ByteArray>(), any()) }
         assertFalse(File("${Backup.zipFilePath}.enc").exists())
+    }
+
+    @Test fun uploadFailureStillDeletesEncryptedTemporaryFile() = runTest {
+        every { LocalConfig.password } returns "test-password"
+        coEvery { anyConstructed<WebDav>().upload(any<File>(), any()) } throws WebDavException("upload failed")
+        try {
+            Backup.uploadWebDavArchive("backup-test.zip", File(Backup.zipFilePath), null)
+            fail("Upload failure must propagate")
+        } catch (_: WebDavException) {
+            assertFalse(File("${Backup.zipFilePath}.enc").exists())
+            assertTrue(File(Backup.zipFilePath).exists())
+        }
+    }
+
+    @Test fun offlineSkipsEncryptionAndRetainsOutcome() = runTest {
+        every { NetworkUtils.isAvailable() } returns false
+        every { LocalConfig.password } returns null
+        assertEquals(WebDavBackupOutcome.Offline,
+            Backup.uploadWebDavArchive("backup-test.zip", File(Backup.zipFilePath), null))
+        coVerify(exactly = 0) { anyConstructed<WebDav>().upload(any<File>(), any()) }
     }
 
     @Test fun disabledEncryptionKeepsExplicitPlaintextUpload() = runTest {
@@ -112,7 +134,8 @@ class AppWebDavEncryptionTest {
             uploaded = firstArg<File>().readBytes()
         }
         coEvery { anyConstructed<WebDav>().upload(any<ByteArray>(), any()) } just Runs
-        AppWebDav.backUpWebDav("backup-test.zip")
+        Backup.uploadWebDavArchive("backup-test.zip", File(Backup.zipFilePath),
+                    BackupManifest.read(File(folder.root, BackupManifest.FILE_NAME)))
         assertArrayEquals(File(Backup.zipFilePath).readBytes(), uploaded)
     }
 }

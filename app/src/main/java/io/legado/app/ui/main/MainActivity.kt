@@ -52,6 +52,8 @@ import io.legado.app.help.config.LocalConfig
 import io.legado.app.help.config.ThemeConfig
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.help.storage.Backup
+import io.legado.app.ui.config.backup.titleResource
+import io.legado.app.ui.config.backup.summary
 import io.legado.app.lib.dialogs.alert
 import io.legado.app.lib.theme.ThemeTransition
 import io.legado.app.lib.theme.accentColor
@@ -804,6 +806,18 @@ class MainActivity :
     }
 
     override fun observeLiveBus() {
+        viewModel.restoreResult.observe(this) { result ->
+            result ?: return@observe
+            alert(title = getString(result.titleResource()), message = result.summary(this@MainActivity)) {
+                if (result.session != null && result.retryKeys.isNotEmpty()) {
+                    positiveButton(R.string.restore_result_retry) {
+                        viewModel.retryRestoreFailed(result)
+                    }
+                }
+                onCancelled { viewModel.dismissRestoreResult() }
+                cancelButton { viewModel.dismissRestoreResult() }
+            }
+        }
         viewModel.onUpBooksLiveData.observe(this) {
             if (onUpBooksBadgeView == null) {
                 val menu = binding.bottomNavigationView.menu

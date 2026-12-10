@@ -196,18 +196,18 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
             logUpdate("⚠️ 书籍《${book.name}》未找到对应书源")
             return
         }
-        
+
         val semaphore = sourceSemaphores.getOrPut(source.bookSourceUrl) { Semaphore(1) }
-        
+
         if (semaphore.availablePermits == 0) {
             logUpdate("⏸️ 任务等待（书源${source.bookSourceName}，书籍《${book.name}》）：等待书源信号量...", verbose = true)
         }
-        
+
         semaphore.acquire()
-        
+
         try {
             logUpdate("✅ 任务开始（书源${source.bookSourceName}，书籍《${book.name}》）：获取信号量成功，开始更新", verbose = true)
-            
+
             if (source.eventListener) {
                 if (eventListenerSource.putIfAbsent(source, true) == null) {
                     SourceCallBack.callBackSource(viewModelScope, SourceCallBack.START_SHELF_REFRESH, source)
@@ -316,10 +316,22 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
         }
     }
 
-    fun restoreWebDav(name: String) {
-        execute {
-            AppWebDav.restoreWebDav(name)
-        }
+    val restoreResult = MutableLiveData<io.legado.app.help.storage.RestoreResult?>()
+    private val restoreState = HomeRestoreState(
+        launchTask = { task -> execute { task() } },
+        publish = { restoreResult.value = it },
+        reportError = { AppLog.put("云端恢复失败", it, toast = true) },
+    )
+
+    fun dismissRestoreResult() = restoreState.dismiss()
+
+    fun restoreWebDav(name: String) = restoreState.start {
+        io.legado.app.help.storage.Restore.restoreWebDav(name)
+    }
+
+    fun retryRestoreFailed(previous: io.legado.app.help.storage.RestoreResult) = restoreState.start {
+        val session = requireNotNull(previous.session)
+        io.legado.app.help.storage.Restore.retryFailed(session.sourcePath, previous, session.policy)
     }
 
     private fun deleteNotShelfBook() {

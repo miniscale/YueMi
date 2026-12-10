@@ -312,10 +312,10 @@ class AnalyzeRule(
         isUrl: Boolean = false,
         unescape: Boolean = true
     ): String {
-        val startTime = System.currentTimeMillis()
-        val ruleStr = ruleList.joinToString("&&") { it.rule }
-        
-        val tracker = io.legado.app.model.debug.RuleExecutionTracker(source, ruleStr)
+        val traceGeneration = FlowLogRecorder.captureRuleGeneration()
+        val tracker = traceGeneration?.let {
+            io.legado.app.model.debug.RuleExecutionTracker(source, ruleList.joinToString("&&") { it.rule })
+        }
         
         val str = try {
             var result: Any? = null
@@ -352,7 +352,7 @@ class AnalyzeRule(
                                 else -> io.legado.app.model.debug.RuleType.DEFAULT
                             }
                             
-                            tracker.startStep(ruleType, rule, result)
+                            tracker?.startStep(ruleType, rule, result)
                             
                             // JSONPath 等复合规则按模式解析，只有普通字段名直接查键。
                             result = if (result is Map<*, *> && sourceRule.isSimpleMapKey()) {
@@ -371,13 +371,13 @@ class AnalyzeRule(
                                 else -> rule
                             }
                             
-                            tracker.endStep(result)
+                            tracker?.endStep(result)
                             stepIndex++
                         }
                         if (result != null && sourceRule.replaceRegex.isNotEmpty()) {
-                            tracker.startStep(io.legado.app.model.debug.RuleType.REPLACE, "${sourceRule.replaceRegex} -> ${sourceRule.replacement}", result)
+                            tracker?.startStep(io.legado.app.model.debug.RuleType.REPLACE, "${sourceRule.replaceRegex} -> ${sourceRule.replacement}", result)
                             result = replaceRegex(result.toString(), sourceRule)
-                            tracker.endStep(result)
+                            tracker?.endStep(result)
                         }
                     }
                 }
@@ -390,13 +390,14 @@ class AnalyzeRule(
                 resultStr
             }
         } catch (e: Exception) {
-            if (tracker.hasSteps()) {
+            if (tracker != null && tracker.hasSteps() &&
+            FlowLogRecorder.isRuleGenerationCurrent(traceGeneration)) {
                 tracker.failStep(e)
-                val duration = System.currentTimeMillis() - startTime
                 val tree = tracker.buildTree()
                 FlowLogRecorder.logRuleExecution(
                     source = source,
                     executionTree = tree,
+                    traceGeneration = traceGeneration,
                     message = "规则解析失败: ${e.localizedMessage}",
                     error = e,
                     book = book as? Book,
@@ -407,12 +408,13 @@ class AnalyzeRule(
             throw e
         }
         
-        val duration = System.currentTimeMillis() - startTime
-        if (tracker.hasSteps()) {
+        if (tracker != null && tracker.hasSteps() &&
+            FlowLogRecorder.isRuleGenerationCurrent(traceGeneration)) {
             val tree = tracker.buildTree()
             FlowLogRecorder.logRuleExecution(
                 source = source,
                 executionTree = tree,
+                    traceGeneration = traceGeneration,
                 message = "规则解析成功",
                 book = book as? Book,
                 bookChapter = chapter,
@@ -435,8 +437,10 @@ class AnalyzeRule(
      */
     fun getElement(ruleStr: String): Any? {
         if (TextUtils.isEmpty(ruleStr)) return null
-        val startTime = System.currentTimeMillis()
-        val tracker = io.legado.app.model.debug.RuleExecutionTracker(source, ruleStr)
+        val traceGeneration = FlowLogRecorder.captureRuleGeneration()
+        val tracker = traceGeneration?.let {
+            io.legado.app.model.debug.RuleExecutionTracker(source, ruleStr)
+        }
         
         var result: Any? = null
         val content = this.content
@@ -457,7 +461,7 @@ class AnalyzeRule(
                     else -> io.legado.app.model.debug.RuleType.CSS
                 }
                 
-                tracker.startStep(ruleType, rule, result)
+                tracker?.startStep(ruleType, rule, result)
                 
                 result = when (sourceRule.mode) {
                     Mode.Regex -> AnalyzeByRegex.getElement(
@@ -473,24 +477,26 @@ class AnalyzeRule(
                 }
 
                 // 将正则捕获组传递给日志追踪器，用于调试时展示匹配的分组内容
-                tracker.endStep(
+                tracker?.endStep(
                     result,
                     regexGroups = (result as? List<*>)?.filterIsInstance<String>()
                 )
                 
                 if (sourceRule.replaceRegex.isNotEmpty()) {
-                    tracker.startStep(io.legado.app.model.debug.RuleType.REPLACE, "${sourceRule.replaceRegex} -> ${sourceRule.replacement}", result)
+                    tracker?.startStep(io.legado.app.model.debug.RuleType.REPLACE, "${sourceRule.replaceRegex} -> ${sourceRule.replacement}", result)
                     result = replaceRegex(result.toString(), sourceRule)
-                    tracker.endStep(result)
+                    tracker?.endStep(result)
                 }
             }
         }
         
-        if (tracker.hasSteps()) {
+        if (tracker != null && tracker.hasSteps() &&
+            FlowLogRecorder.isRuleGenerationCurrent(traceGeneration)) {
             val tree = tracker.buildTree()
             FlowLogRecorder.logRuleExecution(
                 source = source,
                 executionTree = tree,
+                    traceGeneration = traceGeneration,
                 message = "获取Element完成",
                 book = book as? Book,
                 bookChapter = chapter,
@@ -506,8 +512,10 @@ class AnalyzeRule(
      */
     @Suppress("UNCHECKED_CAST")
     fun getElements(ruleStr: String): List<Any> {
-        val startTime = System.currentTimeMillis()
-        val tracker = io.legado.app.model.debug.RuleExecutionTracker(source, ruleStr)
+        val traceGeneration = FlowLogRecorder.captureRuleGeneration()
+        val tracker = traceGeneration?.let {
+            io.legado.app.model.debug.RuleExecutionTracker(source, ruleStr)
+        }
         
         var result: Any? = null
         val content = this.content
@@ -527,7 +535,7 @@ class AnalyzeRule(
                     else -> io.legado.app.model.debug.RuleType.CSS
                 }
                 
-                tracker.startStep(ruleType, rule, result)
+                tracker?.startStep(ruleType, rule, result)
                 
                 result = when (sourceRule.mode) {
                     Mode.Regex -> AnalyzeByRegex.getElements(
@@ -542,21 +550,25 @@ class AnalyzeRule(
                     else -> getAnalyzeByJSoup(result).getElements(rule)
                 }
                 
-                val matchCount = (result as? List<*>)?.size
-                // 提取第一条匹配的正则捕获组，供日志调试展示
-                val firstMatchGroups = (result as? List<*>)?.firstOrNull()
-                    ?.let { it as? List<*> }?.filterIsInstance<String>()
-                tracker.endStep(result, matchCount = matchCount, regexGroups = firstMatchGroups)
+                if (tracker != null) {
+                    val matchCount = (result as? List<*>)?.size
+                    // 提取第一条匹配的正则捕获组，供日志调试展示
+                    val firstMatchGroups = (result as? List<*>)?.firstOrNull()
+                        ?.let { it as? List<*> }?.filterIsInstance<String>()
+                    tracker.endStep(result, matchCount = matchCount, regexGroups = firstMatchGroups)
+                }
             }
         }
         
         val resultList = result?.let { it as List<Any> } ?: ArrayList()
         
-        if (tracker.hasSteps()) {
+        if (tracker != null && tracker.hasSteps() &&
+            FlowLogRecorder.isRuleGenerationCurrent(traceGeneration)) {
             val tree = tracker.buildTree()
             FlowLogRecorder.logRuleExecution(
                 source = source,
                 executionTree = tree,
+                    traceGeneration = traceGeneration,
                 message = "获取列表完成，共${resultList.size}个元素",
                 book = book as? Book,
                 bookChapter = chapter,

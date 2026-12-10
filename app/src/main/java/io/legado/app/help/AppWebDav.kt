@@ -9,12 +9,7 @@ import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookProgress
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.config.AppConfig
-import io.legado.app.help.config.LocalConfig
-import io.legado.app.help.storage.Backup
-import io.legado.app.help.storage.BackupCrypto
 import io.legado.app.help.storage.BackupManifest
-import io.legado.app.help.storage.Restore
-import io.legado.app.help.storage.RestorePolicy
 import io.legado.app.lib.webdav.Authorization
 import io.legado.app.lib.webdav.ObjectNotFoundException
 import io.legado.app.lib.webdav.WebDav
@@ -22,11 +17,9 @@ import io.legado.app.lib.webdav.WebDavException
 import io.legado.app.lib.webdav.WebDavFile
 import io.legado.app.model.remote.RemoteBookWebDav
 import io.legado.app.utils.AlphanumComparator
-import io.legado.app.utils.FileUtils
 import io.legado.app.utils.GSON
 import io.legado.app.utils.NetworkUtils
 import io.legado.app.utils.UrlUtil
-import io.legado.app.utils.compress.ZipUtils
 import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.getPrefString
 import io.legado.app.utils.isJson
@@ -228,51 +221,11 @@ object AppWebDav {
         return names
     }
 
-    /**
-     * 从WebDav下载并解压备份文件
-     *
-     * @param name 备份文件名
-     * @throws WebDavException 下载失败时抛出异常
-     */
-    @Throws(WebDavException::class)
-    suspend fun downloadAndUnzipBackup(name: String) {
+    /** 下载到调用方拥有的文件；解密、解压与恢复均由存储编排层负责。 */
+    suspend fun downloadBackup(name: String, destination: File) {
         val config = connectionConfig
-        val authorization = config.authorization ?: return
-        val webDav = WebDav(config.rootUrl + name, authorization)
-        webDav.downloadTo(Backup.zipFilePath, true)
-        val zipFile = File(Backup.zipFilePath)
-        val source = if (BackupCrypto.isEncrypted(zipFile)) {
-            val password = LocalConfig.password
-                ?: throw WebDavException("备份已加密，请先设置备份密码")
-            File("${Backup.zipFilePath}.dec").also { decrypted ->
-                BackupCrypto.decrypt(zipFile, decrypted, password)
-            }
-        } else {
-            zipFile
-        }
-        try {
-            FileUtils.delete(Backup.backupPath)
-            ZipUtils.unZipToPath(source, Backup.backupPath)
-        } finally {
-            if (source != zipFile) FileUtils.delete(source.absolutePath)
-        }
-    }
-
-    /**
-     * 从WebDav恢复备份
-     *
-     * 执行步骤：
-     * 1. 下载备份文件
-     * 2. 解压到临时目录
-     * 3. 执行恢复逻辑
-     *
-     * @param name 备份文件名
-     * @throws WebDavException 下载或恢复失败时抛出异常
-     */
-    @Throws(WebDavException::class)
-    suspend fun restoreWebDav(name: String, policy: RestorePolicy = RestorePolicy.Merge) {
-        downloadAndUnzipBackup(name)
-        Restore.restoreLocked(Backup.backupPath, policy)
+        val authorization = config.authorization ?: throw NoStackTraceException("webDav没有配置")
+        WebDav(config.rootUrl + name, authorization).downloadTo(destination.absolutePath, true)
     }
 
     /**
@@ -321,11 +274,10 @@ object AppWebDav {
      * @throws Exception 上传失败时抛出异常
      */
     @Throws(Exception::class)
-    suspend fun backUpWebDav(fileName: String): WebDavBackupOutcome {
+    suspend fun backUpWebDav(fileName: String, archive: File, manifest: BackupManifest?): WebDavBackupOutcome {
         if (!NetworkUtils.isAvailable()) return WebDavBackupOutcome.Offline
         val config = connectionConfig
         val authorization = config.authorization ?: return WebDavBackupOutcome.Unauthorized
-        val manifest = BackupManifest.read(File(Backup.backupPath, BackupManifest.FILE_NAME))
         // 内容签名与云端最新备份一致时跳过上传（典型场景：数据没有变化的重复备份）
         val unchanged = manifest != null &&
             runCatching { latestManifestSignature(config) }.getOrNull() == manifest.contentSignature()
@@ -333,28 +285,9 @@ object AppWebDav {
             AppLog.put("备份内容未变化，跳过云端上传")
             return WebDavBackupOutcome.AlreadyPresent
         }
-        val zipFile = File(Backup.zipFilePath)
-        var uploadFile = zipFile
-        var encryptedTemp: File? = null
-        try {
-            if (AppConfig.backupEncrypt && !BackupCrypto.isEncrypted(zipFile)) {
-                val password = LocalConfig.password
-                if (password.isNullOrBlank()) {
-                    throw WebDavException("未设置备份密码，无法上传加密备份")
-                }
-                encryptedTemp = File("${Backup.zipFilePath}.enc")
-                val coroutineContext = currentCoroutineContext()
-                BackupCrypto.encrypt(zipFile, encryptedTemp, password) {
-                    coroutineContext.ensureActive()
-                }
-                uploadFile = encryptedTemp
-            }
-            val putUrl = "${config.rootUrl}$fileName"
-            WebDav(putUrl, authorization).upload(uploadFile)
-            manifest?.let { uploadManifest(config, fileName, it) }
-        } finally {
-            encryptedTemp?.let { FileUtils.delete(it.absolutePath) }
-        }
+        val putUrl = "${config.rootUrl}$fileName"
+        WebDav(putUrl, authorization).upload(archive)
+        manifest?.let { uploadManifest(config, fileName, it) }
         cleanupOldBackups(config)
         return WebDavBackupOutcome.Uploaded
     }

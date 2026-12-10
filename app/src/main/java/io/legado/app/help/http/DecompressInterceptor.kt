@@ -8,11 +8,9 @@ import okhttp3.internal.http.promisesBody
 import okio.buffer
 import okio.source
 import java.util.zip.GZIPInputStream
-import java.util.zip.Inflater
-import java.util.zip.InflaterInputStream
 
 /**
- * 仅在请求未指定 Accept-Encoding 和 Range 时协商并透明解压 gzip、原始 deflate 响应。
+ * 仅在请求未指定 Accept-Encoding 和 Range 时协商并透明解压 gzip、zlib 封装或原始 deflate 响应。
  * 解压后移除原编码和长度头，长度设为未知；解压流的创建或读取异常继续向调用方传播。
  */
 object DecompressInterceptor : Interceptor {
@@ -36,7 +34,7 @@ object DecompressInterceptor : Interceptor {
         val encoding = response.header("Content-Encoding")?.lowercase()
         val source = when (encoding) {
             "gzip" -> GZIPInputStream(body.byteStream()).source().buffer()
-            "deflate" -> InflaterInputStream(body.byteStream(), Inflater(true)).source().buffer()
+            "deflate" -> deflateInputStream(body.byteStream()).source().buffer()
             else -> return response
         }
 

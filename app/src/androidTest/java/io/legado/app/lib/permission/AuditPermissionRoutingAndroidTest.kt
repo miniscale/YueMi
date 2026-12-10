@@ -14,7 +14,7 @@ class AuditPermissionRoutingAndroidTest {
     @Test
     fun actualDeviceAuthorizationMatchesRequestClassificationAndClearKeepsNewOwner() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val previous = RequestPlugins.sRequestCallback
+        val queue = PermissionRequestQueue<Request>()
         val first = Request()
         val second = Request()
         try {
@@ -26,13 +26,14 @@ class AuditPermissionRoutingAndroidTest {
             for ((permission, allowed) in checks) {
                 assertEquals(permission, !allowed, first.getDeniedPermissions(arrayOf(permission)) != null)
             }
-            RequestPlugins.setOnRequestPermissionsCallback(first)
-            RequestPlugins.setOnRequestPermissionsCallback(second)
+            queue.add(first.id, first)
+            queue.add(second.id, second)
+            assertSame(first, queue.finish(first.id))
             first.clear()
-            assertSame(second, RequestPlugins.sRequestCallback)
+            assertSame(second, queue.current(second.id))
             second.clear()
-            assertNull(RequestPlugins.sRequestCallback)
+            assertNull(queue.finish(first.id))
             assertEquals(2, Request.TYPE_REQUEST_SETTING)
-        } finally { RequestPlugins.sRequestCallback = previous }
+        } finally { first.clear(); second.clear() }
     }
 }

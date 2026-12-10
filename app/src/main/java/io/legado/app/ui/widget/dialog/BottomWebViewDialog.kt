@@ -3,7 +3,6 @@ package io.legado.app.ui.widget.dialog
 import android.annotation.SuppressLint
 import android.app.Dialog
 import android.content.Context
-import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
@@ -17,7 +16,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.ConsoleMessage
-import android.webkit.JavascriptInterface
 import android.webkit.SslErrorHandler
 import android.webkit.URLUtil
 import android.webkit.WebChromeClient
@@ -46,12 +44,6 @@ import io.legado.app.help.WebCacheManager
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.webView.PooledWebView
 import io.legado.app.help.webView.WebJsExtensions
-import io.legado.app.help.webView.WebJsExtensions.Companion.JS_INJECTION
-import io.legado.app.help.webView.WebJsExtensions.Companion.basicJs
-import io.legado.app.help.webView.WebJsExtensions.Companion.nameBasic
-import io.legado.app.help.webView.WebJsExtensions.Companion.nameCache
-import io.legado.app.help.webView.WebJsExtensions.Companion.nameJava
-import io.legado.app.help.webView.WebJsExtensions.Companion.nameSource
 import io.legado.app.help.webView.WebViewPool
 import io.legado.app.model.analyzeRule.AnalyzeUrl
 import io.legado.app.ui.association.OnLineImportActivity
@@ -91,7 +83,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayInputStream
-import java.lang.ref.WeakReference
 import java.net.URLDecoder
 import java.util.Date
 import androidx.core.graphics.createBitmap
@@ -145,6 +136,49 @@ class BottomWebViewDialog() :
     private var originOrientation: Int? = null
     private var needClearHistory = true
     private var headerMap: Map<String, String> = emptyMap()
+    private var templatePolicy = io.legado.app.help.webView.BottomTemplateBridgePolicy(false)
+    private var templateBridgeInstalled = false
+    private var templateGeneration = 0
+
+    /** 只允许软件显式提供的模板使用原生能力，网络响应不自动升级为受信模板。 */
+    private fun installTemplateBridge(bookType: Int) {
+        if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            activity?.toastOnUi(R.string.browser_secure_bridge_unavailable)
+            templatePolicy.revoke()
+            return
+        }
+        val source = source ?: return
+        val hostActivity = activity as? AppCompatActivity ?: return
+        val extensions = WebJsExtensions(source, hostActivity, currentWebView, bookType,
+            callback = this, host = io.legado.app.ui.web.ActivityScriptBridgeHost(hostActivity, source, bookType))
+        val generation = ++templateGeneration
+        androidx.webkit.WebViewCompat.addWebMessageListener(currentWebView, "legadoRssBridge",
+            setOf(io.legado.app.help.webView.BottomTemplateBridgePolicy.ORIGIN)) {
+                webView, message, origin, mainFrame, reply ->
+            if (!templatePolicy.allows(webView.url, origin.toString(), mainFrame)) return@addWebMessageListener
+            runCatching {
+                val text = message.data ?: return@addWebMessageListener
+                require(text.length <= 1024 * 1024)
+                val request = org.json.JSONObject(text)
+                val id = request.get("id") as? String ?: error("id 必须为字符串")
+                val method = request.get("method") as? String ?: error("method 必须为字符串")
+                require(id.length in 1..128 && method.length in 1..64)
+                val args = request.getJSONArray("args")
+                require(args.length() <= 6)
+                val params = Array<String?>(args.length()) { i ->
+                    if (args.isNull(i)) null else (args.get(i) as? String ?: error("参数必须为字符串"))
+                }
+                extensions.requestFromBottomTemplate(method, params) { success, data ->
+                    if (generation == templateGeneration &&
+                        templatePolicy.allows(webView.url, origin.toString(), mainFrame)) {
+                        reply.postMessage(org.json.JSONObject().put("id", id).put("success", success)
+                            .put("data", data.toString()).toString())
+                    }
+                }
+            }.onFailure { AppLog.put("底部网页安全通道请求失败", it) }
+        }
+        templateBridgeInstalled = true
+    }
 
     override fun onAttach(context: Context) {
         super.onAttach(context)
@@ -488,7 +522,7 @@ class BottomWebViewDialog() :
                     if (html.isNullOrEmpty()) {
                         throw NoStackTraceException("html is NullOrEmpty")
                     }
-                    if (initialPreloadJs.isNullOrEmpty()) {
+                    if (initialPreloadJs.isNullOrEmpty() || htmlArg != null) {
                         html
                     } else {
                         val headIndex = html.indexOf("<head", ignoreCase = true)
@@ -583,19 +617,26 @@ class BottomWebViewDialog() :
         bookType: Int,
     ) {
         currentWebView.webChromeClient = CustomWebChromeClient()
-        currentWebView.addJavascriptInterface(JSInterface(this), nameBasic)
+        // 池中实例可能来自旧桥宿主；先撤掉历史名称，远程页不能继承原生对象。
+        listOf(WebJsExtensions.nameJava, WebJsExtensions.nameSource,
+            WebJsExtensions.nameCache, WebJsExtensions.nameBasic).forEach {
+            currentWebView.removeJavascriptInterface(it)
+        }
         currentWebView.webViewClient = CustomWebViewClient()
         currentWebView.settings.userAgentString = headerMap.get(AppConst.UA_NAME, true)
-        source?.let { source ->
-            (activity as? AppCompatActivity)?.let { currentActivity ->
-                val webJsExtensions =
-                    WebJsExtensions(source, currentActivity, currentWebView, bookType, callback = this, host = io.legado.app.ui.web.ActivityScriptBridgeHost(currentActivity, source, bookType))
-                currentWebView.addJavascriptInterface(webJsExtensions, nameJava)
-            }
-            currentWebView.addJavascriptInterface(source, nameSource)
-            currentWebView.addJavascriptInterface(io.legado.app.help.SourceWebCacheManager(source.getKey()), nameCache)
-        }
-        if (html == null) {
+        val inlineTemplate = arguments?.getString("html") != null
+        templatePolicy = io.legado.app.help.webView.BottomTemplateBridgePolicy(inlineTemplate)
+        if (inlineTemplate && html != null) {
+            installTemplateBridge(bookType)
+            val base = url.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;")
+            val script = "(function(){" + WebJsExtensions.BOTTOM_TEMPLATE_INJECTION + "\n})();\n" +
+                "(function(){\n" + preloadJs.orEmpty() + "\n})();"
+            val safeScript = Regex("(?i)</script").replace(script) { "<\\/script" }
+            val content = io.legado.app.help.webView.LocalHtmlBridgePolicy.protect(
+                "<base href=\"$base\"><script>$safeScript</script>" + html)
+            val page = io.legado.app.help.webView.BottomTemplateBridgePolicy.PAGE
+            currentWebView.loadDataWithBaseURL(page, content, "text/html", "utf-8", page)
+        } else if (html == null) {
             currentWebView.loadUrl(url, headerMap)
         } else {
             currentWebView.loadDataWithBaseURL(url, html, "text/html", "utf-8", url)
@@ -650,6 +691,12 @@ class BottomWebViewDialog() :
 
     override fun onDestroyView() {
         customWebViewCallback?.onCustomViewHidden()
+        templatePolicy.revoke()
+        templateGeneration++
+        if (templateBridgeInstalled) {
+            androidx.webkit.WebViewCompat.removeWebMessageListener(currentWebView, "legadoRssBridge")
+            templateBridgeInstalled = false
+        }
         // 断开 Dialog key listener 到 Fragment/书源的额外引用；WebView 回调由 Pool.release 清理。
         // OEM observer 仍可能经 Dialog.mOwnerActivity 保留 Activity，本地清理不覆盖该框架链。
         dialog?.setOnKeyListener(null)
@@ -673,40 +720,6 @@ class BottomWebViewDialog() :
             }
         } catch (e: Exception) {
             AppLog.put("config err", e)
-        }
-    }
-
-    @Suppress("unused")
-    private class JSInterface(dialog: BottomWebViewDialog) {
-        private val dialogRef: WeakReference<BottomWebViewDialog> = WeakReference(dialog)
-
-        @JavascriptInterface
-        fun lockOrientation(orientation: String) {
-            val fra = dialogRef.get() ?: return
-            val ctx = fra.requireActivity()
-            if (fra.isFullScreen && fra.dialog?.isShowing == true) {
-                fra.lifecycleScope.launch(Dispatchers.Main) {
-                    ctx.requestedOrientation = when (orientation) {
-                        "portrait", "portrait-primary" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                        "portrait-secondary" -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
-                        "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE // 横屏且受重力控制正反
-                        "landscape-primary" -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE // 正向横屏
-                        "landscape-secondary" -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE // 反向横屏
-                        "any", "unspecified" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR
-                        else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                    }
-                }
-            }
-        }
-
-        @JavascriptInterface
-        fun onCloseRequested() {
-            val fra = dialogRef.get() ?: return
-            if (fra.dialog?.isShowing == true) {
-                fra.lifecycleScope.launch(Dispatchers.Main) {
-                    fra.dismiss()
-                }
-            }
         }
     }
 
@@ -812,6 +825,7 @@ class BottomWebViewDialog() :
             request: WebResourceRequest?,
         ): Boolean {
             request?.let {
+                if (it.isForMainFrame) templatePolicy.revoke()
                 return shouldOverrideUrlLoading(it.url)
             }
             return true
@@ -820,6 +834,7 @@ class BottomWebViewDialog() :
         @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION", "KotlinRedundantDiagnosticSuppress")
         override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
             url?.let {
+                templatePolicy.revoke()
                 return shouldOverrideUrlLoading(it.toUri())
             }
             return true
@@ -830,8 +845,8 @@ class BottomWebViewDialog() :
                 needClearHistory = false
                 currentWebView.clearHistory() // 清除历史
             }
+            templatePolicy.navigation(url)
             super.onPageStarted(view, url, favicon)
-            currentWebView.evaluateJavascript(basicJs, null)
         }
 
         private fun shouldOverrideUrlLoading(url: Uri): Boolean = when (url.scheme) {
@@ -866,6 +881,10 @@ class BottomWebViewDialog() :
             request: WebResourceRequest,
         ): WebResourceResponse? {
             val url = request.url.toString()
+            // 保留来源永不访问网络，避免页面导航或子框架伪造本地模板。
+            if (request.url.host == "legado-bottom-template.invalid") {
+                return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+            }
             if (request.isForMainFrame) {
                 if (!preloadJs.isNullOrEmpty()) {
                     jsInjected = false
@@ -882,7 +901,7 @@ class BottomWebViewDialog() :
                 return WebResourceResponse(
                     "text/javascript",
                     "utf-8",
-                    ByteArrayInputStream("(() => {$JS_INJECTION\n$preloadJs\n})();".toByteArray()),
+                    ByteArrayInputStream("(() => {\n$preloadJs\n})();".toByteArray()),
                 )
             }
             return super.shouldInterceptRequest(view, request)

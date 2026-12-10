@@ -1,130 +1,53 @@
 package io.legado.app.ui.association
 
 import android.app.Application
-import androidx.core.net.toUri
 import androidx.lifecycle.MutableLiveData
-import io.legado.app.R
 import io.legado.app.base.BaseViewModel
-import io.legado.app.constant.AppConst
 import io.legado.app.constant.AppLog
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.DictRule
-import io.legado.app.exception.NoStackTraceException
-import io.legado.app.help.http.decompressed
-import io.legado.app.help.http.newCallResponseBody
-import io.legado.app.help.http.okHttpClient
-import io.legado.app.help.http.text
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonArray
 import io.legado.app.utils.fromJsonObject
-import io.legado.app.utils.isAbsUrl
-import io.legado.app.utils.isJsonArray
-import io.legado.app.utils.isJsonObject
-import io.legado.app.utils.isUri
-import io.legado.app.utils.readText
-import splitties.init.appCtx
 
+/** 字典按名称查重；同名规则即使内容不同也默认不覆盖。 */
+internal fun dictImportCandidate(
+    incoming: DictRule,
+    findByName: (String) -> DictRule?,
+): ImportCandidate<DictRule> {
+    val existing = findByName(incoming.name)
+    return ImportCandidate(incoming, existing, existing == null)
+}
+
+/** 字典规则导入：按名称识别本地规则，已有规则默认不覆盖。 */
 class ImportDictRuleViewModel(app: Application) : BaseViewModel(app) {
-
     val errorLiveData = MutableLiveData<String>()
     val successLiveData = MutableLiveData<Int>()
-
-    val allSources = arrayListOf<DictRule>()
-    val checkSources = arrayListOf<DictRule?>()
-    val selectStatus = arrayListOf<Boolean>()
-
-    val isSelectAll: Boolean
-        get() {
-            selectStatus.forEach {
-                if (!it) {
-                    return false
-                }
-            }
-            return true
-        }
-
-    val selectCount: Int
-        get() {
-            var count = 0
-            selectStatus.forEach {
-                if (it) {
-                    count++
-                }
-            }
-            return count
-        }
+    val candidates = arrayListOf<ImportCandidate<DictRule>>()
+    val isSelectAll: Boolean get() = candidates.all { it.selected }
+    val selectCount: Int get() = candidates.count { it.selected }
 
     fun importSelect(finally: () -> Unit) {
-        execute {
-            val selectSource = arrayListOf<DictRule>()
-            selectStatus.forEachIndexed { index, b ->
-                if (b) {
-                    selectSource.add(allSources[index])
-                }
-            }
-            appDb.dictRuleDao.insert(*selectSource.toTypedArray())
-        }.onFinally {
-            finally.invoke()
-        }
+        executeLazy {
+            appDb.dictRuleDao.insert(*candidates.filter { it.selected }.map { it.source }.toTypedArray())
+        }.onFinally { finally.invoke() }.start()
     }
 
     fun importSource(text: String) {
-        execute {
-            importSourceAwait(text.trim())
+        executeLazy {
+            ImportInputReader.default().read(text.trim(),
+                parseObject = { listOf(GSON.fromJsonObject<DictRule>(it).getOrThrow()) },
+                parseArray = { GSON.fromJsonArray<DictRule>(it).getOrThrow() },
+            ).map { incoming ->
+                dictImportCandidate(incoming) { appDb.dictRuleDao.getByName(it) }
+            }
         }.onError {
             errorLiveData.postValue("ImportError:${it.localizedMessage}")
             AppLog.put("ImportError:${it.localizedMessage}", it, dialogName = "导入字典规则")
         }.onSuccess {
-            comparisonSource()
-        }
+            candidates.clear()
+            candidates.addAll(it)
+            successLiveData.value = candidates.size
+        }.start()
     }
-
-    private suspend fun importSourceAwait(text: String) {
-        when {
-            text.isJsonObject() -> {
-                GSON.fromJsonObject<DictRule>(text).getOrThrow().let {
-                    allSources.add(it)
-                }
-            }
-
-            text.isJsonArray() -> GSON.fromJsonArray<DictRule>(text).getOrThrow().let { items ->
-                allSources.addAll(items)
-            }
-
-            text.isAbsUrl() -> {
-                importSourceUrl(text)
-            }
-
-            text.isUri() -> {
-                importSourceAwait(text.toUri().readText(appCtx))
-            }
-
-            else -> throw NoStackTraceException(context.getString(R.string.wrong_format))
-        }
-    }
-
-    private suspend fun importSourceUrl(url: String) {
-        okHttpClient.newCallResponseBody {
-            if (url.endsWith("#requestWithoutUA")) {
-                url(url.substringBeforeLast("#requestWithoutUA"))
-                header(AppConst.UA_NAME, "null")
-            } else {
-                url(url)
-            }
-        }.decompressed().text().let {
-            importSourceAwait(it)
-        }
-    }
-
-    private fun comparisonSource() {
-        execute {
-            allSources.forEach {
-                val source = appDb.dictRuleDao.getByName(it.name)
-                checkSources.add(source)
-                selectStatus.add(source == null)
-            }
-            successLiveData.postValue(allSources.size)
-        }
-    }
-
 }

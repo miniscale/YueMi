@@ -1,5 +1,6 @@
 package io.legado.app.ui.book.read.config
 
+import kotlinx.coroutines.ensureActive
 import android.annotation.SuppressLint
 import android.content.DialogInterface
 import android.graphics.PorterDuff
@@ -433,7 +434,7 @@ class BgTextConfigDialog : BaseDialogFragment(R.layout.dialog_read_bg_text) {
 
     private fun importConfig(byteArray: ByteArray) {
         execute {
-            ReadBookConfig.import(byteArray)
+            ReadBookConfig.import(byteArray) { ensureActive() }
         }.onSuccess {
             ReadBookConfig.durConfig = it
             postEvent(EventBus.UP_CONFIG, arrayListOf(1, 2, 5))

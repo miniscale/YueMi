@@ -593,6 +593,9 @@ object AppDimens {
     /** 回复展开按钮左右内边距 */
     val paragraphReviewReplyActionPadding: Dp = 12.dp
 
+    /** 回复展开按钮与卡片内容、底边之间的留白 */
+    val paragraphReviewReplyToggleSpacing: Dp = 4.dp
+
     /** 回复头像比根评更紧凑。 */
     val paragraphReviewReplyAvatarSize: Dp = 28.dp
     val paragraphReviewTouchTarget: Dp = 48.dp

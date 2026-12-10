@@ -14,7 +14,10 @@ import android.provider.Settings
 @Suppress("MemberVisibilityCanBePrivate")
 internal class Request : OnRequestPermissionsResultCallback {
 
-    internal val requestTime: Long = System.currentTimeMillis()
+    internal val id: String = java.util.UUID.randomUUID().toString()
+    private var started = false
+    var isCompleted = false
+        private set
     private var requestCode: Int = TYPE_REQUEST_PERMISSION
     private var permissions: ArrayList<String> = ArrayList()
     private var grantedCallback: OnPermissionsGrantedCallback? = null
@@ -52,7 +55,8 @@ internal class Request : OnRequestPermissionsResultCallback {
     }
 
     fun start() {
-        RequestPlugins.setOnRequestPermissionsCallback(this)
+        if (started) return
+        started = true
 
         val deniedPermissions = deniedPermissions
         val rationale = this.rationale
@@ -77,7 +81,8 @@ internal class Request : OnRequestPermissionsResultCallback {
             toIgnoreBatterySetting(deniedPermissions)
         } else if (deniedPermissions.isNotEmpty()) {
             appCtx.startActivity<PermissionActivity> {
-                putExtra(PermissionActivity.KEY_RATIONALE, rationale)
+                putExtra(PermissionActivity.KEY_REQUEST_ID, id)
+            putExtra(PermissionActivity.KEY_RATIONALE, rationale)
                 putExtra(PermissionActivity.KEY_INPUT_REQUEST_TYPE, TYPE_REQUEST_PERMISSION)
                 putExtra(PermissionActivity.KEY_INPUT_PERMISSIONS_CODE, requestCode)
                 putExtra(PermissionActivity.KEY_INPUT_PERMISSIONS, deniedPermissions)
@@ -86,11 +91,11 @@ internal class Request : OnRequestPermissionsResultCallback {
     }
 
     fun clear() {
+        isCompleted = true
         grantedCallback = null
         deniedCallback = null
         errorCallback = null
         rationale = null
-        RequestPlugins.clearOnRequestPermissionsCallback(this)
     }
 
     fun getDeniedPermissions(permissions: Array<String>): Array<String>? {
@@ -145,25 +150,16 @@ internal class Request : OnRequestPermissionsResultCallback {
     }
 
     private fun onPermissionsGranted() {
-        try {
-            grantedCallback?.onPermissionsGranted()
-        } catch (ignore: Exception) {
-        }
-
-        RequestPlugins.sResultCallback?.onPermissionsGranted()
+        RequestManager.complete(id) { grantedCallback?.onPermissionsGranted() }
     }
 
     private fun onPermissionsDenied(deniedPermissions: Array<String>) {
-        try {
-            deniedCallback?.onPermissionsDenied(deniedPermissions)
-        } catch (ignore: Exception) {
-        }
-
-        RequestPlugins.sResultCallback?.onPermissionsDenied(deniedPermissions)
+        RequestManager.complete(id) { deniedCallback?.onPermissionsDenied(deniedPermissions) }
     }
 
     private fun toManageFileSetting(deniedPermissions: Array<String>) {
         appCtx.startActivity<PermissionActivity> {
+            putExtra(PermissionActivity.KEY_REQUEST_ID, id)
             putExtra(PermissionActivity.KEY_RATIONALE, rationale)
             putExtra(PermissionActivity.KEY_INPUT_REQUEST_TYPE, TYPE_MANAGE_ALL_FILES_ACCESS)
             putExtra(PermissionActivity.KEY_INPUT_PERMISSIONS_CODE, requestCode)
@@ -173,6 +169,7 @@ internal class Request : OnRequestPermissionsResultCallback {
 
     private fun toNotificationSetting(deniedPermissions: Array<String>) {
         appCtx.startActivity<PermissionActivity> {
+            putExtra(PermissionActivity.KEY_REQUEST_ID, id)
             putExtra(PermissionActivity.KEY_RATIONALE, rationale)
             putExtra(PermissionActivity.KEY_INPUT_REQUEST_TYPE, TYPE_REQUEST_NOTIFICATIONS)
             putExtra(PermissionActivity.KEY_INPUT_PERMISSIONS_CODE, requestCode)
@@ -182,6 +179,7 @@ internal class Request : OnRequestPermissionsResultCallback {
 
     private fun toIgnoreBatterySetting(deniedPermissions: Array<String>) {
         appCtx.startActivity<PermissionActivity> {
+            putExtra(PermissionActivity.KEY_REQUEST_ID, id)
             putExtra(PermissionActivity.KEY_RATIONALE, rationale)
             putExtra(
                 PermissionActivity.KEY_INPUT_REQUEST_TYPE,
@@ -194,6 +192,7 @@ internal class Request : OnRequestPermissionsResultCallback {
 
     private fun toSystemAlertWindowSetting(deniedPermissions: Array<String>) {
         appCtx.startActivity<PermissionActivity> {
+            putExtra(PermissionActivity.KEY_REQUEST_ID, id)
             putExtra(PermissionActivity.KEY_RATIONALE, rationale)
             putExtra(PermissionActivity.KEY_INPUT_REQUEST_TYPE, TYPE_SYSTEM_ALERT_WINDOW)
             putExtra(PermissionActivity.KEY_INPUT_PERMISSIONS_CODE, requestCode)
@@ -206,7 +205,7 @@ internal class Request : OnRequestPermissionsResultCallback {
         permissions: Array<String>,
         grantResults: IntArray
     ) {
-        val deniedPermissions = getDeniedPermissions(permissions)
+        val deniedPermissions = deniedPermissions
         if (deniedPermissions != null) {
             onPermissionsDenied(deniedPermissions)
         } else {
@@ -224,11 +223,7 @@ internal class Request : OnRequestPermissionsResultCallback {
     }
 
     override fun onError(e: Exception) {
-        try {
-            errorCallback?.onError(e)
-        } finally {
-            RequestPlugins.sResultCallback?.onError(e)
-        }
+        RequestManager.complete(id) { errorCallback?.onError(e) }
     }
 
     companion object {

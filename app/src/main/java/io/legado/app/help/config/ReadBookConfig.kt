@@ -139,15 +139,23 @@ object ReadBookConfig {
     /** 返回保存任务，所有入口均获得失败日志与提示；先注册回调再启动，避免快速失败丢失反馈。 */
     fun save(): Coroutine<Unit> {
         return Coroutine.async(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-            synchronized(this@ReadBookConfig) {
-                val read = GSON.toJson(configList)
-                val share = GSON.toJson(shareConfig)
-                fileStore.save(read, share)
-            }
+            saveBlocking()
         }.onError {
             AppLog.put("保存阅读配置失败，已保留可恢复的旧配置", it)
             appCtx.toastOnUi("保存阅读配置失败，请检查存储空间后重试")
         }.also { it.start() }
+    }
+
+    /** 工作线程调用；同步写入并向调用方传播失败，不能用链式任务的完成状态判断保存成功。 */
+    @Synchronized
+    private fun saveBlocking() {
+        fileStore.save(GSON.toJson(configList), GSON.toJson(shareConfig))
+    }
+
+    /** 工作线程调用；完整匹配同名项并持久化后才返回，失败时恢复原列表。 */
+    @Synchronized
+    fun importAndSave(config: Config) {
+        replaceConfigAndPersist(configList, config, { it.name }, ::saveBlocking)
     }
 
     fun getAllPicBgStr(): ArrayList<String> {
@@ -638,61 +646,73 @@ object ReadBookConfig {
         return config
     }
 
-    fun import(byteArray: ByteArray): Config {
-        val configZipPath = FileUtils.getPath(appCtx.externalCache, "readConfig.zip")
+    fun import(byteArray: ByteArray, checkCancelled: () -> Unit = {}): Config {
+        val importId = java.util.UUID.randomUUID().toString()
+        val configZipPath = FileUtils.getPath(appCtx.externalCache, "readConfig-$importId.zip")
         FileUtils.delete(configZipPath)
         val zipFile = FileUtils.createFileIfNotExist(configZipPath)
-        zipFile.writeBytes(byteArray)
-        val configDir = appCtx.externalCache.getFile("readConfig")
-        configDir.createFolderReplace()
-        ZipUtils.unZipToPath(zipFile, configDir)
-        val configFile = configDir.getFile(configFileName)
-        val config: Config = GSON.fromJsonObject<Config>(configFile.readText()).getOrThrow()
-        if (config.textFont.isNotEmpty()) {
-            val fontName = config.textFont
-            val fontPath =
-                FileUtils.getPath(appCtx.externalFiles, "font", fontName)
-            val fontFile = configDir.getFile(fontName)
-            if (fontFile.exists()) {
-                if (!FileUtils.exist(fontPath)) {
-                    fontFile.copyTo(File(fontPath))
-                }
-                config.textFont = fontPath
-            } else {
-                config.textFont = ""
-            }
-        }
-        if (config.bgType == 2) {
-            val bgName = FileUtils.getName(config.bgStr)
-            config.bgStr = bgName
-            val bgPath = FileUtils.getPath(appCtx.externalFiles, "bg", bgName)
-            if (!FileUtils.exist(bgPath)) {
-                val bgFile = configDir.getFile(bgName)
-                if (bgFile.exists()) {
-                    bgFile.copyTo(File(bgPath))
+        val configDir = appCtx.externalCache.getFile("readConfig-$importId")
+        try {
+            checkCancelled()
+            zipFile.writeBytes(byteArray)
+            configDir.createFolderReplace()
+            ZipUtils.unZipToPath(
+                zipFile, configDir,
+                limits = ZipUtils.ExtractionLimits(64L * 1024 * 1024, 256L * 1024 * 1024, 4096),
+                checkCancelled = checkCancelled
+            )
+            val configFile = configDir.getFile(configFileName)
+            val config: Config = GSON.fromJsonObject<Config>(configFile.readText()).getOrThrow()
+            if (config.textFont.isNotEmpty()) {
+                val fontName = config.textFont
+                val fontPath =
+                    FileUtils.getPath(appCtx.externalFiles, "font", fontName)
+                val fontFile = configDir.getFile(fontName)
+                if (fontFile.exists()) {
+                    if (!FileUtils.exist(fontPath)) {
+                        fontFile.copyTo(File(fontPath))
+                    }
+                    config.textFont = fontPath
+                } else {
+                    config.textFont = ""
                 }
             }
-            config.bgStr = bgPath
-        } else if (config.bgType == 0) {
-            config.bgStr.toColorInt()
-        }
-        if (config.bgTypeNight == 2) {
-            val bgName = FileUtils.getName(config.bgStrNight)
-            config.bgStrNight = bgName
-            val bgPath = FileUtils.getPath(appCtx.externalFiles, "bg", bgName)
-            if (!FileUtils.exist(bgPath)) {
-                val bgFile = configDir.getFile(bgName)
-                if (bgFile.exists()) {
-                    bgFile.copyTo(File(bgPath))
+            if (config.bgType == 2) {
+                val bgName = FileUtils.getName(config.bgStr)
+                config.bgStr = bgName
+                val bgPath = FileUtils.getPath(appCtx.externalFiles, "bg", bgName)
+                if (!FileUtils.exist(bgPath)) {
+                    val bgFile = configDir.getFile(bgName)
+                    if (bgFile.exists()) {
+                        bgFile.copyTo(File(bgPath))
+                    }
                 }
+                config.bgStr = bgPath
+            } else if (config.bgType == 0) {
+                config.bgStr.toColorInt()
             }
-            config.bgStrNight = bgPath
-        } else if (config.bgTypeNight == 0) {
-            config.bgStrNight.toColorInt()
+            if (config.bgTypeNight == 2) {
+                val bgName = FileUtils.getName(config.bgStrNight)
+                config.bgStrNight = bgName
+                val bgPath = FileUtils.getPath(appCtx.externalFiles, "bg", bgName)
+                if (!FileUtils.exist(bgPath)) {
+                    val bgFile = configDir.getFile(bgName)
+                    if (bgFile.exists()) {
+                        bgFile.copyTo(File(bgPath))
+                    }
+                }
+                config.bgStrNight = bgPath
+            } else if (config.bgTypeNight == 0) {
+                config.bgStrNight.toColorInt()
+            }
+            config.curTextColor()
+            config.curTextAccentColor()
+            return config
+        } finally {
+            // 每次导入拥有独立目录，超额、取消和解析失败都清理此次暂存。
+            configDir.deleteRecursively()
+            zipFile.delete()
         }
-        config.curTextColor()
-        config.curTextAccentColor()
-        return config
     }
 
     @Keep

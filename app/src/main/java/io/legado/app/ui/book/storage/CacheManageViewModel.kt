@@ -30,6 +30,7 @@ import io.legado.app.utils.compress.ZipUtils
 import io.legado.app.utils.externalCache
 import io.legado.app.utils.normalizeFileName
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -63,6 +64,10 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class CacheManageViewModel(
     private val cacheTaskStarter: CacheTaskStarter = CacheTaskStarter { _, _ -> 0 },
+    private val loadItemsOverride: (suspend (CacheManageMode) -> List<CacheBookItem>)? = null,
+    private val cacheInfoOverride: (suspend (CacheBookItem) -> Pair<Int, Long>)? = null,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val logFailure: (String, Exception) -> Unit = { message, error -> AppLog.put(message, error) },
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(CacheManageUiState())
@@ -78,6 +83,8 @@ class CacheManageViewModel(
     private var loadJob: Job? = null
     private var chapterJob: Job? = null
     private var sizeJob: Job? = null
+    private var loadGeneration = 0L
+    private var sizeGeneration = 0L
 
     /** 每本书最近一次单行重算的时刻，用于节流缓存任务进度事件 */
     private val itemRefreshAt = hashMapOf<String, Long>()
@@ -97,6 +104,9 @@ class CacheManageViewModel(
      */
     private val computedByBookUrl = ConcurrentHashMap<String, Pair<Int, Long>>()
 
+    /** 当前分类未过滤的全量列表，搜索只在内存里筛它。必须先于初始加载初始化。 */
+    private var allItems: List<CacheBookItem> = emptyList()
+
     init {
         load()
     }
@@ -108,9 +118,6 @@ class CacheManageViewModel(
         if (mode == _uiState.value.mode && _uiState.value.items.isNotEmpty()) return
         load(mode)
     }
-
-    /** 当前分类未过滤的全量列表，搜索只在内存里筛它 */
-    private var allItems: List<CacheBookItem> = emptyList()
 
     /** 搜索当前分类的书（书名/作者/书源） */
     fun setSearchKey(key: String) {
@@ -142,13 +149,20 @@ class CacheManageViewModel(
     }
 
     fun load(mode: CacheManageMode = _uiState.value.mode) {
+        val generation = ++loadGeneration
+        ++sizeGeneration
         loadJob?.cancel()
         sizeJob?.cancel()
         _uiState.update { it.copy(mode = mode, loading = true, error = null) }
         loadJob = viewModelScope.launch {
             try {
                 // 第一阶段只拿书单与章节数（一次 group by），先把书名显示出来
-                val items = withContext(Dispatchers.IO) { loadItems(mode) }
+                val items = withContext(ioDispatcher) { loadItemsOverride?.invoke(mode) ?: loadItems(mode) }
+                if (generation != loadGeneration) return@launch
+                manifestCache.clear()
+                manifestCache.putAll(items.mapNotNull { item ->
+                    item.manifest?.let { item.book.bookUrl to it }
+                }.toMap())
                 allItems = items
                 applyFilter()
                 _uiState.update { it.copy(loading = false) }
@@ -157,8 +171,10 @@ class CacheManageViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                AppLog.put("缓存管理加载失败 ${mode.name}\n${e.localizedMessage}", e)
-                _uiState.update { it.copy(loading = false, error = e.localizedMessage) }
+                logFailure("缓存管理加载失败 ${mode.name}\n${e.localizedMessage}", e)
+                if (generation == loadGeneration) {
+                    _uiState.update { it.copy(loading = false, error = e.localizedMessage ?: e.javaClass.simpleName) }
+                }
             }
         }
     }
@@ -171,35 +187,70 @@ class CacheManageViewModel(
      */
     private fun fillCacheInfo() {
         sizeJob?.cancel()
-        val mode = _uiState.value.mode
+        val generation = ++sizeGeneration
+        val load = loadGeneration
+        val pending = allItems.filterNot { it.storageCalculated }
         sizeJob = viewModelScope.launch {
-            allItems.filterNot { it.storageCalculated }
-                .chunked(CACHE_INFO_BATCH_SIZE)
-                .forEach { batch ->
-                    if (_uiState.value.mode != mode) return@launch
-                    val infos = withContext(Dispatchers.IO) {
+            try {
+                pending.chunked(CACHE_INFO_BATCH_SIZE).forEach { batch ->
+                    val infos = withContext(ioDispatcher) {
                         coroutineScope {
                             batch.map { item ->
-                                async { item.book.bookUrl to calcCacheInfo(item) }
-                            }.awaitAll()
+                                async { item.book.bookUrl to calculateSafely(item) }
+                            }.awaitAll().toMap()
                         }
                     }
-                    val byUrl = infos.toMap()
-                    byUrl.forEach { (bookUrl, info) -> computedByBookUrl[bookUrl] = info }
+                    // 相同分类也可能重新加载；只比较 mode 不足以挡住迟到的旧结果。
+                    if (load != loadGeneration || generation != sizeGeneration) return@launch
+                    infos.forEach { (url, result) ->
+                        result.getOrNull()?.let { computedByBookUrl[url] = it }
+                    }
                     allItems = allItems.map { item ->
-                        val info = byUrl[item.book.bookUrl]
-                        if (info == null) {
-                            item
-                        } else {
-                            item.copy(
-                                cachedCount = info.first,
-                                storageSizeBytes = info.second,
-                                storageCalculated = true,
-                            )
-                        }
+                        val result = infos[item.book.bookUrl] ?: return@map item
+                        val info = result.getOrNull()
+                        item.copy(
+                            cachedCount = info?.first ?: item.cachedCount,
+                            storageSizeBytes = info?.second ?: item.storageSizeBytes,
+                            storageCalculated = info != null,
+                            storageError = result.exceptionOrNull()?.let {
+                                it.localizedMessage ?: it.javaClass.simpleName
+                            },
+                        )
                     }
                     applyFilter()
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logFailure("缓存管理统计失败", e)
+                if (load == loadGeneration && generation == sizeGeneration) {
+                    allItems = allItems.map {
+                        if (it.storageCalculated) it else it.copy(
+                            storageError = e.localizedMessage ?: e.javaClass.simpleName,
+                        )
+                    }
+                    applyFilter()
+                }
+            }
+        }
+    }
+
+    /** 仅重算尚未完成的书，已完成的概况不会因其他书失败而丢失。 */
+    fun retryCacheInfo() {
+        if (_uiState.value.loading) return
+        allItems = allItems.map { it.copy(storageError = null) }
+        applyFilter()
+        fillCacheInfo()
+    }
+
+    private suspend fun calculateSafely(item: CacheBookItem): Result<Pair<Int, Long>> {
+        return try {
+            Result.success(cacheInfoOverride?.invoke(item) ?: calcCacheInfo(item))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logFailure("缓存统计失败 ${item.book.bookUrl}", e)
+            Result.failure(e)
         }
     }
 
@@ -245,13 +296,12 @@ class CacheManageViewModel(
             .filter { !it.isLocal && it.isType(mode.bookType) }
         val manifests = CacheManifestHelper.listManifests()
         // 清单只读一遍，之后的逐本查询都走内存，避免每本书都去扫一遍缓存目录
-        manifestCache.clear()
-        manifestCache.putAll(manifests.associateBy { it.bookUrl })
+        val manifestsByUrl = manifests.associateBy { it.bookUrl }
         // 章节总数一次查全，不要逐本读章节表
         val chapterCounts = appDb.bookChapterDao.getChapterCounts()
             .associate { it.bookUrl to it.count }
         val items = books.mapTo(mutableListOf()) { book ->
-            buildItem(book, mode, manifestCache[book.bookUrl], chapterCounts[book.bookUrl])
+            buildItem(book, mode, manifestsByUrl[book.bookUrl], chapterCounts[book.bookUrl])
         }
         // 缓存还在、书籍记录已删除的：靠清单列出来，卡片上提供"加入书架"
         val bookUrls = books.mapTo(hashSetOf()) { it.bookUrl }
@@ -964,22 +1014,37 @@ class CacheManageViewModel(
 
     private fun refreshCurrentItem(book: Book) {
         val mode = _uiState.value.mode
+        val generation = loadGeneration
         viewModelScope.launch {
-            val fresh = withContext(Dispatchers.IO) {
-                val manifest = CacheManifestHelper.read(book)
-                manifest?.let { manifestCache[book.bookUrl] = it }
-                val item = buildItem(book, mode, manifest)
-                val info = calcCacheInfo(item)
-                computedByBookUrl[book.bookUrl] = info
-                item.copy(
-                    cachedCount = info.first,
-                    storageSizeBytes = info.second,
-                    storageCalculated = true,
-                )
+            try {
+                val fresh = withContext(ioDispatcher) {
+                    val manifest = CacheManifestHelper.read(book)
+                    val item = buildItem(book, mode, manifest)
+                    val info = cacheInfoOverride?.invoke(item) ?: calcCacheInfo(item)
+                    item.copy(
+                        cachedCount = info.first,
+                        storageSizeBytes = info.second,
+                        storageCalculated = true,
+                    )
+                }
+                if (generation != loadGeneration) return@launch
+                fresh.manifest?.let { manifestCache[book.bookUrl] = it }
+                computedByBookUrl[book.bookUrl] = fresh.cachedCount to fresh.storageSizeBytes
+                allItems = allItems.map { if (it.book.bookUrl == book.bookUrl) fresh else it }
+                applyFilter()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logFailure("缓存单行统计失败 ${book.bookUrl}", e)
+                if (generation != loadGeneration) return@launch
+                allItems = allItems.map {
+                    if (it.book.bookUrl == book.bookUrl) it.copy(
+                        storageCalculated = false,
+                        storageError = e.localizedMessage ?: e.javaClass.simpleName,
+                    ) else it
+                }
+                applyFilter()
             }
-            // 全量列表换掉这一行，再按当前搜索关键字重新过滤
-            allItems = allItems.map { if (it.book.bookUrl == book.bookUrl) fresh else it }
-            applyFilter()
         }
     }
 

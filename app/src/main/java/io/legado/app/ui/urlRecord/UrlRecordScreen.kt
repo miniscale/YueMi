@@ -46,12 +46,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import io.legado.app.R
-import io.legado.app.data.entities.UrlRecord
+import io.legado.app.domain.model.UrlRecordEntry as UrlRecord
 import io.legado.app.ui.theme.pageCardContainerColor
 import io.legado.app.ui.widget.components.AppPageTopBar
 import io.legado.app.ui.widget.components.AppScaffold
@@ -65,18 +66,21 @@ import java.util.*
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UrlRecordScreen(
-    viewModel: UrlRecordViewModel = viewModel(),
+    viewModel: UrlRecordViewModel,
     onBackClick: () -> Unit,
 ) {
-    val uiState by viewModel.uiState.collectAsState()
-    val domains by viewModel.domains.collectAsState()
-    val sourceNames by viewModel.sourceNames.collectAsState()
-    val methods by viewModel.methods.collectAsState()
-    val recordCount by viewModel.recordCount.collectAsState()
-    val isRecordEnabled by viewModel.isRecordEnabled.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val domains by viewModel.domains.collectAsStateWithLifecycle()
+    val sourceNames by viewModel.sourceNames.collectAsStateWithLifecycle()
+    val methods by viewModel.methods.collectAsStateWithLifecycle()
+    val recordCount by viewModel.recordCount.collectAsStateWithLifecycle()
+    val isRecordEnabled by viewModel.isRecordEnabled.collectAsStateWithLifecycle()
 
-    var showSearch by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
+    val pageIndex by viewModel.pageIndex.collectAsStateWithLifecycle()
+    val hasNext by viewModel.hasNext.collectAsStateWithLifecycle()
+
+    var showSearch by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf(viewModel.searchViewQuery.orEmpty()) }
     var showFilterPanel by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf<Int?>(null) }
     var showMenu by remember { mutableStateOf(false) }
@@ -275,6 +279,17 @@ fun UrlRecordScreen(
 
             ActiveFilterChips(viewModel = viewModel)
 
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                TextButton(onClick = viewModel::previousPage, enabled = pageIndex > 0) {
+                    Text(stringResource(R.string.prev_page))
+                }
+                TextButton(onClick = viewModel::latestPage) {
+                    Text(stringResource(R.string.refresh))
+                }
+                TextButton(onClick = viewModel::nextPage, enabled = hasNext) {
+                    Text(stringResource(R.string.next_page))
+                }
+            }
             when (val state = uiState) {
                 is UrlRecordUIState.Loading -> {
                     Box(
@@ -324,6 +339,9 @@ fun UrlRecordScreen(
                                 tint = MaterialTheme.colorScheme.error,
                             )
                             Spacer(modifier = Modifier.height(16.dp))
+                            TextButton(onClick = viewModel::retry) {
+                                Text(stringResource(R.string.retry))
+                            }
                             Text(
                                 text = state.message,
                                 style = MaterialTheme.typography.titleMedium,
@@ -336,10 +354,12 @@ fun UrlRecordScreen(
                     val groupedRecords = remember(state.records) {
                         groupRecordsByDate(state.records)
                     }
-                    GroupedRecordList(
-                        groupedRecords = groupedRecords,
-                        onRecordClick = { selectedRecord = it },
-                    )
+                    key(pageIndex) {
+                        GroupedRecordList(
+                            groupedRecords = groupedRecords,
+                            onRecordClick = { selectedRecord = it },
+                        )
+                    }
                 }
             }
         }

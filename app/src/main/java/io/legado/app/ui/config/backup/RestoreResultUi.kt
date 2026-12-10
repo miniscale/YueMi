@@ -7,7 +7,7 @@ import io.legado.app.help.storage.RestoreItemStatus
 import io.legado.app.help.storage.RestoreResult
 import io.legado.app.help.storage.RestoreStatus
 
-/** 选择器和直接恢复共用的结果文案，保留每项失败或冲突的原因。 */
+/** 选择器、直接恢复和主页云端恢复共用文案，保留每项失败或冲突的原因。 */
 internal fun RestoreResult.titleResource(): Int = when (status) {
     RestoreStatus.Complete -> R.string.restore_result_complete
     RestoreStatus.Partial -> R.string.restore_result_partial

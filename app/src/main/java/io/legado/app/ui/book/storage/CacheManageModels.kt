@@ -41,6 +41,7 @@ data class CacheBookItem(
     val totalChapterCount: Int,
     val storageSizeBytes: Long = 0L,
     val storageCalculated: Boolean = false,
+    val storageError: String? = null,
     val manifest: CacheBookManifest? = null,
     val inBookshelf: Boolean = true
 )

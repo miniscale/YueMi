@@ -2,72 +2,43 @@ package io.legado.app.lib.permission
 
 import android.os.Handler
 import android.os.Looper
-import java.util.*
 
-internal object RequestManager : OnPermissionsResultCallback {
-
-    private var requests: Stack<Request>? = null
-    private var request: Request? = null
-
+/** 权限交互可以无限等待用户，不以墙钟超时替换活跃请求。所有状态在主线程串行变更。 */
+internal object RequestManager {
+    private val queue = PermissionRequestQueue<Request>()
     private val handler = Handler(Looper.getMainLooper())
 
-    private val requestRunnable = Runnable {
-        request?.start()
-    }
-
-    private val isCurrentRequestInvalid: Boolean
-        get() = request?.let { System.currentTimeMillis() - it.requestTime > 5 * 1000L } ?: true
-
-    init {
-        RequestPlugins.setOnPermissionsResultCallback(this)
-    }
-
     fun pushRequest(request: Request?) {
-        if (request == null) return
-
-        if (requests == null) {
-            requests = Stack()
+        request ?: return
+        handler.post {
+            if (request.isCompleted) return@post
+            val idle = queue.first() == null
+            queue.add(request.id, request)
+            if (idle) startNext()
         }
+    }
 
-        requests?.let {
-            val index = it.indexOf(request)
-            if (index >= 0) {
-                val to = it.size - 1
-                if (index != to) {
-                    @Suppress("NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS")
-                    Collections.swap(requests, index, to)
-                }
-            } else {
-                it.push(request)
+    fun current(id: String): Request? = queue.current(id)
+
+    fun complete(id: String, callback: () -> Unit) {
+        val completed = queue.finish(id) ?: return
+        try {
+            callback()
+        } catch (error: Exception) {
+            io.legado.app.constant.AppLog.put("权限请求回调失败", error)
+        } finally {
+            completed.clear()
+            handler.post { startNext() }
+        }
+    }
+
+    private fun startNext() {
+        queue.first()?.let { request ->
+            try {
+                request.start()
+            } catch (e: Exception) {
+                request.onError(e)
             }
-
-            if (!it.empty() && isCurrentRequestInvalid) {
-                this.request = it.pop()
-                handler.post(requestRunnable)
-            }
         }
     }
-
-    private fun startNextRequest() {
-        request?.clear()
-        request = null
-
-        requests?.let {
-            request = if (it.empty()) null else it.pop()
-            request?.let { handler.post(requestRunnable) }
-        }
-    }
-
-    override fun onPermissionsGranted() {
-        startNextRequest()
-    }
-
-    override fun onPermissionsDenied(deniedPermissions: Array<String>?) {
-        startNextRequest()
-    }
-
-    override fun onError(e: Exception) {
-        startNextRequest()
-    }
-
 }

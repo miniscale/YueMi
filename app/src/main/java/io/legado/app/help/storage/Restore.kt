@@ -204,13 +204,51 @@ object Restore {
                     BackupCrypto.decrypt(source, decrypted, password) { scope.ensureActive() }
                     decrypted
                 } else source
-                ZipUtils.unZipToPath(zip, Backup.backupPath)
+                ZipUtils.unZipToPath(zip, Backup.backupPath, ZipUtils.ExtractionLimits(), { scope.ensureActive() })
+            } catch (error: Throwable) {
+                FileUtils.delete(Backup.backupPath)
+                throw error
             } finally {
                 FileUtils.delete(decrypted.absolutePath)
                 FileUtils.delete(source.absolutePath)
             }
         }
     }
+
+    /** 云端输入阶段与本地共用预算、解密和清理；保留目录供选择器与失败重试使用。 */
+    suspend fun prepareWebDavRestore(name: String) = Backup.workMutex.withLock {
+        prepareWebDavRestoreLocked(name)
+    }
+
+    private suspend fun prepareWebDavRestoreLocked(name: String) {
+        val source = File(Backup.zipFilePath)
+        val decrypted = File("${source.path}.dec")
+        val scope = currentCoroutineContext()
+        FileUtils.delete(Backup.backupPath)
+        try {
+            io.legado.app.help.AppWebDav.downloadBackup(name, source)
+            scope.ensureActive()
+            val zip = if (BackupCrypto.isEncrypted(source)) {
+                val password = LocalConfig.password ?: error("备份已加密，请先设置备份密码")
+                BackupCrypto.decrypt(source, decrypted, password) { scope.ensureActive() }
+                decrypted
+            } else source
+            ZipUtils.unZipToPath(zip, Backup.backupPath, ZipUtils.ExtractionLimits(), { scope.ensureActive() })
+        } catch (error: Throwable) {
+            FileUtils.delete(Backup.backupPath)
+            throw error
+        } finally {
+            FileUtils.delete(decrypted.path)
+            FileUtils.delete(source.path)
+        }
+    }
+
+    /** 下载和提交在同一工作区锁内完成，结果含原会话及失败键。 */
+    suspend fun restoreWebDav(name: String, policy: RestorePolicy = RestorePolicy.Merge): RestoreResult =
+        Backup.workMutex.withLock {
+            prepareWebDavRestoreLocked(name)
+            executeRestore(Backup.backupPath, null, policy)
+        }
 
     /**
      * 带锁的恢复方法。

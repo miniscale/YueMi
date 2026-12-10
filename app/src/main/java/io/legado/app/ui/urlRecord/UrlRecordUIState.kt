@@ -1,6 +1,6 @@
 package io.legado.app.ui.urlRecord
 
-import io.legado.app.data.entities.UrlRecord
+import io.legado.app.domain.model.UrlRecordEntry as UrlRecord
 
 /**
  * URL记录界面UI状态

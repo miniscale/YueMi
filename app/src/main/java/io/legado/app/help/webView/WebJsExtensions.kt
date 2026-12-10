@@ -17,6 +17,21 @@ import java.net.URI
 import java.util.Locale
 import java.util.UUID
 
+/** 授权绑定显式内联文档；离开后不可由历史返回重新获得。 */
+internal class BottomTemplateBridgePolicy(inlineTemplate: Boolean) {
+    private var active = inlineTemplate
+    fun navigation(url: String?) { if (url?.substringBefore('#') != PAGE) active = false }
+    fun revoke() { active = false }
+    fun allows(url: String?, origin: String?, mainFrame: Boolean): Boolean =
+        active && mainFrame && url?.substringBefore('#') == PAGE &&
+            WebJsExtensions.rssOrigin(origin) == ORIGIN
+
+    companion object {
+        const val ORIGIN = "https://legado-bottom-template.invalid"
+        const val PAGE = "$ORIGIN/template"
+    }
+}
+
 @Suppress("unused")
 class WebJsExtensions(
     source: BaseSource,
@@ -258,7 +273,72 @@ class WebJsExtensions(
         return super.getString(ruleStr, mContent, isUrl)
     }
 
+    /** 受信模板的有限方法分派；不通过反射或拼接脚本扩大原生能力。 */
+    fun requestFromBottomTemplate(method: String, args: Array<String?>, reply: (Boolean, Any) -> Unit) {
+        val source = getSource() ?: return
+        val cache = io.legado.app.help.SourceWebCacheManager(source.getKey())
+        val key = args.getOrNull(0).orEmpty()
+        val value = args.getOrNull(1).orEmpty()
+        if (method.startsWith("source.") || method.startsWith("cache.") || method.startsWith("java.")) {
+            val activity = activityRef.get() ?: return
+            Coroutine.async(activity.lifecycleScope) {
+                when (method) {
+                    "source.get" -> source.get(key).orEmpty()
+                    "source.put" -> { source.put(key, value); value }
+                    "java.toast" -> { toast(key); "" }
+                    "java.longToast" -> { longToast(key); "" }
+                    "java.log" -> log(key)
+                    "java.searchBook" -> { searchBook(key, args.getOrNull(1)); "" }
+                    "java.addBook" -> { addBook(key); "" }
+                    "java.showPhoto" -> { showPhoto(key); "" }
+                    "cache.get" -> cache.get(key, args.getOrNull(1).toBoolean()).orEmpty()
+                    "cache.put" -> { cache.put(key, value, args.getOrNull(2)?.toIntOrNull() ?: 0); value }
+                    "cache.putMemory" -> { cache.putMemory(key, value); value }
+                    "cache.getFromMemory" -> cache.getFromMemory(key).orEmpty()
+                    "cache.deleteMemory" -> { cache.deleteMemory(key); "" }
+                    "cache.putFile" -> { cache.putFile(key, value, args.getOrNull(2)?.toIntOrNull() ?: 0); value }
+                    "cache.getFile" -> cache.getFile(key).orEmpty()
+                    "cache.delete" -> { cache.delete(key); "" }
+                    else -> throw NoStackTraceException("未知模板方法")
+                }
+            }.onSuccess { reply(true, it) }.onError { reply(false, it.message.orEmpty()) }
+        } else if (method == "upConfig") {
+            upConfig(key)
+            reply(true, "")
+        } else {
+            requestFromTrustedPage(method, args, reply)
+        }
+    }
+
     companion object{
+        /** 模板保留熟悉的对象名称，所有原生结果明确返回 Promise。 */
+        val BOTTOM_TEMPLATE_INJECTION by lazy { RSS_JS_INJECTION + """
+            Object.assign(window, {run, ajaxAwait, connectAwait, getAwait, headAwait,
+                postAwait, webViewAwait, webViewGetSourceAwait, decryptStrAwait,
+                encryptBase64Await, encryptHexAwait, createSignHexAwait, downloadFileAwait,
+                readTxtFileAwait, importScriptAwait, getStringAwait});
+            window.source = {
+                get: (...args) => request('source.get', args),
+                put: (...args) => request('source.put', args)
+            };
+            window.cache = {};
+            ['get', 'put', 'putMemory', 'getFromMemory', 'deleteMemory', 'putFile',
+                'getFile', 'delete'].forEach(method => {
+                window.cache[method] = (...args) => request('cache.' + method, args);
+            });
+            window.java = {open: (...args) => request('openAwait', args),
+                showBrowser: (...args) => request('showBrowserAwait', args),
+                upConfig: (...args) => request('upConfig', args)};
+            ['toast', 'longToast', 'log', 'searchBook', 'addBook', 'showPhoto'].forEach(method => {
+                window.java[method] = (...args) => request('java.' + method, args);
+            });
+            const javaAsyncMethods = {ajax: 'ajaxAwait', connect: 'connectAwait', get: 'getAwait',
+                head: 'headAwait', post: 'postAwait', getString: 'getStringAwait', run: 'run',
+                readTxtFile: 'readTxtFileAwait', downloadFile: 'downloadFileAwait', importScript: 'importScriptAwait'};
+            Object.keys(javaAsyncMethods).forEach(method => {
+                window.java[method] = (...args) => request(javaAsyncMethods[method], args);
+            });
+        """.trimIndent() }
         /** 固定到显式加载的 HTTP(S) 来源，不把页面跳转当成重新授权。 */
         fun rssOrigin(url: String?): String? = runCatching {
             val uri = URI(url ?: return null)

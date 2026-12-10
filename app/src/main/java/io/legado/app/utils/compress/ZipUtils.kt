@@ -211,6 +211,17 @@ object ZipUtils {
         return true
     }
 
+    /** 按实际读取量限制展开资源；默认兼容包含章节缓存的大书库。 */
+    data class ExtractionLimits(
+        val maxEntryBytes: Long = 2L * 1024 * 1024 * 1024,
+        val maxTotalBytes: Long = 8L * 1024 * 1024 * 1024,
+        val maxEntries: Int = 100_000,
+    ) {
+        init {
+            require(maxEntryBytes >= 0 && maxTotalBytes >= 0 && maxEntries >= 0)
+        }
+    }
+
     /** 解压文件到 [path]；筛选、返回值和路径校验语义同输入流重载。 */
     @Throws(SecurityException::class)
     fun unZipToPath(file: File, path: String, filter: ((String) -> Boolean)? = null): List<File> {
@@ -256,43 +267,103 @@ object ZipUtils {
         }
     }
 
-    @Throws(SecurityException::class)
+    /** 显式预算入口；调用方负责清理其拥有的整个暂存目录，工具删除写入未完成的当前文件。 */
+    fun unZipToPath(
+        file: File,
+        path: String,
+        limits: ExtractionLimits,
+        checkCancelled: () -> Unit = {},
+        filter: ((String) -> Boolean)? = null,
+    ): List<File> = file.inputStream().use {
+        unZipToPath(it, File(path), limits, checkCancelled, filter)
+    }
+
+    /** 显式预算入口，兼容 File 目标目录。 */
+    fun unZipToPath(
+        file: File,
+        dir: File,
+        limits: ExtractionLimits,
+        checkCancelled: () -> Unit = {},
+        filter: ((String) -> Boolean)? = null,
+    ): List<File> = file.inputStream().use {
+        unZipToPath(it, dir, limits, checkCancelled, filter)
+    }
+
+    /** 目录与过滤条目同样读取并计费，禁止 nextEntry 隐式排空绕过预算。 */
+    fun unZipToPath(
+        inputStream: InputStream,
+        dir: File,
+        limits: ExtractionLimits,
+        checkCancelled: () -> Unit = {},
+        filter: ((String) -> Boolean)? = null,
+    ): List<File> = ZipInputStream(inputStream).use {
+        extractEntries(it, dir, filter, limits, checkCancelled)
+    }
+
     private fun unZipToPath(
         zipInputStream: ZipInputStream,
         dir: File,
-        filter: ((String) -> Boolean)? = null
+        filter: ((String) -> Boolean)? = null,
+    ): List<File> = extractEntries(zipInputStream, dir, filter, ExtractionLimits()) {}
+
+    private fun extractEntries(
+        zipInputStream: ZipInputStream,
+        dir: File,
+        filter: ((String) -> Boolean)?,
+        limits: ExtractionLimits,
+        checkCancelled: () -> Unit,
     ): List<File> {
         val files = arrayListOf<File>()
         val canonicalDir = dir.canonicalFile
         val dirPrefix = canonicalDir.path.let {
             if (it.endsWith(File.separator)) it else it + File.separator
         }
-        var entry: ZipEntry?
-        while (zipInputStream.nextEntry.also { entry = it } != null) {
-            val entryName = entry!!.name
+        var totalBytes = 0L
+        var entryCount = 0
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (true) {
+            checkCancelled()
+            val entry = zipInputStream.nextEntry ?: break
+            if (entryCount >= limits.maxEntries) throw IOException("ZIP条目数超过限制 ${limits.maxEntries}")
+            entryCount++
+            val entryName = entry.name
             val entryFile = File(dir, entryName)
             val canonicalEntry = entryFile.canonicalFile
             if (canonicalEntry != canonicalDir && !canonicalEntry.path.startsWith(dirPrefix)) {
                 throw SecurityException("压缩文件只能解压到指定路径")
             }
-            if (entry.isDirectory) {
-                if (!entryFile.exists()) {
-                    entryFile.mkdirs()
+            val accepted = !entry.isDirectory && (filter?.invoke(entryName) != false)
+            var entryBytes = 0L
+            fun readEntry(output: FileOutputStream?) {
+                while (true) {
+                    checkCancelled()
+                    val count = zipInputStream.read(buffer)
+                    if (count < 0) break
+                    if (count.toLong() > limits.maxEntryBytes - entryBytes ||
+                        count.toLong() > limits.maxTotalBytes - totalBytes
+                    ) throw IOException("ZIP展开大小超过限制")
+                    entryBytes += count
+                    totalBytes += count
+                    output?.write(buffer, 0, count)
                 }
-                continue
+                checkCancelled()
             }
-            if (entryFile.parentFile?.exists() != true) {
-                entryFile.parentFile?.mkdirs()
-            }
-            if (filter != null && !filter.invoke(entryName)) continue
-            if (!entryFile.exists()) {
-                entryFile.createNewFile()
-                entryFile.setReadable(true)
-                entryFile.setExecutable(true)
-            }
-            FileOutputStream(entryFile).use {
-                zipInputStream.copyTo(it)
-                files.add(entryFile)
+            if (accepted) {
+                entryFile.parentFile?.let {
+                    if (!it.isDirectory && !it.mkdirs()) throw IOException("无法创建解压目录")
+                }
+                try {
+                    FileOutputStream(entryFile).use { readEntry(it) }
+                    files.add(entryFile)
+                } catch (error: Throwable) {
+                    entryFile.delete()
+                    throw error
+                }
+            } else {
+                readEntry(null)
+                if (entry.isDirectory && !entryFile.isDirectory && !entryFile.mkdirs()) {
+                    throw IOException("无法创建解压目录")
+                }
             }
         }
         return files

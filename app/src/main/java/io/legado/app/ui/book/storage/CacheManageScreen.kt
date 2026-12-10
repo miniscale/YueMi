@@ -336,7 +336,8 @@ fun CacheManageScreen(
                     onUpload = cacheViewModel::uploadBookCache,
                     onUseCache = cacheViewModel::requestRestoreToBookshelf,
                     onDelete = cacheViewModel::requestDeleteBookCache,
-                    onRetry = { cacheViewModel.load() }
+                    onRetry = { cacheViewModel.load() },
+                    onRetryCacheInfo = cacheViewModel::retryCacheInfo
                 )
             }
         }
@@ -351,7 +352,8 @@ private fun CacheBookList(
     onUpload: (CacheBookItem) -> Unit,
     onUseCache: (CacheBookItem) -> Unit,
     onDelete: (CacheBookItem) -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onRetryCacheInfo: () -> Unit
 ) {
     when {
         state.error != null -> Box(
@@ -421,7 +423,8 @@ private fun CacheBookList(
                         onOpenChapters = { onOpenChapters(item) },
                         onUpload = { onUpload(item) },
                         onUseCache = { onUseCache(item) },
-                        onDelete = { onDelete(item) }
+                        onDelete = { onDelete(item) },
+                        onRetryCacheInfo = onRetryCacheInfo
                     )
                 }
             }

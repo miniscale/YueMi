@@ -75,11 +75,7 @@ class ImportDictRuleDialog() : BaseDialogFragment(R.layout.dialog_recycler_view)
         binding.tvFooterLeft.visible()
         binding.tvFooterLeft.setOnClickListener {
             val selectAll = viewModel.isSelectAll
-            viewModel.selectStatus.forEachIndexed { index, b ->
-                if (b != !selectAll) {
-                    viewModel.selectStatus[index] = !selectAll
-                }
-            }
+            viewModel.candidates.forEach { it.selected = !selectAll }
             adapter.notifyDataSetChanged()
             upSelectText()
         }
@@ -93,7 +89,7 @@ class ImportDictRuleDialog() : BaseDialogFragment(R.layout.dialog_recycler_view)
         viewModel.successLiveData.observe(this) {
             binding.rotateLoading.gone()
             if (it > 0) {
-                adapter.setItems(viewModel.allSources)
+                adapter.setItems(viewModel.candidates)
                 upSelectText()
             } else {
                 binding.tvMsg.apply {
@@ -115,19 +111,19 @@ class ImportDictRuleDialog() : BaseDialogFragment(R.layout.dialog_recycler_view)
             binding.tvFooterLeft.text = getString(
                 R.string.select_cancel_count,
                 viewModel.selectCount,
-                viewModel.allSources.size
+                viewModel.candidates.size
             )
         } else {
             binding.tvFooterLeft.text = getString(
                 R.string.select_all_count,
                 viewModel.selectCount,
-                viewModel.allSources.size
+                viewModel.candidates.size
             )
         }
     }
 
     inner class SourcesAdapter(context: Context) :
-        RecyclerAdapter<DictRule, ItemSourceImportBinding>(context) {
+        RecyclerAdapter<ImportCandidate<DictRule>, ItemSourceImportBinding>(context) {
 
         override fun getViewBinding(parent: ViewGroup): ItemSourceImportBinding {
             return ItemSourceImportBinding.inflate(inflater, parent, false)
@@ -136,13 +132,13 @@ class ImportDictRuleDialog() : BaseDialogFragment(R.layout.dialog_recycler_view)
         override fun convert(
             holder: ItemViewHolder,
             binding: ItemSourceImportBinding,
-            item: DictRule,
+            item: ImportCandidate<DictRule>,
             payloads: MutableList<Any>
         ) {
             binding.apply {
-                cbSourceName.isChecked = viewModel.selectStatus[holder.layoutPosition]
-                cbSourceName.text = item.name
-                val localSource = viewModel.checkSources[holder.layoutPosition]
+                cbSourceName.isChecked = item.selected
+                cbSourceName.text = item.source.name
+                val localSource = item.existing
                 tvSourceState.text = when (localSource) {
                     null -> "新增"
                     else -> "已有"
@@ -153,16 +149,16 @@ class ImportDictRuleDialog() : BaseDialogFragment(R.layout.dialog_recycler_view)
         override fun registerListener(holder: ItemViewHolder, binding: ItemSourceImportBinding) {
             binding.apply {
                 cbSourceName.setOnUserCheckedChangeListener { isChecked ->
-                    viewModel.selectStatus[holder.layoutPosition] = isChecked
+                    viewModel.candidates[holder.layoutPosition].selected = isChecked
                     upSelectText()
                 }
                 root.onClick {
                     cbSourceName.isChecked = !cbSourceName.isChecked
-                    viewModel.selectStatus[holder.layoutPosition] = cbSourceName.isChecked
+                    viewModel.candidates[holder.layoutPosition].selected = cbSourceName.isChecked
                     upSelectText()
                 }
                 tvOpen.setOnClickListener {
-                    val source = viewModel.allSources[holder.layoutPosition]
+                    val source = viewModel.candidates[holder.layoutPosition].source
                     showDialogFragment(
                         CodeDialog(
                             GSON.toJson(source),
@@ -179,8 +175,8 @@ class ImportDictRuleDialog() : BaseDialogFragment(R.layout.dialog_recycler_view)
     override fun onCodeSave(code: String, requestId: String?) {
         requestId?.toInt()?.let {
             GSON.fromJsonObject<DictRule>(code).getOrNull()?.let { source ->
-                viewModel.allSources[it] = source
-                adapter.setItem(it, source)
+                viewModel.candidates[it].source = source
+                adapter.setItem(it, viewModel.candidates[it])
             }
         }
     }
