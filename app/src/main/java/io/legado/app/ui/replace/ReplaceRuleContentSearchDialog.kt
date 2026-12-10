@@ -61,7 +61,15 @@ class ReplaceRuleContentSearchDialog : BaseContentSearchDialog() {
     override fun getContentSearchType() = ContentSearchType.REPLACE_RULE
 
     override fun loadSourceItems(allSources: Boolean, callback: (List<SourceFieldItem>) -> Unit) {
-        viewModel.loadRules(allSources) { rules ->
+        loadSourceItems(allSources, ::showLoadError, callback)
+    }
+
+    override fun loadSourceItems(
+        allSources: Boolean,
+        onError: (Throwable) -> Unit,
+        callback: (List<SourceFieldItem>) -> Unit
+    ) {
+        viewModel.loadRules(allSources, onError) { rules ->
             allRules = rules
             cachedJsonStrings = rules.associate { it.id.toString() to GSON.toJson(it) }
             val items = mutableListOf<SourceFieldItem>()

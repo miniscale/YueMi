@@ -34,7 +34,7 @@ import org.intellij.lang.annotations.Language
  * 可在js里调用,source.xxx()
  */
 @Suppress("unused")
-interface BaseSource : JsExtensions {
+interface BaseSource : JsExtensions, com.script.rhino.ScriptSourceIdentity {
     /**
      * 并发率
      */
@@ -67,7 +67,10 @@ interface BaseSource : JsExtensions {
 
     override fun getTag(): String
 
-    fun getKey(): String
+    override fun getKey(): String
+
+    /** 仅脚本调用需要宿主身份；原生登录、备份继续使用原始存储键。 */
+    private fun storageKey(): String = com.script.rhino.ScriptSourceAccess.key(this)
 
     override fun getSource(): BaseSource? {
         return this
@@ -141,7 +144,7 @@ interface BaseSource : JsExtensions {
      */
     @JavascriptInterface
     fun getLoginHeader(): String? {
-        return CacheManager.get("loginHeader_${getKey()}")
+        return CacheManager.get("loginHeader_${storageKey()}")
     }
 
     fun getLoginHeaderMap(): Map<String, String>? {
@@ -156,14 +159,14 @@ interface BaseSource : JsExtensions {
         val headerMap = GSON.fromJsonObject<Map<String, String>>(header).getOrNull()
         val cookie = headerMap?.get("Cookie") ?: headerMap?.get("cookie")
         cookie?.let {
-            CookieStore.replaceCookie(getKey(), it)
+            CookieStore.replaceCookie(storageKey(), it)
         }
-        CacheManager.put("loginHeader_${getKey()}", header)
+        CacheManager.put("loginHeader_${storageKey()}", header)
     }
 
     fun removeLoginHeader() {
-        CacheManager.delete("loginHeader_${getKey()}")
-        CookieStore.removeCookie(getKey())
+        CacheManager.delete("loginHeader_${storageKey()}")
+        CookieStore.removeCookie(storageKey())
     }
 
     /**
@@ -174,7 +177,7 @@ interface BaseSource : JsExtensions {
     fun getLoginInfo(): String? {
         try {
             val key = AppConst.androidId.encodeToByteArray(0, 16)
-            val cache = CacheManager.get("userInfo_${getKey()}") ?: return null
+            val cache = CacheManager.get("userInfo_${storageKey()}") ?: return null
             return AES(key).decryptStr(cache)
         } catch (e: Exception) {
             AppLog.put("获取登陆信息出错", e)
@@ -226,7 +229,7 @@ interface BaseSource : JsExtensions {
         return try {
             val key = (AppConst.androidId).encodeToByteArray(0, 16)
             val encodeStr = SymmetricCryptoAndroid("AES", key).encryptBase64(info)
-            CacheManager.put("userInfo_${getKey()}", encodeStr)
+            CacheManager.put("userInfo_${storageKey()}", encodeStr)
             true
         } catch (e: Exception) {
             AppLog.put("保存登陆信息出错", e)
@@ -236,7 +239,7 @@ interface BaseSource : JsExtensions {
 
     @JavascriptInterface
     fun removeLoginInfo() {
-        CacheManager.delete("userInfo_${getKey()}")
+        CacheManager.delete("userInfo_${storageKey()}")
     }
 
     /**
@@ -245,9 +248,9 @@ interface BaseSource : JsExtensions {
      */
     fun setVariable(variable: String?) {
         if (variable != null) {
-            CacheManager.put("sourceVariable_${getKey()}", variable)
+            CacheManager.put("sourceVariable_${storageKey()}", variable)
         } else {
-            CacheManager.delete("sourceVariable_${getKey()}")
+            CacheManager.delete("sourceVariable_${storageKey()}")
         }
     }
 
@@ -258,9 +261,9 @@ interface BaseSource : JsExtensions {
     @JavascriptInterface
     fun putVariable(variable: String?) {
         if (variable != null) {
-            CacheManager.put("sourceVariable_${getKey()}", variable)
+            CacheManager.put("sourceVariable_${storageKey()}", variable)
         } else {
-            CacheManager.delete("sourceVariable_${getKey()}")
+            CacheManager.delete("sourceVariable_${storageKey()}")
         }
     }
 
@@ -269,7 +272,7 @@ interface BaseSource : JsExtensions {
      */
     @JavascriptInterface
     fun getVariable(): String {
-        return CacheManager.get("sourceVariable_${getKey()}") ?: ""
+        return CacheManager.get("sourceVariable_${storageKey()}") ?: ""
     }
 
     /**
@@ -278,7 +281,7 @@ interface BaseSource : JsExtensions {
     @JavascriptInterface
     fun put(key: String, value: String): String {
         val oldValue = get(key)
-        CacheManager.put("v_${getKey()}_${key}", value)
+        CacheManager.put("v_${storageKey()}_${key}", value)
         io.legado.app.data.repository.debug.FlowLogRecorder.logVariableWrite(
             source = this as? io.legado.app.data.entities.BaseSource,
             key = key,
@@ -294,7 +297,7 @@ interface BaseSource : JsExtensions {
      */
     @JavascriptInterface
     fun get(key: String): String {
-        val value = CacheManager.get("v_${getKey()}_${key}") ?: ""
+        val value = CacheManager.get("v_${storageKey()}_${key}") ?: ""
         if (value.isNotEmpty()) {
             io.legado.app.data.repository.debug.FlowLogRecorder.logVariableRead(
                 source = this as? io.legado.app.data.entities.BaseSource,
@@ -362,17 +365,20 @@ interface BaseSource : JsExtensions {
         bindingsConfig: ScriptBindings.() -> Unit,
         isolateSharedScope: Boolean,
     ): Any? {
+        // 宿主首次求值先固定对象身份；脚本嵌套求值无法建立新绑定。
+        com.script.rhino.ScriptSourceAccess.bindHost(this)
+        val sourceKey = storageKey()
         val bindings = buildScriptBindings { bindings ->
             bindings["java"] = this
             bindings["source"] = this
-            bindings["baseUrl"] = getKey()
+            bindings["baseUrl"] = sourceKey
             // 定时任务（虚拟源 key 为 auto_task:{任务id}）且开启 cookie 容器时，
             // cookie 按任务作用域隔离，不与书源/订阅源共享的全局域名 cookie 互相污染
-            val taskScope = getKey().takeIf {
+            val taskScope = sourceKey.takeIf {
                 it.startsWith("${AutoTask.SOURCE_KEY}:") && enabledCookieJar == true
             }
             bindings["cookie"] = taskScope?.let { TaskCookieStore(it) } ?: ScriptCookieStore
-            bindings["cache"] = CacheManager
+            bindings["cache"] = io.legado.app.help.ScriptCacheManager(sourceKey)
             bindings.apply(bindingsConfig)
         }
         val sharedScope = if (isolateSharedScope) {

@@ -15,7 +15,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.TimeoutException
 import kotlin.coroutines.CoroutineContext
 
 /**
@@ -232,13 +233,19 @@ class Coroutine<T>(
         noinline block: suspend CoroutineScope.() -> T
     ): T {
         return withContext(context) {
-            if (timeMillis > 0L) withTimeout(timeMillis) {
-                block()
+            if (timeMillis > 0L) {
+                val result = withTimeoutOrNull(timeMillis) {
+                    TimedResult(block())
+                } ?: throw TimeoutException("Timed out after $timeMillis ms")
+                result.value
             } else {
                 block()
             }
         }
     }
+
+    // 装箱后才能区分合法的 null 与本层超时；父作用域取消仍由 withTimeoutOrNull 抛出。
+    private data class TimedResult<out T>(val value: T)
 
     private data class Result<out T>(val value: T?)
 

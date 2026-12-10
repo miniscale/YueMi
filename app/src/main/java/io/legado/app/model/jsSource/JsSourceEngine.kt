@@ -218,7 +218,7 @@ class JsSourceEngine(
             values["sourceApi"] = source
             values["baseUrl"] = source.getKey()
             values["cookie"] = ScriptCookieStore
-            values["cache"] = CacheManager
+            values["cache"] = io.legado.app.help.ScriptCacheManager(source.getKey())
             args.forEach { (key, value) -> values[key] = value }
         }
         // 有 jsLib 时用它当父作用域；否则退化成「只有内置 CryptoJS」的共享作用域

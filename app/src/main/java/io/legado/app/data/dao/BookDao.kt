@@ -421,6 +421,10 @@ interface BookDao {
     @Query("SELECT * FROM books WHERE name = :name and author = :author")
     fun getBook(name: String, author: String): Book?
 
+    /** 仅在封面仍为空时补全，避免后台搜索覆盖用户刚修改的封面。 */
+    @Query("UPDATE books SET customCoverUrl = :cover WHERE bookUrl = :bookUrl AND (customCoverUrl IS NULL OR trim(customCoverUrl) = '') AND (coverUrl IS NULL OR trim(coverUrl) = '')")
+    fun fillMissingReadRecordCover(bookUrl: String, cover: String): Int
+
     @Query("SELECT * FROM books WHERE name = :name LIMIT 1")
     fun getBookByName(name: String): Book?
 

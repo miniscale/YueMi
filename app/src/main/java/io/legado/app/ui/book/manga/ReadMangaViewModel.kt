@@ -7,6 +7,7 @@ import io.legado.app.base.BaseViewModel
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.BookType
 import io.legado.app.constant.EventBus
+import io.legado.app.help.book.BookDeletion
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
@@ -248,7 +249,7 @@ class ReadMangaViewModel(application: Application) : BaseViewModel(application) 
             // 换源中
             ReadManga.book?.migrateToWithCache(book, toc)
             book.removeType(BookType.updateError)
-            ReadManga.book?.delete()
+            ReadManga.book?.let(BookDeletion::execute)
             appDb.bookDao.insert(book)
             appDb.bookChapterDao.insert(*toc.toTypedArray())
             ReadManga.resetData(book)
@@ -283,7 +284,7 @@ class ReadMangaViewModel(application: Application) : BaseViewModel(application) 
         val book = ReadManga.book
         Coroutine.async {
             book?.let {
-                it.delete()
+                BookDeletion.execute(it)
                 // 移出书架要连缓存一起清，否则清单会让这份缓存一直留在磁盘上
                 BookHelp.clearCache(it)
             }

@@ -593,7 +593,7 @@ class BottomWebViewDialog() :
                 currentWebView.addJavascriptInterface(webJsExtensions, nameJava)
             }
             currentWebView.addJavascriptInterface(source, nameSource)
-            currentWebView.addJavascriptInterface(WebCacheManager, nameCache)
+            currentWebView.addJavascriptInterface(io.legado.app.help.SourceWebCacheManager(source.getKey()), nameCache)
         }
         if (html == null) {
             currentWebView.loadUrl(url, headerMap)

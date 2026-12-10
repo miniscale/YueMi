@@ -6,7 +6,8 @@ import android.graphics.Canvas
 import android.view.View
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.collection.LruCache
+import android.content.ComponentCallbacks2
+import kotlinx.coroutines.CancellationException
 import androidx.core.graphics.createBitmap
 import io.legado.app.constant.PreferKey
 import io.legado.app.help.config.CoverHtmlTemplateConfig
@@ -34,7 +35,15 @@ object HtmlCoverRenderer {
     private const val RENDER_HEIGHT = 900
 
     /** 渲染结果缓存，键为「模板 id + 书名 + 作者」 */
-    private val cache by lazy { LruCache<String, Bitmap>(50) }
+    private data class CacheKey(val templateId: String, val html: String, val name: String, val author: String)
+
+    private val cacheDelegate = lazy {
+        HtmlCoverCache<CacheKey, Bitmap>(htmlCoverCacheBudget(Runtime.getRuntime().maxMemory())) {
+            it.allocationByteCount
+        }
+    }
+
+    private val cache by cacheDelegate
 
     /**
      * 判断当前是否满足生成 HTML 封面的条件：开关开启、选中模板内容非空、且有书名。
@@ -54,17 +63,33 @@ object HtmlCoverRenderer {
         val template = CoverHtmlTemplateConfig.getSelectedTemplate()
         val htmlCode = template.htmlCode
         if (htmlCode.isBlank()) return null
-        val cacheKey = "${template.id}-$bookName-$author"
+        val generation = cache.generation()
+        val cacheKey = CacheKey(template.id, htmlCode, bookName, author.orEmpty())
         cache[cacheKey]?.let { return it }
         val html = BookCover.renderHtmlTemplate(htmlCode, bookName, author.orEmpty())
         val bitmap = render(html) ?: return null
-        cache.put(cacheKey, bitmap)
+        val selected = CoverHtmlTemplateConfig.getSelectedTemplate()
+        if (generation != cache.generation() || selected.id != template.id ||
+            selected.htmlCode != htmlCode || !appCtx.getPrefBoolean(PreferKey.coverHtmlEnable)
+        ) return null
+        cache.putIfCurrent(cacheKey, bitmap, generation)
         return bitmap
     }
 
     /** 清空渲染缓存：模板内容变更、切换选中模板、切换开关后调用 */
     fun clearCache() {
-        cache.evictAll()
+        if (cacheDelegate.isInitialized()) cache.clear()
+    }
+
+    /** 收到内存压力通知时裁剪缓存；已交给界面的 Bitmap 不主动回收。 */
+    @Suppress("DEPRECATION")
+    fun trimMemory(level: Int) {
+        if (!cacheDelegate.isInitialized()) return
+        when {
+            level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> cache.clear()
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> cache.clear()
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> cache.trimToHalf()
+        }
     }
 
     /**
@@ -112,6 +137,8 @@ object HtmlCoverRenderer {
             val bitmap = createBitmap(RENDER_WIDTH, RENDER_HEIGHT)
             webView.draw(Canvas(bitmap))
             bitmap
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             e.printStackTrace()
             null

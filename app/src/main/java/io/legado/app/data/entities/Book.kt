@@ -23,7 +23,6 @@ import io.legado.app.help.book.isImage
 import io.legado.app.help.book.simulatedTotalChapterNum
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ReadBookConfig
-import io.legado.app.model.ReadBook
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonObject
 import kotlinx.parcelize.IgnoredOnParcel
@@ -431,13 +430,6 @@ data class Book(
         } else {
             appDb.bookDao.insert(this)
         }
-    }
-
-    fun delete() {
-        if (ReadBook.book?.bookUrl == bookUrl) {
-            ReadBook.book = null
-        }
-        appDb.bookDao.delete(this)
     }
 
     @Suppress("ConstPropertyName")

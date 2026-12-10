@@ -58,6 +58,7 @@ object ScriptPermissionAccess {
     }
 
     fun checkProperty(receiver: Any, name: String, write: Boolean) {
+        if (write) ScriptSourceAccess.checkIdentityWrite(receiver, name)
         checkClass(receiver.javaClass.name)
         if (isBookOwned(receiver)) {
             requireAllowed(if (write) ScriptPermission.BOOK_MODIFY else ScriptPermission.BOOK_READ)
@@ -65,6 +66,7 @@ object ScriptPermissionAccess {
     }
 
     fun checkCall(receiver: Any, name: String, arguments: Array<out Any?>) {
+        ScriptSourceAccess.checkIdentityWrite(receiver, name)
         checkMember(receiver.javaClass.name, name, arguments)
         if (isBookOwned(receiver)) checkBookMember(name.substringBefore('('))
     }

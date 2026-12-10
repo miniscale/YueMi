@@ -46,6 +46,9 @@ class ScriptBindings : TopLevel(newIsolateGlobal()) {
     }
 
     operator fun set(key: String, value: Any?) {
+        if (key == "source" && value is com.script.rhino.ScriptSourceIdentity) {
+            com.script.rhino.ScriptSourceAccess.bind(value)
+        }
         Context.enter()
         try {
             put(key, this, Context.javaToJS(value, this))

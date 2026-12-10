@@ -9,6 +9,7 @@ import io.legado.app.data.entities.readRecord.ReadRecordSession
 import io.legado.app.data.entities.readRecord.ReadRecordSessionDisplay
 import io.legado.app.data.entities.readRecord.ReadRecordTimelineDay
 import io.legado.app.constant.AppConst
+import io.legado.app.domain.model.ReadTimelineRecord
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -140,8 +141,11 @@ class ReadRecordRepository(
         return sessions
     }
 
+    /** 会话表的每次 Room 失效都会重新发射，即使行数未变化也重载时间线。 */
+    fun observeSessionChanges(): Flow<Unit> = dao.sessionsCountFlow().map { Unit }
+
     /**
-     * 分页懒加载 sessions：返回 startTime < [beforeTimestamp] 的前 [limit] 条记录。
+     * 分页懒加载 sessions：按开始时间和原始 ID 组成的复合游标取前 [limit] 条。
      * 用于时间线视图的首屏加载和滚动加载更多。
      */
     suspend fun loadSessionsPage(
@@ -149,7 +153,25 @@ class ReadRecordRepository(
         dateFilter: String?,
         beforeTimestamp: Long?,
         limit: Int,
-    ): List<ReadRecordSession> = dao.getFilteredSessionsBefore(query, dateFilter, beforeTimestamp, limit)
+        beforeId: Long? = null,
+    ): List<ReadTimelineRecord> {
+        require((beforeTimestamp == null) == (beforeId == null)) {
+            "时间线分页必须同时提供开始时间和会话 ID"
+        }
+        return dao.getFilteredSessionsBefore(query, dateFilter, beforeTimestamp, limit, beforeId)
+            .map { it.toTimelineRecord() }
+    }
+
+    private fun ReadRecordSession.toTimelineRecord() = ReadTimelineRecord(
+        id = id,
+        deviceId = deviceId,
+        bookName = bookName,
+        bookAuthor = bookAuthor,
+        startTime = startTime,
+        endTime = endTime,
+        words = words,
+        durChapterTitle = durChapterTitle,
+    )
 
     /**
      * 带详情时间校正的阅读记录列表（无日期筛选时使用）。
@@ -367,48 +389,18 @@ class ReadRecordRepository(
         updateReadRecordTotal(detail.deviceId, detail.bookName, detail.bookAuthor)
     }
 
-    suspend fun deleteSession(session: ReadRecordSession) {
-        dao.deleteSession(session)
+    suspend fun deleteSession(session: ReadRecordSession) = deleteSessions(listOf(session))
 
-        val dateString = dateFormat.format(Date(session.startTime))
-        val remainingSessions =
-            dao.getSessionsByBookAndDate(
-                session.deviceId,
-                session.bookName,
-                session.bookAuthor,
-                dateString,
-            )
+    /**
+     * 按展示项携带的原始 ID 删除片段，并在同一事务内重算受影响设备、书籍和日期的统计。
+     * 以事务内读取的实体为准，避免过时的展示内容重算错误的身份或日期。
+     */
+    suspend fun deleteSessions(sessions: List<ReadRecordSession>) =
+        dao.deleteSessionsAndRebuild(sessions.map { it.id })
 
-        if (remainingSessions.isEmpty()) {
-            val detail = dao.getDetail(
-                session.deviceId,
-                session.bookName,
-                session.bookAuthor,
-                dateString,
-            )
-            detail?.let { dao.deleteDetail(it) }
-        } else {
-            val totalTime = remainingSessions.sumOf { it.endTime - it.startTime }
-            val totalWords = remainingSessions.sumOf { it.words }
-            val firstRead = remainingSessions.minOf { it.startTime }
-            val lastRead = remainingSessions.maxOf { it.endTime }
-
-            val existingDetail = dao.getDetail(
-                session.deviceId,
-                session.bookName,
-                session.bookAuthor,
-                dateString,
-            )
-            existingDetail?.copy(
-                readTime = totalTime,
-                readWords = totalWords,
-                firstReadTime = firstRead,
-                lastReadTime = lastRead,
-            )?.let { dao.insertDetail(it) }
-        }
-
-        updateReadRecordTotal(session.deviceId, session.bookName, session.bookAuthor)
-    }
+    /** 领域快照只提供精确成员 ID；身份与日期由 DAO 在事务内重读确认。 */
+    suspend fun deleteTimelineSessions(sessions: List<ReadTimelineRecord>) =
+        dao.deleteSessionsAndRebuild(sessions.map { it.id })
 
     private suspend fun updateReadRecordTotal(
         deviceId: String,

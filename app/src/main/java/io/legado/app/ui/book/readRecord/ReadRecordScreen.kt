@@ -35,7 +35,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.legado.app.R
 import io.legado.app.data.entities.readRecord.ReadRecord
 import io.legado.app.data.entities.readRecord.ReadRecordDetail
-import io.legado.app.data.entities.readRecord.ReadRecordSession
+import io.legado.app.domain.model.ReadTimelineSession
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.glide.ImageLoader
 import io.legado.app.ui.book.readRecord.components.HeatmapCalendarBottomSheet
@@ -376,6 +376,30 @@ fun ReadRecordScreen(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
+            } else if (displayMode == DisplayMode.TIMELINE && state.timelineError != null && state.timelineRecords.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Default.ErrorOutline,
+                            contentDescription = stringResource(R.string.error),
+                            modifier = Modifier.size(64.dp),
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = state.timelineError.orEmpty(),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        TextButton(onClick = viewModel::retryTimeline) {
+                            Text(stringResource(R.string.retry))
+                        }
+                    }
+                }
             } else if (
                 (displayMode == DisplayMode.AGGREGATE && state.groupedRecords.isEmpty()) ||
                 (displayMode == DisplayMode.TIMELINE && state.timelineRecords.isEmpty()) ||
@@ -407,6 +431,35 @@ fun ReadRecordScreen(
                         state = listState,
                         contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp + navigationBarBottomInset),
                     ) {
+                        if (displayMode == DisplayMode.TIMELINE && state.timelineError != null) {
+                            item {
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    shape = RoundedCornerShape(12.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = state.timelineError.orEmpty(),
+                                            modifier = Modifier.weight(1f),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                        )
+                                        TextButton(onClick = viewModel::retryTimeline) {
+                                            Text(stringResource(R.string.retry))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         item {
                             SummaryCard(
                                 totalReadTime = state.totalReadTime,
@@ -447,20 +500,18 @@ fun ReadRecordScreen(
             }
 
             // Timeline 模式：滚动接近底部时自动加载更多
-            val shouldLoadMore = remember {
+            val shouldLoadMore by remember {
                 derivedStateOf {
                     displayMode == DisplayMode.TIMELINE &&
                         state.timelineHasMore &&
                         !state.timelineLoadingMore &&
-                        listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index != null &&
-                        listState.layoutInfo.visibleItemsInfo.lastOrNull()!!.index >=
-                        listState.layoutInfo.totalItemsCount - 5
+                        listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { last ->
+                            last >= listState.layoutInfo.totalItemsCount - 5
+                        } == true
                 }
             }
-            LaunchedEffect(shouldLoadMore.value) {
-                if (shouldLoadMore.value) {
-                    viewModel.loadMoreTimelineSessions()
-                }
+            LaunchedEffect(shouldLoadMore) {
+                if (shouldLoadMore) viewModel.loadMoreTimelineSessions()
             }
         }
     }
@@ -790,7 +841,7 @@ private fun TimelineDateHeader(date: String, totalDuration: Long) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TimelineSessionView(
-    session: ReadRecordSession,
+    session: ReadTimelineSession,
     isLast: Boolean,
     viewModel: ReadRecordViewModel,
     isSelectionMode: Boolean,

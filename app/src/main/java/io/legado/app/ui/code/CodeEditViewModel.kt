@@ -182,7 +182,7 @@ class CodeEditViewModel(application: Application) : BaseViewModel(application) {
 
     /**
      * 格式化代码
-     * JavaScript 使用 js-beautify，JSON 与 HTML 使用本地解析器整理缩进。
+     * JavaScript 使用内置 js-beautify 离线格式化，JSON 与 HTML 使用本地解析器整理缩进。
      * @param text 主线程捕获的文档快照
      * @param syntax 本次格式化固定使用的语法
      * @param wholeScript 是否为纯脚本，混合规则仅格式化显式 JS 片段
@@ -197,9 +197,14 @@ class CodeEditViewModel(application: Application) : BaseViewModel(application) {
         }
     }
 
+    // 随 APK 打包，避免首次格式化依赖 CDN；只缓存库源码，不缓存用户代码。
+    private val javaScriptBeautifier by lazy {
+        appCtx.assets.open("beautify.js").bufferedReader().use { it.readText() }
+    }
+
     /**
-     * 使用 WebView 格式化 JavaScript 代码
-     * 通过 js-beautify 库进行格式化
+     * 使用 WebView 运行内置 JavaScript 格式化器，不请求网络脚本。
+     * 用户代码通过缓存桥接传入，避免字符串或结束标签被当作 HTML 执行。
      * @param jsCode JavaScript 代码
      * @return 格式化后的代码
      */
@@ -209,7 +214,7 @@ class CodeEditViewModel(application: Application) : BaseViewModel(application) {
         try {
             val result = BackstageWebView(
                 url = null,
-                html = """<html><body><script src="https://cdnjs.cloudflare.com/ajax/libs/js-beautify/1.15.4/beautify.min.js"></script>
+                html = """<html><body><script>$javaScriptBeautifier</script>
                 <script>
                 window.re = JSON.stringify({code: js_beautify($nameCache.getFromMemory('$cacheKey'), {
                 indent_size: 4,

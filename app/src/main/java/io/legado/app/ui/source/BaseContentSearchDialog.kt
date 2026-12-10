@@ -78,6 +78,10 @@ abstract class BaseContentSearchDialog : BaseDialogFragment(R.layout.dialog_rule
 
     /** 所有可搜索的字段条目，由子类通过 loadSourceItems 填充 */
     protected var allSourceItems: List<SourceFieldItem> = emptyList()
+    private var loadGeneration = 0
+    private var searchGeneration = 0
+    private var loadError: Throwable? = null
+    private var errorView: TextView? = null
     protected var sourcesLoaded = false
     protected var lastResults: List<SourceFieldItem> = emptyList()
 
@@ -99,6 +103,21 @@ abstract class BaseContentSearchDialog : BaseDialogFragment(R.layout.dialog_rule
      * 子类应根据 allSources 决定加载范围，通过 callback 返回结果。
      */
     abstract fun loadSourceItems(allSources: Boolean, callback: (List<SourceFieldItem>) -> Unit)
+
+    /** 兼容旧子类；需要区分读取失败的子类通过此入口上报异常。 */
+    open fun loadSourceItems(
+        allSources: Boolean,
+        onError: (Throwable) -> Unit,
+        callback: (List<SourceFieldItem>) -> Unit
+    ) = loadSourceItems(allSources, callback)
+
+    override fun onDestroyView() {
+        loadGeneration++
+        searchGeneration++
+        searchJob?.cancel()
+        errorView = null
+        super.onDestroyView()
+    }
 
     abstract suspend fun performSearch(query: String, allItems: List<SourceFieldItem>): List<SourceFieldItem>
 
@@ -677,6 +696,7 @@ abstract class BaseContentSearchDialog : BaseDialogFragment(R.layout.dialog_rule
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: android.text.Editable?) {
+                searchGeneration++
                 searchJob?.cancel()
                 binding.clearBtn.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
 
@@ -707,9 +727,21 @@ abstract class BaseContentSearchDialog : BaseDialogFragment(R.layout.dialog_rule
     // ========== 数据加载 ==========
 
     private fun loadSources() {
+        val generation = ++loadGeneration
+        searchGeneration++
+        searchJob?.cancel()
         sourcesLoaded = false
+        loadError = null
+        allSourceItems = emptyList()
+        lastResults = emptyList()
         showLoadingState()
-        loadSourceItems(searchAllSources) { items ->
+        loadSourceItems(searchAllSources, onError = { error ->
+            if (generation == loadGeneration && view != null) {
+                loadError = error
+                showErrorState(error) { loadSources() }
+            }
+        }) { items ->
+            if (generation != loadGeneration || view == null) return@loadSourceItems
             allSourceItems = items
             sourcesLoaded = true
             hideLoadingState()
@@ -725,7 +757,15 @@ abstract class BaseContentSearchDialog : BaseDialogFragment(R.layout.dialog_rule
     // ========== 搜索与结果展示 ==========
 
     private fun doSearch(query: String) {
-        if (!sourcesLoaded || allSourceItems.isEmpty()) return
+        if (!sourcesLoaded) return
+        val generation = ++searchGeneration
+        searchJob?.cancel()
+        currentSearchTerm = query
+        errorView?.gone()
+        if (allSourceItems.isEmpty()) {
+            showResults(emptyList())
+            return
+        }
 
         binding.initialStateLayout.visibility = View.GONE
         binding.emptyStateLayout.visibility = View.GONE
@@ -739,10 +779,14 @@ abstract class BaseContentSearchDialog : BaseDialogFragment(R.layout.dialog_rule
             scopeFilteredItems.filter { it.tabKey == selectedTab }
         }
 
-        searchJob = lifecycleScope.launch(Dispatchers.IO) {
-            val results = performSearch(query, filteredItems)
-            withContext(Dispatchers.Main) {
-                showResults(results)
+        searchJob = viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val results = withContext(Dispatchers.IO) { performSearch(query, filteredItems) }
+                if (generation == searchGeneration) showResults(results)
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (generation == searchGeneration) showErrorState(error) { doSearch(query) }
             }
         }
     }
@@ -932,7 +976,39 @@ abstract class BaseContentSearchDialog : BaseDialogFragment(R.layout.dialog_rule
         binding.recyclerView.scrollToPosition(0)
     }
 
+    private fun showErrorState(error: Throwable, retry: () -> Unit) {
+        io.legado.app.constant.AppLog.put("$TAG 内容查询失败: ${getDialogTitle()}", error)
+        hideLoadingState()
+        binding.recyclerView.gone()
+        binding.initialStateLayout.gone()
+        binding.emptyStateLayout.gone()
+        binding.resultCountText.gone()
+        val label = errorView ?: TextView(requireContext()).also {
+            it.gravity = Gravity.CENTER
+            it.setPadding(dpToPx(24), dpToPx(24), dpToPx(24), dpToPx(24))
+            val params = ConstraintLayout.LayoutParams(0, 0).apply {
+                topToBottom = binding.resultCountText.id
+                bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
+                startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+                endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+            }
+            (binding.root as ViewGroup).addView(it, params)
+            errorView = it
+        }
+        label.text = "读取或查询失败：${error.localizedMessage.orEmpty()}" + System.lineSeparator() + "点击重试"
+        label.isFocusable = true
+        label.setOnClickListener { retry() }
+        label.visible()
+    }
+
+    protected fun showLoadError(error: Throwable) {
+        loadError = error
+        showErrorState(error) { loadSources() }
+    }
+
     private fun showInitialState() {
+        loadError?.let { showErrorState(it) { loadSources() }; return }
+        errorView?.gone()
         binding.recyclerView.visibility = View.GONE
         binding.emptyStateLayout.visibility = View.GONE
         binding.resultCountText.visibility = View.GONE
@@ -947,6 +1023,7 @@ abstract class BaseContentSearchDialog : BaseDialogFragment(R.layout.dialog_rule
     }
 
     private fun showLoadingState() {
+        errorView?.gone()
         binding.recyclerView.visibility = View.GONE
         binding.emptyStateLayout.visibility = View.GONE
         binding.resultCountText.visibility = View.GONE
@@ -1236,6 +1313,7 @@ abstract class BaseContentSearchDialog : BaseDialogFragment(R.layout.dialog_rule
     }
 
     companion object {
+        private const val TAG = "AppTag.BaseContentSearchDialog"
         protected const val DEBOUNCE_DELAY = 300L
         protected const val VIEW_TYPE_HEADER = 0
         protected const val VIEW_TYPE_RESULT = 1

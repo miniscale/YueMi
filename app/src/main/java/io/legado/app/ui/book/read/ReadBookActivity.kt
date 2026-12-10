@@ -28,6 +28,7 @@ import io.legado.app.constant.BookType
 import io.legado.app.constant.EventBus
 import io.legado.app.constant.PreferKey
 import io.legado.app.constant.Status
+import io.legado.app.help.book.BookDeletion
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
@@ -1581,7 +1582,7 @@ class ReadBookActivity :
                 withContext(IO) {
                     ReadBook.book?.migrateToWithCache(book, toc)
                     book.removeType(BookType.updateError)
-                    ReadBook.book?.delete()
+                    ReadBook.book?.let(BookDeletion::execute)
                     appDb.bookDao.insert(book)
                 }
                 startActivityForBook(book)

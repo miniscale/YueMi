@@ -1062,7 +1062,7 @@ class AnalyzeRule(
         val bindings = buildScriptBindings { bindings ->
             bindings["java"] = this
             bindings["cookie"] = ScriptCookieStore
-            bindings["cache"] = CacheManager
+            bindings["cache"] = io.legado.app.help.ScriptCacheManager(source?.getKey())
             bindings["source"] = source
             bindings["book"] = book
             bindings["result"] = result

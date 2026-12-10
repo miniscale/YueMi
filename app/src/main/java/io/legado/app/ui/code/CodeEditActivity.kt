@@ -519,9 +519,9 @@ open class CodeEditActivity :
 
     private var formatRequestId = 0L
 
-    /** 打开时异步格式化；只对仍未变更的同一份文档应用结果，替换操作可撤销。 */
+    /** 异步整理显示文本，包括只读预览；不改变保存权限，仅对未变更的文档应用结果。 */
     private fun formatEditorOnOpen(automatic: Boolean = true) {
-        if (!viewModel.writable || (automatic && !AppConfig.editFormatOnOpen)) return
+        if (automatic && !AppConfig.editFormatOnOpen) return
         val syntax = viewModel.languageName
         if (syntax == EditorLanguageDetector.MARKDOWN) return
         val content = editor.text

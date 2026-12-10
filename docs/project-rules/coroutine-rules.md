@@ -50,6 +50,8 @@ execute {
 
 每个回调可单独指定 `context` 参数切换线程，例如 `.onSuccess(context = Dispatchers.Default) { ... }`。
 
+`.timeout(timeMillis)` 仅将本任务自身的超时转换为 `java.util.concurrent.TimeoutException`，进入 `onError` 并执行收尾；父作用域取消或父层超时仍保持 `CancellationException`，不能当成业务失败重试。合法的 nullable 返回值（包括 `null`）仍是成功结果。错误提示、重试入口和 loading 收尾必须分别覆盖这些情况，不能把超时显示为成功空结果。
+
 ## 2. 强制规则
 
 1. **`ViewModel`（继承 `BaseViewModel`）里启动一次性任务，用 `execute`，不要裸 `viewModelScope.launch { }`。**

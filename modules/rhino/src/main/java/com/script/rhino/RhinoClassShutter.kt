@@ -119,6 +119,12 @@ object RhinoClassShutter : ClassShutter {
             "org.htmlunit.corejs.javascript.DefiningClassLoader",
             "org.htmlunit.corejs.javascript.NestedScriptScope",
             "io.legado.app.help.config.ScriptPermissionConfig",
+            // 缓存只能通过宿主按源绑定的注入门面访问，禁止 Packages 反射绕过源隔离。
+            "io.legado.app.help.CacheManager",
+            "io.legado.app.help.WebCacheManager",
+            "io.legado.app.help.JsCacheManager",
+            "io.legado.app.help.ScriptCacheManager",
+            "io.legado.app.help.SourceWebCacheManager",
             "io.legado.app.data.AppDatabase",
             "io.legado.app.data.AppDatabase_Impl",
             "io.legado.app.data.AppDatabaseKt",
@@ -198,7 +204,9 @@ object RhinoClassShutter : ClassShutter {
                 is Path -> return false
             }
         }
-        return !protectedClassNamesMatcher.match(obj.javaClass.name)
+        // 只放行宿主注入的窄缓存门面实例；其类仍禁止通过 Packages 直接导入或构造。
+        return isScriptCacheFacade(obj.javaClass.name) ||
+            !protectedClassNamesMatcher.match(obj.javaClass.name)
     }
 
     fun visibleToScripts(clazz: Class<*>): Boolean {
@@ -264,7 +272,14 @@ object RhinoClassShutter : ClassShutter {
         }
     }
 
+    private fun isScriptCacheFacade(name: String): Boolean =
+        name == "io.legado.app.help.ScriptCacheManager" ||
+            name == "io.legado.app.help.SourceWebCacheManager"
+
     override fun visibleToScripts(fullClassName: String): Boolean {
+        // 包装注入对象时临时允许解析其成员，退出包装后仍执行类黑名单。
+        if (isScriptCacheFacade(fullClassName) &&
+            fullClassName in hostObjectClassAccess.get().orEmpty()) return true
         val permission = ScriptPermissionAccess.classPermission(fullClassName)
         if (permission != null && !ScriptPermissionPolicy.check(permission)) return false
         if (protectedClassNamesMatcher.match(fullClassName)) {

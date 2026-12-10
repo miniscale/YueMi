@@ -84,6 +84,8 @@ fun DebugLogDetailDialog(
     onCopy: () -> Unit
 ) {
     val context = LocalContext.current
+    val logTitle = stringResource(R.string.debug_log_view_title)
+    val exceptionTitle = stringResource(R.string.debug_log_exception_title)
     val scope = rememberCoroutineScope()
     var opening by remember(log.id) { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
@@ -143,7 +145,7 @@ fun DebugLogDetailDialog(
                                 scope.launch {
                                     try {
                                         val text = withContext(Dispatchers.Default) { log.fullDetailText() }
-                                        openLogText(context, context.getString(R.string.debug_log_view_title), text)
+                                        openLogText(context, logTitle, text)
                                     } catch (e: CancellationException) {
                                         throw e
                                     } catch (e: Exception) {
@@ -235,7 +237,7 @@ fun DebugLogDetailDialog(
                                 text = highlightText(log.message, searchQuery),
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.padding(AppDimens.panelTopPadding).clickable {
-                                    openLogText(context, context.getString(R.string.debug_log_view_title), log.message)
+                                    openLogText(context, logTitle, log.message)
                                 }.minimumInteractiveComponentSize()
                             )
                         }
@@ -362,7 +364,7 @@ fun DebugLogDetailDialog(
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { openLogText(context, context.getString(R.string.debug_log_exception_title), exceptionText) }
+                                    .clickable { openLogText(context, exceptionTitle, exceptionText) }
                                     .minimumInteractiveComponentSize(),
                                 shape = MaterialTheme.shapes.small,
                                 color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
@@ -389,7 +391,7 @@ fun DebugLogDetailDialog(
                                 text = highlightText(log.detail ?: "", searchQuery),
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.fillMaxWidth().clickable {
-                                    openLogText(context, context.getString(R.string.debug_log_view_title), log.detail.orEmpty())
+                                    openLogText(context, logTitle, log.detail.orEmpty())
                                 }.minimumInteractiveComponentSize()
                             )
                         }
@@ -505,7 +507,7 @@ internal fun openLogText(context: Context, title: String, text: String) {
         context.startActivity(Intent(context, DebugLogTextActivity::class.java).apply {
             putExtra("cacheKey", cacheKey)
             putExtra("title", title)
-            putExtra("languageName", "text.html.basic")
+            // 不固定为 HTML，让代码编辑器按响应内容识别 JSON/HTML/普通文本。
         })
     } catch (e: Exception) {
         CacheManager.deleteMemory(cacheKey)

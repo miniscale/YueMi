@@ -81,6 +81,16 @@ class App : Application() {
 
     private lateinit var oldConfig: Configuration
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        io.legado.app.help.glide.HtmlCoverRenderer.trimMemory(level)
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        io.legado.app.help.glide.HtmlCoverRenderer.clearCache()
+    }
+
     override fun onCreate() {
         super.onCreate()
         io.legado.app.help.config.ScriptPermissionConfig.initialize()

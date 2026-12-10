@@ -34,7 +34,7 @@
     },
     {
       "source": "app/src/main/java/io/legado/app/model/localBook/**",
-      "docs": ["目录不完全加载机制.md", "txtTocRuleHelp.md", "缓存与导出备份机制.md"]
+      "docs": ["目录不完全加载机制.md", "txtTocRuleHelp.md", "缓存与导出备份机制.md", "网络请求机制.md"]
     },
     {
       "source": "app/src/main/java/io/legado/app/model/debug/**",

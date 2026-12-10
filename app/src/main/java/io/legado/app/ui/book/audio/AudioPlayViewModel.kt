@@ -8,6 +8,7 @@ import io.legado.app.base.BaseViewModel
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.BookType
 import io.legado.app.constant.EventBus
+import io.legado.app.help.book.BookDeletion
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
@@ -108,7 +109,7 @@ class AudioPlayViewModel(application: Application) : BaseViewModel(application) 
         execute {
             AudioPlay.book?.migrateToWithCache(book, toc)
             book.removeType(BookType.updateError)
-            AudioPlay.book?.delete()
+            AudioPlay.book?.let(BookDeletion::execute)
             appDb.bookDao.insert(book)
             AudioPlay.book = book
             AudioPlay.bookSource = source

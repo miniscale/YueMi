@@ -32,6 +32,7 @@ import java.util.concurrent.ConcurrentHashMap
 @OptIn(ExperimentalCoroutinesApi::class)
 class ExploreShowViewModel(application: Application) : BaseViewModel(application) {
     companion object {
+        private const val TAG = "AppTag.ExploreShowViewModel"
         private val pageQueryRegex = Regex("""([?&]page=)(\d+)""", RegexOption.IGNORE_CASE)
         /** 预加载缓存的最大数量，避免OOM */
         private const val MAX_PRELOAD_CACHE_SIZE = 10
@@ -89,12 +90,35 @@ class ExploreShowViewModel(application: Application) : BaseViewModel(application
         initData(intent.getStringExtra("sourceUrl"), intent.getStringExtra("exploreUrl"))
     }
 
+    private var initializationPending = false
+    private var initializationSourceUrl: String? = null
+    private var initializationExploreUrl: String? = null
+
     /**
      * 无 Intent 入口的初始化（新版发现主界面按源切换时使用）：
      * exploreUrl 传 null 时取源的第一个分类作为初始分类。
      */
     fun initData(sourceUrl: String?, newExploreUrl: String?) {
-        execute { loadSourceData(sourceUrl, newExploreUrl) }
+        val generation = ++loadGeneration
+        initializationSourceUrl = sourceUrl
+        initializationExploreUrl = newExploreUrl
+        initializationPending = true
+        executeLazy { loadSourceData(sourceUrl, newExploreUrl, generation) }
+            .timeout(if (BuildConfig.DEBUG) 0L else 60000L)
+            .onError {
+                if (generation != loadGeneration) return@onError
+                AppLog.put("$TAG 发现页初始化失败: $sourceUrl", it)
+                errorLiveData.postValue(it.stackTraceStr)
+            }.start()
+    }
+
+    /** 初始化失败需重读书源和分类；列表请求失败仍重试当前页。 */
+    fun retryExplore() {
+        if (initializationPending) {
+            initData(initializationSourceUrl, initializationExploreUrl)
+        } else {
+            explore()
+        }
     }
 
     /**
@@ -107,28 +131,26 @@ class ExploreShowViewModel(application: Application) : BaseViewModel(application
      * 在这里清会让分类区拿到清空后的重新求值结果、与内容区错位。
      */
     fun refreshCurrent() {
-        val sourceUrl = currentSourceUrl
-        if (sourceUrl.isBlank()) return
-        execute {
-            bookSource = appDb.bookSourceDao.getBookSource(sourceUrl)
-            SharedJsScope.prefetch(bookSource?.jsLib)
-            loadSourceData(sourceUrl, currentKindBaseUrl)
-        }
+        initData(currentSourceUrl, currentKindBaseUrl)
     }
 
     /** 按源装载分类与首屏数据（[initData] 与 [refreshCurrent] 共用） */
-    private suspend fun loadSourceData(sourceUrl: String?, newExploreUrl: String?) {
-        loadGeneration++
+    private suspend fun loadSourceData(
+        sourceUrl: String?, newExploreUrl: String?, generation: Int
+    ) {
+        if (generation != loadGeneration) return
         currentSourceUrl = sourceUrl ?: ""
         // 新版发现复用常驻 VM 按源切换：先清上一源的数据，避免新旧源串流
         books.clear()
         allBooks.clear()
         preloadCache.clear()
-        if (bookSource == null && sourceUrl != null) {
-            bookSource = appDb.bookSourceDao.getBookSource(sourceUrl)
-        } else if (sourceUrl != null && bookSource?.bookSourceUrl != sourceUrl) {
-            bookSource = appDb.bookSourceDao.getBookSource(sourceUrl)
-        }
+        bookSource = null
+        exploreUrl = null
+        currentKindBaseUrl = newExploreUrl
+        require(!sourceUrl.isNullOrBlank()) { "发现书源地址缺失" }
+        val source = checkNotNull(appDb.bookSourceDao.getBookSource(sourceUrl)) { "发现书源不存在" }
+        if (generation != loadGeneration) return
+        bookSource = source
         // 后台异步预下载 jsLib URL，避免首次 useweb 渲染时主线程 runBlocking 卡住
         SharedJsScope.prefetch(bookSource?.jsLib)
         if (newExploreUrl != null) {
@@ -139,18 +161,22 @@ class ExploreShowViewModel(application: Application) : BaseViewModel(application
             page = parsePageFromUrl(newExploreUrl)
             pageLiveData.postValue(page)
             // 加载所有发现分类（用于Tab显示）
-            loadExploreKinds()
+            loadExploreKinds(generation)
+            if (generation != loadGeneration) return
+            require(newExploreUrl.isNotBlank()) { "发现分类地址缺失" }
+            initializationPending = false
             explore()
         } else {
-            val kinds = runCatching {
-                withContext(IO) {
-                    bookSource?.exploreKinds().orEmpty().filter { !it.url.isNullOrBlank() }
-                }
-            }.getOrDefault(emptyList())
+            val kinds = withContext(IO) {
+                source.exploreKinds().filter { !it.url.isNullOrBlank() }
+            }
+            if (generation != loadGeneration) return
             exploreKindsData.postValue(kinds)
             // 初始分类必须是可直接访问的 url 类：select/button 类的 url 是模板/脚本，
             // 依赖 infoMap 求值，不能直接当 exploreUrl 加载
-            val firstUrl = kinds.firstOrNull { it.type == ExploreKind.Type.url }?.url
+            val firstUrl = checkNotNull(kinds.firstOrNull { it.type == ExploreKind.Type.url }?.url) {
+                "没有可加载的发现分类"
+            }
             exploreUrl = firstUrl
             currentKindBaseUrl = firstUrl
             page = parsePageFromUrl(firstUrl)
@@ -170,21 +196,17 @@ class ExploreShowViewModel(application: Application) : BaseViewModel(application
     /**
      * 加载书源的所有发现分类
      */
-    private suspend fun loadExploreKinds() {
+    private suspend fun loadExploreKinds(generation: Int) {
         val source = bookSource
         if (source == null) {
             exploreKindsData.postValue(emptyList())
             return
         }
-        withContext(IO) {
-            kotlin.runCatching {
-                source.exploreKinds().filter { !it.url.isNullOrBlank() }
-            }.onSuccess { kinds ->
-                exploreKindsData.postValue(kinds)
-            }.onFailure {
-                exploreKindsData.postValue(emptyList())
-            }
+        val kinds = withContext(IO) {
+            source.exploreKinds().filter { !it.url.isNullOrBlank() }
         }
+        if (generation != loadGeneration) return
+        exploreKindsData.postValue(kinds)
     }
 
     /**
@@ -193,7 +215,10 @@ class ExploreShowViewModel(application: Application) : BaseViewModel(application
     fun explore(page: Int) {
         val source = bookSource
         val url = buildExploreUrl(page)
-        if (source == null || url == null) return
+        if (source == null || url.isNullOrBlank()) {
+            errorTopLiveData.postValue(if (source == null) "发现书源不存在" else "发现分类地址缺失")
+            return
+        }
         val generation = loadGeneration
         WebBook.exploreBook(viewModelScope, source, url, page)
             .timeout(if (BuildConfig.DEBUG) 0L else 60000L)
@@ -241,7 +266,11 @@ class ExploreShowViewModel(application: Application) : BaseViewModel(application
         val source = bookSource
         val requestPage = page
         val url = buildExploreUrl(requestPage)
-        if (source == null || url == null) return
+        if (source == null || url.isNullOrBlank()) {
+            errorLiveData.postValue(if (source == null) "发现书源不存在" else "发现分类地址缺失")
+            return
+        }
+        initializationPending = false
         val generation = loadGeneration
         WebBook.exploreBook(viewModelScope, source, url, requestPage)
             .timeout(if (BuildConfig.DEBUG) 0L else 60000L)
@@ -364,8 +393,11 @@ class ExploreShowViewModel(application: Application) : BaseViewModel(application
         preload: Boolean = false,
         allKinds: List<ExploreKind>? = null
     ) {
-        execute {
-            loadGeneration++
+        val generation = ++loadGeneration
+        executeLazy {
+            if (generation != loadGeneration) return@executeLazy
+            initializationExploreUrl = newUrl
+            currentKindBaseUrl = newUrl
             // 检查是否有预加载缓存
             val cachedData = preloadCache[newUrl]
             if (cachedData != null) {
@@ -396,7 +428,11 @@ class ExploreShowViewModel(application: Application) : BaseViewModel(application
             if (preload && allKinds != null) {
                 preloadAdjacentCategories(newUrl, allKinds)
             }
-        }
+        }.onError {
+            if (generation != loadGeneration) return@onError
+            AppLog.put("$TAG 发现分类加载失败: $newUrl", it)
+            errorLiveData.postValue(it.stackTraceStr)
+        }.start()
     }
 
     /**

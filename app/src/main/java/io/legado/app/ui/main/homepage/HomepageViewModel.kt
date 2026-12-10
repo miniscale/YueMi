@@ -9,7 +9,6 @@ import io.legado.app.data.appDb
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.BookSourceExploreLite
 import io.legado.app.data.entities.RssArticle
-import io.legado.app.data.entities.RssSource
 import io.legado.app.data.entities.RssSourceLite
 import io.legado.app.data.entities.SearchBook
 import io.legado.app.data.repository.HomepageModulesRepository
@@ -33,7 +32,7 @@ import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.stackTraceStr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
+import io.legado.app.help.coroutine.Coroutine
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -85,6 +84,7 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
     )
 
     companion object {
+        private const val TAG = "AppTag.HomepageViewModel"
         private const val CUSTOM_SET_URL_PREFIX = "custom://"
         private const val HOMEPAGE_DEFAULT_GRID_ROWS = 2
         private const val HOMEPAGE_MAX_BUTTON_GROUP_KINDS = 5
@@ -136,9 +136,31 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
     private val _effects = MutableSharedFlow<HomepageEffect>(extraBufferCapacity = 8)
     val effects = _effects.asSharedFlow()
 
-    private val loadJobs = ConcurrentHashMap<String, Job>()
+    private val loadJobs = ConcurrentHashMap<String, Coroutine<Unit>>()
+    /** 每个模块共享初次加载/刷新/分页的代次，过期请求不得提交结果。 */
+    private val loadGenerations = ModuleLoadGenerations()
+
+    private fun nextLoadGeneration(moduleId: String): Long =
+        loadGenerations.next(moduleId)
+
+    private fun isCurrentLoad(moduleId: String, generation: Long): Boolean =
+        loadGenerations.isCurrent(moduleId, generation)
 
 
+    /** 先登记再启动，避免同步完成的旧任务覆盖新任务或残留在任务表。 */
+    private fun startLoad(key: String, block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit): Coroutine<Unit> {
+        // 保持既有状态读写在 Main；耗时工作仍由块内的 IO 边界负责。
+        val job = executeLazy(context = Dispatchers.Main, block = block).onError {
+            io.legado.app.constant.AppLog.put("$TAG 模块任务失败: $key", it)
+            _effects.tryEmit(HomepageEffect.ShowSnackbar("模块加载失败: ${it.message}"))
+        }
+        loadJobs.put(key, job)?.cancel()
+        job.invokeOnCompletion { loadJobs.remove(key, job) }
+        job.start()
+        return job
+    }
+
+    private val refreshGenerations = ModuleLoadGenerations()
     private val _isRefreshing = MutableStateFlow(false)
     private val _refreshingSetName = MutableStateFlow<String?>(null)
     /** 刷新期间需要加载的模块 ID 集合，确保加载与完成检测使用同一份清单 */
@@ -458,8 +480,10 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
                             ui.globalId in shouldLoadIds
                         }
                         if (shouldLoad) {
+                            val generation = loadGenerations.current(ui.globalId)
                             val module = gateway.getById(ui.globalId)
-                            if (module != null) loadModule(module)
+                            // 读取配置可能挂起，期间替换或刷新后不得重新接纳旧配置。
+                            if (module != null && isCurrentLoad(ui.globalId, generation)) loadModule(module)
                         }
                     }
                 }
@@ -468,23 +492,22 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
 
         // 监听模块状态变化，更新刷新状态
         viewModelScope.launch {
-            _moduleContentStates.collect { states ->
-                // 如果正在刷新，检查是否目标模块都加载完成
-                if (_isRefreshing.value) {
-                    val targetIds = _refreshingModuleIds.value
-                    val allLoaded = if (targetIds.isNotEmpty()) {
-                        // 检查刷新目标模块是否都加载完成（统一使用 _refreshingModuleIds）
-                        targetIds.all { id ->
-                            val state = states[id]
+            combine(_moduleContentStates, _refreshingModuleIds, _isRefreshing) { states, ids, refreshing ->
+                refreshing && ids.all { id ->
+                    val state = states[id]
+                    state != null && state !is ModuleLoadState.Loading
+                }
+            }.collect { allLoaded ->
+                if (allLoaded) {
+                    val refreshGeneration = refreshGenerations.current("refresh")
+                    // 延迟期间可能再次刷新，旧动画只能结束自己的刷新。
+                    kotlinx.coroutines.delay(400)
+                    if (refreshGenerations.isCurrent("refresh", refreshGeneration) &&
+                        _refreshingModuleIds.value.all { id ->
+                            val state = _moduleContentStates.value[id]
                             state != null && state !is ModuleLoadState.Loading
                         }
-                    } else {
-                        // 未指定目标时检查全部
-                        states.values.none { it is ModuleLoadState.Loading } && states.isNotEmpty()
-                    }
-                    if (allLoaded) {
-                        // 最小刷新动画时长，防止 PullToRefreshBox 动画被提前中断
-                        kotlinx.coroutines.delay(400)
+                    ) {
                         _isRefreshing.value = false
                         _refreshingSetName.value = null
                         _refreshingModuleIds.value = emptySet()
@@ -548,9 +571,10 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
     }
 
     private fun loadModule(module: ModuleItem) {
+        val generation = nextLoadGeneration(module.id)
         loadJobs[module.id]?.cancel()
         if (module.type == HomepageModuleType.ButtonGroup.key) {
-            loadJobs[module.id] = viewModelScope.launch {
+            startLoad(module.id) {
                 kotlin.runCatching {
                     // 从 args 提取分类标题（兼容新旧两种格式）
                     val selectedTitles = parseKindTitlesFromArgs(module.args)
@@ -572,11 +596,14 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
                         }
                     }
                 }.onSuccess { kinds ->
+                    if (!isCurrentLoad(module.id, generation)) return@onSuccess
                     _moduleContentStates.update { it + (module.id to ModuleLoadState.Buttons(kinds)) }
                 }.onFailure { e ->
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    if (!isCurrentLoad(module.id, generation)) return@onFailure
                     _moduleContentStates.update { it + (module.id to ModuleLoadState.Error(e.stackTraceStr)) }
                 }
-            }.also { it.invokeOnCompletion { loadJobs.remove(module.id) } }
+            }
             return
         }
         // 排行榜多分类模式：args 包含多个 {t:标题, u:URL} 对象
@@ -584,7 +611,6 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
         val rankingCategoryPairs = if (isRanking) parseRankingCategories(module.args) else null
 
         if (rankingCategoryPairs != null && rankingCategoryPairs.size >= 2) {
-            val rssSource = appDb.rssSourceDao.getByKey(module.sourceUrl)
             val initialTabs = rankingCategoryPairs.map { (title, url) ->
                 RankingTabData(
                     title = title,
@@ -597,11 +623,11 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
             _moduleContentStates.update { it + (module.id to ModuleLoadState.RankingTabs(initialTabs)) }
             if (rankingCategoryPairs.isNotEmpty()) {
                 val (title, url) = rankingCategoryPairs[0]
-                loadRankingTab(module.id, module.sourceUrl, rssSource, 0, title, url, page = 1)
+                loadRankingTab(module.id, 0, title, url, page = 1)
             }
             return
         }
-        loadJobs[module.id] = viewModelScope.launch {
+        startLoad(module.id) {
             kotlin.runCatching {
                 // 检查是否为订阅源模块
                 val rssSource = appDb.rssSourceDao.getByKey(module.sourceUrl)
@@ -647,6 +673,7 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
                     result.books to result.hasMore
                 }
             }.onSuccess { (books, hasMore) ->
+                if (!isCurrentLoad(module.id, generation)) return@onSuccess
                 _moduleContentStates.update {
                     it + (module.id to ModuleLoadState.Loaded(
                         books = books.map { book ->
@@ -663,17 +690,21 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
                     ))
                 }
             }.onFailure { e ->
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (!isCurrentLoad(module.id, generation)) return@onFailure
                 _moduleContentStates.update { it + (module.id to ModuleLoadState.Error(e.stackTraceStr)) }
             }
-        }.also { it.invokeOnCompletion { loadJobs.remove(module.id) } }
+        }
     }
 
     fun loadMoreModule(globalId: String) {
         val currentState = _moduleContentStates.value[globalId] as? ModuleLoadState.Loaded ?: return
         if (currentState.isLoadingMore || !currentState.hasMore) return
         val nextPage = currentState.page + 1
+        val generation = nextLoadGeneration(globalId)
+        loadJobs[globalId]?.cancel()
         _moduleContentStates.update { it + (globalId to currentState.copy(isLoadingMore = true)) }
-        viewModelScope.launch {
+        startLoad(globalId) {
             kotlin.runCatching {
                 val module = gateway.getById(globalId) ?: throw Exception("Module not found")
                 val isRanking = module.type == HomepageModuleType.Ranking.key ||
@@ -691,6 +722,7 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
                     page = nextPage
                 )
             }.onSuccess { result ->
+                if (!isCurrentLoad(globalId, generation)) return@onSuccess
                 _moduleContentStates.update { states ->
                     val lastState = states[globalId] as? ModuleLoadState.Loaded ?: return@update states
                     val existingUrls = lastState.books.map { it.book.bookUrl }.toSet()
@@ -711,6 +743,8 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
                     ))
                 }
             }.onFailure { e ->
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (!isCurrentLoad(globalId, generation)) return@onFailure
                 _moduleContentStates.update { states ->
                     val lastState = states[globalId] as? ModuleLoadState.Loaded ?: return@update states
                     states + (globalId to lastState.copy(isLoadingMore = false))
@@ -722,8 +756,9 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
 
     fun refreshButtonGroup(globalId: String) {
         viewModelScope.launch {
+            val generation = loadGenerations.current(globalId)
             val module = gateway.getById(globalId) ?: return@launch
-            loadModule(module)
+            if (isCurrentLoad(globalId, generation)) loadModule(module)
         }
     }
 
@@ -737,39 +772,18 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
      * 还会预先加载相邻分类 Tab 的内容以提升切换体验。
      */
     fun selectRankingTab(globalId: String, index: Int) {
-        // 更新 selectedIndex
-        val prevState = _moduleContentStates.value[globalId] as? ModuleLoadState.RankingTabs ?: return
+        val state = _moduleContentStates.value[globalId] as? ModuleLoadState.RankingTabs ?: return
+        if (state.tabs.getOrNull(index) == null) return
         _moduleContentStates.update { states ->
             val current = states[globalId] as? ModuleLoadState.RankingTabs ?: return@update states
             states + (globalId to current.copy(selectedIndex = index))
         }
-        // 按需加载：只加载当前选中的 Tab
-        val tab = prevState.tabs.getOrNull(index) ?: return
-
-        viewModelScope.launch {
-            val module = gateway.getById(globalId) ?: return@launch
-            val rssSource = appDb.rssSourceDao.getByKey(module.sourceUrl)
-            // 重新获取最新状态（可能已被 refresh 清空）
-            val state = _moduleContentStates.value[globalId] as? ModuleLoadState.RankingTabs ?: return@launch
-            val currentTab = state.tabs.getOrNull(index) ?: return@launch
-            // 加载当前 Tab（如果尚未加载）
-            if (currentTab.books == null && currentTab.errorMessage == null) {
-                val tabJobKey = "${globalId}_tab_$index"
-                if (loadJobs[tabJobKey]?.isActive != true) {
-                    loadRankingTab(globalId, module.sourceUrl, rssSource, index, currentTab.title, currentTab.exploreUrl ?: "", page = 1)
-                }
-            }
-            // 预加载相邻 Tab（预加载开启时）
-            if (preloadMode.value == 1) {
-                listOf(index - 1, index + 1).forEach { adjacentIndex ->
-                    val adjacentTab = state.tabs.getOrNull(adjacentIndex) ?: return@forEach
-                    if (adjacentTab.books == null && adjacentTab.errorMessage == null) {
-                        val adjJobKey = "${globalId}_tab_$adjacentIndex"
-                        if (loadJobs[adjJobKey]?.isActive != true) {
-                            loadRankingTab(globalId, module.sourceUrl, rssSource, adjacentIndex, adjacentTab.title, adjacentTab.exploreUrl ?: "", page = 1)
-                        }
-                    }
-                }
+        val indices = if (preloadMode.value == 1) listOf(index, index - 1, index + 1) else listOf(index)
+        indices.forEach { tabIndex ->
+            val tab = state.tabs.getOrNull(tabIndex) ?: return@forEach
+            val jobKey = "${globalId}_tab_$tabIndex"
+            if (tab.books == null && tab.errorMessage == null && loadJobs[jobKey]?.isActive != true) {
+                loadRankingTab(globalId, tabIndex, tab.title, tab.exploreUrl ?: "", page = 1)
             }
         }
     }
@@ -777,18 +791,20 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
     // ==================== 多分类 Tab 加载 ====================
     private fun loadRankingTab(
         moduleId: String,
-        sourceUrl: String,
-        rssSource: RssSource?,
         index: Int,
         title: String,
         url: String,
         page: Int = 1
     ) {
         val jobKey = "${moduleId}_tab_$index"
+        val generation = nextLoadGeneration(jobKey)
+        val moduleGeneration = loadGenerations.current(moduleId)
         // 取消之前的加载任务
         loadJobs[jobKey]?.cancel()
-        loadJobs[jobKey] = viewModelScope.launch {
+        startLoad(jobKey) {
             kotlin.runCatching {
+                val module = gateway.getById(moduleId) ?: throw Exception("Module not found")
+                val rssSource = appDb.rssSourceDao.getByKey(module.sourceUrl)
                 val books = if (rssSource != null) {
                     val (articles, _) = withContext(Dispatchers.IO) {
                         Rss.getArticlesAwait(title.ifBlank { rssSource.sourceName }, url, rssSource, page = page)
@@ -807,7 +823,7 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
                     }
                 } else {
                     val result = exploreBooksUseCase.execute(
-                        sourceUrl = sourceUrl,
+                        sourceUrl = module.sourceUrl,
                         moduleUrl = url.ifBlank { null },
                         args = null,
                         page = page
@@ -823,6 +839,7 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
                     )
                 }
             }.onSuccess { bookItems ->
+                if (!loadGenerations.isCurrent(jobKey, generation, moduleId, moduleGeneration)) return@onSuccess
                 _moduleContentStates.update { states ->
                     val current = states[moduleId] as? ModuleLoadState.RankingTabs ?: return@update states
                     val updatedTabs = current.tabs.toMutableList()
@@ -841,6 +858,8 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
                     states + (moduleId to current.copy(tabs = updatedTabs))
                 }
             }.onFailure { e ->
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (!loadGenerations.isCurrent(jobKey, generation, moduleId, moduleGeneration)) return@onFailure
                 _moduleContentStates.update { states ->
                     val current = states[moduleId] as? ModuleLoadState.RankingTabs ?: return@update states
                     val updatedTabs = current.tabs.toMutableList()
@@ -851,7 +870,7 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
                     states + (moduleId to current.copy(tabs = updatedTabs))
                 }
             }
-        }.also { it.invokeOnCompletion { loadJobs.remove(jobKey) } }
+        }
     }
 
     fun loadMoreRankingTab(globalId: String, tabIndex: Int) {
@@ -860,7 +879,7 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
 
         if (tab.isLoadingMore) return
 
-        val nextPage = tab.page + 1
+        val nextPage = if (tab.books == null) 1 else tab.page + 1
 
         // 重试逻辑：即使 hasMore=false，如果已有书籍且不是空列表，允许重试
         val effectiveHasMore = if (!tab.hasMore && tab.books != null && tab.books.isNotEmpty()) {
@@ -882,19 +901,13 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
             states + (globalId to current.copy(tabs = updatedTabs))
         }
 
-        viewModelScope.launch {
-            val module = gateway.getById(globalId) ?: return@launch
-            val rssSource = appDb.rssSourceDao.getByKey(module.sourceUrl)
-            loadRankingTab(
-                moduleId = globalId,
-                sourceUrl = module.sourceUrl,
-                rssSource = rssSource,
-                index = tabIndex,
-                title = tab.title,
-                url = tab.exploreUrl ?: "",
-                page = nextPage
-            )
-        }
+        loadRankingTab(
+            moduleId = globalId,
+            index = tabIndex,
+            title = tab.title,
+            url = tab.exploreUrl ?: "",
+            page = nextPage
+        )
     }
 
     /**
@@ -903,10 +916,22 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
      */
     fun onRefresh(setName: String? = null) {
         viewModelScope.launch {
+            refreshGenerations.next("refresh")
             _isRefreshing.value = true
             _refreshingSetName.value = setName
-            loadJobs.values.forEach { it.cancel() }
-            loadJobs.clear()
+            val targetIds = uiState.value.modules
+                .filter { setName == null || it.setName == setName }
+                .map { it.globalId }.toSet()
+            if (setName == null) {
+                loadGenerations.invalidateAll()
+                loadJobs.values.forEach { it.cancel() }
+                loadJobs.clear()
+            } else {
+                targetIds.forEach { nextLoadGeneration(it) }
+                loadJobs.keys.filter { key ->
+                    key in targetIds || targetIds.any { key.startsWith("${it}_tab_") }
+                }.forEach { key -> loadJobs.remove(key)?.cancel() }
+            }
             // 仅重新加载已有模块的内容，不从书源自动同步
             if (setName != null) {
                 // 只刷新指定书源集的模块
@@ -921,7 +946,12 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
                 _refreshingModuleIds.value = uiState.value.modules.map { it.globalId }.toSet()
                 _moduleContentStates.value = emptyMap()
             }
-            // _isRefreshing 由模块状态监听协程在目标模块加载结束后置为 false
+            if (targetIds.isEmpty()) {
+                _isRefreshing.value = false
+                _refreshingSetName.value = null
+                _refreshingModuleIds.value = emptySet()
+            }
+            // 非空目标由模块状态监听协程在加载结束后关闭动画。
         }
     }
 
@@ -1507,6 +1537,12 @@ class HomepageViewModel(application: Application) : BaseViewModel(application) {
                     syncedAt = System.currentTimeMillis()
                 )
             ))
+            // 保存成功后统一失效，连同保存期间启动的旧配置请求一起取消，再触发重新加载。
+            nextLoadGeneration(globalId)
+            loadJobs.keys.filter { key ->
+                key == globalId || key.startsWith("${globalId}_tab_")
+            }.forEach { key -> loadJobs.remove(key)?.cancel() }
+            _moduleContentStates.update { it - globalId }
             notifyConfigChanged()
         }
     }

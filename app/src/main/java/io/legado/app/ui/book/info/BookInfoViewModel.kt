@@ -13,6 +13,7 @@ import io.legado.app.constant.AppLog
 import io.legado.app.constant.AppPattern
 import io.legado.app.constant.BookType
 import io.legado.app.constant.EventBus
+import io.legado.app.help.book.BookDeletion
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
@@ -614,7 +615,7 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
             }
             if (inBookshelf) {
                 book.removeType(BookType.updateError)
-                bookData.value?.delete()
+                bookData.value?.let(BookDeletion::execute)
                 appDb.bookDao.insert(book)
                 appDb.bookChapterDao.insert(*toc.toTypedArray())
             }
@@ -749,7 +750,7 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
     ) {
         execute {
             bookData.value?.let { book ->
-                book.delete()
+                BookDeletion.execute(book)
                 inBookshelf = false
                 if (clearSearchBooks) {
                     // 清除该书对应书源+作者的作者其他作品缓存

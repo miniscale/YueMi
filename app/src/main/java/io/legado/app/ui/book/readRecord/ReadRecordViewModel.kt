@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.legado.app.constant.AppConst
 import io.legado.app.constant.PreferKey
+import io.legado.app.constant.AppLog
 import io.legado.app.data.appDb
 import io.legado.app.data.dao.DailyReadStat
 import io.legado.app.data.entities.readRecord.ReadRecord
@@ -11,15 +12,23 @@ import io.legado.app.data.entities.readRecord.ReadRecordDetail
 import io.legado.app.data.entities.readRecord.ReadRecordSession
 import io.legado.app.data.repository.BookRepository
 import io.legado.app.data.repository.ReadRecordRepository
+import io.legado.app.domain.gateway.ReadRecordMetadataGateway
+import io.legado.app.domain.model.ReadTimelinePager
+import io.legado.app.domain.model.ReadTimelineRecord
+import io.legado.app.domain.model.ReadTimelineQuery
+import io.legado.app.domain.model.ReadTimelineSession
+import io.legado.app.domain.model.mergeTimelineSessions
 import io.legado.app.help.config.AppConfig
 import io.legado.app.utils.getPrefInt
 import io.legado.app.utils.putPrefInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.awaitAll
+import io.legado.app.data.entities.Book
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -38,8 +47,9 @@ import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import java.util.concurrent.ConcurrentHashMap
 import splitties.init.appCtx
+
+private const val TAG = "AppTag.ReadRecordViewModel"
 
 private typealias RecordIdentity = Triple<String, String, String>
 
@@ -53,7 +63,7 @@ data class ReadRecordUiState(
     val longestStreak: Int = 0,
     val todayBookCount: Int = 0,
     val groupedRecords: Map<String, List<ReadRecordDetail>> = emptyMap(),
-    val timelineRecords: Map<String, List<ReadRecordSession>> = emptyMap(),
+    val timelineRecords: Map<String, List<ReadTimelineSession>> = emptyMap(),
     val latestRecords: List<ReadRecord> = emptyList(),
     val readTimeRecords: List<ReadRecord> = emptyList(),
     val selectedDate: LocalDate? = null,
@@ -64,6 +74,7 @@ data class ReadRecordUiState(
     val selectedRecords: Set<RecordIdentity> = emptySet(),
     val timelineHasMore: Boolean = false,
     val timelineLoadingMore: Boolean = false,
+    val timelineError: String? = null,
 )
 
 enum class DisplayMode {
@@ -101,10 +112,7 @@ private data class FilterState(
 class ReadRecordViewModel : ViewModel() {
 
     private val repository = ReadRecordRepository(appDb.readRecordDao)
-    private val bookRepository = BookRepository()
-
-    private val coverPathCache = ConcurrentHashMap<String, String?>()
-    private val chapterTitleCache = ConcurrentHashMap<String, String?>()
+    private val bookRepository: ReadRecordMetadataGateway = BookRepository()
 
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).apply {
         timeZone = TimeZone.getDefault()
@@ -191,102 +199,82 @@ class ReadRecordViewModel : ViewModel() {
 
     // ==================== TIMELINE 分页加载 ====================
 
-    private val timelinePageSize = 50
+    private val timelinePager = ReadTimelinePager(
+        scope = viewModelScope,
+        pageSize = 50,
+        loadPage = { query, cursor, limit ->
+            withContext(Dispatchers.IO) {
+                repository.loadSessionsPage(query.query, query.date, cursor?.startTime, limit, cursor?.id)
+            }
+        },
+        onError = { AppLog.put("$TAG: 时间线加载失败", it) },
+        onPrepare = { sessions, isCurrent ->
+            if (isCurrent()) {
+                bookRepository.prepareReadRecordMetadata(sessions.map {
+                    io.legado.app.domain.model.ReadRecordBookKey(it.bookName, it.bookAuthor)
+                }.distinct())
+            }
+        },
+        onPage = { sessions, isCurrent -> prefetchMetadata(sessions, isCurrent) },
+    )
 
-    /** 当前已加载的 timeline sessions（已合并+分组后的 Map） */
-    private val _timelineSessions = MutableStateFlow<Map<String, List<ReadRecordSession>>>(emptyMap())
-
-    /** 当前已加载的原始 sessions（用于增量追加） */
-    private val _timelineRawSessions = MutableStateFlow<List<ReadRecordSession>>(emptyList())
-
-    /** 是否还有更多数据可加载 */
-    private val _timelineHasMore = MutableStateFlow(false)
-
-    /** 是否正在加载更多 */
-    private val _timelineLoadingMore = MutableStateFlow(false)
-
-    /** 用于取消上一次首屏加载的 Job */
-    private var timelineReloadJob: Job? = null
+    private var sessionChangesJob: Job? = null
+    private val sessionChangesError = MutableStateFlow<String?>(null)
 
     init {
-        // 当 displayMode / 搜索 / 日期筛选 变化时，重置 timeline 分页并重新加载首屏
-        viewModelScope.launch(Dispatchers.IO) {
-            combine(_displayMode, filterState) { mode, filter -> mode to filter }
-                .collect { (mode, filter) ->
-                    if (mode == DisplayMode.TIMELINE) {
-                        timelineReloadJob?.cancel()
-                        timelineReloadJob = launch(Dispatchers.IO) {
-                            loadTimelineFirstPage(filter.query, filter.dateStr)
-                        }
-                    }
+        ensureSessionChangesObserver()
+        refreshTimeline()
+    }
+
+    /** 监听失败后保留错误，只有用户重试才重订阅，避免数据库故障时无限重试。 */
+    private fun ensureSessionChangesObserver() {
+        if (sessionChangesJob?.isActive == true) return
+        sessionChangesJob = viewModelScope.launch {
+            try {
+                repository.observeSessionChanges().collect {
+                    // 不对行数去重：更新章节、等量替换和合并同样必须失效。
+                    bookRepository.invalidateReadRecordMetadata()
+                    sessionChangesError.value = null
+                    refreshTimeline()
                 }
-        }
-    }
-
-    private suspend fun loadTimelineFirstPage(query: String, dateFilter: String?) {
-        _timelineLoadingMore.value = true
-        val sessions = withContext(Dispatchers.IO) {
-            repository.loadSessionsPage(query, dateFilter, null, timelinePageSize)
-        }
-        _timelineRawSessions.value = sessions
-        _timelineSessions.value = buildTimelineMap(sessions)
-        _timelineHasMore.value = sessions.size >= timelinePageSize
-        _timelineLoadingMore.value = false
-        // 批量预取章节标题和封面路径
-        prefetchMetadata(sessions)
-    }
-
-    fun loadMoreTimelineSessions() {
-        if (_timelineLoadingMore.value || !_timelineHasMore.value) return
-        if (_displayMode.value != DisplayMode.TIMELINE) return
-        val currentRaw = _timelineRawSessions.value
-        if (currentRaw.isEmpty()) return
-        val lastSession = currentRaw.last()
-        val query = _searchKey.value
-        val dateStr = _selectedDate.value?.format(DateTimeFormatter.ISO_LOCAL_DATE)
-        viewModelScope.launch(Dispatchers.IO) {
-            _timelineLoadingMore.value = true
-            val moreSessions = repository.loadSessionsPage(
-                query,
-                dateStr,
-                lastSession.startTime,
-                timelinePageSize,
-            )
-            if (moreSessions.isEmpty()) {
-                _timelineHasMore.value = false
-                _timelineLoadingMore.value = false
-                return@launch
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                AppLog.put("$TAG: 时间线会话更新监听失败", error)
+                sessionChangesError.value = "时间线更新监听失败：${error.localizedMessage ?: "加载失败"}"
             }
-            val combinedRaw = currentRaw + moreSessions
-            _timelineRawSessions.value = combinedRaw
-            _timelineSessions.value = buildTimelineMap(combinedRaw)
-            _timelineHasMore.value = moreSessions.size >= timelinePageSize
-            _timelineLoadingMore.value = false
-            // 批量预取新增 sessions 的元数据
-            prefetchMetadata(moreSessions)
         }
     }
 
-    /**
-     * 批量预取 sessions 中 unique 书对的章节标题和封面路径，填充缓存。
-     * 使用并发协程加速预取。
-     */
-    private suspend fun prefetchMetadata(sessions: List<ReadRecordSession>) {
-        val uniqueBooks = sessions.map { it.bookName to it.bookAuthor }.distinct()
+    private fun refreshTimeline() {
+        val query = if (_displayMode.value == DisplayMode.TIMELINE) {
+            ReadTimelineQuery(_searchKey.value, _selectedDate.value?.format(DateTimeFormatter.ISO_LOCAL_DATE))
+        } else null
+        timelinePager.refresh(query)
+    }
+
+    fun loadMoreTimelineSessions() = timelinePager.loadMore()
+
+    fun retryTimeline() {
+        if (_displayMode.value == DisplayMode.TIMELINE) {
+            ensureSessionChangesObserver()
+            refreshTimeline()
+        }
+    }
+
+    /** 页面发布后补全封面，复用已批量准备的元数据；失效后不再调度旧页任务。 */
+    private suspend fun prefetchMetadata(
+        sessions: List<ReadTimelineRecord>,
+        isCurrent: () -> Boolean,
+    ) {
+        if (!isCurrent()) return
+        val keys = sessions.map {
+            io.legado.app.domain.model.ReadRecordBookKey(it.bookName, it.bookAuthor)
+        }.distinct()
         coroutineScope {
-            uniqueBooks.map { (bookName, bookAuthor) ->
+            keys.map { key ->
                 async(Dispatchers.IO) {
-                    val key = cacheKey(bookName, bookAuthor)
-                    // 章节标题：缓存未命中才预取（ConcurrentHashMap 不允许 null value）
-                    if (!chapterTitleCache.containsKey(key)) {
-                        val title = bookRepository.getBookDurChapterTitle(bookName, bookAuthor)
-                        title?.let { chapterTitleCache[key] = it }
-                    }
-                    // 封面路径：缓存未命中才预取（可能触发联网搜封面）
-                    if (!coverPathCache.containsKey(key)) {
-                        val cover = bookRepository.getBookCoverByNameAndAuthor(bookName, bookAuthor)
-                        cover?.let { coverPathCache[key] = it }
-                    }
+                    if (isCurrent()) bookRepository.getBookCoverByNameAndAuthor(key.name, key.author)
                 }
             }.awaitAll()
         }
@@ -294,21 +282,17 @@ class ReadRecordViewModel : ViewModel() {
 
     /** Timeline + 选择模式合并状态（用于 combine，避免超过 5 路合流） */
     private data class ExtraState(
-        val timelineRecords: Map<String, List<ReadRecordSession>>,
+        val timelineRecords: Map<String, List<ReadTimelineSession>>,
         val timelineHasMore: Boolean,
         val timelineLoadingMore: Boolean,
+        val timelineError: String?,
         val isSelectionMode: Boolean,
         val selectedRecords: Set<RecordIdentity>,
     )
 
-    private val extraState = combine(
-        _timelineSessions,
-        _timelineHasMore,
-        _timelineLoadingMore,
-        selectionState,
-    ) { sessions, hasMore, loadingMore, selection ->
+    private val extraState = combine(timelinePager.state, selectionState, sessionChangesError) { page, selection, observerError ->
         val (isSel, selRecs) = selection
-        ExtraState(sessions, hasMore, loadingMore, isSel, selRecs)
+        ExtraState(buildTimelineMap(page.sessions), page.hasMore, page.loading, observerError ?: page.error, isSel, selRecs)
     }
 
     /**
@@ -372,6 +356,7 @@ class ReadRecordViewModel : ViewModel() {
             selectedRecords = extra.selectedRecords,
             timelineHasMore = extra.timelineHasMore,
             timelineLoadingMore = extra.timelineLoadingMore,
+            timelineError = extra.timelineError,
         )
     }.flowOn(Dispatchers.Default)
         .stateIn(
@@ -383,17 +368,19 @@ class ReadRecordViewModel : ViewModel() {
     /**
      * 构建时间线 Map：按日期分组 + 合并连续会话。
      */
-    private fun buildTimelineMap(sessions: List<ReadRecordSession>): Map<String, List<ReadRecordSession>> = sessions
+    private fun buildTimelineMap(sessions: List<ReadTimelineRecord>): Map<String, List<ReadTimelineSession>> = sessions
         .groupBy { dateFormat.format(Date(it.startTime)) }
-        .mapValues { (_, daySessions) -> mergeContinuousSessions(daySessions).reversed() }
+        .mapValues { (_, daySessions) -> mergeTimelineSessions(daySessions) }
         .toSortedMap(compareByDescending { it })
 
     fun setSearchKey(query: String) {
         _searchKey.value = query
+        refreshTimeline()
     }
 
     fun setDisplayMode(mode: DisplayMode) {
         _displayMode.value = mode
+        refreshTimeline()
         appCtx.putPrefInt(PreferKey.readRecordDisplayMode, mode.ordinal)
     }
 
@@ -404,14 +391,15 @@ class ReadRecordViewModel : ViewModel() {
 
     fun setSelectedDate(date: LocalDate?) {
         _selectedDate.value = date
+        refreshTimeline()
     }
 
     fun deleteDetail(detail: ReadRecordDetail) {
         viewModelScope.launch { repository.deleteDetail(detail) }
     }
 
-    fun deleteSession(session: ReadRecordSession) {
-        viewModelScope.launch { repository.deleteSession(session) }
+    fun deleteSession(session: ReadTimelineSession) {
+        viewModelScope.launch { repository.deleteTimelineSessions(session.members) }
     }
 
     fun deleteReadRecord(record: ReadRecord) {
@@ -454,24 +442,11 @@ class ReadRecordViewModel : ViewModel() {
 
     suspend fun getChapterTitle(bookName: String, bookAuthor: String, chapterIndexLong: Long): String? = bookRepository.getChapterTitle(bookName, bookAuthor, chapterIndexLong.toInt())
 
-    suspend fun getBookDurChapterTitle(bookName: String, bookAuthor: String): String? {
-        val key = cacheKey(bookName, bookAuthor)
-        chapterTitleCache[key]?.let { return it }
-        val result = bookRepository.getBookDurChapterTitle(bookName, bookAuthor)
-        result?.let { chapterTitleCache[key] = it }
-        return result
-    }
+    suspend fun getBookDurChapterTitle(bookName: String, bookAuthor: String): String? =
+        bookRepository.getBookDurChapterTitle(bookName, bookAuthor)
 
-    suspend fun getBookCover(bookName: String, bookAuthor: String): String? {
-        val key = cacheKey(bookName, bookAuthor)
-        coverPathCache[key]?.let { return it }
-        // 查询内部可能触发同步联网搜封面(java.ajax)，必须离开主线程执行
-        val result = withContext(Dispatchers.IO) {
-            bookRepository.getBookCoverByNameAndAuthor(bookName, bookAuthor)
-        }
-        result?.let { coverPathCache[key] = it }
-        return result
-    }
+    suspend fun getBookCover(bookName: String, bookAuthor: String): String? =
+        bookRepository.getBookCoverByNameAndAuthor(bookName, bookAuthor)
 
     fun getConfiguredDefaultCover(): String? = bookRepository.getConfiguredDefaultCover()
 
@@ -500,7 +475,7 @@ class ReadRecordViewModel : ViewModel() {
         _selectedRecords.value = setOf(recordIdentity(detail.deviceId, detail.bookName, detail.bookAuthor))
     }
 
-    fun enterSelectionMode(session: ReadRecordSession) {
+    fun enterSelectionMode(session: ReadTimelineSession) {
         _isSelectionMode.value = true
         _selectedRecords.value = setOf(recordIdentity(session.deviceId, session.bookName, session.bookAuthor))
     }
@@ -520,7 +495,7 @@ class ReadRecordViewModel : ViewModel() {
         toggleIdentitySelection(identity)
     }
 
-    fun toggleRecordSelection(session: ReadRecordSession) {
+    fun toggleRecordSelection(session: ReadTimelineSession) {
         val identity = recordIdentity(session.deviceId, session.bookName, session.bookAuthor)
         toggleIdentitySelection(identity)
     }
@@ -617,9 +592,8 @@ class ReadRecordViewModel : ViewModel() {
 
     fun isSelected(detail: ReadRecordDetail): Boolean = _selectedRecords.value.contains(recordIdentity(detail.deviceId, detail.bookName, detail.bookAuthor))
 
-    fun isSelected(session: ReadRecordSession): Boolean = _selectedRecords.value.contains(recordIdentity(session.deviceId, session.bookName, session.bookAuthor))
+    fun isSelected(session: ReadTimelineSession): Boolean = _selectedRecords.value.contains(recordIdentity(session.deviceId, session.bookName, session.bookAuthor))
 
-    private fun cacheKey(bookName: String, bookAuthor: String) = "$bookName|$bookAuthor"
 }
 
 private fun recordIdentity(deviceId: String, bookName: String, bookAuthor: String): RecordIdentity = Triple(deviceId, bookName, bookAuthor)

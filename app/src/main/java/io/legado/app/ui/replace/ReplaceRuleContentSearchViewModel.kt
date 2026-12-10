@@ -13,8 +13,12 @@ import java.io.File
 
 class ReplaceRuleContentSearchViewModel(application: Application) : BaseViewModel(application) {
 
-    fun loadRules(allRules: Boolean, callback: (List<ReplaceRule>) -> Unit) {
-        execute {
+    fun loadRules(
+        allRules: Boolean,
+        onError: (Throwable) -> Unit,
+        callback: (List<ReplaceRule>) -> Unit
+    ) {
+        executeLazy {
             if (allRules) {
                 appDb.replaceRuleDao.all
             } else {
@@ -23,8 +27,8 @@ class ReplaceRuleContentSearchViewModel(application: Application) : BaseViewMode
         }.onSuccess {
             callback(it ?: emptyList())
         }.onError {
-            callback(emptyList())
-        }
+            onError(it)
+        }.start()
     }
 
     fun exportRules(ruleIds: List<Long>, success: (File) -> Unit) {

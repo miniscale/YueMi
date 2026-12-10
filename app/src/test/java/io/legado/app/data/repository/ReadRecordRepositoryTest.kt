@@ -480,7 +480,88 @@ class ReadRecordRepositoryTest {
         assertEquals(180_000L, normalized.first { it.bookName == "Book B" }.readTime)
     }
 
+    @Test
+    fun deleteMergedMembersKeepsOtherDeviceAndRecalculatesStatistics() = kotlinx.coroutines.test.runTest {
+        val dao = FakeReadRecordDao()
+        val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        val start = LocalDateTime.of(2026, 5, 2, 10, 0)
+            .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        repository.saveReadSession(ReadRecordSession(
+            deviceId = CURRENT_DEVICE_ID, bookName = "Book", bookAuthor = "Author",
+            startTime = start, endTime = start + 1_000L, words = 10L,
+        ))
+        repository.saveReadSession(ReadRecordSession(
+            deviceId = CURRENT_DEVICE_ID, bookName = "Book", bookAuthor = "Author",
+            startTime = start + 2_000L, endTime = start + 3_000L, words = 20L,
+        ))
+        repository.saveReadSession(ReadRecordSession(
+            deviceId = CURRENT_DEVICE_ID, bookName = "Book", bookAuthor = "Author",
+            startTime = start + 2_000_000L, endTime = start + 2_004_000L, words = 40L,
+        ))
+        repository.saveReadSession(ReadRecordSession(
+            deviceId = "remote", bookName = "Book", bookAuthor = "Author",
+            startTime = start, endTime = start + 5_000L, words = 50L,
+        ))
+        val members = repository.loadSessionsPage("Book", null, null, 50)
+            .filter { it.deviceId == CURRENT_DEVICE_ID && it.startTime < start + 2_000_000L }
+
+        repository.deleteTimelineSessions(members + members.first())
+
+        assertEquals(1, dao.exactDeleteCalls)
+        assertEquals(1, dao.getSessionsByBook(CURRENT_DEVICE_ID, "Book", "Author").size)
+        assertEquals(1, dao.getSessionsByBook("remote", "Book", "Author").size)
+        val detail = dao.getDetail(CURRENT_DEVICE_ID, "Book", "Author", "2026-05-02")!!
+        assertEquals(4_000L, detail.readTime)
+        assertEquals(40L, detail.readWords)
+        assertEquals(start + 2_000_000L, detail.firstReadTime)
+        assertEquals(start + 2_004_000L, detail.lastReadTime)
+        assertEquals(4_000L, dao.getReadRecord(CURRENT_DEVICE_ID, "Book", "Author")!!.readTime)
+        assertEquals(5_000L, dao.getReadRecord("remote", "Book", "Author")!!.readTime)
+    }
+
+    @Test
+    fun deletingFinalMembersRemovesDayAndBookStatistics() = kotlinx.coroutines.test.runTest {
+        val dao = FakeReadRecordDao()
+        val repository = ReadRecordRepository(
+            dao, currentDeviceIdProvider = { CURRENT_DEVICE_ID },
+        )
+        repository.saveReadSession(ReadRecordSession(
+            deviceId = CURRENT_DEVICE_ID, bookName = "Book", bookAuthor = "Author",
+            startTime = 1_000L, endTime = 2_000L,
+        ))
+        repository.deleteTimelineSessions(repository.loadSessionsPage("Book", null, null, 50))
+        assertEquals(emptyList<ReadRecordSession>(), dao.getSessionsByBook(CURRENT_DEVICE_ID, "Book", "Author"))
+        assertEquals(emptyList<ReadRecordDetail>(), dao.getDetailsByBook(CURRENT_DEVICE_ID, "Book", "Author"))
+        assertEquals(null, dao.getReadRecord(CURRENT_DEVICE_ID, "Book", "Author"))
+    }
+
+    @Test
+    fun timelinePagePreservesEverySnapshotField() = kotlinx.coroutines.test.runTest {
+        val dao = FakeReadRecordDao()
+        val repository = ReadRecordRepository(
+            dao, currentDeviceIdProvider = { CURRENT_DEVICE_ID },
+        )
+        dao.insertSession(ReadRecordSession(
+            id = 71L, deviceId = "remote", bookName = "book|name", bookAuthor = "author|name",
+            startTime = 123L, endTime = 456L, words = 89L, durChapterTitle = "章节",
+        ))
+        val page = repository.loadSessionsPage("book|name", null, null, 50)
+        assertEquals(listOf(io.legado.app.domain.model.ReadTimelineRecord(
+            id = 71L, deviceId = "remote", bookName = "book|name", bookAuthor = "author|name",
+            startTime = 123L, endTime = 456L, words = 89L, durChapterTitle = "章节",
+        )), page)
+    }
+
     private class FakeReadRecordDao : ReadRecordDao {
+        var exactDeleteCalls = 0
+            private set
+
+        // 仅执行接口默认算法；此 Fake 不提供 Room 事务或回滚保证。
+        override suspend fun deleteSessionsAndRebuild(memberIds: List<Long>) {
+            exactDeleteCalls++
+            super<ReadRecordDao>.deleteSessionsAndRebuild(memberIds)
+        }
+
         private val records = mutableListOf<ReadRecord>()
         private val details = mutableListOf<ReadRecordDetail>()
         private val sessions = mutableListOf<ReadRecordSession>()
@@ -727,6 +808,9 @@ class ReadRecordRepositoryTest {
             return sessions.map { SessionIdentity(it.deviceId, it.bookName, it.bookAuthor) }.distinct()
         }
 
+        override suspend fun getSessionsByIds(ids: List<Long>): List<ReadRecordSession> =
+            sessions.filter { it.id in ids }.map { it.copy() }
+
         override suspend fun deleteSessionsByIds(ids: List<Long>) {
             sessions.removeAll { it.id in ids }
         }
@@ -833,15 +917,17 @@ class ReadRecordRepositoryTest {
             dateFilter: String?,
             beforeTimestamp: Long?,
             limit: Int,
+            beforeId: Long?,
         ): List<ReadRecordSession> {
             val sdf = java.text.SimpleDateFormat("yyyy-MM-dd")
             return sessions
                 .filter { s ->
                     (query.isEmpty() || s.bookName.contains(query) || s.bookAuthor.contains(query)) &&
                         (dateFilter == null || sdf.format(java.util.Date(s.startTime)) == dateFilter) &&
-                        (beforeTimestamp == null || s.startTime < beforeTimestamp)
+                        (beforeTimestamp == null || s.startTime < beforeTimestamp ||
+                            (s.startTime == beforeTimestamp && beforeId != null && s.id < beforeId))
                 }
-                .sortedByDescending { it.startTime }
+                .sortedWith(compareByDescending<ReadRecordSession> { it.startTime }.thenByDescending { it.id })
                 .take(limit)
                 .map { it.copy() }
         }

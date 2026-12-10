@@ -255,7 +255,7 @@ class ExploreShowController(
 
     /** 下一页数据到达（对齐 View 版 upData 的增量语义） */
     fun upData(loaded: List<SearchBook>) {
-        footer = footer.copy(isLoading = false)
+        footer = ExploreLoadMoreState()
         if (loaded.isEmpty() && books.isEmpty()) {
             // 空态必须一并置 hasMore=false：否则空列表触底会被视口上报当成"到底了"，
             // 用残留的 exploreUrl 反复发起空请求（与 clearBooksToEmpty 同一口径）
@@ -384,8 +384,16 @@ class ExploreShowController(
      * 列数 >3 的网格/瀑布流有 2 秒冷却，冷却期内延迟重试一次（对齐 View 版）。
      */
     fun requestLoadNext(forceLoad: Boolean = false) {
+        if (forceLoad && footer.isError) {
+            if (footer.isLoading || topFooter.isLoading) return
+            retryScheduled = false
+            footer = ExploreLoadMoreState(isLoading = true)
+            viewModel.retryExplore()
+            return
+        }
+        if (!forceLoad && (!footer.hasMore || footer.isLoading || topFooter.isLoading)) return
         val now = SystemClock.elapsedRealtime()
-        if (layoutMode != EXPLORE_LAYOUT_LIST &&
+        if (!forceLoad && layoutMode != EXPLORE_LAYOUT_LIST &&
             effectiveColumnCount() > 3 &&
             now - lastLoadTime < LOAD_COOLDOWN_MS
         ) {

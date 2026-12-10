@@ -60,7 +60,15 @@ class SpeakEngineContentSearchDialog : BaseContentSearchDialog() {
     override fun getContentSearchType() = ContentSearchType.SPEAK_ENGINE
 
     override fun loadSourceItems(allSources: Boolean, callback: (List<SourceFieldItem>) -> Unit) {
-        viewModel.loadEngines { engines ->
+        loadSourceItems(allSources, ::showLoadError, callback)
+    }
+
+    override fun loadSourceItems(
+        allSources: Boolean,
+        onError: (Throwable) -> Unit,
+        callback: (List<SourceFieldItem>) -> Unit
+    ) {
+        viewModel.loadEngines(onError) { engines ->
             allEngines = engines
             cachedJsonStrings = engines.associate { it.id.toString() to GSON.toJson(it) }
             val items = mutableListOf<SourceFieldItem>()

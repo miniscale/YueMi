@@ -33,6 +33,8 @@ internal fun NetworkResponseSection(eventId: String, searchQuery: String) {
     val scope = rememberCoroutineScope()
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
+    val responseTitle = stringResource(R.string.debug_log_response)
+    val incompleteMessage = stringResource(R.string.debug_log_response_incomplete)
     var snapshot by remember(eventId) { mutableStateOf<DebugResponseStore.Snapshot?>(null) }
     var copying by remember(eventId) { mutableStateOf(false) }
     var resultMessage by remember(eventId) { mutableStateOf<Int?>(R.string.debug_log_response_loading) }
@@ -47,7 +49,7 @@ internal fun NetworkResponseSection(eventId: String, searchQuery: String) {
         }
     }
 
-    DebugLogDetailSection(title = stringResource(R.string.debug_log_response), searchQuery = searchQuery) {
+    DebugLogDetailSection(title = responseTitle, searchQuery = searchQuery) {
         Text(
             text = stringResource(R.string.debug_log_response_hint),
             style = MaterialTheme.typography.bodySmall
@@ -61,11 +63,11 @@ internal fun NetworkResponseSection(eventId: String, searchQuery: String) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth().clickable {
                         val text = if (response.truncated || !response.complete) {
-                            context.getString(R.string.debug_log_response_incomplete) + "\n\n" + response.text
+                            incompleteMessage + "\n\n" + response.text
                         } else {
                             response.text
                         }
-                        openLogText(context, context.getString(R.string.debug_log_response), text)
+                        openLogText(context, responseTitle, text)
                     }.minimumInteractiveComponentSize()
                 )
                 if (response.truncated || !response.complete) {

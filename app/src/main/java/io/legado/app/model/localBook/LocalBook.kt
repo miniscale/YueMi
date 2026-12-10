@@ -435,6 +435,8 @@ object LocalBook {
         fileName: String
     ): Uri {
         inputStream.use {
+            // 在创建或截断目标前检查单文件名，拒绝路径片段与控制字符。
+            BookFileTarget.validate(fileName)
             val defaultBookTreeUri = AppConfig.defaultBookTreeUri
             if (defaultBookTreeUri.isNullOrBlank()) throw NoBooksDirException()
             val treeUri = defaultBookTreeUri.toUri()
@@ -452,7 +454,7 @@ object LocalBook {
             } else {
                 try {
                     val treeFile = File(treeUri.path!!)
-                    val file = treeFile.getFile(fileName)
+                    val file = BookFileTarget.resolve(treeFile, fileName)
                     FileOutputStream(file).use { oStream ->
                         it.copyTo(oStream)
                     }

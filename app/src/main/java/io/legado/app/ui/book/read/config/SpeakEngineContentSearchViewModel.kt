@@ -13,14 +13,14 @@ import java.io.File
 
 class SpeakEngineContentSearchViewModel(application: Application) : BaseViewModel(application) {
 
-    fun loadEngines(callback: (List<HttpTTS>) -> Unit) {
-        execute {
+    fun loadEngines(onError: (Throwable) -> Unit, callback: (List<HttpTTS>) -> Unit) {
+        executeLazy {
             appDb.httpTTSDao.all
         }.onSuccess {
             callback(it ?: emptyList())
         }.onError {
-            callback(emptyList())
-        }
+            onError(it)
+        }.start()
     }
 
     fun exportEngines(engineIds: List<Long>, success: (File) -> Unit) {

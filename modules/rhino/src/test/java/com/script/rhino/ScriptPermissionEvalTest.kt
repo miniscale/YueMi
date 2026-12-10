@@ -112,6 +112,9 @@ class ScriptPermissionEvalTest {
     }
     @Test fun permissionConfigAndForcedBlacklistStayHidden() {
         assertFalse(RhinoClassShutter.visibleToScripts("io.legado.app.help.config.ScriptPermissionConfig"))
+        assertFalse(RhinoClassShutter.visibleToScripts("io.legado.app.help.CacheManager"))
+        assertFalse(RhinoClassShutter.visibleToScripts("io.legado.app.help.ScriptCacheManager"))
+        assertFalse(RhinoClassShutter.visibleToScripts("io.legado.app.help.JsCacheManager"))
         assertFalse(RhinoClassShutter.visibleToScripts("java.lang.Runtime"))
     }
 }

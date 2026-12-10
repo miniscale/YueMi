@@ -17,11 +17,13 @@ import io.legado.app.model.debug.VariableStorage
 class JsCacheManager(
     private val source: BaseSource? = null
 ) {
+    private val cache = ScriptCacheManager(source?.getKey())
+
     /** 写入不设过期时间的字符串缓存，记录旧值与新值，并返回写入值。 */
     @JavascriptInterface
     fun put(key: String, value: String): String {
-        val oldValue = CacheManager.get(key)
-        CacheManager.put(key, value)
+        val oldValue = cache.get(key)
+        cache.put(key, value)
         FlowLogRecorder.logVariableWrite(
             source = source,
             key = key,
@@ -35,8 +37,8 @@ class JsCacheManager(
     /** 写入字符串并记录变量日志；[saveTime] 单位为秒，0 表示不设过期时间，返回写入值。 */
     @JavascriptInterface
     fun put(key: String, value: String, saveTime: Int): String {
-        val oldValue = CacheManager.get(key)
-        CacheManager.put(key, value, saveTime)
+        val oldValue = cache.get(key)
+        cache.put(key, value, saveTime)
         FlowLogRecorder.logVariableWrite(
             source = source,
             key = key,
@@ -50,7 +52,7 @@ class JsCacheManager(
     /** 读取字符串缓存，仅在命中时记录读取日志；未命中或已过期时返回 null。 */
     @JavascriptInterface
     fun get(key: String): String? {
-        val value = CacheManager.get(key)
+        val value = cache.get(key)
         if (value != null) {
             FlowLogRecorder.logVariableRead(
                 source = source,
@@ -65,8 +67,8 @@ class JsCacheManager(
     /** 删除缓存；只有删除前读到有效字符串值时才记录删除日志。 */
     @JavascriptInterface
     fun delete(key: String) {
-        val oldValue = CacheManager.get(key)
-        CacheManager.delete(key)
+        val oldValue = cache.get(key)
+        cache.delete(key)
         if (oldValue != null) {
             FlowLogRecorder.logVariable(
                 source = source,
@@ -85,23 +87,23 @@ class JsCacheManager(
 
     @JavascriptInterface
     fun putMemory(key: String, value: Any) {
-        CacheManager.putMemory(key, value)
+        cache.putMemory(key, value)
     }
 
     @JavascriptInterface
     fun getFromMemory(key: String): Any? {
-        return CacheManager.getFromMemory(key)
+        return cache.getFromMemory(key)
     }
 
     @JavascriptInterface
     fun deleteMemory(key: String) {
-        CacheManager.deleteMemory(key)
+        cache.deleteMemory(key)
     }
 
     /** 读取整数缓存并在成功时记录日志；未命中、过期或无法转换时返回 null。 */
     @JavascriptInterface
     fun getInt(key: String): Int? {
-        val value = CacheManager.getInt(key)
+        val value = cache.getInt(key)
         if (value != null) {
             FlowLogRecorder.logVariableRead(
                 source = source,
@@ -116,7 +118,7 @@ class JsCacheManager(
     /** 读取长整数缓存并在成功时记录日志；未命中、过期或无法转换时返回 null。 */
     @JavascriptInterface
     fun getLong(key: String): Long? {
-        val value = CacheManager.getLong(key)
+        val value = cache.getLong(key)
         if (value != null) {
             FlowLogRecorder.logVariableRead(
                 source = source,
@@ -131,7 +133,7 @@ class JsCacheManager(
     /** 读取双精度数值缓存并在成功时记录日志；未命中、过期或无法转换时返回 null。 */
     @JavascriptInterface
     fun getDouble(key: String): Double? {
-        val value = CacheManager.getDouble(key)
+        val value = cache.getDouble(key)
         if (value != null) {
             FlowLogRecorder.logVariableRead(
                 source = source,

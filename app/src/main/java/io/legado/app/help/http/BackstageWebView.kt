@@ -114,7 +114,7 @@ class BackstageWebView(
             when {
                 !html.isNullOrEmpty() -> {
                     if (isRule) {
-                        webView.addJavascriptInterface(WebCacheManager, nameCache)
+                        webView.addJavascriptInterface(io.legado.app.help.SourceWebCacheManager(tag), nameCache)
                         tag?.let { key ->
                            appDb.bookSourceDao.getBookSource(key)?.let {
                                webView.webChromeClient = object : WebChromeClient() {

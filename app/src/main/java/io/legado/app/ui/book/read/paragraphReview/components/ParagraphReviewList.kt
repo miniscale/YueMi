@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import io.legado.app.R
+import io.legado.app.help.config.AppConfig
 import io.legado.app.ui.book.read.paragraphReview.ParagraphAudioState
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewAction
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewCardSegment
@@ -206,7 +207,7 @@ internal fun ParagraphReviewList(
                         Box(Modifier.padding(start = AppDimens.paragraphReviewCardPadding + AppDimens.paragraphReviewReplyIndent,
                             end = AppDimens.paragraphReviewCardPadding, top = AppDimens.paragraphReviewContentSpacing,
                             bottom = AppDimens.paragraphReviewCardVerticalPadding)) {
-                            ParagraphReviewReplyToggle(entry.count) {
+                            ParagraphReviewReplyToggle(entry.count, entry.rootIsGod) {
                                 onToggleReplies(entry.rootId)
                             }
                         }
@@ -228,19 +229,23 @@ internal fun ParagraphReviewList(
 }
 
 @Composable
-private fun ParagraphReviewReplyToggle(count: Int, onAction: () -> Unit) {
+private fun ParagraphReviewReplyToggle(count: Int, rootIsGod: Boolean, onAction: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val useGodColor = rootIsGod && !AppConfig.isEInkMode
+    val containerColor = if (useGodColor) colors.tertiaryContainer else colors.surface
+    val contentColor = if (useGodColor) colors.onTertiaryContainer else colors.onSurface
     TextButton(modifier = Modifier.fillMaxWidth().heightIn(min = AppDimens.paragraphReviewTouchTarget),
         shape = composeActionShape(),
-        colors = ButtonDefaults.textButtonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer),
+        colors = ButtonDefaults.textButtonColors(containerColor = containerColor,
+            contentColor = contentColor),
         contentPadding = PaddingValues(horizontal = AppDimens.paragraphReviewReplyActionPadding,
-            vertical = AppDimens.paragraphReviewFooterSpacing),
+            vertical = 0.dp),
         onClick = onAction) {
         Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AppDimens.paragraphReviewIdentitySpacing)) {
             Text(stringResource(R.string.native_paragraph_review_replies, count))
             Image(Icons.Default.KeyboardArrowDown, contentDescription = null,
-                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.onSecondaryContainer))
+                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(contentColor))
         }
     }
 }

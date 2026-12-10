@@ -5,6 +5,10 @@ import io.legado.app.data.entities.readRecord.ReadRecord
 import io.legado.app.data.entities.readRecord.ReadRecordDetail
 import io.legado.app.data.entities.readRecord.ReadRecordSession
 import kotlinx.coroutines.flow.Flow
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * 阅读记录数据访问接口
@@ -168,21 +172,22 @@ interface ReadRecordDao {
 
     /**
      * 按时间范围 + 搜索/日期过滤分页查询 sessions。
-     * 返回 startTime < :beforeTimestamp 的记录（降序），LIMIT :limit。
+     * 按 (startTime,id) 稳定降序游标分页，LIMIT :limit。
      * 用于时间线视图的分页懒加载。
      */
     @Query(
         "SELECT * FROM readRecordSession " +
             "WHERE (:query = '' OR bookName LIKE '%' || :query || '%' OR bookAuthor LIKE '%' || :query || '%') " +
             "AND (:dateFilter IS NULL OR date(startTime / 1000, 'unixepoch', 'localtime') = :dateFilter) " +
-            "AND (:beforeTimestamp IS NULL OR startTime < :beforeTimestamp) " +
-            "ORDER BY startTime DESC LIMIT :limit"
+            "AND (:beforeTimestamp IS NULL OR startTime < :beforeTimestamp OR (startTime = :beforeTimestamp AND id < :beforeId)) " +
+            "ORDER BY startTime DESC, id DESC LIMIT :limit"
     )
     suspend fun getFilteredSessionsBefore(
         query: String,
         dateFilter: String?,
         beforeTimestamp: Long?,
-        limit: Int
+        limit: Int,
+        beforeId: Long? = null
     ): List<ReadRecordSession>
 
     @Query("SELECT * FROM readRecordSession WHERE deviceId = :deviceId AND bookName = :bookName AND bookAuthor = :bookAuthor ORDER BY startTime DESC")
@@ -211,8 +216,76 @@ interface ReadRecordDao {
     @Query("SELECT DISTINCT deviceId, bookName, bookAuthor FROM readRecordSession")
     suspend fun getDistinctSessionIdentities(): List<SessionIdentity>
 
+    @Query("SELECT * FROM readRecordSession WHERE id IN (:ids)")
+    suspend fun getSessionsByIds(ids: List<Long>): List<ReadRecordSession>
+
     @Query("DELETE FROM readRecordSession WHERE id IN (:ids)")
     suspend fun deleteSessionsByIds(ids: List<Long>)
+
+    /**
+     * 在同一事务内按原始成员 ID 删除并重建日/书籍统计。
+     * 身份和日期以库内重读结果为准；500 条分批保留旧 SQLite 参数余量。
+     */
+    @Transaction
+    suspend fun deleteSessionsAndRebuild(memberIds: List<Long>) {
+        val ids = memberIds.filter { it > 0L }.distinct()
+        if (ids.isEmpty()) return
+        val stored = ids.chunked(500).flatMap { getSessionsByIds(it) }
+        if (stored.isEmpty()) return
+        stored.map { it.id }.chunked(500).forEach { deleteSessionsByIds(it) }
+        val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).apply {
+            timeZone = TimeZone.getDefault()
+        }
+        stored.groupBy { SessionIdentity(it.deviceId, it.bookName, it.bookAuthor) }
+            .forEach { (identity, members) ->
+                val (deviceId, bookName, bookAuthor) = identity
+                members.map { dateFormat.format(Date(it.startTime)) }.distinct().forEach { date ->
+                    val remaining = getSessionsByBookAndDate(deviceId, bookName, bookAuthor, date)
+                    if (remaining.isEmpty()) {
+                        getDetail(deviceId, bookName, bookAuthor, date)?.let { deleteDetail(it) }
+                    } else {
+                        insertDetail(
+                            ReadRecordDetail(
+                                deviceId = deviceId,
+                                bookName = bookName,
+                                bookAuthor = bookAuthor,
+                                date = date,
+                                readTime = remaining.sumOf { (it.endTime - it.startTime).coerceAtLeast(0L) },
+                                readWords = remaining.sumOf { it.words },
+                                firstReadTime = remaining.minOf { it.startTime },
+                                lastReadTime = remaining.maxOf { it.endTime },
+                            ),
+                        )
+                    }
+                }
+                val allRemainingSessions = getSessionsByBook(deviceId, bookName, bookAuthor)
+                val allRemainingDetails = getDetailsByBook(deviceId, bookName, bookAuthor)
+                if (allRemainingSessions.isEmpty() && allRemainingDetails.isEmpty()) {
+                    getReadRecord(deviceId, bookName, bookAuthor)?.let { deleteReadRecord(it) }
+                } else {
+                    val sessionTotalTime = allRemainingSessions.sumOf { it.endTime - it.startTime }
+                    val detailTotalTime = allRemainingDetails.sumOf { it.readTime }
+                    val totalTime = maxOf(sessionTotalTime, detailTotalTime, 0L)
+                    val sessionLastRead = allRemainingSessions.maxOfOrNull { it.endTime } ?: 0L
+                    val detailLastRead = allRemainingDetails.maxOfOrNull { it.lastReadTime } ?: 0L
+                    val lastRead = maxOf(sessionLastRead, detailLastRead, 0L)
+                    val existingRecord = getReadRecord(deviceId, bookName, bookAuthor)
+                    if (existingRecord != null) {
+                        update(existingRecord.copy(readTime = totalTime, lastRead = lastRead))
+                    } else {
+                        insert(
+                            ReadRecord(
+                                deviceId = deviceId,
+                                bookName = bookName,
+                                bookAuthor = bookAuthor,
+                                readTime = totalTime,
+                                lastRead = lastRead,
+                            ),
+                        )
+                    }
+                }
+            }
+    }
 
     @Query("DELETE FROM readRecordSession WHERE deviceId = :deviceId AND bookName = :bookName AND bookAuthor = :bookAuthor")
     suspend fun deleteSessionsByBook(deviceId: String, bookName: String, bookAuthor: String)
