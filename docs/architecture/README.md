@@ -11,9 +11,12 @@
 
 | 文件                                                               | 讲什么                                                                                               | 什么时候读                                                                |
 | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| [MCP服务架构.md](./MCP服务架构.md)                                 | MCP 鉴权、协议分派、请求预算、标签一致性与服务生命周期                                               | 改 MCP 服务、工具及管理页时                                               |
+| [mcp-api.md](./mcp-api.md)                                         | MCP 工具清单、连接认证与接口语义                                                                     | 对接 MCP 客户端、修改工具参数时                                           |
 | [Web服务代码架构.md](./Web服务代码架构.md)                         | 内置 HTTP/WebSocket 服务的代码结构与路由                                                             | 改 `web/`、`api/` 或 WebSocket 端点前                                     |
 | [数据安全与恢复边界.md](./数据安全与恢复边界.md)                   | 简介脚本隔离、主题包预算、恢复快照、编辑事务与缓存补偿、备份映射和时间线索引                         | 修改这些边界或运行对应回归时                                              |
 | [backup-encryption.md](./backup-encryption.md)                     | LGBK2/LGBF2 备份加密布局、KDF 兼容边界、旧格式只读和三出口密码策略                                   | 改备份加密、敏感字段、恢复兼容或导出入口时                                |
+| [后台WebJs与网络回退边界.md](./后台WebJs与网络回退边界.md)         | 静态 DOM 规则宿主、敏感桥隔离、跨引擎安全回退与未完成的设备验收                                      | 修改 WebJs、Cronet、共享封面缓存及首页选择查询时                          |
 | [cookie-management-design.md](./cookie-management-design.md)       | Cookie 管理设计（存储、作用域、随请求携带）                                                          | 动网络层 Cookie 逻辑、排查登录态问题时                                    |
 | [cache-management.md](./cache-management.md)                       | 文件缓存容量与并发、内存有效期、正则编译模式隔离及回归验证                                           | 修改 `ACache`、`CacheManager` 或 `RegexCache` 时                          |
 | [audio-playback-concurrency.md](./audio-playback-concurrency.md)   | 音频播放选择 key、URL 加载去重、播放器绑定、进度保存与旧请求隔离                                     | 修改 `AudioPlay`、`AudioPlayService` 或音频进度回归测试时                 |

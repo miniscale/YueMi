@@ -30,52 +30,10 @@ class ImportBookSourceViewModel(app: Application) : BaseViewModel(app) {
     val errorLiveData = MutableLiveData<String>()
     val successLiveData = MutableLiveData<Int>()
 
-    val allSources = arrayListOf<BookSource>()
-    val checkSources = arrayListOf<BookSourcePart?>()
-    val selectStatus = arrayListOf<Boolean>()
-    val newSourceStatus = arrayListOf<Boolean>()
-    val updateSourceStatus = arrayListOf<Boolean>()
+    val candidates = ImportCandidates<BookSource, BookSourcePart>()
 
-    val isSelectAll: Boolean
-        get() {
-            selectStatus.forEach {
-                if (!it) {
-                    return false
-                }
-            }
-            return true
-        }
-
-    val isSelectAllNew: Boolean
-        get() {
-            newSourceStatus.forEachIndexed { index, b ->
-                if (b && !selectStatus[index]) {
-                    return false
-                }
-            }
-            return true
-        }
-
-    val isSelectAllUpdate: Boolean
-        get() {
-            updateSourceStatus.forEachIndexed { index, b ->
-                if (b && !selectStatus[index]) {
-                    return false
-                }
-            }
-            return true
-        }
-
-    val selectCount: Int
-        get() {
-            var count = 0
-            selectStatus.forEach {
-                if (it) {
-                    count++
-                }
-            }
-            return count
-        }
+    val isSelectAll: Boolean get() = candidates.isSelectAll
+    val selectCount: Int get() = candidates.selectCount
 
     fun importSelect(finally: () -> Unit) {
         execute {
@@ -84,10 +42,10 @@ class ImportBookSourceViewModel(app: Application) : BaseViewModel(app) {
             val keepGroup = AppConfig.importKeepGroup
             val keepEnable = AppConfig.importKeepEnable
             val selectSource = arrayListOf<BookSource>()
-            selectStatus.forEachIndexed { index, b ->
-                if (b) {
-                    val source = allSources[index]
-                    checkSources[index]?.let {
+            candidates.items.forEach { candidate ->
+                if (candidate.selected) {
+                    val source = candidate.incoming
+                    candidate.existing?.let {
                         if (keepName) {
                             source.bookSourceName = it.bookSourceName
                         }
@@ -153,7 +111,7 @@ class ImportBookSourceViewModel(app: Application) : BaseViewModel(app) {
 
     private suspend fun importSourceUrl(url: String) {
         RuleUpdate.cacheBookSourceMap[url]?.also {
-            allSources.addAll(it)
+            candidates.addAll(it)
             RuleUpdate.cacheBookSourceMap.remove(url)
             return
         }
@@ -174,19 +132,15 @@ class ImportBookSourceViewModel(app: Application) : BaseViewModel(app) {
         if (source.bookSourceUrl.isEmpty()) {
             throw NoStackTraceException("不是书源")
         }
-        allSources.add(source)
+        candidates.add(source)
     }
 
     private fun comparisonSource() {
         execute {
-            allSources.forEach {
-                val source = appDb.bookSourceDao.getBookSourcePart(it.bookSourceUrl)
-                checkSources.add(source)
-                selectStatus.add(source == null || source.lastUpdateTime < it.lastUpdateTime)
-                newSourceStatus.add(source == null)
-                updateSourceStatus.add(source != null && source.lastUpdateTime < it.lastUpdateTime)
+            candidates.compare({ appDb.bookSourceDao.getBookSourcePart(it.bookSourceUrl) }) { incoming, existing ->
+                existing.lastUpdateTime < incoming.lastUpdateTime
             }
-            successLiveData.postValue(allSources.size)
+            successLiveData.postValue(candidates.items.size)
         }
     }
 }

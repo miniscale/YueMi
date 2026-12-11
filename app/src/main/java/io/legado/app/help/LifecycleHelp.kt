@@ -63,6 +63,10 @@ object LifecycleHelp : Application.ActivityLifecycleCallbacks {
 
     fun getCurrentActivity(): Activity? = currentActivityRef?.get()
 
+    /** 返回真实 started 数量，避免服务在多 Activity 已启动时将其误压成 1。 */
+    @Synchronized
+    fun startedActivitySize(): Int = startedActivityCount
+
     fun getCurrentActivityName(): String? = getCurrentActivity()?.javaClass?.simpleName
 
     /**

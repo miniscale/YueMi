@@ -141,6 +141,23 @@ object DebugEventCenter {
      */
     suspend fun clear() = clearSync()
 
+    /** 按分类清空时沿用缓冲区锁；网络分类同时使旧请求的响应采集票据失效。 */
+    fun clearCategory(category: io.legado.app.model.debug.DebugCategory) {
+        if (category == io.legado.app.model.debug.DebugCategory.ALL) {
+            clearSync()
+            return
+        }
+        synchronized(_events) {
+            val iterator = _events.iterator()
+            while (iterator.hasNext()) {
+                if (iterator.next().category == category) iterator.remove()
+            }
+            if (category == io.legado.app.model.debug.DebugCategory.NETWORK) {
+                DebugResponseStore.clear()
+            }
+        }
+    }
+
     /** 同步清空 */
     fun clearSync() {
         synchronized(_events) {

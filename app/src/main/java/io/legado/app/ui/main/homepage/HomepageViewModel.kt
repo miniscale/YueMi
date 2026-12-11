@@ -69,7 +69,47 @@ import java.util.concurrent.ConcurrentHashMap
  * - 每个集仅允许一个瀑布流或无限网格模块（无限流互斥约束）
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class HomepageViewModel(application: Application) : BaseViewModel(application) {
+class HomepageViewModel(
+    application: Application,
+    private val entryGateway: io.legado.app.domain.gateway.HomepageEntryGateway,
+) : BaseViewModel(application) {
+    constructor(application: Application) : this(
+        application,
+        io.legado.app.data.repository.HomepageEntryRepository(appDb.rssSourceDao),
+    )
+
+    /** 查询结果携带选择身份，UI 不能把旧条目的类型用于新条目。 */
+    data class SelectedEntryType(
+        val origin: String,
+        val bookUrl: String,
+        val isRssArticle: Boolean,
+    )
+
+    private var selectionGeneration = 0L
+    private var selectionJob: Coroutine<Boolean>? = null
+    private val _selectedEntryType = MutableStateFlow<SelectedEntryType?>(null)
+    val selectedEntryType = _selectedEntryType.asStateFlow()
+
+    /** 每次选择或关闭都推进身份代次，迟到的查询不能给新条目回填类型。 */
+    fun resolveSelectedEntryType(origin: String?, bookUrl: String?) {
+        val generation = ++selectionGeneration
+        selectionJob?.cancel()
+        _selectedEntryType.value = null
+        if (origin == null || bookUrl == null) return
+        val job = executeLazy { entryGateway.isRssArticle(origin) }.onSuccess { isRss ->
+            if (generation == selectionGeneration) {
+                _selectedEntryType.value = SelectedEntryType(origin, bookUrl, isRss)
+            }
+        }.onError {
+            if (generation == selectionGeneration) {
+                io.legado.app.constant.AppLog.put("$TAG 条目类型查询失败: $bookUrl", it)
+                _effects.tryEmit(HomepageEffect.ShowSnackbar(context.getString(io.legado.app.R.string.homepage_load_failed)))
+            }
+        }
+        selectionJob = job
+        job.start()
+    }
+
 
     /**
      * 模块加载参数封装类

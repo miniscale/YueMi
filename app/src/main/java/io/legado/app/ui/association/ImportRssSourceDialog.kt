@@ -96,12 +96,7 @@ class ImportRssSourceDialog() : BaseDialogFragment(R.layout.dialog_recycler_view
         }
         binding.tvFooterLeft.visible()
         binding.tvFooterLeft.setOnClickListener {
-            val selectAll = viewModel.isSelectAll
-            viewModel.selectStatus.forEachIndexed { index, b ->
-                if (b != !selectAll) {
-                    viewModel.selectStatus[index] = !selectAll
-                }
-            }
+            viewModel.candidates.toggleSelection()
             adapter.notifyDataSetChanged()
             upSelectText()
         }
@@ -115,7 +110,7 @@ class ImportRssSourceDialog() : BaseDialogFragment(R.layout.dialog_recycler_view
         viewModel.successLiveData.observe(this) {
             binding.rotateLoading.gone()
             if (it > 0) {
-                adapter.setItems(viewModel.allSources)
+                adapter.setItems(viewModel.candidates.items)
                 upSelectText()
             } else {
                 binding.tvMsg.apply {
@@ -137,13 +132,13 @@ class ImportRssSourceDialog() : BaseDialogFragment(R.layout.dialog_recycler_view
             binding.tvFooterLeft.text = getString(
                 R.string.select_cancel_count,
                 viewModel.selectCount,
-                viewModel.allSources.size
+                viewModel.candidates.items.size
             )
         } else {
             binding.tvFooterLeft.text = getString(
                 R.string.select_all_count,
                 viewModel.selectCount,
-                viewModel.allSources.size
+                viewModel.candidates.items.size
             )
         }
     }
@@ -236,14 +231,14 @@ class ImportRssSourceDialog() : BaseDialogFragment(R.layout.dialog_recycler_view
     override fun onCodeSave(code: String, requestId: String?) {
         requestId?.toInt()?.let {
             GSON.fromJsonObject<RssSource>(code).getOrNull()?.let { source ->
-                viewModel.allSources[it] = source
-                adapter.setItem(it, source)
+                viewModel.candidates.items[it].incoming = source
+                adapter.setItem(it, viewModel.candidates.items[it])
             }
         }
     }
 
     inner class SourcesAdapter(context: Context) :
-        RecyclerAdapter<RssSource, ItemSourceImportBinding>(context) {
+        RecyclerAdapter<ComparedImportCandidate<RssSource, RssSource>, ItemSourceImportBinding>(context) {
 
         override fun getViewBinding(parent: ViewGroup): ItemSourceImportBinding {
             return ItemSourceImportBinding.inflate(inflater, parent, false)
@@ -252,14 +247,14 @@ class ImportRssSourceDialog() : BaseDialogFragment(R.layout.dialog_recycler_view
         override fun convert(
             holder: ItemViewHolder,
             binding: ItemSourceImportBinding,
-            item: RssSource,
+            item: ComparedImportCandidate<RssSource, RssSource>,
             payloads: MutableList<Any>
         ) {
             binding.apply {
-                cbSourceName.isChecked = viewModel.selectStatus[holder.layoutPosition]
-                cbSourceName.text = item.sourceName
+                cbSourceName.isChecked = item.selected
+                cbSourceName.text = item.incoming.sourceName
                 if (AppConfig.importShowComment) {
-                    item.sourceComment?.takeIf{ it.isNotBlank() }?.let {
+                    item.incoming.sourceComment?.takeIf{ it.isNotBlank() }?.let {
                         showComment.text = it
                         showComment.visible()
                         showComment.setOnClickListener {
@@ -275,7 +270,7 @@ class ImportRssSourceDialog() : BaseDialogFragment(R.layout.dialog_recycler_view
                 } else {
                     showComment.gone()
                 }
-                val localSource = viewModel.checkSources[holder.layoutPosition]
+                val localSource = item.existing
                 if (canShowLocate && enableLocate && localSource != null) {
                     ivLocate.visible()
                 } else {
@@ -283,7 +278,7 @@ class ImportRssSourceDialog() : BaseDialogFragment(R.layout.dialog_recycler_view
                 }
                 tvSourceState.text = when {
                     localSource == null -> "新增"
-                    item.lastUpdateTime > localSource.lastUpdateTime -> "更新"
+                    item.incoming.lastUpdateTime > localSource.lastUpdateTime -> "更新"
                     else -> "已有"
                 }
             }
@@ -292,16 +287,16 @@ class ImportRssSourceDialog() : BaseDialogFragment(R.layout.dialog_recycler_view
         override fun registerListener(holder: ItemViewHolder, binding: ItemSourceImportBinding) {
             binding.apply {
                 cbSourceName.setOnUserCheckedChangeListener { isChecked ->
-                    viewModel.selectStatus[holder.layoutPosition] = isChecked
+                    viewModel.candidates.setSelected(holder.layoutPosition, isChecked)
                     upSelectText()
                 }
                 root.onClick {
                     cbSourceName.isChecked = !cbSourceName.isChecked
-                    viewModel.selectStatus[holder.layoutPosition] = cbSourceName.isChecked
+                    viewModel.candidates.setSelected(holder.layoutPosition, cbSourceName.isChecked)
                     upSelectText()
                 }
                 tvOpen.setOnClickListener {
-                    val source = viewModel.allSources[holder.layoutPosition]
+                    val source = viewModel.candidates.items[holder.layoutPosition].incoming
                     showDialogFragment(
                         CodeDialog(
                             GSON.toJson(source),
@@ -311,7 +306,7 @@ class ImportRssSourceDialog() : BaseDialogFragment(R.layout.dialog_recycler_view
                     )
                 }
                 ivLocate.setOnClickListener {
-                    val source = viewModel.checkSources.getOrNull(holder.layoutPosition)
+                    val source = viewModel.candidates.items.getOrNull(holder.layoutPosition)?.existing
                         ?: return@setOnClickListener
                     AppLog.put("点击定位订阅源图标: url=${source.sourceUrl}, name=${source.sourceName}")
                     startActivity<RssSourceActivity> {

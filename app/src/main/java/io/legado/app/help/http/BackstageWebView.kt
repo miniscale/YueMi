@@ -9,6 +9,7 @@ import android.util.AndroidRuntimeException
 import android.webkit.ConsoleMessage
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceResponse
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -17,12 +18,11 @@ import io.legado.app.constant.AppConst
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.BaseSource
 import io.legado.app.exception.NoStackTraceException
-import io.legado.app.help.CacheManager
-import io.legado.app.help.WebCacheManager
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.help.webView.PooledWebView
 import io.legado.app.help.webView.Scope
+import io.legado.app.help.webView.StaticWebJsDocument
 import io.legado.app.help.webView.WebJsExtensions
 import io.legado.app.help.webView.WebJsExtensions.Companion.getInjectionString
 import io.legado.app.help.webView.WebJsExtensions.Companion.nameCache
@@ -30,9 +30,9 @@ import io.legado.app.help.webView.WebJsExtensions.Companion.nameJava
 import io.legado.app.help.webView.WebJsExtensions.Companion.nameSource
 import io.legado.app.help.webView.WebViewPool
 import io.legado.app.model.Debug
+import io.legado.app.utils.GSON
 import io.legado.app.utils.get
 import io.legado.app.utils.runOnUI
-import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
@@ -41,12 +41,13 @@ import okhttp3.Request
 import okhttp3.Response
 import org.apache.commons.text.StringEscapeUtils
 import splitties.init.appCtx
+import java.io.ByteArrayInputStream
 import java.lang.ref.WeakReference
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * 复用池中的后台 WebView，执行脚本获取 HTML，或按正则嗅探跳转地址与资源地址。
+ * 普通主动网页复用无敏感桥的池实例；WebJs 规则使用带桥但禁止主动 HTML 的一次性静态 DOM 宿主。
  * 获取结果默认限时 60 秒；取消时在主线程释放池实例，SSL 校验失败则取消加载并回传错误。
  */
 class BackstageWebView(
@@ -68,6 +69,9 @@ class BackstageWebView(
     private val mHandler = Handler(Looper.getMainLooper())
     private var callback: Callback? = null
     private var pooledWebView: PooledWebView? = null
+    private var ruleWebView: WebView? = null
+    // 净化在调用线程完成，避免把大文档解析放到主线程。
+    private val ruleDocument = if (isRule) StaticWebJsDocument.prepare(html.orEmpty()) else null
 
     /** 等待脚本或嗅探结果；无自定义脚本且未指定延迟时，额外等待 900 毫秒供页面渲染。 */
     suspend fun getStrResponse(): StrResponse = withTimeout(timeout ?: 60000L) {
@@ -93,6 +97,7 @@ class BackstageWebView(
                 delayTime = 900L
             }
             runOnUI {
+                if (!block.isActive) return@runOnUI
                 try {
                     load()
                 } catch (error: Throwable) {
@@ -112,7 +117,7 @@ class BackstageWebView(
         val webView = createWebView()
         try {
             when {
-                !html.isNullOrEmpty() -> {
+                isRule || !html.isNullOrEmpty() -> {
                     if (isRule) {
                         webView.addJavascriptInterface(io.legado.app.help.SourceWebCacheManager(tag), nameCache)
                         tag?.let { key ->
@@ -132,10 +137,7 @@ class BackstageWebView(
                             }
                         }
                     }
-                    result?.let {
-                        CacheManager.put("webview_result", it)
-                    }
-                    webView.loadDataWithBaseURL(url, html, "text/html", getEncoding(), url)
+                    webView.loadDataWithBaseURL(url, ruleDocument ?: html.orEmpty(), "text/html", getEncoding(), url)
                 }
 
                 else -> if (headerMap == null) {
@@ -152,15 +154,30 @@ class BackstageWebView(
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun createWebView(): WebView {
-        val pooledWebView = WebViewPool.acquire(appCtx, Scope.GLOBAL)
-        this.pooledWebView = pooledWebView
-        val webView = pooledWebView.realWebView
+        // 带敏感桥的静态规则宿主绝不进入通用池，避免归还与重借时跨越信任边界。
+        val webView = if (isRule) {
+            WebView(appCtx).also {
+                ruleWebView = it
+                it.settings.apply {
+                    javaScriptEnabled = true
+                    allowFileAccess = false
+                    allowContentAccess = false
+                    blockNetworkLoads = true
+                    javaScriptCanOpenWindowsAutomatically = false
+                    setSupportMultipleWindows(false)
+                }
+            }
+        } else {
+            WebViewPool.acquire(appCtx, Scope.GLOBAL).also {
+                pooledWebView = it
+            }.realWebView
+        }
         webView.onResume() //缓存库拿的需要激活
         val settings = webView.settings
         settings.blockNetworkImage = true
         settings.userAgentString = headerMap?.get(AppConst.UA_NAME, true) ?: AppConfig.userAgent
-        settings.cacheMode = if(cacheFirst) WebSettings.LOAD_CACHE_ELSE_NETWORK else WebSettings.LOAD_DEFAULT
-        if (sourceRegex.isNullOrBlank() && overrideUrlRegex.isNullOrBlank()) {
+        settings.cacheMode = if (cacheFirst) WebSettings.LOAD_CACHE_ELSE_NETWORK else WebSettings.LOAD_DEFAULT
+        if (isRule || sourceRegex.isNullOrBlank() && overrideUrlRegex.isNullOrBlank()) {
             webView.webViewClient = HtmlWebViewClient()
         } else {
             webView.webViewClient = SnifferWebClient()
@@ -169,6 +186,15 @@ class BackstageWebView(
     }
 
     private fun destroy() {
+        mHandler.removeCallbacksAndMessages(null)
+        ruleWebView?.let {
+            ruleWebView = null
+            it.stopLoading()
+            it.removeJavascriptInterface(nameCache)
+            it.removeJavascriptInterface(nameSource)
+            it.removeJavascriptInterface(nameJava)
+            it.destroy()
+        }
         pooledWebView?.let { WebViewPool.release(it) }
         pooledWebView = null
     }
@@ -186,11 +212,36 @@ class BackstageWebView(
 
         private var runnable: EvalJsRunnable? = null
         private var isRedirect = false
+        private var rulePageStarted = false
+
+        override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+            if (isRule && rulePageStarted) {
+                destroy()
+                callback?.onError(NoStackTraceException("静态 WebJs 宿主禁止导航"))
+                return
+            }
+            rulePageStarted = true
+            super.onPageStarted(view, url, favicon)
+        }
+
+        override fun shouldInterceptRequest(
+            view: WebView,
+            request: WebResourceRequest
+        ): WebResourceResponse? = if (isRule) {
+            WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+        } else {
+            super.shouldInterceptRequest(view, request)
+        }
+
+        @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+        override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean =
+            isRule || super.shouldOverrideUrlLoading(view, url)
 
         override fun shouldOverrideUrlLoading(
             view: WebView,
             request: WebResourceRequest
         ): Boolean {
+            if (isRule) return true
             isRedirect = isRedirect || if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 request.isRedirect
             } else {
@@ -200,9 +251,15 @@ class BackstageWebView(
         }
 
         override fun onPageFinished(view: WebView, url: String) {
+            if (isRule && ruleWebView !== view) return
             // WebView 自行保存完整 Cookie，不从无属性的 getCookie 回流到 HTTP。
-            result?.let {
-                view.evaluateJavascript("window.result = $nameCache.getFromMemory('webview_result')", null)
+            if (isRule) {
+                result?.let {
+                    // result 保持旧桥返回的字符串契约，不把响应数据拼成可执行规则。
+                    val literal = GSON.toJson(it).replace("\u2028", "\\u2028")
+                        .replace("\u2029", "\\u2029")
+                    view.evaluateJavascript("window.result = $literal", null)
+                }
             }
             val runnable = runnable ?: EvalJsRunnable(view, url, getJs()).also {
                 runnable = it
@@ -235,7 +292,7 @@ class BackstageWebView(
             } else mJavaScript
             override fun run() {
                 mWebView.get()?.evaluateJavascript(jsStr) {
-                    if (pooledWebView != null) {
+                    if (pooledWebView != null || ruleWebView != null) {
                         handleResult(it)
                     }
                 }

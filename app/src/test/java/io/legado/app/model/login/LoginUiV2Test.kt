@@ -105,6 +105,30 @@ class LoginUiV2Test {
     }
 
     @Test
+    fun redrawKeepsOnlyCurrentFieldsAndHonorsEmptySessionInput() {
+        val rows = listOf(
+            RowUi(name = "手机号", key = "phone", type = RowUi.Type.text),
+            RowUi(name = "验证码", key = "code", type = RowUi.Type.text, value = "new"),
+            RowUi(name = "其他", key = "stored", type = RowUi.Type.password)
+        )
+        assertEquals(
+            mapOf("phone" to "", "code" to "new", "stored" to "saved"),
+            LoginUiV2.resolveFormValues(rows, mapOf("phone" to "", "code" to "old", "removed" to "secret"),
+                mapOf("phone" to "saved", "stored" to "saved"))
+        )
+    }
+
+    @Test
+    fun booleanToggleAndLegacyEmptyChoicesAreSafe() {
+        val row = RowUi(name = "开关", type = RowUi.Type.toggle, key = "enabled", value = "false")
+        assertEquals(listOf("false", "true"), LoginUiV2.renderChoices(row))
+        assertEquals("true", LoginUiV2.nextChoice(LoginUiV2.renderChoices(row), "false"))
+        assertEquals("false", LoginUiV2.nextChoice(LoginUiV2.renderChoices(row), "true"))
+        assertEquals("saved", LoginUiV2.nextChoice(emptyList(), "saved"))
+        assertEquals(listOf("a"), LoginUiV2.renderChoices(row.copy(chars = listOf("a"))))
+    }
+
+    @Test
     fun resolveFieldValue_prefersRenderThenSessionThenStored() {
         assertEquals("a", LoginUiV2.resolveFieldValue("a", "b", "c"))
         assertEquals("b", LoginUiV2.resolveFieldValue(null, "b", "c"))

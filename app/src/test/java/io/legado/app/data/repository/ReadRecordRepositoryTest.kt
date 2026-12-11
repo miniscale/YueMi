@@ -567,6 +567,17 @@ class ReadRecordRepositoryTest {
         private val sessions = mutableListOf<ReadRecordSession>()
         private var nextSessionId = 1L
 
+        override suspend fun countHistoryByNameAndAuthor(bookName: String, bookAuthor: String): Int =
+            records.count { it.bookName == bookName && it.bookAuthor == bookAuthor }
+
+        override suspend fun deleteHistoryDetailsByNameAndAuthor(bookName: String, bookAuthor: String) {
+            details.removeAll { it.bookName == bookName && it.bookAuthor == bookAuthor }
+        }
+
+        override suspend fun deleteHistorySessionsByNameAndAuthor(bookName: String, bookAuthor: String) {
+            sessions.removeAll { it.bookName == bookName && it.bookAuthor == bookAuthor }
+        }
+
         override suspend fun insert(vararg readRecord: ReadRecord) {
             readRecord.forEach { record ->
                 records.removeAll {

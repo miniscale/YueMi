@@ -3,18 +3,12 @@ package io.legado.app.ui.main.bookshelf
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.room.withTransaction
-import io.legado.app.constant.BookType
 import io.legado.app.constant.EventBus
-import io.legado.app.data.appDb
-import io.legado.app.data.dao.BookTagInfo
-import io.legado.app.data.entities.BookGroup
+import io.legado.app.domain.model.BookTagBook
+import io.legado.app.domain.gateway.BookTagGateway
+import io.legado.app.data.repository.BookTagRepositories
 import io.legado.app.help.book.BookTagHelper
-import io.legado.app.help.book.BookTagManagement
-import io.legado.app.help.book.SmartTag
-import io.legado.app.help.book.SmartTagConfig
-import io.legado.app.help.book.toSmartTagSnapshot
-import io.legado.app.help.config.AppConfig
+import io.legado.app.utils.toastOnUi
 import io.legado.app.utils.postEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,9 +25,14 @@ import kotlinx.coroutines.withContext
  */
 class BookshelfTagManageViewModel(
     application: Application,
+    private val repository: BookTagGateway,
 ) : AndroidViewModel(application) {
 
-    private var focusGroupId: Long = BookGroup.IdAll
+    constructor(application: Application) : this(application, BookTagRepositories.get(application))
+
+    private var loadJob: kotlinx.coroutines.Job? = null
+
+    private var focusGroupId: Long = -1L
 
     private val _uiState = MutableStateFlow(BookshelfTagManageUiState())
     val uiState: StateFlow<BookshelfTagManageUiState> = _uiState.asStateFlow()
@@ -48,82 +47,32 @@ class BookshelfTagManageViewModel(
      */
     fun loadTags() {
         _uiState.value = _uiState.value.copy(loading = true)
-        viewModelScope.launch {
-            val data = withContext(Dispatchers.IO) {
-                val books = appDb.bookDao.allTagInfos
-                val groups = appDb.bookGroupDao.all
-                    .filter { it.groupId != BookGroup.IdRoot }
-                    .sortedBy { it.order }
-                val userGroupMask = groups.asSequence()
-                    .filter { it.groupId > 0 }
-                    .fold(0L) { acc, group -> acc or group.groupId }
-                // 分组删除后可能在配置里留下孤儿标签项：这里统一丢弃并写回，
-                // 否则它们只在书籍详情页的可选标签里出现，管理页却无法删除
-                val validGroupIds = groups.mapTo(HashSet()) { it.groupId }
-                val storedTagMap = AppConfig.bookshelfGroupTags
-                val configuredMap =
-                    BookTagManagement.pruneUnknownGroups(storedTagMap, validGroupIds).toMutableMap()
-                var configuredChanged = configuredMap.size != storedTagMap.size
-                val storedHiddenMap = AppConfig.bookshelfHiddenTags
-                val hiddenMap = BookTagManagement.pruneUnknownGroups(storedHiddenMap, validGroupIds)
-                var hiddenChanged = hiddenMap.size != storedHiddenMap.size
-                val result = groups.mapNotNull { group ->
-                    val groupBooks = booksInGroup(group, books, userGroupMask)
-                    val existingTags = groupBooks
-                        .flatMap { BookTagHelper.parse(it.customTag) }
-                    val configuredTags = configuredMap[group.groupId].orEmpty()
-                    val tags = BookTagManagement.mergeTags(configuredTags, existingTags)
-                    if (configuredTags != tags) {
-                        configuredMap[group.groupId] = tags
-                        configuredChanged = true
-                    }
-                    val hiddenTags = hiddenMap[group.groupId].orEmpty()
-                    BookshelfTagGroupUi(
-                        groupId = group.groupId,
-                        groupName = group.groupName,
-                        books = groupBooks,
-                        tags = tags.map { tag ->
-                            BookshelfTagItemUi(
-                                name = tag,
-                                assignedCount = groupBooks.count {
-                                    BookTagHelper.has(it.customTag, tag)
-                                },
-                                visible = hiddenTags.none {
-                                    it.equals(tag, ignoreCase = true)
-                                },
-                            )
-                        },
-                    )
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            try {
+                val data = withContext(Dispatchers.IO) {
+                    val data = repository.managementView()
+                    Triple(data.groups.map { group ->
+                        BookshelfTagGroupUi(group.groupId, group.groupName, group.books,
+                            group.tags.map { BookshelfTagItemUi(it.tag, it.assignedCount, it.visible) })
+                    }, data.smartTags.tags.map {
+                        SmartTagItemUi(it.id, it.name, it.description, it.assignedCount, it.enabled)
+                    }, data.smartTags.enabled)
                 }
-                if (configuredChanged) {
-                    AppConfig.bookshelfGroupTags = configuredMap
-                }
-                if (hiddenChanged) {
-                    AppConfig.bookshelfHiddenTags = hiddenMap
-                }
-                // 智能标签：规则名/说明取决于语言，规则开关取自偏好；命中数量按全库书籍统计
-                val context = getApplication<Application>()
-                val resolvedRules = SmartTag.resolve(context)
-                val snapshots = books.map { it.toSmartTagSnapshot() }
-                val disabledRules = SmartTagConfig.disabledRuleIds(context)
-                val smartItems = resolvedRules.map { rule ->
-                    SmartTagItemUi(
-                        id = rule.id,
-                        name = rule.name,
-                        description = rule.description,
-                        assignedCount = snapshots.count { rule.match(it) },
-                        enabled = rule.id !in disabledRules,
-                    )
-                }
-                Triple(result, smartItems, SmartTagConfig.isEnabled(context))
+                _uiState.value = _uiState.value.copy(
+                    groups = data.first,
+                    smartTags = data.second,
+                    smartTagsEnabled = data.third,
+                    focusGroupId = focusGroupId,
+                    loading = false,
+                )
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                _uiState.value = _uiState.value.copy(loading = false)
+                android.util.Log.e("AppTag.BookshelfTagManage", "加载标签失败", error)
+                getApplication<Application>().toastOnUi(error.localizedMessage ?: "加载标签失败")
             }
-            _uiState.value = _uiState.value.copy(
-                groups = data.first,
-                smartTags = data.second,
-                smartTagsEnabled = data.third,
-                focusGroupId = focusGroupId,
-                loading = false,
-            )
         }
     }
 
@@ -138,22 +87,14 @@ class BookshelfTagManageViewModel(
      * 开关智能标签总开关。
      */
     fun setSmartTagsEnabled(enabled: Boolean) {
-        SmartTagConfig.setEnabled(getApplication<Application>(), enabled)
-        _uiState.value = _uiState.value.copy(smartTagsEnabled = enabled)
-        postEvent(EventBus.BOOKSHELF_REFRESH, "")
+        mutate { repository.setSmartTagEnabled(null, enabled) }
     }
 
     /**
      * 开关某个智能标签（子标签）。
      */
     fun setSmartTagEnabled(ruleId: String, enabled: Boolean) {
-        SmartTagConfig.setRuleEnabled(getApplication<Application>(), ruleId, enabled)
-        _uiState.value = _uiState.value.copy(
-            smartTags = _uiState.value.smartTags.map {
-                if (it.id == ruleId) it.copy(enabled = enabled) else it
-            },
-        )
-        postEvent(EventBus.BOOKSHELF_REFRESH, "")
+        mutate { repository.setSmartTagEnabled(ruleId, enabled) }
     }
 
     /**
@@ -166,35 +107,11 @@ class BookshelfTagManageViewModel(
     }
 
     fun addTags(groupId: Long, tags: List<String>) {
-        val newTags = BookTagManagement.mergeTags(emptyList(), tags)
-        if (newTags.isEmpty()) return
-        val map = AppConfig.bookshelfGroupTags.toMutableMap()
-        map[groupId] = BookTagManagement.mergeTags(map[groupId].orEmpty(), newTags)
-        AppConfig.bookshelfGroupTags = map
-        postEvent(EventBus.BOOKSHELF_REFRESH, "")
-        loadTags()
+        mutate { repository.createTags(groupId, tags) }
     }
 
     fun setTagVisible(groupId: Long, tag: String, visible: Boolean) {
-        val map = AppConfig.bookshelfHiddenTags.toMutableMap()
-        val tags = map[groupId].orEmpty().toMutableSet()
-        tags.removeAll { it.equals(tag, ignoreCase = true) }
-        if (!visible) tags.add(tag)
-        if (tags.isEmpty()) map.remove(groupId) else map[groupId] = tags
-        AppConfig.bookshelfHiddenTags = map
-        val groups = _uiState.value.groups.map { group ->
-            if (group.groupId != groupId) {
-                group
-            } else {
-                group.copy(
-                    tags = group.tags.map { item ->
-                        if (item.name.equals(tag, ignoreCase = true)) item.copy(visible = visible) else item
-                    },
-                )
-            }
-        }
-        _uiState.value = _uiState.value.copy(groups = groups)
-        postEvent(EventBus.BOOKSHELF_REFRESH, "")
+        mutate { repository.setTagVisible(groupId, tag, visible) }
     }
 
     fun startManageBooks(group: BookshelfTagGroupUi, tag: String) {
@@ -236,53 +153,12 @@ class BookshelfTagManageViewModel(
 
     fun saveAssignment(assignment: BookTagAssignmentUi, selectedUrls: Set<String>) {
         dismissDialog()
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                appDb.withTransaction {
-                    assignment.books.forEach { book ->
-                        val shouldHaveTag = book.bookUrl in selectedUrls
-                        val write = BookTagManagement.updateTag(
-                            customTag = book.customTag,
-                            tag = assignment.tag,
-                            selected = shouldHaveTag,
-                        ) ?: return@forEach
-                        appDb.bookDao.updateCustomTag(book.bookUrl, write.customTag)
-                    }
-                }
-            }
-            postEvent(EventBus.BOOKSHELF_REFRESH, "")
-            loadTags()
-        }
+        mutate { repository.assignSelection(assignment.tag, assignment.books.map { it.bookUrl }, selectedUrls) }
     }
 
-    fun executeDeleteTag(groupId: Long, groupName: String, tag: String, books: List<BookTagInfo>) {
+    fun executeDeleteTag(groupId: Long, groupName: String, tag: String, books: List<BookTagBook>) {
         dismissDialog()
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                appDb.withTransaction {
-                    books.forEach { book ->
-                        val write = BookTagManagement.updateTag(
-                            customTag = book.customTag,
-                            tag = tag,
-                            selected = false,
-                        ) ?: return@forEach
-                        appDb.bookDao.updateCustomTag(book.bookUrl, write.customTag)
-                    }
-                }
-                val hiddenMap = AppConfig.bookshelfHiddenTags.toMutableMap()
-                hiddenMap[groupId] = hiddenMap[groupId].orEmpty()
-                    .filterNot { it.equals(tag, ignoreCase = true) }
-                    .toSet()
-                if (hiddenMap[groupId].isNullOrEmpty()) hiddenMap.remove(groupId)
-                AppConfig.bookshelfHiddenTags = hiddenMap
-                val tagMap = AppConfig.bookshelfGroupTags.toMutableMap()
-                tagMap[groupId] = tagMap[groupId].orEmpty()
-                    .filterNot { it.equals(tag, ignoreCase = true) }
-                AppConfig.bookshelfGroupTags = tagMap
-            }
-            postEvent(EventBus.BOOKSHELF_REFRESH, "")
-            loadTags()
-        }
+        mutate { repository.deleteTag(tag, groupId) }
     }
 
     /**
@@ -294,94 +170,28 @@ class BookshelfTagManageViewModel(
      */
     fun executeRenameTag(oldTag: String, newTag: String) {
         dismissDialog()
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                appDb.withTransaction {
-                    appDb.bookDao.allTagInfos.forEach { book ->
-                        if (!BookTagHelper.has(book.customTag, oldTag)) return@forEach
-                        val tags = BookTagHelper.parse(book.customTag).toMutableList()
-                        val index = tags.indexOfFirst { it.equals(oldTag, ignoreCase = true) }
-                        if (index < 0) return@forEach
-                        tags[index] = newTag
-                        // 新名与已有标签冲突时去重，保证一本书里只留一个
-                        val deduped = tags.distinctBy { it.lowercase(java.util.Locale.ROOT) }
-                        appDb.bookDao.updateCustomTag(book.bookUrl, BookTagHelper.join(deduped))
-                    }
-                }
-                // 所有分组的标签配置与隐藏标签同样改名，避免别处残留同名旧标签
-                AppConfig.bookshelfGroupTags = BookTagManagement.renameInGroups(
-                    AppConfig.bookshelfGroupTags,
-                    oldTag,
-                    newTag,
-                )
-                AppConfig.bookshelfHiddenTags = BookTagManagement.renameInHiddenGroups(
-                    AppConfig.bookshelfHiddenTags,
-                    oldTag,
-                    newTag,
-                )
-            }
-            postEvent(EventBus.BOOKSHELF_REFRESH, "")
-            loadTags()
-        }
+        mutate { repository.renameTag(oldTag, newTag) }
     }
 
     /**
      * 保存标签排序结果到配置。
      */
     fun reorderTags(groupId: Long, newOrder: List<String>) {
-        val tagMap = AppConfig.bookshelfGroupTags.toMutableMap()
-        val currentTags = tagMap[groupId].orEmpty()
-        // 保留 mergeTags 时从书籍中自动发现的、不在 newOrder 中的标签（追加到末尾）
-        val remaining = currentTags.filterNot { tag ->
-            newOrder.any { it.equals(tag, ignoreCase = true) }
-        }
-        tagMap[groupId] = newOrder + remaining
-        AppConfig.bookshelfGroupTags = tagMap
-        // 乐观更新 UI 状态
-        val groups = _uiState.value.groups.map { group ->
-            if (group.groupId != groupId) {
-                group
-            } else {
-                group.copy(
-                    tags = newOrder.mapNotNull { tag ->
-                        group.tags.firstOrNull { it.name.equals(tag, ignoreCase = true) }
-                    } + group.tags.filterNot { item ->
-                        newOrder.any { it.equals(item.name, ignoreCase = true) }
-                    },
-                )
-            }
-        }
-        _uiState.value = _uiState.value.copy(groups = groups)
-        postEvent(EventBus.BOOKSHELF_REFRESH, "")
+        mutate { repository.reorderTags(groupId, newOrder) }
     }
 
-    @Suppress("FunctionName")
-    private fun booksInGroup(
-        group: BookGroup,
-        books: List<BookTagInfo>,
-        userGroupMask: Long,
-    ): List<BookTagInfo> = when (group.groupId) {
-        BookGroup.IdAll -> books
-        BookGroup.IdLocal -> books.filter { it.type and BookType.local > 0 }
-        BookGroup.IdAudio -> books.filter { it.type and BookType.audio > 0 }
-        BookGroup.IdVideo -> books.filter { it.type and BookType.video > 0 }
-        BookGroup.IdError -> books.filter { it.type and BookType.updateError > 0 }
-        BookGroup.IdNetNone -> books.filter {
-            it.type and BookType.audio == 0 &&
-                it.type and BookType.video == 0 &&
-                it.type and BookType.local == 0 &&
-                (it.group and userGroupMask) == 0L
-        }
-        BookGroup.IdLocalNone -> books.filter {
-            it.type and BookType.audio == 0 &&
-                it.type and BookType.video == 0 &&
-                it.type and BookType.local > 0 &&
-                (it.group and userGroupMask) == 0L
-        }
-        else -> if (group.groupId > 0) {
-            books.filter { it.group and group.groupId > 0 }
-        } else {
-            emptyList()
+    private fun mutate(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { block() }
+                postEvent(EventBus.BOOKSHELF_REFRESH, "")
+                loadTags()
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                android.util.Log.e("AppTag.BookshelfTagManage", "标签操作失败", error)
+                getApplication<Application>().toastOnUi(error.localizedMessage ?: "标签操作失败")
+            }
         }
     }
 }

@@ -18,6 +18,7 @@ import io.legado.app.constant.AppLog
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.BookSource
+import io.legado.app.data.entities.BookSourcePart
 import io.legado.app.databinding.DialogCustomGroupBinding
 import io.legado.app.databinding.DialogRecyclerViewBinding
 import io.legado.app.databinding.ItemSourceImportBinding
@@ -95,12 +96,7 @@ class ImportBookSourceDialog() : BaseDialogFragment(R.layout.dialog_recycler_vie
         }
         binding.tvFooterLeft.visible()
         binding.tvFooterLeft.setOnClickListener {
-            val selectAll = viewModel.isSelectAll
-            viewModel.selectStatus.forEachIndexed { index, b ->
-                if (b != !selectAll) {
-                    viewModel.selectStatus[index] = !selectAll
-                }
-            }
+            viewModel.candidates.toggleSelection()
             adapter.notifyDataSetChanged()
             upSelectText()
         }
@@ -114,7 +110,7 @@ class ImportBookSourceDialog() : BaseDialogFragment(R.layout.dialog_recycler_vie
         viewModel.successLiveData.observe(this) {
             binding.rotateLoading.gone()
             if (it > 0) {
-                adapter.setItems(viewModel.allSources)
+                adapter.setItems(viewModel.candidates.items)
                 upSelectText()
             } else {
                 binding.tvMsg.apply {
@@ -136,13 +132,13 @@ class ImportBookSourceDialog() : BaseDialogFragment(R.layout.dialog_recycler_vie
             binding.tvFooterLeft.text = getString(
                 R.string.select_cancel_count,
                 viewModel.selectCount,
-                viewModel.allSources.size
+                viewModel.candidates.items.size
             )
         } else {
             binding.tvFooterLeft.text = getString(
                 R.string.select_all_count,
                 viewModel.selectCount,
-                viewModel.allSources.size
+                viewModel.candidates.items.size
             )
         }
     }
@@ -172,23 +168,13 @@ class ImportBookSourceDialog() : BaseDialogFragment(R.layout.dialog_recycler_vie
         when (item.itemId) {
             R.id.menu_new_group -> alertCustomGroup(item)
             R.id.menu_select_new_source -> {
-                val selectAllNew = viewModel.isSelectAllNew
-                viewModel.newSourceStatus.forEachIndexed { index, b ->
-                    if (b) {
-                        viewModel.selectStatus[index] = !selectAllNew
-                    }
-                }
+                viewModel.candidates.toggleSelection { it.isNew }
                 adapter.notifyDataSetChanged()
                 upSelectText()
             }
 
             R.id.menu_select_update_source -> {
-                val selectAllUpdate = viewModel.isSelectAllUpdate
-                viewModel.updateSourceStatus.forEachIndexed { index, b ->
-                    if (b) {
-                        viewModel.selectStatus[index] = !selectAllUpdate
-                    }
-                }
+                viewModel.candidates.toggleSelection { it.isUpdate }
                 adapter.notifyDataSetChanged()
                 upSelectText()
             }
@@ -255,14 +241,14 @@ class ImportBookSourceDialog() : BaseDialogFragment(R.layout.dialog_recycler_vie
     override fun onCodeSave(code: String, requestId: String?) {
         requestId?.toInt()?.let {
             GSON.fromJsonObject<BookSource>(code).getOrNull()?.let { source ->
-                viewModel.allSources[it] = source
-                adapter.setItem(it, source)
+                viewModel.candidates.items[it].incoming = source
+                adapter.setItem(it, viewModel.candidates.items[it])
             }
         }
     }
 
     inner class SourcesAdapter(context: Context) :
-        RecyclerAdapter<BookSource, ItemSourceImportBinding>(context) {
+        RecyclerAdapter<ComparedImportCandidate<BookSource, BookSourcePart>, ItemSourceImportBinding>(context) {
 
         override fun getViewBinding(parent: ViewGroup): ItemSourceImportBinding {
             return ItemSourceImportBinding.inflate(inflater, parent, false)
@@ -271,14 +257,14 @@ class ImportBookSourceDialog() : BaseDialogFragment(R.layout.dialog_recycler_vie
         override fun convert(
             holder: ItemViewHolder,
             binding: ItemSourceImportBinding,
-            item: BookSource,
+            item: ComparedImportCandidate<BookSource, BookSourcePart>,
             payloads: MutableList<Any>
         ) {
             binding.apply {
-                cbSourceName.isChecked = viewModel.selectStatus[holder.layoutPosition]
-                cbSourceName.text = item.bookSourceName
+                cbSourceName.isChecked = item.selected
+                cbSourceName.text = item.incoming.bookSourceName
                 if (AppConfig.importShowComment) {
-                    item.bookSourceComment?.takeIf{ it.isNotBlank() }?.let {
+                    item.incoming.bookSourceComment?.takeIf{ it.isNotBlank() }?.let {
                         showComment.text = it
                         showComment.visible()
                         showComment.setOnClickListener {
@@ -294,10 +280,10 @@ class ImportBookSourceDialog() : BaseDialogFragment(R.layout.dialog_recycler_vie
                 } else {
                     showComment.gone()
                 }
-                val localSource = viewModel.checkSources[holder.layoutPosition]
+                val localSource = item.existing
                 val stateText = when {
                     localSource == null -> "新增"
-                    item.lastUpdateTime > localSource.lastUpdateTime -> "更新"
+                    item.incoming.lastUpdateTime > localSource.lastUpdateTime -> "更新"
                     else -> "已有"
                 }
                 tvSourceState.text = stateText
@@ -312,16 +298,16 @@ class ImportBookSourceDialog() : BaseDialogFragment(R.layout.dialog_recycler_vie
         override fun registerListener(holder: ItemViewHolder, binding: ItemSourceImportBinding) {
             binding.apply {
                 cbSourceName.setOnUserCheckedChangeListener { isChecked ->
-                    viewModel.selectStatus[holder.layoutPosition] = isChecked
+                    viewModel.candidates.setSelected(holder.layoutPosition, isChecked)
                     upSelectText()
                 }
                 root.onClick {
                     cbSourceName.isChecked = !cbSourceName.isChecked
-                    viewModel.selectStatus[holder.layoutPosition] = cbSourceName.isChecked
+                    viewModel.candidates.setSelected(holder.layoutPosition, cbSourceName.isChecked)
                     upSelectText()
                 }
                 tvOpen.setOnClickListener {
-                    val source = viewModel.allSources[holder.layoutPosition]
+                    val source = viewModel.candidates.items[holder.layoutPosition].incoming
                     showDialogFragment(
                         CodeDialog(
                             GSON.toJson(source),
@@ -331,7 +317,7 @@ class ImportBookSourceDialog() : BaseDialogFragment(R.layout.dialog_recycler_vie
                     )
                 }
                 ivLocate.setOnClickListener {
-                    val source = viewModel.checkSources.getOrNull(holder.layoutPosition)
+                    val source = viewModel.candidates.items.getOrNull(holder.layoutPosition)?.existing
                         ?: return@setOnClickListener
                     AppLog.put("点击定位图标: url=${source.bookSourceUrl}, name=${source.bookSourceName}")
                     startActivity<BookSourceActivity> {

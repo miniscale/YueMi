@@ -54,8 +54,11 @@ class CronetInterceptor(private val cookieJar: CookieJar) : Interceptor {
             return proceedWithCronet(newReq, chain.call(), chain.readTimeoutMillis())!!
         } catch (e: Exception) {
             cronetException = e
-            // Cronet 异常先交给 OkHttp 回退；若回退也失败，再附带原异常向上传递。
-            // 证书和 SSL 错误也会回退，只是不额外打印调试堆栈。
+            // 响应失败不代表服务端未执行；写请求和带体请求不跨引擎重放。
+            if (!CronetFallbackPolicy.canReplay(original.method, original.body != null, chain.call().isCanceled())) {
+                throw IOException("Cronet request failed; request was not replayed", e)
+            }
+            // 安全读取回退失败时仍保留原始异常。
             if (!e.message.toString().contains("ERR_CERT_", true)
                 && !e.message.toString().contains("ERR_SSL_", true)
             ) {

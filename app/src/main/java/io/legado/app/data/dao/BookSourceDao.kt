@@ -22,6 +22,19 @@ import kotlinx.coroutines.flow.map
 @Dao
 interface BookSourceDao {
 
+    /** 仅查询 MCP 所需元信息，脚本正文和规则字段留在数据库。 */
+    @Query(
+        """select b.bookSourceUrl, b.bookSourceName, b.bookSourceGroup, b.bookSourceComment,
+        b.bookSourceType, b.enabled, b.enabledExplore, b.eventListener,
+        (b.mainJs is not null and trim(b.mainJs) <> '') hasMainJs,
+        (b.jsLib is not null and trim(b.jsLib) <> '') hasJsLib,
+        (b.searchUrl is not null and trim(b.searchUrl) <> '') hasSearchUrl,
+        bp.hasExploreUrl, bp.hasLoginUrl
+        from book_sources b join book_sources_part bp on b.bookSourceUrl = bp.bookSourceUrl
+        order by b.customOrder asc"""
+    )
+    fun getMcpSummaries(): List<io.legado.app.data.entities.McpBookSourceSummary>
+
     @Query("select * from book_sources order by customOrder asc")
     fun getAllSources(): List<BookSource>
 
@@ -108,6 +121,14 @@ interface BookSourceDao {
 
     @Query("select * from book_sources_part where enabledExplore = 0 order by customOrder asc")
     fun flowDisabledExplore(): Flow<List<BookSourcePart>>
+
+    /** 与导出共用书架来源口径；非关联子查询避免逐个书源扫描无来源索引的书架表。 */
+    @Query(
+        """select * from book_sources_part
+        where bookSourceUrl not in (select origin from books where origin is not null)
+        order by customOrder asc"""
+    )
+    fun flowNotInBookshelf(): Flow<List<BookSourcePart>>
 
     @Query(
         """select * from book_sources_part 
@@ -235,6 +256,14 @@ interface BookSourceDao {
 
     @get:Query("select * from book_sources where enabledExplore = 0 order by customOrder")
     val allDisabledExplore: List<BookSource>
+
+    /** [flowNotInBookshelf] 的一次性查询，供导出和分享使用。 */
+    @get:Query(
+        """select * from book_sources
+        where bookSourceUrl not in (select origin from books where origin is not null)
+        order by customOrder asc"""
+    )
+    val allNotInBookshelf: List<BookSource>
 
     @get:Query("select * from book_sources where loginUrl is not null and loginUrl != ''")
     val allLogin: List<BookSource>

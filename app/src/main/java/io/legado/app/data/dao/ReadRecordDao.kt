@@ -16,6 +16,26 @@ import java.util.TimeZone
 @Dao
 interface ReadRecordDao {
 
+    /** 整书删除覆盖三张表，孤立明细也不能在重建汇总时复活。 */
+    @Transaction
+    suspend fun deleteHistoryByNameAndAuthor(bookName: String, bookAuthor: String): Int {
+        val count = countHistoryByNameAndAuthor(bookName, bookAuthor)
+        deleteByNameAndAuthor(bookName, bookAuthor)
+        deleteHistoryDetailsByNameAndAuthor(bookName, bookAuthor)
+        deleteHistorySessionsByNameAndAuthor(bookName, bookAuthor)
+        return count
+    }
+
+    @Query("SELECT count(*) FROM readRecord WHERE bookName = :bookName AND bookAuthor = :bookAuthor")
+    suspend fun countHistoryByNameAndAuthor(bookName: String, bookAuthor: String): Int
+
+    @Query("DELETE FROM readRecordDetail WHERE bookName = :bookName AND bookAuthor = :bookAuthor")
+    suspend fun deleteHistoryDetailsByNameAndAuthor(bookName: String, bookAuthor: String)
+
+    @Query("DELETE FROM readRecordSession WHERE bookName = :bookName AND bookAuthor = :bookAuthor")
+    suspend fun deleteHistorySessionsByNameAndAuthor(bookName: String, bookAuthor: String)
+
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(vararg readRecord: ReadRecord)
 

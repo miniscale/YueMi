@@ -119,11 +119,15 @@ fun BookCacheSelectorScreen(
                     CircularProgressIndicator(color = accentColor)
                     Text(state.message, style = MaterialTheme.typography.bodyMedium)
                 }
-                is BookCacheSelectorUiState.Error -> Text(
-                    text = state.message,
+                is BookCacheSelectorUiState.Error -> Column(
                     modifier = Modifier.align(Alignment.Center),
-                    color = MaterialTheme.colorScheme.error
-                )
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(text = state.message, color = MaterialTheme.colorScheme.error)
+                    androidx.compose.material3.TextButton(onClick = viewModel::loadBooks) {
+                        Text(androidx.compose.ui.res.stringResource(io.legado.app.R.string.retry))
+                    }
+                }
             }
         }
     }

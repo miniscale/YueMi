@@ -50,7 +50,7 @@
     },
     {
       "source": "app/src/main/java/io/legado/app/help/config/**",
-      "docs": ["coverConfigHelp.md", "bubbleHelp.md", "highlightRules.md", "replaceRuleHelp.md", "dictRuleHelp.md", "readMenuHelp.md", "jsHelp.md"]
+      "docs": ["coverConfigHelp.md", "bubbleHelp.md", "highlightRules.md", "replaceRuleHelp.md", "dictRuleHelp.md", "readMenuHelp.md", "jsHelp.md", "mcpHelp.md"]
     },
     {
       "source": "app/src/main/java/io/legado/app/ui/book/read/config/highlight/**",
@@ -58,11 +58,23 @@
     },
     {
       "source": "app/src/main/java/io/legado/app/help/book/**",
-      "docs": ["readMenuHelp.md", "bookCacheHelp.md", "缓存与导出备份机制.md"]
+      "docs": ["readMenuHelp.md", "bookCacheHelp.md", "缓存与导出备份机制.md", "mcpHelp.md"]
     },
     {
       "source": "app/src/main/java/io/legado/app/web/**",
-      "docs": ["网络请求机制.md", "网络请求机制问题分析.md"]
+      "docs": ["网络请求机制.md", "网络请求机制问题分析.md", "mcpHelp.md"]
+    },
+    {
+      "source": "app/src/main/java/io/legado/app/ui/mcp/**",
+      "docs": ["mcpHelp.md"]
+    },
+    {
+      "source": "app/src/main/java/io/legado/app/service/McpService.kt",
+      "docs": ["mcpHelp.md"]
+    },
+    {
+      "source": "app/src/main/java/io/legado/app/data/repository/BookTagRepository.kt",
+      "docs": ["mcpHelp.md"]
     },
     {
       "source": "app/src/main/java/io/legado/app/model/remote/**",

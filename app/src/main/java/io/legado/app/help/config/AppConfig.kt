@@ -766,6 +766,17 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
             appCtx.putPrefInt(PreferKey.webPort, value)
         }
 
+    /** MCP 与 Web 服务错开端口；读取端仍须校验迁移或手动写入的值。 */
+    var mcpPort: Int
+        get() = appCtx.getPrefInt(PreferKey.mcpPort, 1124)
+        set(value) {
+            appCtx.putPrefInt(PreferKey.mcpPort, value)
+        }
+
+    /** 悬浮球仅提供后台入口，不能突破系统的前台服务时限。 */
+    val mcpKeepAliveBall: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.mcpKeepAliveBall, false)
+
     /**
      * Web 服务认证默认开启。旧版本的 false 可能只是 Preference XML 的默认值，
      * 因此只有单独记录的用户选择才能关闭认证。

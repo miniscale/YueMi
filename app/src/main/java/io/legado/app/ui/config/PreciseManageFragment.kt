@@ -6,6 +6,8 @@ import androidx.preference.Preference
 import io.legado.app.R
 import io.legado.app.lib.prefs.fragment.PreferenceFragment
 import io.legado.app.lib.theme.primaryColor
+import io.legado.app.service.McpService
+import io.legado.app.ui.mcp.McpManageActivity
 import io.legado.app.ui.autoTask.AutoTaskActivity
 import io.legado.app.ui.book.storage.StorageManageActivity
 import io.legado.app.ui.download.DownloadManageActivity
@@ -39,7 +41,18 @@ class PreciseManageFragment : PreferenceFragment() {
             "fileManage" -> startActivity<FileManageActivity>()
             "sourceRecycleBin" -> startActivity<SourceRecycleBinActivity>()
             "permissionManage" -> startActivity<PermissionManageActivity>()
+            "mcpManage" -> startActivity<McpManageActivity>()
         }
         return super.onPreferenceTreeClick(preference)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        findPreference<Preference>("mcpManage")?.summary =
+            if (McpService.isRun && McpService.hostAddress.isNotBlank()) {
+                "${getString(R.string.mcp_status_running)} · ${McpService.hostAddress}"
+            } else {
+                getString(R.string.mcp_manage_desc)
+            }
     }
 }

@@ -113,23 +113,31 @@ class BookCacheSelectorViewModel(
                     BookCacheSelectorConfig.getBooksWithCache()
                 }
 
-                val items = books.map { book ->
-                    async(Dispatchers.IO) {
-                        val size = calculateBookCacheSize(book)
-                        BookCacheItem(
-                            book = book,
-                            cacheSize = size,
-                            formattedSize = ConvertUtils.formatFileSize(size),
-                            isSelected = BookCacheSelectorConfig.isSelected(book)
-                        )
-                    }
-                }.awaitAll()
+                // 在子作用域汇合大小计算，子任务失败先退出作用域，再由外层转成可重试错误。
+                val items = kotlinx.coroutines.coroutineScope {
+                    books.map { book ->
+                        async(Dispatchers.IO) {
+                            val size = calculateBookCacheSize(book)
+                            BookCacheItem(
+                                book = book,
+                                cacheSize = size,
+                                formattedSize = ConvertUtils.formatFileSize(size),
+                                isSelected = BookCacheSelectorConfig.isSelected(book)
+                            )
+                        }
+                    }.awaitAll()
+                }
 
                 _bookItems.value = items
                 updateSelectionSummary()
                 _uiState.value = BookCacheSelectorUiState.Idle
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _uiState.value = BookCacheSelectorUiState.Idle
+                AppLog.put("AppTag.BookCacheSelector: 加载缓存书籍失败", e)
+                _uiState.value = BookCacheSelectorUiState.Error(
+                    e.localizedMessage ?: appCtx.getString(R.string.load_error_retry)
+                )
             }
         }
     }

@@ -100,6 +100,13 @@ object PreferKey {
     const val webPort = "webPort"
     const val keepLight = "keep_light"
     const val webService = "webService"
+    // MCP 使用独立端口，默认不开启服务或后台悬浮球。
+    const val mcpService = "mcpService"
+    const val mcpPort = "mcpPort"
+    const val mcpDisabledToolModules = "mcpDisabledToolModules"
+    const val mcpKeepAliveBall = "mcpKeepAliveBall"
+    const val mcpKeepAliveBallPosX = "mcpKeepAliveBallPosX"
+    const val mcpKeepAliveBallPosY = "mcpKeepAliveBallPosY"
     const val webDavUrl = "web_dav_url"
     const val webDavAccount = "web_dav_account"
     const val webDavPassword = "web_dav_password"

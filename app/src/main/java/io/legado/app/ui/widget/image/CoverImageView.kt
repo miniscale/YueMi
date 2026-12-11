@@ -69,11 +69,11 @@ class CoverImageView @JvmOverloads constructor(
         updateCoverBackground()
     }
     companion object {
-        private val _nameBitmapCache by lazy { LruCache<String, Bitmap>(33) }
-        private val _needNameBitmap by lazy { LruCache<String, Boolean>(99) }
+        private val _nameBitmapCache get() = io.legado.app.help.glide.CoverCacheStore.nameBitmapCache
+        private val _needNameBitmap get() = io.legado.app.help.glide.CoverCacheStore.needNameBitmap
 
         /**
-         * 书名绘制缓存（公开供 CoverLoader 使用）
+         * 书名绘制缓存兼容入口，所有权由帮助层统一持有
          */
         val nameBitmapCache: LruCache<String, Bitmap> get() = _nameBitmapCache
 
@@ -89,16 +89,14 @@ class CoverImageView @JvmOverloads constructor(
          * 确保书架上的封面能及时刷新
          */
         fun clearHtmlCoverCache() {
-            HtmlCoverRenderer.clearCache()
+            io.legado.app.help.glide.CoverCacheStore.clearHtmlCoverCache()
         }
 
         /**
          * 清除所有封面缓存
          */
         fun clearAllCache() {
-            HtmlCoverRenderer.clearCache()
-            _nameBitmapCache.evictAll()
-            _needNameBitmap.evictAll()
+            io.legado.app.help.glide.CoverCacheStore.clearAllCache()
         }
 
         // Job 存储 tag key

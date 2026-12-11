@@ -34,30 +34,10 @@ class ImportRssSourceViewModel(app: Application) : BaseViewModel(app) {
     val errorLiveData = MutableLiveData<String>()
     val successLiveData = MutableLiveData<Int>()
 
-    val allSources = arrayListOf<RssSource>()
-    val checkSources = arrayListOf<RssSource?>()
-    val selectStatus = arrayListOf<Boolean>()
+    val candidates = ImportCandidates<RssSource, RssSource>()
 
-    val isSelectAll: Boolean
-        get() {
-            selectStatus.forEach {
-                if (!it) {
-                    return false
-                }
-            }
-            return true
-        }
-
-    val selectCount: Int
-        get() {
-            var count = 0
-            selectStatus.forEach {
-                if (it) {
-                    count++
-                }
-            }
-            return count
-        }
+    val isSelectAll: Boolean get() = candidates.isSelectAll
+    val selectCount: Int get() = candidates.selectCount
 
     fun importSelect(finally: () -> Unit) {
         execute {
@@ -66,10 +46,10 @@ class ImportRssSourceViewModel(app: Application) : BaseViewModel(app) {
             val keepGroup = AppConfig.importKeepGroup
             val keepEnable = AppConfig.importKeepEnable
             val selectSource = arrayListOf<RssSource>()
-            selectStatus.forEachIndexed { index, b ->
-                if (b) {
-                    val source = allSources[index]
-                    checkSources[index]?.let {
+            candidates.items.forEach { candidate ->
+                if (candidate.selected) {
+                    val source = candidate.incoming
+                    candidate.existing?.let {
                         if (keepName) {
                             source.sourceName = it.sourceName
                         }
@@ -130,7 +110,7 @@ class ImportRssSourceViewModel(app: Application) : BaseViewModel(app) {
                     if (source.sourceUrl.isEmpty()) {
                         throw NoStackTraceException("不是订阅源")
                     }
-                    allSources.addAll(it)
+                    candidates.addAll(it)
                 }
             }
 
@@ -140,7 +120,7 @@ class ImportRssSourceViewModel(app: Application) : BaseViewModel(app) {
                     if (source.sourceUrl.isEmpty()) {
                         throw NoStackTraceException("不是订阅源")
                     }
-                    allSources.addAll(it)
+                    candidates.addAll(it)
                 }
             }
 
@@ -156,7 +136,7 @@ class ImportRssSourceViewModel(app: Application) : BaseViewModel(app) {
                         if (source.sourceUrl.isEmpty()) {
                             throw NoStackTraceException("不是订阅源")
                         }
-                        allSources.addAll(it)
+                        candidates.addAll(it)
                     }
                 }
             }
@@ -167,7 +147,7 @@ class ImportRssSourceViewModel(app: Application) : BaseViewModel(app) {
 
     private suspend fun importSourceUrl(url: String) {
         RuleUpdate.cacheRssSourceMap[url]?.also {
-            allSources.addAll(it)
+            candidates.addAll(it)
             RuleUpdate.cacheRssSourceMap.remove(url)
             return
         }
@@ -185,19 +165,17 @@ class ImportRssSourceViewModel(app: Application) : BaseViewModel(app) {
                 if (source.sourceUrl.isEmpty()) {
                     throw NoStackTraceException("不是订阅源")
                 }
-                allSources.addAll(list)
+                candidates.addAll(list)
             }
         }
     }
 
     private fun comparisonSource() {
         execute {
-            allSources.forEach {
-                val has = appDb.rssSourceDao.getByKey(it.sourceUrl)
-                checkSources.add(has)
-                selectStatus.add(has == null || has.lastUpdateTime < it.lastUpdateTime)
+            candidates.compare({ appDb.rssSourceDao.getByKey(it.sourceUrl) }) { incoming, existing ->
+                existing.lastUpdateTime < incoming.lastUpdateTime
             }
-            successLiveData.postValue(allSources.size)
+            successLiveData.postValue(candidates.items.size)
         }
     }
 

@@ -84,12 +84,7 @@ class ImportReplaceRuleDialog() : BaseDialogFragment(R.layout.dialog_recycler_vi
         }
         binding.tvFooterLeft.visible()
         binding.tvFooterLeft.setOnClickListener {
-            val selectAll = viewModel.isSelectAll
-            viewModel.selectStatus.forEachIndexed { index, b ->
-                if (b != !selectAll) {
-                    viewModel.selectStatus[index] = !selectAll
-                }
-            }
+            viewModel.candidates.toggleSelection()
             adapter.notifyDataSetChanged()
             upSelectText()
         }
@@ -103,7 +98,7 @@ class ImportReplaceRuleDialog() : BaseDialogFragment(R.layout.dialog_recycler_vi
         viewModel.successLiveData.observe(this) {
             binding.rotateLoading.gone()
             if (it > 0) {
-                adapter.setItems(viewModel.allRules)
+                adapter.setItems(viewModel.candidates.items)
                 upSelectText()
             } else {
                 binding.tvMsg.apply {
@@ -170,13 +165,13 @@ class ImportReplaceRuleDialog() : BaseDialogFragment(R.layout.dialog_recycler_vi
             binding.tvFooterLeft.text = getString(
                 R.string.select_cancel_count,
                 viewModel.selectCount,
-                viewModel.allRules.size
+                viewModel.candidates.items.size
             )
         } else {
             binding.tvFooterLeft.text = getString(
                 R.string.select_all_count,
                 viewModel.selectCount,
-                viewModel.allRules.size
+                viewModel.candidates.items.size
             )
         }
     }
@@ -184,14 +179,14 @@ class ImportReplaceRuleDialog() : BaseDialogFragment(R.layout.dialog_recycler_vi
     override fun onCodeSave(code: String, requestId: String?) {
         requestId?.toInt()?.let {
             GSON.fromJsonObject<ReplaceRule>(code).getOrNull()?.let { rule ->
-                viewModel.allRules[it] = rule
-                adapter.setItem(it, rule)
+                viewModel.candidates.items[it].incoming = rule
+                adapter.setItem(it, viewModel.candidates.items[it])
             }
         }
     }
 
     inner class SourcesAdapter(context: Context) :
-        RecyclerAdapter<ReplaceRule, ItemSourceImportBinding>(context) {
+        RecyclerAdapter<ComparedImportCandidate<ReplaceRule, ReplaceRule>, ItemSourceImportBinding>(context) {
 
         override fun getViewBinding(parent: ViewGroup): ItemSourceImportBinding {
             return ItemSourceImportBinding.inflate(inflater, parent, false)
@@ -201,23 +196,23 @@ class ImportReplaceRuleDialog() : BaseDialogFragment(R.layout.dialog_recycler_vi
         override fun convert(
             holder: ItemViewHolder,
             binding: ItemSourceImportBinding,
-            item: ReplaceRule,
+            item: ComparedImportCandidate<ReplaceRule, ReplaceRule>,
             payloads: MutableList<Any>
         ) {
             binding.run {
-                cbSourceName.isChecked = viewModel.selectStatus[holder.layoutPosition]
-                cbSourceName.text = if (item.group.isNullOrBlank()) {
-                    item.name
+                cbSourceName.isChecked = item.selected
+                cbSourceName.text = if (item.incoming.group.isNullOrBlank()) {
+                    item.incoming.name
                 } else {
-                    "${item.name}(${item.group})"
+                    "${item.incoming.name}(${item.incoming.group})"
                 }
-                val localRule = viewModel.checkRules[holder.layoutPosition]
+                val localRule = item.existing
                 tvSourceState.text = when {
                     localRule == null -> "新增"
-                    item.pattern != localRule.pattern
-                            || item.replacement != localRule.replacement
-                            || item.isRegex != localRule.isRegex
-                            || item.scope != localRule.scope -> "更新"
+                    item.incoming.pattern != localRule.pattern
+                            || item.incoming.replacement != localRule.replacement
+                            || item.incoming.isRegex != localRule.isRegex
+                            || item.incoming.scope != localRule.scope -> "更新"
 
                     else -> "已有"
                 }
@@ -227,16 +222,16 @@ class ImportReplaceRuleDialog() : BaseDialogFragment(R.layout.dialog_recycler_vi
         override fun registerListener(holder: ItemViewHolder, binding: ItemSourceImportBinding) {
             binding.run {
                 cbSourceName.setOnUserCheckedChangeListener { isChecked ->
-                    viewModel.selectStatus[holder.layoutPosition] = isChecked
+                    viewModel.candidates.setSelected(holder.layoutPosition, isChecked)
                     upSelectText()
                 }
                 root.onClick {
                     cbSourceName.isChecked = !cbSourceName.isChecked
-                    viewModel.selectStatus[holder.layoutPosition] = cbSourceName.isChecked
+                    viewModel.candidates.setSelected(holder.layoutPosition, cbSourceName.isChecked)
                     upSelectText()
                 }
                 tvOpen.setOnClickListener {
-                    val source = viewModel.allRules[holder.layoutPosition]
+                    val source = viewModel.candidates.items[holder.layoutPosition].incoming
                     showDialogFragment(
                         CodeDialog(
                             GSON.toJson(source),

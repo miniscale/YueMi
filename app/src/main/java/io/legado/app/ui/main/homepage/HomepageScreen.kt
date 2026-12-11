@@ -350,6 +350,7 @@ fun HomepageScreen(
                 onRefresh = viewModel::onRefresh,
                 onBookLongClick = { book ->
                     selectedBook = book
+                    viewModel.resolveSelectedEntryType(book.origin, book.bookUrl)
                     selectedBookShelfState = viewModel.getCurrentBookShelfState(book)
                     showBookSheet = true
                 },
@@ -377,6 +378,7 @@ fun HomepageScreen(
                         onBookClick = viewModel::onBookClick,
                         onBookLongClick = { book ->
                             selectedBook = book
+                            viewModel.resolveSelectedEntryType(book.origin, book.bookUrl)
                             selectedBookShelfState = viewModel.getCurrentBookShelfState(book)
                             showBookSheet = true
                         },
@@ -390,6 +392,7 @@ fun HomepageScreen(
                                 onBookClick = viewModel::onBookClick,
                                 onBookLongClick = { book ->
                                     selectedBook = book
+                                    viewModel.resolveSelectedEntryType(book.origin, book.bookUrl)
                                     selectedBookShelfState = viewModel.getCurrentBookShelfState(book)
                                     showBookSheet = true
                                 },
@@ -424,16 +427,19 @@ fun HomepageScreen(
     )
 
     // 书籍底部弹窗
-    val isRssArticle = remember(selectedBook) {
-        selectedBook?.let { book ->
-            appDb.rssSourceDao.has(book.origin)
-        } ?: false
+    val selectedEntryType by viewModel.selectedEntryType.collectAsStateWithLifecycle()
+    val resolvedEntryType = selectedEntryType?.takeIf {
+        it.origin == selectedBook?.origin && it.bookUrl == selectedBook?.bookUrl
     }
+    val isRssArticle = resolvedEntryType?.isRssArticle ?: false
     BookBottomSheet(
-        show = showBookSheet,
+        show = showBookSheet && resolvedEntryType != null,
         book = selectedBook,
         shelfState = selectedBookShelfState,
-        onDismiss = { showBookSheet = false },
+        onDismiss = {
+            showBookSheet = false
+            viewModel.resolveSelectedEntryType(null, null)
+        },
         onAddToShelf = { book -> viewModel.onAddToShelf(book) },
         onShowInfo = { book ->
             viewModel.onBookClick(book)

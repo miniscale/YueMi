@@ -210,6 +210,10 @@ class BookSourceViewModel(application: Application) : BaseViewModel(application)
                 appDb.bookSourceDao.allDisabledExplore
             }
 
+            searchKey == appCtx.getString(R.string.not_in_bookshelf) -> {
+                appDb.bookSourceDao.allNotInBookshelf
+            }
+
             searchKey.startsWith("group:") -> {
                 val key = searchKey.substringAfter("group:")
                 appDb.bookSourceDao.groupSearch(key)

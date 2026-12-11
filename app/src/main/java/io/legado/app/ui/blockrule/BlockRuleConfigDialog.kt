@@ -1,5 +1,7 @@
 package io.legado.app.ui.blockrule
 
+import io.legado.app.help.firstMatchIndex
+
 import io.legado.app.lib.theme.eInkGrayscale
 import io.legado.app.ui.widget.components.DisableModalBottomSheetNavigationBarContrast
 
@@ -170,6 +172,13 @@ private fun BlockRuleConfigContent(
     var showActiveRules by remember { mutableStateOf(false) }
     var allSources by remember { mutableStateOf<List<BookSourcePart>>(emptyList()) }
     var allRssSources by remember { mutableStateOf<List<RssSourceLite>>(emptyList()) }
+
+    val sourceNames = remember(allSources) {
+        allSources.firstMatchIndex { it.bookSourceUrl }.mapValues { it.value.bookSourceName }
+    }
+    val rssSourceNames = remember(allRssSources) {
+        allRssSources.firstMatchIndex { it.sourceUrl }.mapValues { it.value.sourceName }
+    }
 
     // 加载所有书源和订阅源，用于规则列表中名称显示
     // 使用 BookSourcePart（轻量视图）替代全量 BookSource，避免大量书源时 OOM
@@ -470,8 +479,8 @@ private fun BlockRuleConfigContent(
                     items(filteredRules, key = { it.id }) { rule ->
                         BlockRuleItem(
                             rule = rule,
-                            allSources = allSources,
-                            allRssSources = allRssSources,
+                            sourceNames = sourceNames,
+                            rssSourceNames = rssSourceNames,
                             onToggleEnabled = {
                                 val newRules = rules.map {
                                     if (it.id == rule.id) it.copy(enabled = !it.enabled) else it
@@ -678,12 +687,20 @@ private fun ActiveRssRuleItem(
 @Composable
 private fun BlockRuleItem(
     rule: BlockRule,
-    allSources: List<BookSourcePart>,
-    allRssSources: List<RssSourceLite>,
+    sourceNames: Map<String, String>,
+    rssSourceNames: Map<String, String>,
     onToggleEnabled: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val scopeText = remember(rule.scope, sourceNames) {
+        rule.scope.orEmpty().split(";").map { it.trim() }.filter { it.isNotBlank() }
+            .joinToString(", ") { sourceNames[it] ?: it }
+    }
+    val rssScopeText = remember(rule.rssScope, rssSourceNames) {
+        rule.rssScope.orEmpty().split(";").map { it.trim() }.filter { it.isNotBlank() }
+            .joinToString(", ") { rssSourceNames[it] ?: it }
+    }
     ListItem(
         headlineContent = {
             Text(
@@ -710,11 +727,8 @@ private fun BlockRuleItem(
                     )
                 }
                 if (!rule.scope.isNullOrBlank()) {
-                    val scopeNames = rule.scope!!.split(";").map { it.trim() }.filter { it.isNotBlank() }.map { url ->
-                        allSources.find { it.bookSourceUrl == url }?.bookSourceName ?: url
-                    }
                     Text(
-                        text = "书源: ${scopeNames.joinToString(", ")}",
+                        text = "书源: $scopeText",
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall,
@@ -722,11 +736,8 @@ private fun BlockRuleItem(
                     )
                 }
                 if (!rule.rssScope.isNullOrBlank()) {
-                    val rssScopeNames = rule.rssScope!!.split(";").map { it.trim() }.filter { it.isNotBlank() }.map { url ->
-                        allRssSources.find { it.sourceUrl == url }?.sourceName ?: url
-                    }
                     Text(
-                        text = "订阅源: ${rssScopeNames.joinToString(", ")}",
+                        text = "订阅源: $rssScopeText",
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall,

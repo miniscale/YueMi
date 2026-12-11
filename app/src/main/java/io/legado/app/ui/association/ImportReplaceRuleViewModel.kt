@@ -30,38 +30,18 @@ class ImportReplaceRuleViewModel(app: Application) : BaseViewModel(app) {
     val errorLiveData = MutableLiveData<String>()
     val successLiveData = MutableLiveData<Int>()
 
-    val allRules = arrayListOf<ReplaceRule>()
-    val checkRules = arrayListOf<ReplaceRule?>()
-    val selectStatus = arrayListOf<Boolean>()
+    val candidates = ImportCandidates<ReplaceRule, ReplaceRule>()
 
-    val isSelectAll: Boolean
-        get() {
-            selectStatus.forEach {
-                if (!it) {
-                    return false
-                }
-            }
-            return true
-        }
-
-    val selectCount: Int
-        get() {
-            var count = 0
-            selectStatus.forEach {
-                if (it) {
-                    count++
-                }
-            }
-            return count
-        }
+    val isSelectAll: Boolean get() = candidates.isSelectAll
+    val selectCount: Int get() = candidates.selectCount
 
     fun importSelect(finally: () -> Unit) {
         execute {
             val group = groupName?.trim()
             val selectRules = arrayListOf<ReplaceRule>()
-            selectStatus.forEachIndexed { index, b ->
-                if (b) {
-                    val rule = allRules[index]
+            candidates.items.forEach { candidate ->
+                if (candidate.selected) {
+                    val rule = candidate.incoming
                     if (!group.isNullOrEmpty()) {
                         if (isAddGroup) {
                             val groups = linkedSetOf<String>()
@@ -99,12 +79,12 @@ class ImportReplaceRuleViewModel(app: Application) : BaseViewModel(app) {
             text.isAbsUrl() -> importUrl(text)
             text.isJsonArray() -> {
                 val rules = ReplaceAnalyzer.jsonToReplaceRules(text).getOrThrow()
-                allRules.addAll(rules)
+                candidates.addAll(rules)
             }
 
             text.isJsonObject() -> {
                 val rule = ReplaceAnalyzer.jsonToReplaceRule(text).getOrThrow()
-                allRules.add(rule)
+                candidates.add(rule)
             }
 
             text.isUri() -> {
@@ -117,7 +97,7 @@ class ImportReplaceRuleViewModel(app: Application) : BaseViewModel(app) {
 
     private suspend fun importUrl(url: String) {
         RuleUpdate.cacheReplaceRuleMap[url]?.also {
-            allRules.addAll(it)
+            candidates.addAll(it)
             RuleUpdate.cacheReplaceRuleMap.remove(url)
             return
         }
@@ -135,13 +115,9 @@ class ImportReplaceRuleViewModel(app: Application) : BaseViewModel(app) {
 
     private fun comparisonSource() {
         execute {
-            allRules.forEach {
-                val rule = appDb.replaceRuleDao.findById(it.id)
-                checkRules.add(rule)
-                selectStatus.add(rule == null)
-            }
+            candidates.compare({ appDb.replaceRuleDao.findById(it.id) })
         }.onSuccess {
-            successLiveData.postValue(allRules.size)
+            successLiveData.postValue(candidates.items.size)
         }
     }
 }

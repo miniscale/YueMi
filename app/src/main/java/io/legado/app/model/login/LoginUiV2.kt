@@ -105,6 +105,35 @@ object LoginUiV2 {
         )
     }
 
+    /** 只恢复新帧仍存在的字段，显式空字符串也是本次输入。 */
+    fun resolveFormValues(
+        rows: List<RowUi>,
+        session: Map<String, String>,
+        stored: Map<String, String>,
+    ): Map<String, String> = buildMap {
+        rows.forEach { row ->
+            val key = row.key ?: return@forEach
+            if (row.type !in listOf(RowUi.Type.text, RowUi.Type.password, RowUi.Type.select, RowUi.Type.toggle)) {
+                return@forEach
+            }
+            val choices = renderChoices(row)
+            val resolved = resolveFieldValue(row.value, session[key], stored[key])
+                ?: row.default ?: choices.firstOrNull().orEmpty()
+            put(key, if (row.type == RowUi.Type.toggle && choices.isNotEmpty()) {
+                resolved.takeIf { it in choices } ?: choices.first()
+            } else resolved)
+        }
+    }
+
+    /** v2 无候选开关使用布尔协议；旧式字符候选保持原顺序。 */
+    fun renderChoices(row: RowUi): List<String> = row.choices().ifEmpty {
+        if (row.type == RowUi.Type.toggle) listOf("false", "true") else emptyList()
+    }
+
+    /** 空候选保持已有输入，禁止对空集合取模。 */
+    fun nextChoice(choices: List<String>, current: String): String =
+        if (choices.isEmpty()) current else choices[(choices.indexOf(current) + 1) % choices.size]
+
     /**
      * 字段初值优先级：本次渲染值 > 本次会话已输入值 > 已保存的登录信息。
      */

@@ -67,7 +67,8 @@ import io.legado.app.model.ImageProvider
 import io.legado.app.model.localBook.LocalBook
 import io.legado.app.data.repository.CoverGalleryRepository
 import io.legado.app.ui.book.read.config.highlight.HighlightRuleStore
-import io.legado.app.ui.widget.image.CoverImageView
+import io.legado.app.help.glide.CoverCacheStore
+import io.legado.app.help.firstMatchIndex
 import io.legado.app.utils.ACache
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.GSON
@@ -753,7 +754,7 @@ object Restore {
                     BookCover.delCoverRule()
                 }
                 BookCover.saveCoverRule(readText())
-                CoverImageView.clearAllCache()
+                CoverCacheStore.clearAllCache()
             }?.onFailure {
                 throw it
             }
@@ -1739,31 +1740,33 @@ object Restore {
         var restoredBookCount = 0
         var restoredChapterCount = 0
 
+        // 仅在本次兼容恢复首次需要回退时读取快照，保持列表首项的同名优先级。
+        val cacheIndexes by lazy {
+            val file = File(path, bookCacheIndexFileName)
+            if (file.exists()) runCatching {
+                parseBookCacheIndexList(file.readText())?.firstMatchIndex { it.bookUrl }
+            }.getOrNull() else null
+        }
+        val booksByName by lazy { appDb.bookDao.all.firstMatchIndex { it.name } }
+
         chaptersByBook.forEach { (bookUrl, chapterList) ->
             // 检查书籍是否存在
             val book = appDb.bookDao.getBook(bookUrl)
             if (book == null) {
                 // 尝试通过缓存索引中的书名匹配
-                val cacheIndexFile = File(path, bookCacheIndexFileName)
-                if (cacheIndexFile.exists()) {
-                    val cacheIndexList = runCatching {
-                        parseBookCacheIndexList(cacheIndexFile.readText())
-                    }.getOrNull()
-
-                    val cacheIndex = cacheIndexList?.find { it.bookUrl == bookUrl }
-                    if (cacheIndex != null) {
-                        val matchedBook = appDb.bookDao.all.find { it.name == cacheIndex.bookName }
-                        if (matchedBook != null) {
-                            // 更新章节的 bookUrl
-                            val updatedChapters = chapterList.map { chapter ->
-                                chapter.copy(bookUrl = matchedBook.bookUrl)
-                            }
-                            // 按主键 (bookUrl, index) REPLACE，不删除本地已有章节
-                            appDb.bookChapterDao.insert(*updatedChapters.toTypedArray())
-                            restoredBookCount++
-                            restoredChapterCount += updatedChapters.size
-                            LogUtils.d(TAG, "恢复章节目录: ${matchedBook.name}, ${updatedChapters.size} 章")
+                val cacheIndex = cacheIndexes?.get(bookUrl)
+                if (cacheIndex != null) {
+                    val matchedBook = booksByName[cacheIndex.bookName]
+                    if (matchedBook != null) {
+                        // 更新章节的 bookUrl
+                        val updatedChapters = chapterList.map { chapter ->
+                            chapter.copy(bookUrl = matchedBook.bookUrl)
                         }
+                        // 按主键 (bookUrl, index) REPLACE，不删除本地已有章节
+                        appDb.bookChapterDao.insert(*updatedChapters.toTypedArray())
+                        restoredBookCount++
+                        restoredChapterCount += updatedChapters.size
+                        LogUtils.d(TAG, "恢复章节目录: ${matchedBook.name}, ${updatedChapters.size} 章")
                     }
                 }
             } else {

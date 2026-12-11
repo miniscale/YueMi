@@ -25,7 +25,6 @@ import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.backgroundColor
 import io.legado.app.model.BookCover
-import io.legado.app.ui.widget.image.CoverImageView
 import io.legado.app.utils.textHeight
 import io.legado.app.utils.toStringArray
 import kotlinx.coroutines.CancellationException
@@ -48,14 +47,14 @@ import splitties.init.appCtx
  * - HTML模板生成封面
  * - Canvas绘制书名作者
  *
- * 使用 CoverImageView 的共享缓存，避免缓存双轨制。
+ * 使用帮助层的共享缓存，避免缓存双轨制。
  * 可用于任何 ImageView，不强制固定宽高比，
  * 适用于瀑布流等需要自由图片比例的场景。
  */
 object CoverLoader {
-    // 使用 CoverImageView 的共享缓存
-    private val nameBitmapCache get() = CoverImageView.nameBitmapCache
-    private val needNameBitmap get() = CoverImageView.needNameBitmap
+    // 使用帮助层的共享缓存
+    private val nameBitmapCache get() = CoverCacheStore.nameBitmapCache
+    private val needNameBitmap get() = CoverCacheStore.needNameBitmap
 
     // 触发通道（全局共享，用于触发书名绘制）
     private val triggerChannel = Channel<Unit>(Channel.CONFLATED)
@@ -65,17 +64,17 @@ object CoverLoader {
 
     /**
      * 清除HTML封面缓存
-     * 调用 CoverImageView 的方法，保持一致性
+     * 统一委托帮助层缓存持有者，保留文字封面缓存
      */
     fun clearHtmlCoverCache() {
-        CoverImageView.clearHtmlCoverCache()
+        CoverCacheStore.clearHtmlCoverCache()
     }
 
     /**
      * 清除所有封面缓存
      */
     fun clearAllCache() {
-        CoverImageView.clearAllCache()
+        CoverCacheStore.clearAllCache()
     }
 
     /**

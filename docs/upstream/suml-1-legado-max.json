@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "summary": {
-    "reviewedCommits": 27,
+    "reviewedCommits": 48,
     "decisions": {
-      "selected_pending_commit": 6,
+      "skip_local": 26,
+      "skip_log": 6,
       "skip_conflict": 1,
-      "skip_local": 18,
-      "skip_log": 2
+      "selected_pending_commit": 15
     }
   },
   "upstream": {
@@ -15,34 +15,64 @@
     "branch": "main"
   },
   "review": {
-    "date": "2026-12-09",
+    "date": "2026-12-11",
     "mergeBase": "c2c19cc54d778cd76e2c1b69d1f53a2a837fd688",
-    "reviewedThrough": "377f6acbe26098e242289c89cb1f04db0ff1f4d9",
-    "localHead": "2f5e4f5d51c172c44b7edd59e62f2c88b1ce8bd0",
-    "scope": "non_merge_commits",
-    "report": "../archive/2026-12-09上游同步审查.md",
-    "note": "检查游标不是合入游标；缺少localIntegrationCommit时不得宣称已提交或已合入。"
+    "reviewedThrough": "40aeb2a28de628960999706035357c6e4838cb23",
+    "localHead": "966a4276adda42c9b3b74d4dd91bc10e469f9697",
+    "scope": "all_commits",
+    "report": "../archive/上游选择性同步审查-20261211.md",
+    "note": "检查游标不是合入游标；本轮选择项仍在工作区，没有localIntegrationCommit，不宣称已提交。"
   },
   "validation": {
-    "scope": "隔离工作树中的六个所选提交及本地修正，不含并行会话修改",
-    "unitTests": {
-      "tests": 1644,
-      "failures": 0,
-      "errors": 0,
-      "skipped": 0
-    },
-    "debugBuild": "passed",
-    "lint": "passed",
-    "lintResult": {
-      "exitCode": 0,
-      "command": ":app:lintAppMaxDebug --no-daemon --max-workers=2",
-      "errorsOutsideBaseline": 0,
-      "warnings": 514,
-      "hints": 2,
-      "baselineUnmodified": true,
-      "log": "build-upstream-lint-retry.log"
-    },
-    "deviceUI": "not_run"
+    "scope": "冻结后共享工作区，包含上游适配和14项修复；JVM单测与全范围Lint终验通过",
+    "unitTests": "passed",
+    "debugBuild": "not_run_user_no_apk_aab",
+    "lint": "passed_full",
+    "deviceUI": "not_run_no_device",
+    "sourceCompile": "passed_as_unit_dependency",
+    "resume": {
+      "date": "2026-12-11",
+      "unitLog": "Temp/upstream-resume-unit.log",
+      "lintLog": "Temp/upstream-resume-lint.log",
+      "standardsReview": "docs/archive/上游接续-Standards-20261211.md",
+      "specReview": "docs/archive/上游接续-Spec-20261211.md",
+      "fix": "ComparedImportCandidate 区分双类型比较候选与字典/TTS单类型候选；修正51标签测试夹具并新增嵌套数组拒绝用例，未改变生产限制",
+      "unitResult": {
+        "app": {
+          "tests": 1861,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        },
+        "book": {
+          "tests": 6,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        },
+        "rhino": {
+          "tests": 34,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        },
+        "logResult": "BUILD SUCCESSFUL in 9m 3s",
+        "moduleTasks": "book/rhino UP-TO-DATE，应用测试实际执行",
+        "summary": "Temp/upstream-resume-unit-summary.json"
+      },
+      "helpMapping": "23条含未跟踪文件的工作区映射通过；跟踪文件专用CI自检仍受3个新路径未跟踪影响",
+      "diffCheck": "git -c core.whitespace=cr-at-eol diff --check 通过；默认检查仍报告既有CRLF换行告警",
+      "lintResult": {
+        "command": ":app:lintAppMaxDebug :modules:book:lintDebug :modules:rhino:lintDebug -PlintFull --console=plain --max-workers=2",
+        "result": "BUILD SUCCESSFUL in 26m 4s",
+        "sourceSnapshotUnchanged": true,
+        "scope": "dependencies and test sources included; baseline remains enabled",
+        "warnings": 549,
+        "hints": 2,
+        "baselineFiltered": {"errors": 44, "warnings": 1383, "hints": 35},
+        "baselineEntriesNotFound": 183
+      }
+    }
   },
   "records": [
     {
@@ -257,7 +287,7 @@
       "subject": "更新日志",
       "decision": "skip_log",
       "feature": "更新日志",
-      "reason": "只按本地实际引入行为追加日志，不覆盖本地历史。",
+      "reason": "只按本地实际行为维护用户更新日志，不照搬上游日志。",
       "upstreamPaths": [
         "app/src/main/assets/web/help/md/updateLog.md"
       ],
@@ -485,32 +515,11 @@
       "subject": "docs(更新日志): 补视频播放器界面改动条目",
       "decision": "skip_log",
       "feature": "更新日志",
-      "reason": "只按本地实际引入行为追加日志，不覆盖本地历史。",
+      "reason": "只按本地实际行为维护用户更新日志，不照搬上游日志。",
       "upstreamPaths": [
         "app/src/main/assets/web/help/md/updateLog.md"
       ],
       "localEvidencePaths": [],
-      "localIntegrationCommit": null
-    },
-    {
-      "commit": "112c6c08981c332f9fb88d563b156b41f0c5c398",
-      "subject": "fix(阅读): 修复悬浮小窗及恢复全屏后正文顶行重叠的问题",
-      "decision": "skip_local",
-      "feature": "阅读安全区",
-      "reason": "本地已有小窗、分屏安全区修复及后续调整。",
-      "upstreamPaths": [
-        "app/src/main/assets/web/help/md/updateLog.md",
-        "app/src/main/java/io/legado/app/ui/book/read/ReadBookActivity.kt",
-        "app/src/main/java/io/legado/app/ui/book/read/page/PageView.kt",
-        "app/src/main/java/io/legado/app/ui/book/read/page/ReadView.kt",
-        "app/src/test/java/io/legado/app/ui/book/read/page/PageViewTopInsetsTest.kt"
-      ],
-      "localEvidencePaths": [
-        "app/src/main/java/io/legado/app/ui/book/read/ReadBookActivity.kt",
-        "app/src/main/java/io/legado/app/ui/book/read/page/PageView.kt",
-        "app/src/main/java/io/legado/app/ui/book/read/page/ReadView.kt",
-        "app/src/test/java/io/legado/app/ui/book/read/page/PageViewTopInsetsTest.kt"
-      ],
       "localIntegrationCommit": null
     },
     {
@@ -570,11 +579,56 @@
       "localIntegrationCommit": null
     },
     {
+      "commit": "112c6c08981c332f9fb88d563b156b41f0c5c398",
+      "subject": "fix(阅读): 修复悬浮小窗及恢复全屏后正文顶行重叠的问题",
+      "decision": "skip_local",
+      "feature": "阅读安全区",
+      "reason": "本地已有小窗、分屏安全区修复及后续调整。",
+      "upstreamPaths": [
+        "app/src/main/assets/web/help/md/updateLog.md",
+        "app/src/main/java/io/legado/app/ui/book/read/ReadBookActivity.kt",
+        "app/src/main/java/io/legado/app/ui/book/read/page/PageView.kt",
+        "app/src/main/java/io/legado/app/ui/book/read/page/ReadView.kt",
+        "app/src/test/java/io/legado/app/ui/book/read/page/PageViewTopInsetsTest.kt"
+      ],
+      "localEvidencePaths": [
+        "app/src/main/java/io/legado/app/ui/book/read/ReadBookActivity.kt",
+        "app/src/main/java/io/legado/app/ui/book/read/page/PageView.kt",
+        "app/src/main/java/io/legado/app/ui/book/read/page/ReadView.kt",
+        "app/src/test/java/io/legado/app/ui/book/read/page/PageViewTopInsetsTest.kt"
+      ],
+      "localIntegrationCommit": null
+    },
+    {
+      "commit": "a6608a932202e430f2314e167b797adee7cb8544",
+      "subject": "Merge pull request #414 from livelazily/fix/read-multiwindow-top-inset",
+      "upstreamPaths": [
+        "app/src/main/assets/web/help/md/updateLog.md",
+        "app/src/main/java/io/legado/app/ui/book/read/ReadBookActivity.kt",
+        "app/src/main/java/io/legado/app/ui/book/read/page/PageView.kt",
+        "app/src/main/java/io/legado/app/ui/book/read/page/ReadView.kt",
+        "app/src/test/java/io/legado/app/ui/book/read/page/PageViewTopInsetsTest.kt",
+        "app/src/main/java/io/legado/app/data/dao/SearchBookDao.kt",
+        "app/src/main/java/io/legado/app/ui/book/changecover/ChangeCoverDialog.kt",
+        "app/src/main/java/io/legado/app/ui/book/changecover/ChangeCoverViewModel.kt",
+        "app/src/main/java/io/legado/app/ui/main/explore/compose/ExploreKindChip.kt",
+        "app/src/main/java/io/legado/app/ui/main/explore/compose/ExploreKindSelectField.kt",
+        "app/src/main/java/io/legado/app/ui/main/explore/compose/ExploreKindTextField.kt",
+        "app/src/main/java/io/legado/app/ui/main/explore/compose/ExploreKindsController.kt",
+        "app/src/main/res/menu/change_cover.xml"
+      ],
+      "localIntegrationCommit": null,
+      "decision": "skip_local",
+      "feature": "阅读安全区",
+      "reason": "已检查合并对应的安全区修复，本地已有增强实现。",
+      "localEvidencePaths": []
+    },
+    {
       "commit": "8450fcd92053d87dfdb6c6a294501fde54050570",
       "subject": "chore(网络): 升级 Cronet 到 143.0.7499.203",
       "decision": "skip_conflict",
       "feature": "Cronet",
-      "reason": "上游143低于本地159，且本地已有HttpEngine provider及新加载路径，禁止回退。",
+      "reason": "上游143低于本地159，保留本地版本，避免降级。",
       "upstreamPaths": [
         ".github/scripts/cronet.sh",
         ".github/workflows/cronet.yml",
@@ -609,9 +663,9 @@
     {
       "commit": "29e4b35720b7e9df40d4c6c51c501417b5886630",
       "subject": "feat(阅读记录): 阅读日历新增日/周/月/年统计周期选择",
-      "decision": "selected_pending_commit",
+      "decision": "skip_local",
       "feature": "阅读日历",
-      "reason": "已移植统计周期与时长换行，另修复月末完整周边界；尚未提交。",
+      "reason": "已移植统计周期与时长换行，另修复月末完整周边界；尚未提交。 本轮复核该功能已在当前HEAD存在，不重复套用旧补丁。",
       "upstreamPaths": [
         "app/src/main/assets/web/help/md/updateLog.md",
         "app/src/main/java/io/legado/app/ui/book/readRecord/components/HeatmapCalendar.kt",
@@ -633,9 +687,9 @@
     {
       "commit": "3ead6d1affb02e5edf206848d44921b93f717a5c",
       "subject": "style(阅读记录): 日历统计卡片时长改为可换行显示",
-      "decision": "selected_pending_commit",
+      "decision": "skip_local",
       "feature": "阅读日历",
-      "reason": "已移植统计周期与时长换行，另修复月末完整周边界；尚未提交。",
+      "reason": "已移植统计周期与时长换行，另修复月末完整周边界；尚未提交。 本轮复核该功能已在当前HEAD存在，不重复套用旧补丁。",
       "upstreamPaths": [
         "app/src/main/assets/web/help/md/updateLog.md",
         "app/src/main/java/io/legado/app/ui/book/readRecord/components/HeatmapCalendar.kt"
@@ -649,9 +703,9 @@
     {
       "commit": "e34d821b613dbb9429f7c060437521e182434df1",
       "subject": "fix(缓存): 离线缓存页恢复显示本地书籍",
-      "decision": "selected_pending_commit",
+      "decision": "skip_local",
       "feature": "缓存列表",
-      "reason": "已恢复本地书籍并去掉多余列表过滤；尚未提交。",
+      "reason": "已恢复本地书籍并去掉多余列表过滤；尚未提交。 本轮复核该功能已在当前HEAD存在，不重复套用旧补丁。",
       "upstreamPaths": [
         "app/src/main/assets/web/help/md/updateLog.md",
         "app/src/main/java/io/legado/app/ui/book/cache/CacheActivity.kt"
@@ -664,14 +718,14 @@
     {
       "commit": "541f81789f320cace85e38d995eb59a050488ac6",
       "subject": "fix(导出): TXT 导出图片的章节目录前缀序号改为 1 起编号",
-      "decision": "selected_pending_commit",
+      "decision": "skip_local",
       "feature": "TXT图片导出",
-      "reason": "已改为1起编号并保留本地原生评论卡片导出；尚未提交。",
+      "reason": "已改为1起编号并保留本地原生评论卡片导出；尚未提交。 本轮复核该功能已在当前HEAD存在，不重复套用旧补丁。",
       "upstreamPaths": [
         "app/src/main/assets/web/help/md/updateLog.md",
-        "app/src/main/assets/web/help/md/缓存与导出备份机制.md",
+        "\"app/src/main/assets/web/help/md/\\347\\274\\223\\345\\255\\230\\344\\270\\216\\345\\257\\274\\345\\207\\272\\345\\244\\207\\344\\273\\275\\346\\234\\272\\345\\210\\266.md\"",
         "app/src/main/java/io/legado/app/service/ExportBookService.kt",
-        "docs/离线缓存模块/导出书籍服务-ExportBookService.md"
+        "\"docs/\\347\\246\\273\\347\\272\\277\\347\\274\\223\\345\\255\\230\\346\\250\\241\\345\\235\\227/\\345\\257\\274\\345\\207\\272\\344\\271\\246\\347\\261\\215\\346\\234\\215\\345\\212\\241-ExportBookService.md\""
       ],
       "localEvidencePaths": [
         "app/src/main/assets/web/help/md/缓存与导出备份机制.md",
@@ -682,9 +736,9 @@
     {
       "commit": "f8f9b5ca570929339e009731f72ca4aaad95a885",
       "subject": "feat(书源/订阅源/净化规则): 管理列表分组名改小字独立成行",
-      "decision": "selected_pending_commit",
+      "decision": "skip_local",
       "feature": "管理列表",
-      "reason": "已移植独立分组行与名称行对齐，保留点击选中及检测暂停恢复；尚未提交。",
+      "reason": "已移植独立分组行与名称行对齐，保留点击选中及检测暂停恢复；尚未提交。 本轮复核该功能已在当前HEAD存在，不重复套用旧补丁。",
       "upstreamPaths": [
         "app/src/main/assets/web/help/md/updateLog.md",
         "app/src/main/java/io/legado/app/ui/book/source/manage/BookSourceAdapter.kt",
@@ -711,9 +765,9 @@
     {
       "commit": "377f6acbe26098e242289c89cb1f04db0ff1f4d9",
       "subject": "fix(书源/订阅源/净化规则): 开关与图标改为与名称行垂直居中对齐",
-      "decision": "selected_pending_commit",
+      "decision": "skip_local",
       "feature": "管理列表",
-      "reason": "已移植独立分组行与名称行对齐，保留点击选中及检测暂停恢复；尚未提交。",
+      "reason": "已移植独立分组行与名称行对齐，保留点击选中及检测暂停恢复；尚未提交。 本轮复核该功能已在当前HEAD存在，不重复套用旧补丁。",
       "upstreamPaths": [
         "app/src/main/res/layout/item_book_source.xml",
         "app/src/main/res/layout/item_replace_rule.xml",
@@ -725,6 +779,480 @@
         "app/src/main/res/layout/item_rss_source.xml"
       ],
       "localIntegrationCommit": null
+    },
+    {
+      "commit": "fcb8fc660815986022331e0f6ec2dc2f9fb6f919",
+      "subject": "style(书源/订阅源/净化规则): 收紧条目间距与名称分组间距",
+      "upstreamPaths": [
+        "app/src/main/res/layout/item_book_source.xml",
+        "app/src/main/res/layout/item_replace_rule.xml",
+        "app/src/main/res/layout/item_rss_source.xml"
+      ],
+      "localIntegrationCommit": null,
+      "decision": "skip_local",
+      "feature": "style(书源/订阅源/净化规则)",
+      "reason": "已按固定上游补丁与当前实现复核，本地已有等价或更完整实现，保留本地增强。",
+      "localEvidencePaths": []
+    },
+    {
+      "commit": "6beafc48b139042f6337ae8233f519b56db8382d",
+      "subject": "docs(MCP): 新增 MCP 服务移植方案",
+      "upstreamPaths": [
+        "\"docs/MCP\\346\\234\\215\\345\\212\\241\\347\\247\\273\\346\\244\\215\\346\\226\\271\\346\\241\\210.md\""
+      ],
+      "localIntegrationCommit": null,
+      "decision": "skip_log",
+      "feature": "MCP历史方案与文档",
+      "reason": "一次性上游方案不重复导入；本地接口手册、架构与帮助按适配结果维护。",
+      "localEvidencePaths": []
+    },
+    {
+      "commit": "fd5058c752e2b271a4ccbdc5ac86d76e753d36d1",
+      "subject": "docs(MCP): 补充并行实施约定与接口契约",
+      "upstreamPaths": [
+        "\"docs/MCP\\346\\234\\215\\345\\212\\241\\347\\247\\273\\346\\244\\215\\346\\226\\271\\346\\241\\210.md\""
+      ],
+      "localIntegrationCommit": null,
+      "decision": "skip_log",
+      "feature": "MCP历史方案与文档",
+      "reason": "一次性上游方案不重复导入；本地接口手册、架构与帮助按适配结果维护。",
+      "localEvidencePaths": []
+    },
+    {
+      "commit": "e54491e4542d70bea288f7028b3ef2afff313093",
+      "subject": "feat(MCP): 引入 MCP 协议内核与工具模块目录",
+      "upstreamPaths": [
+        "app/src/main/java/io/legado/app/web/mcp/McpChapterPaging.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpHttpServer.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpModuleSupport.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpServer.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpTextQuery.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpTextSanitizer.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpToolCatalog.kt"
+      ],
+      "localIntegrationCommit": null,
+      "decision": "selected_pending_commit",
+      "feature": "MCP适配",
+      "reason": "用户补充要求修复可解决的冲突：复用本地鉴权、脚本权限、删书用例及共享标签入口，修正参数、并发与资源预算；代码在工作区，验证和提交状态单独记录。",
+      "localEvidencePaths": [
+        "app/src/main/java/io/legado/app/web/mcp/McpChapterPaging.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpHttpServer.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpModuleSupport.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpServer.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpTextQuery.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpTextSanitizer.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpToolCatalog.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpExecution.kt",
+        "app/src/main/java/io/legado/app/data/repository/BookTagRepository.kt",
+        "app/src/main/java/io/legado/app/domain/gateway/BookTagGateway.kt",
+        "app/src/main/java/io/legado/app/service/McpService.kt"
+      ]
+    },
+    {
+      "commit": "01eff0d7d3e5a04a90e1241570a43d083a61fd4e",
+      "subject": "feat(MCP): 新增 MCP 前台服务与精准管理入口",
+      "upstreamPaths": [
+        "app/src/main/AndroidManifest.xml",
+        "app/src/main/java/io/legado/app/constant/EventBus.kt",
+        "app/src/main/java/io/legado/app/constant/NotificationId.kt",
+        "app/src/main/java/io/legado/app/constant/PreferKey.kt",
+        "app/src/main/java/io/legado/app/help/config/AppConfig.kt",
+        "app/src/main/java/io/legado/app/service/McpService.kt",
+        "app/src/main/java/io/legado/app/ui/config/PreciseManageFragment.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpManageActivity.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpManageScreen.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpManageUiState.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpManageViewModel.kt",
+        "app/src/main/res/values-zh-rHK/strings.xml",
+        "app/src/main/res/values-zh-rTW/strings.xml",
+        "app/src/main/res/values-zh/strings.xml",
+        "app/src/main/res/values/strings.xml",
+        "app/src/main/res/xml/pref_precise_manage.xml"
+      ],
+      "localIntegrationCommit": null,
+      "decision": "selected_pending_commit",
+      "feature": "MCP适配",
+      "reason": "用户补充要求修复可解决的冲突：复用本地鉴权、脚本权限、删书用例及共享标签入口，修正参数、并发与资源预算；代码在工作区，验证和提交状态单独记录。",
+      "localEvidencePaths": [
+        "app/src/main/AndroidManifest.xml",
+        "app/src/main/java/io/legado/app/constant/EventBus.kt",
+        "app/src/main/java/io/legado/app/constant/NotificationId.kt",
+        "app/src/main/java/io/legado/app/constant/PreferKey.kt",
+        "app/src/main/java/io/legado/app/help/config/AppConfig.kt",
+        "app/src/main/java/io/legado/app/service/McpService.kt",
+        "app/src/main/java/io/legado/app/ui/config/PreciseManageFragment.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpManageActivity.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpManageScreen.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpManageUiState.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpManageViewModel.kt",
+        "app/src/main/res/values-zh-rHK/strings.xml",
+        "app/src/main/res/values-zh-rTW/strings.xml",
+        "app/src/main/res/values-zh/strings.xml",
+        "app/src/main/res/values/strings.xml",
+        "app/src/main/res/xml/pref_precise_manage.xml",
+        "app/src/main/java/io/legado/app/web/mcp/McpHttpServer.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpExecution.kt",
+        "app/src/main/java/io/legado/app/data/repository/BookTagRepository.kt",
+        "app/src/main/java/io/legado/app/domain/gateway/BookTagGateway.kt"
+      ]
+    },
+    {
+      "commit": "5d9810463e970994d010924d77b86753832b3099",
+      "subject": "feat(MCP): 移植书架工具并新增标签工具与用例层",
+      "upstreamPaths": [
+        "app/src/main/java/io/legado/app/data/repository/BookTagRepository.kt",
+        "app/src/main/java/io/legado/app/help/book/BookGroupScope.kt",
+        "app/src/main/java/io/legado/app/ui/main/bookshelf/BookshelfTagBarData.kt",
+        "app/src/main/java/io/legado/app/ui/main/bookshelf/BookshelfTagManageViewModel.kt",
+        "app/src/main/java/io/legado/app/web/mcp/BookshelfMcpTools.kt",
+        "app/src/main/java/io/legado/app/web/mcp/BookshelfTagMcpTools.kt",
+        "app/src/test/java/io/legado/app/data/repository/BookTagRepositoryTest.kt",
+        "app/src/test/java/io/legado/app/help/book/BookGroupScopeTest.kt",
+        "app/src/test/java/io/legado/app/web/mcp/BookshelfTagMcpToolsTest.kt"
+      ],
+      "localIntegrationCommit": null,
+      "decision": "selected_pending_commit",
+      "feature": "MCP适配",
+      "reason": "用户补充要求修复可解决的冲突：复用本地鉴权、脚本权限、删书用例及共享标签入口，修正参数、并发与资源预算；代码在工作区，验证和提交状态单独记录。",
+      "localEvidencePaths": [
+        "app/src/main/java/io/legado/app/data/repository/BookTagRepository.kt",
+        "app/src/main/java/io/legado/app/help/book/BookGroupScope.kt",
+        "app/src/main/java/io/legado/app/ui/main/bookshelf/BookshelfTagBarData.kt",
+        "app/src/main/java/io/legado/app/ui/main/bookshelf/BookshelfTagManageViewModel.kt",
+        "app/src/main/java/io/legado/app/web/mcp/BookshelfMcpTools.kt",
+        "app/src/main/java/io/legado/app/web/mcp/BookshelfTagMcpTools.kt",
+        "app/src/test/java/io/legado/app/data/repository/BookTagRepositoryTest.kt",
+        "app/src/test/java/io/legado/app/help/book/BookGroupScopeTest.kt",
+        "app/src/test/java/io/legado/app/web/mcp/BookshelfTagMcpToolsTest.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpHttpServer.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpExecution.kt",
+        "app/src/main/java/io/legado/app/domain/gateway/BookTagGateway.kt",
+        "app/src/main/java/io/legado/app/service/McpService.kt"
+      ]
+    },
+    {
+      "commit": "2c958ce02405f35642cc13cb598f81b1be23a66d",
+      "subject": "feat(MCP): 移植设置、订阅与发现工具",
+      "upstreamPaths": [
+        "app/src/main/java/io/legado/app/help/source/ExploreKindBehavior.kt",
+        "app/src/main/java/io/legado/app/web/mcp/ExploreMcpTools.kt",
+        "app/src/main/java/io/legado/app/web/mcp/RssContentMcpTools.kt",
+        "app/src/main/java/io/legado/app/web/mcp/RssSourceMcpTools.kt",
+        "app/src/main/java/io/legado/app/web/mcp/SettingsMcpTools.kt"
+      ],
+      "localIntegrationCommit": null,
+      "decision": "selected_pending_commit",
+      "feature": "MCP适配",
+      "reason": "用户补充要求修复可解决的冲突：复用本地鉴权、脚本权限、删书用例及共享标签入口，修正参数、并发与资源预算；代码在工作区，验证和提交状态单独记录。",
+      "localEvidencePaths": [
+        "app/src/main/java/io/legado/app/web/mcp/ExploreMcpTools.kt",
+        "app/src/main/java/io/legado/app/web/mcp/RssContentMcpTools.kt",
+        "app/src/main/java/io/legado/app/web/mcp/RssSourceMcpTools.kt",
+        "app/src/main/java/io/legado/app/web/mcp/SettingsMcpTools.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpHttpServer.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpExecution.kt",
+        "app/src/main/java/io/legado/app/data/repository/BookTagRepository.kt",
+        "app/src/main/java/io/legado/app/domain/gateway/BookTagGateway.kt",
+        "app/src/main/java/io/legado/app/service/McpService.kt"
+      ]
+    },
+    {
+      "commit": "2292649528b401c12f703ea66d236af6afb99d59",
+      "subject": "feat(MCP): 全量工具接入协议层并补书源与调试日志工具",
+      "upstreamPaths": [
+        "app/src/main/java/io/legado/app/data/repository/debug/DebugEventCenter.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpServer.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpToolCatalog.kt",
+        "app/src/test/java/io/legado/app/web/mcp/McpToolCatalogTest.kt"
+      ],
+      "localIntegrationCommit": null,
+      "decision": "selected_pending_commit",
+      "feature": "MCP适配",
+      "reason": "用户补充要求修复可解决的冲突：复用本地鉴权、脚本权限、删书用例及共享标签入口，修正参数、并发与资源预算；代码在工作区，验证和提交状态单独记录。",
+      "localEvidencePaths": [
+        "app/src/main/java/io/legado/app/data/repository/debug/DebugEventCenter.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpServer.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpToolCatalog.kt",
+        "app/src/test/java/io/legado/app/web/mcp/McpToolCatalogTest.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpHttpServer.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpExecution.kt",
+        "app/src/main/java/io/legado/app/data/repository/BookTagRepository.kt",
+        "app/src/main/java/io/legado/app/domain/gateway/BookTagGateway.kt",
+        "app/src/main/java/io/legado/app/service/McpService.kt"
+      ]
+    },
+    {
+      "commit": "eadc8633efca3ed3db59d26f93c8cadf7e316471",
+      "subject": "docs(MCP): 修正工具总数口径（116→102+13=115）",
+      "upstreamPaths": [
+        "\"docs/MCP\\346\\234\\215\\345\\212\\241\\347\\247\\273\\346\\244\\215\\346\\226\\271\\346\\241\\210.md\""
+      ],
+      "localIntegrationCommit": null,
+      "decision": "skip_log",
+      "feature": "MCP历史方案与文档",
+      "reason": "一次性上游方案不重复导入；本地接口手册、架构与帮助按适配结果维护。",
+      "localEvidencePaths": []
+    },
+    {
+      "commit": "ba84adfe0edb614ba0c65adec9e509f57937a4d8",
+      "subject": "refactor(MCP): 标签工具并入书架模块",
+      "upstreamPaths": [
+        "app/src/main/java/io/legado/app/web/mcp/McpToolCatalog.kt",
+        "app/src/main/res/values-zh-rHK/strings.xml",
+        "app/src/main/res/values-zh-rTW/strings.xml",
+        "app/src/main/res/values-zh/strings.xml",
+        "app/src/main/res/values/strings.xml",
+        "app/src/test/java/io/legado/app/web/mcp/McpToolCatalogTest.kt",
+        "\"docs/MCP\\346\\234\\215\\345\\212\\241\\347\\247\\273\\346\\244\\215\\346\\226\\271\\346\\241\\210.md\""
+      ],
+      "localIntegrationCommit": null,
+      "decision": "selected_pending_commit",
+      "feature": "MCP适配",
+      "reason": "用户补充要求修复可解决的冲突：复用本地鉴权、脚本权限、删书用例及共享标签入口，修正参数、并发与资源预算；代码在工作区，验证和提交状态单独记录。",
+      "localEvidencePaths": [
+        "app/src/main/java/io/legado/app/web/mcp/McpToolCatalog.kt",
+        "app/src/main/res/values-zh-rHK/strings.xml",
+        "app/src/main/res/values-zh-rTW/strings.xml",
+        "app/src/main/res/values-zh/strings.xml",
+        "app/src/main/res/values/strings.xml",
+        "app/src/test/java/io/legado/app/web/mcp/McpToolCatalogTest.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpHttpServer.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpExecution.kt",
+        "app/src/main/java/io/legado/app/data/repository/BookTagRepository.kt",
+        "app/src/main/java/io/legado/app/domain/gateway/BookTagGateway.kt",
+        "app/src/main/java/io/legado/app/service/McpService.kt"
+      ]
+    },
+    {
+      "commit": "c1f0c33d20b4fd32c9abefc201b2c666e5040cc0",
+      "subject": "feat(MCP): 管理页模块行可展开工具清单并新增帮助文档",
+      "upstreamPaths": [
+        "app/src/main/assets/web/help/md/mcpHelp.md",
+        "app/src/main/java/io/legado/app/ui/mcp/McpManageActivity.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpManageScreen.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpManageUiState.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpManageViewModel.kt"
+      ],
+      "localIntegrationCommit": null,
+      "decision": "selected_pending_commit",
+      "feature": "MCP适配",
+      "reason": "用户补充要求修复可解决的冲突：复用本地鉴权、脚本权限、删书用例及共享标签入口，修正参数、并发与资源预算；代码在工作区，验证和提交状态单独记录。",
+      "localEvidencePaths": [
+        "app/src/main/java/io/legado/app/ui/mcp/McpManageActivity.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpManageScreen.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpManageUiState.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpManageViewModel.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpHttpServer.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpExecution.kt",
+        "app/src/main/java/io/legado/app/data/repository/BookTagRepository.kt",
+        "app/src/main/java/io/legado/app/domain/gateway/BookTagGateway.kt",
+        "app/src/main/java/io/legado/app/service/McpService.kt"
+      ]
+    },
+    {
+      "commit": "380ba3a6b88f7806b566ef2255c2acc2dc20412c",
+      "subject": "docs(MCP): 新增接口手册、架构说明与用户更新日志",
+      "upstreamPaths": [
+        "app/src/main/assets/web/help/md/updateLog.md",
+        "docs/MCP_API.md",
+        "\"docs/architecture/MCP\\346\\234\\215\\345\\212\\241\\346\\236\\266\\346\\236\\204.md\"",
+        "docs/architecture/README.md"
+      ],
+      "localIntegrationCommit": null,
+      "decision": "selected_pending_commit",
+      "feature": "MCP适配",
+      "reason": "用户补充要求修复可解决的冲突：复用本地鉴权、脚本权限、删书用例及共享标签入口，修正参数、并发与资源预算；代码在工作区，验证和提交状态单独记录。",
+      "localEvidencePaths": [
+        "app/src/main/java/io/legado/app/web/mcp/McpHttpServer.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpExecution.kt",
+        "app/src/main/java/io/legado/app/data/repository/BookTagRepository.kt",
+        "app/src/main/java/io/legado/app/domain/gateway/BookTagGateway.kt",
+        "app/src/main/java/io/legado/app/service/McpService.kt"
+      ]
+    },
+    {
+      "commit": "414d01dd601a188770e055eceb3a9ff860aa3376",
+      "subject": "docs(MCP): 方案落地完成后归档到 docs/archive",
+      "upstreamPaths": [
+        "\"docs/MCP\\346\\234\\215\\345\\212\\241\\347\\247\\273\\346\\244\\215\\346\\226\\271\\346\\241\\210.md\"",
+        "\"docs/archive/MCP\\346\\234\\215\\345\\212\\241\\347\\247\\273\\346\\244\\215\\346\\226\\271\\346\\241\\210.md\""
+      ],
+      "localIntegrationCommit": null,
+      "decision": "skip_log",
+      "feature": "MCP历史方案与文档",
+      "reason": "一次性上游方案不重复导入；本地接口手册、架构与帮助按适配结果维护。",
+      "localEvidencePaths": []
+    },
+    {
+      "commit": "42e92468e5412b9ba5108d0b3d60f19f837ed278",
+      "subject": "fix(书源编辑): 修正聚焦光标位置计算导致的整页跳滚",
+      "upstreamPaths": [
+        "app/src/debug/AndroidManifest.xml",
+        "app/src/main/assets/web/help/md/updateLog.md",
+        "app/src/main/java/io/legado/app/ui/book/source/edit/BookSourceEditActivity.kt",
+        "app/src/main/java/io/legado/app/ui/rss/source/edit/RssSourceEditActivity.kt"
+      ],
+      "localIntegrationCommit": null,
+      "decision": "selected_pending_commit",
+      "feature": "源编辑",
+      "reason": "选择性适配缺失能力，保留本地目录徽标、段评草稿、JS编辑中转与保存逻辑；实现保留在工作区。",
+      "localEvidencePaths": [
+        "app/src/debug/AndroidManifest.xml",
+        "app/src/main/java/io/legado/app/ui/book/source/edit/BookSourceEditActivity.kt",
+        "app/src/main/java/io/legado/app/ui/rss/source/edit/RssSourceEditActivity.kt"
+      ]
+    },
+    {
+      "commit": "5d980c8c4faa974e47574952162d98ab4c7da140",
+      "subject": "fix(书源编辑): 修复滚离聚焦字段后输入失效且无法进入全屏编辑",
+      "upstreamPaths": [
+        "app/src/main/assets/web/help/md/updateLog.md",
+        "app/src/main/java/io/legado/app/ui/book/source/edit/BookSourceEditActivity.kt",
+        "app/src/main/java/io/legado/app/ui/book/source/edit/BookSourceEditAdapter.kt",
+        "app/src/main/java/io/legado/app/ui/rss/source/edit/RssSourceEditActivity.kt",
+        "app/src/main/java/io/legado/app/ui/rss/source/edit/RssSourceEditAdapter.kt"
+      ],
+      "localIntegrationCommit": null,
+      "decision": "selected_pending_commit",
+      "feature": "源编辑",
+      "reason": "选择性适配缺失能力，保留本地目录徽标、段评草稿、JS编辑中转与保存逻辑；实现保留在工作区。",
+      "localEvidencePaths": [
+        "app/src/main/java/io/legado/app/ui/book/source/edit/BookSourceEditActivity.kt",
+        "app/src/main/java/io/legado/app/ui/book/source/edit/BookSourceEditAdapter.kt",
+        "app/src/main/java/io/legado/app/ui/rss/source/edit/RssSourceEditActivity.kt",
+        "app/src/main/java/io/legado/app/ui/rss/source/edit/RssSourceEditAdapter.kt"
+      ]
+    },
+    {
+      "commit": "4e79fff5b5f6011e78361cfd2b527056f4d4cee4",
+      "subject": "feat(书源编辑): 新增规则字段快速定位条",
+      "upstreamPaths": [
+        "app/src/main/assets/web/help/md/updateLog.md",
+        "app/src/main/java/io/legado/app/ui/book/source/edit/BookSourceEditActivity.kt",
+        "app/src/main/java/io/legado/app/ui/rss/source/edit/RssSourceEditActivity.kt",
+        "app/src/main/java/io/legado/app/ui/widget/FieldNavBar.kt",
+        "app/src/main/res/layout/activity_book_source_edit.xml",
+        "app/src/main/res/layout/activity_rss_source_edit.xml"
+      ],
+      "localIntegrationCommit": null,
+      "decision": "selected_pending_commit",
+      "feature": "源编辑",
+      "reason": "选择性适配缺失能力，保留本地目录徽标、段评草稿、JS编辑中转与保存逻辑；实现保留在工作区。",
+      "localEvidencePaths": [
+        "app/src/main/java/io/legado/app/ui/book/source/edit/BookSourceEditActivity.kt",
+        "app/src/main/java/io/legado/app/ui/rss/source/edit/RssSourceEditActivity.kt",
+        "app/src/main/java/io/legado/app/ui/widget/FieldNavBar.kt",
+        "app/src/main/res/layout/activity_book_source_edit.xml",
+        "app/src/main/res/layout/activity_rss_source_edit.xml"
+      ]
+    },
+    {
+      "commit": "070dc36fc264d64715665357e6af271b031e5889",
+      "subject": "fix(书源编辑): 修正定位条未选中文字色按主题推断误取白色",
+      "upstreamPaths": [
+        "app/src/main/java/io/legado/app/ui/widget/FieldNavBar.kt"
+      ],
+      "localIntegrationCommit": null,
+      "decision": "selected_pending_commit",
+      "feature": "源编辑",
+      "reason": "选择性适配缺失能力，保留本地目录徽标、段评草稿、JS编辑中转与保存逻辑；实现保留在工作区。",
+      "localEvidencePaths": [
+        "app/src/main/java/io/legado/app/ui/widget/FieldNavBar.kt"
+      ]
+    },
+    {
+      "commit": "4224fce007184ccce0f0888d8be6ec49dace877f",
+      "subject": "feat(MCP服务): 新增后台保活悬浮球与保活权限提醒",
+      "upstreamPaths": [
+        "app/src/main/assets/web/help/md/mcpHelp.md",
+        "app/src/main/assets/web/help/md/updateLog.md",
+        "app/src/main/java/io/legado/app/constant/PreferKey.kt",
+        "app/src/main/java/io/legado/app/help/LifecycleHelp.kt",
+        "app/src/main/java/io/legado/app/help/config/AppConfig.kt",
+        "app/src/main/java/io/legado/app/service/McpService.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpFloatingBallWindow.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpKeepAlivePermission.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpManageActivity.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpManageScreen.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpManageUiState.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpManageViewModel.kt",
+        "app/src/main/res/values-zh-rHK/strings.xml",
+        "app/src/main/res/values-zh-rTW/strings.xml",
+        "app/src/main/res/values-zh/strings.xml",
+        "app/src/main/res/values/strings.xml",
+        "\"docs/architecture/MCP\\346\\234\\215\\345\\212\\241\\346\\236\\266\\346\\236\\204.md\""
+      ],
+      "localIntegrationCommit": null,
+      "decision": "selected_pending_commit",
+      "feature": "MCP适配",
+      "reason": "用户补充要求修复可解决的冲突：复用本地鉴权、脚本权限、删书用例及共享标签入口，修正参数、并发与资源预算；代码在工作区，验证和提交状态单独记录。",
+      "localEvidencePaths": [
+        "app/src/main/java/io/legado/app/constant/PreferKey.kt",
+        "app/src/main/java/io/legado/app/help/LifecycleHelp.kt",
+        "app/src/main/java/io/legado/app/help/config/AppConfig.kt",
+        "app/src/main/java/io/legado/app/service/McpService.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpFloatingBallWindow.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpKeepAlivePermission.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpManageActivity.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpManageScreen.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpManageUiState.kt",
+        "app/src/main/java/io/legado/app/ui/mcp/McpManageViewModel.kt",
+        "app/src/main/res/values-zh-rHK/strings.xml",
+        "app/src/main/res/values-zh-rTW/strings.xml",
+        "app/src/main/res/values-zh/strings.xml",
+        "app/src/main/res/values/strings.xml",
+        "app/src/main/java/io/legado/app/web/mcp/McpHttpServer.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpExecution.kt",
+        "app/src/main/java/io/legado/app/data/repository/BookTagRepository.kt",
+        "app/src/main/java/io/legado/app/domain/gateway/BookTagGateway.kt"
+      ]
+    },
+    {
+      "commit": "45c963714212b0b773b230cbc4146b45b754e389",
+      "subject": "docs(MCP接口手册): 115 个工具说明统一改为中文",
+      "upstreamPaths": [
+        "docs/MCP_API.md"
+      ],
+      "localIntegrationCommit": null,
+      "decision": "selected_pending_commit",
+      "feature": "MCP适配",
+      "reason": "用户补充要求修复可解决的冲突：复用本地鉴权、脚本权限、删书用例及共享标签入口，修正参数、并发与资源预算；代码在工作区，验证和提交状态单独记录。",
+      "localEvidencePaths": [
+        "app/src/main/java/io/legado/app/web/mcp/McpHttpServer.kt",
+        "app/src/main/java/io/legado/app/web/mcp/McpExecution.kt",
+        "app/src/main/java/io/legado/app/data/repository/BookTagRepository.kt",
+        "app/src/main/java/io/legado/app/domain/gateway/BookTagGateway.kt",
+        "app/src/main/java/io/legado/app/service/McpService.kt"
+      ]
+    },
+    {
+      "commit": "40aeb2a28de628960999706035357c6e4838cb23",
+      "subject": "feat(书源管理): 分组菜单新增「未加入书架」内置分组",
+      "upstreamPaths": [
+        "app/src/main/assets/web/help/md/updateLog.md",
+        "app/src/main/java/io/legado/app/data/dao/BookSourceDao.kt",
+        "app/src/main/java/io/legado/app/ui/book/source/manage/BookSourceActivity.kt",
+        "app/src/main/java/io/legado/app/ui/book/source/manage/BookSourceViewModel.kt",
+        "app/src/main/res/menu/book_source.xml",
+        "app/src/main/res/values-zh-rHK/strings.xml",
+        "app/src/main/res/values-zh-rTW/strings.xml",
+        "app/src/main/res/values-zh/strings.xml",
+        "app/src/main/res/values/strings.xml"
+      ],
+      "localIntegrationCommit": null,
+      "decision": "selected_pending_commit",
+      "feature": "未加入书架筛选",
+      "reason": "选择性适配缺失能力，保留本地目录徽标、段评草稿、JS编辑中转与保存逻辑；实现保留在工作区。",
+      "localEvidencePaths": [
+        "app/src/main/java/io/legado/app/data/dao/BookSourceDao.kt",
+        "app/src/main/java/io/legado/app/ui/book/source/manage/BookSourceActivity.kt",
+        "app/src/main/java/io/legado/app/ui/book/source/manage/BookSourceViewModel.kt",
+        "app/src/main/res/menu/book_source.xml",
+        "app/src/main/res/values-zh-rHK/strings.xml",
+        "app/src/main/res/values-zh-rTW/strings.xml",
+        "app/src/main/res/values-zh/strings.xml",
+        "app/src/main/res/values/strings.xml"
+      ]
     }
   ],
   "localEvidenceSnapshots": {
@@ -768,9 +1296,13 @@
       "headBlob": "dbfb24e7bf0322782af0c223e981595f0f679724",
       "worktreeBlob": "dbfb24e7bf0322782af0c223e981595f0f679724"
     },
+    "app/src/debug/AndroidManifest.xml": {
+      "headBlob": "9d3440d00c4f422351fc61caadd9637fac0621c4",
+      "worktreeBlob": "30e04b046791397abbd2b41ae5f1c765cb797614"
+    },
     "app/src/main/AndroidManifest.xml": {
-      "headBlob": "7fdee3f84722c9bc4c2e503b7840a8b12689b75a",
-      "worktreeBlob": "fd94bad0c64c6f01796234655108551f955469c6"
+      "headBlob": "fd94bad0c64c6f01796234655108551f955469c6",
+      "worktreeBlob": "7689e2526d6e50e743071841214f5e782ab597f9"
     },
     "app/src/main/assets/cronet.json": {
       "headBlob": "beb8cde6b501477f4567878f431cab8841467b0e",
@@ -785,24 +1317,56 @@
       "worktreeBlob": "babdc064eb8e0cad8dae371b94f69d972b87056b"
     },
     "app/src/main/assets/web/help/md/缓存与导出备份机制.md": {
-      "headBlob": "d90d2e72fa7a7a18b2a4d26ce046cabc1b2ae696",
-      "worktreeBlob": "d01c3f13ff0f560f840e1ef128cccf8b0b44078a"
+      "headBlob": "813e025a19a3cb53b4ce1c5f0f440832ac736702",
+      "worktreeBlob": "813e025a19a3cb53b4ce1c5f0f440832ac736702"
+    },
+    "app/src/main/java/io/legado/app/constant/EventBus.kt": {
+      "headBlob": "90350c187da6238e4b5fad7b99e623a0fbb52dbb",
+      "worktreeBlob": "a333e78adb4b97c5ce7b88ce0bcd1f33e497843e"
+    },
+    "app/src/main/java/io/legado/app/constant/NotificationId.kt": {
+      "headBlob": "e11fb40e7c989d6e266224d3d9c4d4dcf5fd31be",
+      "worktreeBlob": "25e61ba32c18a5f6bfe401b94751cb74e7b81f12"
     },
     "app/src/main/java/io/legado/app/constant/PreferKey.kt": {
-      "headBlob": "ab5cb9fd1c611ce1831a954f35a241e0c52789f6",
-      "worktreeBlob": "ab5cb9fd1c611ce1831a954f35a241e0c52789f6"
+      "headBlob": "adb87696edb6e47e1273a4b59be8343ca0e2ac1f",
+      "worktreeBlob": "a369814ef5c6c00ef4a7d7940d6fa0ea5e05df06"
+    },
+    "app/src/main/java/io/legado/app/data/dao/BookSourceDao.kt": {
+      "headBlob": "57638c9b6c2490b61c0477192ea48b6292598703",
+      "worktreeBlob": "78b1328b85368b5b705f7a550b229b01dbb4012c"
     },
     "app/src/main/java/io/legado/app/data/dao/SearchBookDao.kt": {
       "headBlob": "4578c6a19a870295f92b1148052e9b094edf9490",
       "worktreeBlob": "4578c6a19a870295f92b1148052e9b094edf9490"
     },
     "app/src/main/java/io/legado/app/data/entities/Book.kt": {
-      "headBlob": "de8332e09897550ec760b803b2ec96726d9ce2e0",
-      "worktreeBlob": "de8332e09897550ec760b803b2ec96726d9ce2e0"
+      "headBlob": "e3c2133599cf6aef381e2c9a479f702314777328",
+      "worktreeBlob": "e3c2133599cf6aef381e2c9a479f702314777328"
+    },
+    "app/src/main/java/io/legado/app/data/repository/BookTagRepository.kt": {
+      "headBlob": null,
+      "worktreeBlob": "edb515bdb435228abeccca0a1b7af0ca797a0b17"
+    },
+    "app/src/main/java/io/legado/app/data/repository/debug/DebugEventCenter.kt": {
+      "headBlob": "ba19cc2844df275f21a7636adc3451003abe64dd",
+      "worktreeBlob": "297a4176a0d6f66295a5db172fccae1b95866002"
+    },
+    "app/src/main/java/io/legado/app/domain/gateway/BookTagGateway.kt": {
+      "headBlob": null,
+      "worktreeBlob": "807369e71b5537c3ffed51d90bf1bb3b0d625a62"
     },
     "app/src/main/java/io/legado/app/help/LauncherIconHelp.kt": {
       "headBlob": "90ced6641eb885154c57f95d77a2ca9f763c31da",
       "worktreeBlob": "90ced6641eb885154c57f95d77a2ca9f763c31da"
+    },
+    "app/src/main/java/io/legado/app/help/LifecycleHelp.kt": {
+      "headBlob": "2f144d14892e0ced141d8e74defdb7d43eb5abfe",
+      "worktreeBlob": "175d158ef529681cda257390b31e4c4cb56a4639"
+    },
+    "app/src/main/java/io/legado/app/help/book/BookGroupScope.kt": {
+      "headBlob": null,
+      "worktreeBlob": "332eb4012d098ed08d534b20358a2d6b41efd696"
     },
     "app/src/main/java/io/legado/app/help/book/BookHelp.kt": {
       "headBlob": "e71d8e049ad131a3d1c8de587233b55ced50b081",
@@ -817,8 +1381,8 @@
       "worktreeBlob": "9d499ee991110ffeda022c0a8f38d2ce7eff6e23"
     },
     "app/src/main/java/io/legado/app/help/config/AppConfig.kt": {
-      "headBlob": "7616851f6de7ed6b7a14456f07d47c0fc6134406",
-      "worktreeBlob": "7616851f6de7ed6b7a14456f07d47c0fc6134406"
+      "headBlob": "0ff66dd49ba0995562c702831b438112cc852596",
+      "worktreeBlob": "a743cdb5d0712c446482613b2d1aca1ca57af1fd"
     },
     "app/src/main/java/io/legado/app/model/VideoPlay.kt": {
       "headBlob": "dbab42538fbcfd89a2a5fba7e14f6be1f74852bd",
@@ -837,11 +1401,15 @@
       "worktreeBlob": "7b5a89b7db95bcb01e203a06cca2a627a8d18107"
     },
     "app/src/main/java/io/legado/app/service/ExportBookService.kt": {
-      "headBlob": "e1c5d0fd4ab77aa2af62bc4d542c64ea9ade51a1",
+      "headBlob": "9653ea075c8e8e843b78d15f58a156471e4d9631",
       "worktreeBlob": "9653ea075c8e8e843b78d15f58a156471e4d9631"
     },
+    "app/src/main/java/io/legado/app/service/McpService.kt": {
+      "headBlob": null,
+      "worktreeBlob": "ae636343c3cdadd39f8ed95b345bbc46d69ad978"
+    },
     "app/src/main/java/io/legado/app/ui/book/cache/CacheActivity.kt": {
-      "headBlob": "bcb6e9800932672e0bb411794fcbfe67a980e052",
+      "headBlob": "b2ec43021687b44c0ff5ba3e9d7e2f37206953c7",
       "worktreeBlob": "b2ec43021687b44c0ff5ba3e9d7e2f37206953c7"
     },
     "app/src/main/java/io/legado/app/ui/book/changecover/ChangeCoverDialog.kt": {
@@ -861,8 +1429,8 @@
       "worktreeBlob": "c2c655394e500a386ffcf550b195a97fbf56154d"
     },
     "app/src/main/java/io/legado/app/ui/book/read/ReadBookActivity.kt": {
-      "headBlob": "e24be98eaf1fee017d54cde7f1bb3d0d6be527b5",
-      "worktreeBlob": "e24be98eaf1fee017d54cde7f1bb3d0d6be527b5"
+      "headBlob": "a5b5d84b4275b8c740815653f24c05f5eb95f451",
+      "worktreeBlob": "a5b5d84b4275b8c740815653f24c05f5eb95f451"
     },
     "app/src/main/java/io/legado/app/ui/book/read/page/PageView.kt": {
       "headBlob": "cad444ee78086cd7d5889b442b7f8c00992fb29b",
@@ -873,12 +1441,32 @@
       "worktreeBlob": "d860ab32895518a743b92a6ebcacf8d965af0c70"
     },
     "app/src/main/java/io/legado/app/ui/book/readRecord/components/HeatmapCalendar.kt": {
-      "headBlob": "8b8b944f388ada4ff308734b61441d27360438b8",
+      "headBlob": "a961eced898d25e5eceebf3c4f53193d6a89b08a",
       "worktreeBlob": "a961eced898d25e5eceebf3c4f53193d6a89b08a"
     },
+    "app/src/main/java/io/legado/app/ui/book/source/edit/BookSourceEditActivity.kt": {
+      "headBlob": "1d69a0f22ae1e938c698e731ca9b64d10f9b37ba",
+      "worktreeBlob": "ad4972a008d8faebf9f4d907bcac298c6f2b4f38"
+    },
+    "app/src/main/java/io/legado/app/ui/book/source/edit/BookSourceEditAdapter.kt": {
+      "headBlob": "98cad10cb4778d852c6375507be9c32c9670b046",
+      "worktreeBlob": "b7d6ea0cb27faf441743c8a40f68a8dbb0aeb47a"
+    },
+    "app/src/main/java/io/legado/app/ui/book/source/manage/BookSourceActivity.kt": {
+      "headBlob": "7acc7f0d29c3b970ffcb1184f50ce3c8ba84d372",
+      "worktreeBlob": "860c91a57f7521dfde3bd15a753bf2eb5a1b6d55"
+    },
     "app/src/main/java/io/legado/app/ui/book/source/manage/BookSourceAdapter.kt": {
-      "headBlob": "b81848f71dad3286da197322181e741d35eeafe3",
+      "headBlob": "06c035da7cd873ab9a8b0d92a4767ffc20c9b611",
       "worktreeBlob": "06c035da7cd873ab9a8b0d92a4767ffc20c9b611"
+    },
+    "app/src/main/java/io/legado/app/ui/book/source/manage/BookSourceViewModel.kt": {
+      "headBlob": "80a7cb21ad0ce1c3135a28c361a8e82e4500e00c",
+      "worktreeBlob": "605d893282b5fe734e5e9fd7af0e8fba9704a25e"
+    },
+    "app/src/main/java/io/legado/app/ui/config/PreciseManageFragment.kt": {
+      "headBlob": "25bdb3d18b673c71b6684e572c0a105fda997330",
+      "worktreeBlob": "94bd49995d213bf6d0306afa44a74cee93525e27"
     },
     "app/src/main/java/io/legado/app/ui/config/bubble/BubbleManageScreen.kt": {
       "headBlob": "d7fc22e5eddc2a445d4c5346160e877f0d80c3ea",
@@ -889,8 +1477,16 @@
       "worktreeBlob": "da4d9bf5d3a75ad37ecc42678eabce50409d6095"
     },
     "app/src/main/java/io/legado/app/ui/main/MainActivity.kt": {
-      "headBlob": "a6503b56237cccd136487391b05e01ecbf7c8842",
-      "worktreeBlob": "a6503b56237cccd136487391b05e01ecbf7c8842"
+      "headBlob": "684ec1a921d2f11a77e76de815b63f1f878255df",
+      "worktreeBlob": "684ec1a921d2f11a77e76de815b63f1f878255df"
+    },
+    "app/src/main/java/io/legado/app/ui/main/bookshelf/BookshelfTagBarData.kt": {
+      "headBlob": "42b6537c418d577bc65b1e17592c8ce5b666b44d",
+      "worktreeBlob": "1125f871095afb85fb7544dbe9b829fb153b9053"
+    },
+    "app/src/main/java/io/legado/app/ui/main/bookshelf/BookshelfTagManageViewModel.kt": {
+      "headBlob": "4cfd4e2138c312e106a5b62daa3cd56608c49ed4",
+      "worktreeBlob": "340e5a636b1843f6707221cb2a80686697c9bc1b"
     },
     "app/src/main/java/io/legado/app/ui/main/explore/compose/ExploreKindChip.kt": {
       "headBlob": "25522e05fe256c8d4e7a9e1e96fd0bcf72a13e1d",
@@ -908,12 +1504,44 @@
       "headBlob": "a4cedfa5702512a58850d6db09f303fef35b6363",
       "worktreeBlob": "a4cedfa5702512a58850d6db09f303fef35b6363"
     },
+    "app/src/main/java/io/legado/app/ui/mcp/McpFloatingBallWindow.kt": {
+      "headBlob": null,
+      "worktreeBlob": "d39dd400dc16ba858bbc63c412b8e36d840b487d"
+    },
+    "app/src/main/java/io/legado/app/ui/mcp/McpKeepAlivePermission.kt": {
+      "headBlob": null,
+      "worktreeBlob": "9a803100bbd87455f02a14db2cb35dd71e80a244"
+    },
+    "app/src/main/java/io/legado/app/ui/mcp/McpManageActivity.kt": {
+      "headBlob": null,
+      "worktreeBlob": "1975bcf3795881be9599360edff2ba04b568df07"
+    },
+    "app/src/main/java/io/legado/app/ui/mcp/McpManageScreen.kt": {
+      "headBlob": null,
+      "worktreeBlob": "39471ecc23c20300f077e5b7f3139290cf852f92"
+    },
+    "app/src/main/java/io/legado/app/ui/mcp/McpManageUiState.kt": {
+      "headBlob": null,
+      "worktreeBlob": "f73496e4622e1d9b5eb90b5bd777b1855a5002a6"
+    },
+    "app/src/main/java/io/legado/app/ui/mcp/McpManageViewModel.kt": {
+      "headBlob": null,
+      "worktreeBlob": "9fecf5e4a4db35254377399d1d54e62dfad40841"
+    },
     "app/src/main/java/io/legado/app/ui/replace/ReplaceRuleAdapter.kt": {
-      "headBlob": "03f7eb7c03e47226216f20d809392412a8117198",
+      "headBlob": "58c4bc3d01562bdd4f69268a0210a18e0c1f9957",
       "worktreeBlob": "58c4bc3d01562bdd4f69268a0210a18e0c1f9957"
     },
+    "app/src/main/java/io/legado/app/ui/rss/source/edit/RssSourceEditActivity.kt": {
+      "headBlob": "73eb0352f7485d29e5ed2215165feffafedf1331",
+      "worktreeBlob": "fe2083332c5103dd495179d6a2020ebcc6d40136"
+    },
+    "app/src/main/java/io/legado/app/ui/rss/source/edit/RssSourceEditAdapter.kt": {
+      "headBlob": "f8bde1702086d781733d04dbd731b4de5d3ae453",
+      "worktreeBlob": "cd4adbbcee26696a919b1bead6e8a9ce5eac33bb"
+    },
     "app/src/main/java/io/legado/app/ui/rss/source/manage/RssSourceAdapter.kt": {
-      "headBlob": "74e6ad783b79f1185a07648fbdc365fcc514755f",
+      "headBlob": "74698b50034530688dc88c3b89fa058e7a2a8068",
       "worktreeBlob": "74698b50034530688dc88c3b89fa058e7a2a8068"
     },
     "app/src/main/java/io/legado/app/ui/video/QuickJumpButtons.kt": {
@@ -936,9 +1564,69 @@
       "headBlob": "87dcf7bd101de0c34293a63eb291cf5843e56b00",
       "worktreeBlob": "87dcf7bd101de0c34293a63eb291cf5843e56b00"
     },
+    "app/src/main/java/io/legado/app/ui/widget/FieldNavBar.kt": {
+      "headBlob": null,
+      "worktreeBlob": "e6eb73bcf314ceaa853f7074e63606cb843e4e6a"
+    },
     "app/src/main/java/io/legado/app/utils/StringExtensions.kt": {
-      "headBlob": "1e959ef27166effbff89f640dba0481bb71a0fcf",
+      "headBlob": "84d072124bdc5c64a0883ca32925d54251653876",
       "worktreeBlob": "84d072124bdc5c64a0883ca32925d54251653876"
+    },
+    "app/src/main/java/io/legado/app/web/mcp/BookshelfMcpTools.kt": {
+      "headBlob": null,
+      "worktreeBlob": "e6a160e059e1cc6288028216714cc41a50a8fe6c"
+    },
+    "app/src/main/java/io/legado/app/web/mcp/BookshelfTagMcpTools.kt": {
+      "headBlob": null,
+      "worktreeBlob": "e8c81f0134e3f1a58807a0440be494380da4e2fa"
+    },
+    "app/src/main/java/io/legado/app/web/mcp/ExploreMcpTools.kt": {
+      "headBlob": null,
+      "worktreeBlob": "bd36384573ebf09da9059f6935315b359d49d232"
+    },
+    "app/src/main/java/io/legado/app/web/mcp/McpChapterPaging.kt": {
+      "headBlob": null,
+      "worktreeBlob": "6ec2f8009b9d8089f565d9683340146e10b325a4"
+    },
+    "app/src/main/java/io/legado/app/web/mcp/McpExecution.kt": {
+      "headBlob": null,
+      "worktreeBlob": "80f9794cf6f14aa2df2013419a55c0f7cee2fdb9"
+    },
+    "app/src/main/java/io/legado/app/web/mcp/McpHttpServer.kt": {
+      "headBlob": null,
+      "worktreeBlob": "47144cdd9f61ccbe30a8c45645cfd1493b6569ed"
+    },
+    "app/src/main/java/io/legado/app/web/mcp/McpModuleSupport.kt": {
+      "headBlob": null,
+      "worktreeBlob": "e734c6fcfa2b72c6219cf561ad5c294765ec837a"
+    },
+    "app/src/main/java/io/legado/app/web/mcp/McpServer.kt": {
+      "headBlob": null,
+      "worktreeBlob": "bda36a5ea1bf09a92623e33d599f77e4e0941337"
+    },
+    "app/src/main/java/io/legado/app/web/mcp/McpTextQuery.kt": {
+      "headBlob": null,
+      "worktreeBlob": "dcbeba632308d0d700daa69a0b7a31b2b8c33b90"
+    },
+    "app/src/main/java/io/legado/app/web/mcp/McpTextSanitizer.kt": {
+      "headBlob": null,
+      "worktreeBlob": "95364404780147dc1c4a5eeda8c3a1883363fc05"
+    },
+    "app/src/main/java/io/legado/app/web/mcp/McpToolCatalog.kt": {
+      "headBlob": null,
+      "worktreeBlob": "7b5d67fbf146ea3cf8ab6794f465f8fe92f959e6"
+    },
+    "app/src/main/java/io/legado/app/web/mcp/RssContentMcpTools.kt": {
+      "headBlob": null,
+      "worktreeBlob": "d8947b735d4a5d6f4b269af11778f67893bda1a2"
+    },
+    "app/src/main/java/io/legado/app/web/mcp/RssSourceMcpTools.kt": {
+      "headBlob": null,
+      "worktreeBlob": "10ed234fd9c5eece50689e86095c363a1cfde45e"
+    },
+    "app/src/main/java/io/legado/app/web/mcp/SettingsMcpTools.kt": {
+      "headBlob": null,
+      "worktreeBlob": "2d2fe5d854224ec4109e5b6bd9fcaf2fac800181"
     },
     "app/src/main/res/drawable-hdpi/ic_launcher_max_foreground.png": {
       "headBlob": "0ff110699f2594652c0f765b5806596bc247c944",
@@ -1028,6 +1716,14 @@
       "headBlob": "a9bd4c5ceebf0c2e399c0b72c3ae85b57370f417",
       "worktreeBlob": "a9bd4c5ceebf0c2e399c0b72c3ae85b57370f417"
     },
+    "app/src/main/res/layout/activity_book_source_edit.xml": {
+      "headBlob": "0fd2c900f6305fce9d10e6c8835e0f696a4c362d",
+      "worktreeBlob": "95e7ea494cf5a22c2e34e4a411dcc136661f909b"
+    },
+    "app/src/main/res/layout/activity_rss_source_edit.xml": {
+      "headBlob": "22fdc2ce54b50cd308541bc79e83be59ad1a8627",
+      "worktreeBlob": "6b0a5dc9ae24827ae0d223b017af39637a7d6ed2"
+    },
     "app/src/main/res/layout/activity_video_player.xml": {
       "headBlob": "a5c95ce45e0fb0fb4dd3aab6eefd0c1a5bdb6d74",
       "worktreeBlob": "a5c95ce45e0fb0fb4dd3aab6eefd0c1a5bdb6d74"
@@ -1037,15 +1733,15 @@
       "worktreeBlob": "9b44c1f67956d9b544936fd77298a3107c4d25bf"
     },
     "app/src/main/res/layout/item_book_source.xml": {
-      "headBlob": "27487fed5050da66026b6b3f267bd568ada93766",
+      "headBlob": "ab4aa94d96a36fd1d961eac972b693a01d88904e",
       "worktreeBlob": "ab4aa94d96a36fd1d961eac972b693a01d88904e"
     },
     "app/src/main/res/layout/item_replace_rule.xml": {
-      "headBlob": "7043560f3a3fcc6ff4030abc40120844385d96c0",
+      "headBlob": "50f1f853ed2cac1f987ee81e4d8c8b14ae79cb06",
       "worktreeBlob": "50f1f853ed2cac1f987ee81e4d8c8b14ae79cb06"
     },
     "app/src/main/res/layout/item_rss_source.xml": {
-      "headBlob": "5491ac2963747ed189d2d2961ea60ea84da1e4a4",
+      "headBlob": "783eabe8c5fa504b36e2bebf46c572f1053b7b86",
       "worktreeBlob": "783eabe8c5fa504b36e2bebf46c572f1053b7b86"
     },
     "app/src/main/res/layout/video_layout_controller.xml": {
@@ -1059,6 +1755,10 @@
     "app/src/main/res/layout/video_settings_panel.xml": {
       "headBlob": "81f7fe3d98a3a488c7a978bddb27d0d8edc50d90",
       "worktreeBlob": "81f7fe3d98a3a488c7a978bddb27d0d8edc50d90"
+    },
+    "app/src/main/res/menu/book_source.xml": {
+      "headBlob": "d302598d91d566a71adcf2db8aa19a38637ea669",
+      "worktreeBlob": "c5fb08e9feb6a49c5316f997d34d15c2d0a3d156"
     },
     "app/src/main/res/menu/change_cover.xml": {
       "headBlob": "a302c70b8479a97e50c79e0489b40db1bedbd549",
@@ -1133,36 +1833,48 @@
       "worktreeBlob": "e44f01cdc54f1b3925e5153fe8dfea4c1fbe8b4e"
     },
     "app/src/main/res/values-zh-rHK/strings.xml": {
-      "headBlob": "1bfdc66c9578c498ebfd53c6f44ad3e8d103fd8c",
-      "worktreeBlob": "3f3adf61e8909afb2f3374a366ced14b26522801"
+      "headBlob": "3f3adf61e8909afb2f3374a366ced14b26522801",
+      "worktreeBlob": "760ae92f1174b88668999821aee4dfad1b12b2ac"
     },
     "app/src/main/res/values-zh-rTW/strings.xml": {
-      "headBlob": "9081d543e8ae0522a61a29d14899fb5538c359ca",
-      "worktreeBlob": "77c562342aad06da27e68f654bb207053a49d312"
+      "headBlob": "77c562342aad06da27e68f654bb207053a49d312",
+      "worktreeBlob": "24fd4ef45470d22a86b371c8a78b13b21f0c68a2"
     },
     "app/src/main/res/values-zh/arrays.xml": {
       "headBlob": "f7d2a7de2af2e9764aad4889dc5549c6b52a367c",
       "worktreeBlob": "f7d2a7de2af2e9764aad4889dc5549c6b52a367c"
     },
     "app/src/main/res/values-zh/strings.xml": {
-      "headBlob": "28c1aecd5c881f5c5b71bf7429eef13048e28c4c",
-      "worktreeBlob": "22ef6f7d4d69afbef39df05a7725203d71ff861b"
+      "headBlob": "559e911bd96acc3cb6d785d9570357613b6fda7d",
+      "worktreeBlob": "ecba641f0a47a2086676c8d6369ea01091136bab"
     },
     "app/src/main/res/values/array_values.xml": {
       "headBlob": "c7d7f2263c4a4a4776c36fcb8ba33b078adf892f",
       "worktreeBlob": "c7d7f2263c4a4a4776c36fcb8ba33b078adf892f"
     },
     "app/src/main/res/values/arrays.xml": {
-      "headBlob": "bffe1473c3b9901cbadc473121fd35b921326aaa",
-      "worktreeBlob": "bffe1473c3b9901cbadc473121fd35b921326aaa"
+      "headBlob": "eebf938419b83ec1c8f53810abf4c11daca266fa",
+      "worktreeBlob": "eebf938419b83ec1c8f53810abf4c11daca266fa"
     },
     "app/src/main/res/values/colors.xml": {
       "headBlob": "90882e2e9b2dc85260d4514bbd6f123fd4e6133b",
       "worktreeBlob": "90882e2e9b2dc85260d4514bbd6f123fd4e6133b"
     },
     "app/src/main/res/values/strings.xml": {
-      "headBlob": "bccecf3c24adb362521782ac9f9c066c100c7ea9",
-      "worktreeBlob": "a1aeaacabd6d06b9914ac5c9b9c208c5857e7183"
+      "headBlob": "8316a9a107f7c3b9d5781e7007130d15c0dab838",
+      "worktreeBlob": "7f7a7950175f32f629dda20d4d71c22e896a6fde"
+    },
+    "app/src/main/res/xml/pref_precise_manage.xml": {
+      "headBlob": "af6315b58a134fc667abb6d2b4b4f0d45a685671",
+      "worktreeBlob": "ab16d83239c6e1b1aedfc616c301b4d778b993ed"
+    },
+    "app/src/test/java/io/legado/app/data/repository/BookTagRepositoryTest.kt": {
+      "headBlob": null,
+      "worktreeBlob": "81a2cfd035a3cd45fa3ed6f63b68f6c9fe84edc4"
+    },
+    "app/src/test/java/io/legado/app/help/book/BookGroupScopeTest.kt": {
+      "headBlob": null,
+      "worktreeBlob": "0f5bb2cd88d2dca0c34006957df3e9766249bc70"
     },
     "app/src/test/java/io/legado/app/help/book/SourceChangeCacheMigratorTest.kt": {
       "headBlob": "934b788d7524b60e921c82c708e8aed497853b11",
@@ -1173,16 +1885,48 @@
       "worktreeBlob": "13ae7ab7c886b8d24cad15d1efea36c600bfbe53"
     },
     "app/src/test/java/io/legado/app/ui/book/readRecord/components/HeatmapCalendarTest.kt": {
-      "headBlob": null,
+      "headBlob": "2dd6aebd0f49df6b07ce4b036f5b95b23d70a08e",
       "worktreeBlob": "2dd6aebd0f49df6b07ce4b036f5b95b23d70a08e"
     },
     "app/src/test/java/io/legado/app/utils/GroupTextTest.kt": {
-      "headBlob": null,
+      "headBlob": "62de234f3c8a2897a3a34d4188dd695788da185f",
       "worktreeBlob": "62de234f3c8a2897a3a34d4188dd695788da185f"
+    },
+    "app/src/test/java/io/legado/app/web/mcp/BookshelfTagMcpToolsTest.kt": {
+      "headBlob": null,
+      "worktreeBlob": "1bf129b171f1f4b5e13225c0721d9d5fab2f0eec"
+    },
+    "app/src/test/java/io/legado/app/web/mcp/McpToolCatalogTest.kt": {
+      "headBlob": null,
+      "worktreeBlob": "9e7d2b057b15d200bcfd3d25ada55c7e95f2d1ed"
     },
     "gradle.properties": {
       "headBlob": "9c3846f1845e094c093757963fd64968bc510a52",
       "worktreeBlob": "9c3846f1845e094c093757963fd64968bc510a52"
+    }
+  },
+  "previousValidation": {
+    "reviewedThrough": "377f6acbe26098e242289c89cb1f04db0ff1f4d9",
+    "result": {
+      "scope": "隔离工作树中的六个所选提交及本地修正，不含并行会话修改",
+      "unitTests": {
+        "tests": 1644,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "debugBuild": "passed",
+      "lint": "passed",
+      "lintResult": {
+        "exitCode": 0,
+        "command": ":app:lintAppMaxDebug --no-daemon --max-workers=2",
+        "errorsOutsideBaseline": 0,
+        "warnings": 514,
+        "hints": 2,
+        "baselineUnmodified": true,
+        "log": "build-upstream-lint-retry.log"
+      },
+      "deviceUI": "not_run"
     }
   }
 }

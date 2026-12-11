@@ -294,6 +294,10 @@ class BookSourceActivity :
                 searchView.setQuery(getString(R.string.disabled_explore), true)
             }
 
+            R.id.menu_group_not_in_bookshelf -> {
+                searchView.setQuery(getString(R.string.not_in_bookshelf), true)
+            }
+
             R.id.menu_group_sources_by_domain -> {
                 item.isChecked = !item.isChecked
                 isGroupSourcesByDomain = item.isChecked
@@ -372,6 +376,10 @@ class BookSourceActivity :
 
                 searchKey == getString(R.string.disabled_explore) -> {
                     appDb.bookSourceDao.flowDisabledExplore()
+                }
+
+                searchKey == getString(R.string.not_in_bookshelf) -> {
+                    appDb.bookSourceDao.flowNotInBookshelf()
                 }
 
                 searchKey.startsWith("group:") -> {

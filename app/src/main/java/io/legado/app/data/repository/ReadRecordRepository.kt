@@ -455,6 +455,10 @@ class ReadRecordRepository(
         }
     }
 
+    /** 按精确作品身份清理所有设备的汇总、每日明细和会话，事务由 DAO 统一提供。 */
+    suspend fun deleteHistoryByNameAndAuthor(bookName: String, bookAuthor: String): Int =
+        dao.deleteHistoryByNameAndAuthor(bookName, bookAuthor)
+
     suspend fun deleteReadRecord(record: ReadRecord) {
         dao.deleteReadRecord(record)
         dao.deleteDetailsByBook(record.deviceId, record.bookName, record.bookAuthor)

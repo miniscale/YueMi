@@ -165,7 +165,7 @@ class SourceLoginDialog :
                             }
                             Type.toggle -> {
                                 val char = default ?: run {
-                                    val chars = rowUi.chars?.filterNotNull() ?: listOf("chars is null")
+                                    val chars = rowUi.chars?.filterNotNull().orEmpty()
                                     chars.getOrNull(0) ?: ""
                                 }
                                 newLoginInfo[rowUi.name] = char
@@ -177,7 +177,7 @@ class SourceLoginDialog :
                     }
 
                     is LinearLayout -> {
-                        val chars = rowUi.chars?.filterNotNull() ?: listOf("chars", "is null")
+                        val chars = rowUi.chars?.filterNotNull().orEmpty()
                         val index = chars.indexOf(default)
                         newLoginInfo[rowUi.name] = default ?: run {
                             chars.getOrNull(0) ?: ""
@@ -211,7 +211,7 @@ class SourceLoginDialog :
 
                             Type.toggle -> {
                                 val char = value ?: run {
-                                    val chars = rowUi.chars?.filterNotNull() ?: listOf("chars is null")
+                                    val chars = rowUi.chars?.filterNotNull().orEmpty()
                                     chars.getOrNull(0) ?: ""
                                 }
                                 loginInfo[rowUi.name] = char
@@ -223,7 +223,7 @@ class SourceLoginDialog :
                     }
 
                     is LinearLayout -> {
-                        val items = rowUi.chars?.filterNotNull() ?: listOf("chars", "is null")
+                        val items = rowUi.chars?.filterNotNull().orEmpty()
                         val index = items.indexOf(value)
                         rowView.findViewById<AppCompatSpinner>(R.id.sp_type)?.setSelectionSafely(index)
                     }
@@ -454,7 +454,7 @@ class SourceLoginDialog :
                             it.spName.text = "err"
                         }
                     }
-                    val chars = rowUi.chars?.filterNotNull() ?: listOf("chars", "is null")
+                    val chars = rowUi.chars?.filterNotNull().orEmpty()
                     val adapter = ArrayAdapter(
                         requireContext(),
                         R.layout.item_text_common,
@@ -463,10 +463,11 @@ class SourceLoginDialog :
                     adapter.setDropDownViewResource(R.layout.item_spinner_dropdown)
                     val selector = it.spType
                     selector.adapter = adapter
+                    selector.isEnabled = chars.isNotEmpty()
                     val infoV = loginInfo[name]
-                    val char = if (infoV.isNullOrEmpty()) {
+                    val char = if (infoV == null) {
                         hasChange = true
-                        default ?: chars[0]
+                        default ?: chars.firstOrNull().orEmpty()
                     } else {
                         infoV
                     }
@@ -481,7 +482,7 @@ class SourceLoginDialog :
                                 return
                             }
                             hasChange = true
-                            loginInfo[name] = chars[position]
+                            loginInfo[name] = chars.getOrNull(position) ?: return
                             if (action != null) {
                                 handleButtonClick(source, action, name, false)
                             }
@@ -593,17 +594,20 @@ class SourceLoginDialog :
                         apply(it.root)
                     }
                     it.root.id = index + 1000
-                    val chars = rowUi.chars?.filterNotNull() ?: listOf("chars is null")
+                    val chars = rowUi.chars?.filterNotNull().orEmpty()
                     val infoV = loginInfo[name]
-                    var char = if (infoV.isNullOrEmpty()) {
+                    var char = if (infoV == null) {
                         hasChange = true
-                        default ?: chars[0]
+                        default ?: chars.firstOrNull().orEmpty()
                     } else {
                         infoV
                     }
                     loginInfo[name] = char
                     if (viewName == null) {
                         it.textView.text = if (left) char + name else name + char
+                    } else if (isV2) {
+                        newName = viewName
+                        it.textView.text = if (left) char + newName else newName + char
                     } else if (viewName.length in 3..19 && viewName.first() == '\'' && viewName.last() == '\'') {
                         val n = viewName.substring(1, viewName.length - 1)
                         rowUi.viewName = n
@@ -627,10 +631,11 @@ class SourceLoginDialog :
                     }
                     it.textView.setPadding(16.dpToPx())
                     var downTime = 0L
+                    it.root.isEnabled = chars.isNotEmpty()
+                    if (chars.isEmpty()) it.textView.text = newName + getString(R.string.empty)
                     it.root.setOnClickListener { _ ->
-                        val currentIndex = chars.indexOf(char)
-                        val nextIndex = (currentIndex + 1) % chars.size
-                        char = chars.getOrNull(nextIndex) ?: ""
+                        if (chars.isEmpty()) return@setOnClickListener
+                        char = LoginUiV2.nextChoice(chars, char)
                         hasChange = true
                         loginInfo[name] = char
                         it.textView.text = if (left) char + newName else newName + char
@@ -649,9 +654,8 @@ class SourceLoginDialog :
                                     return@setOnTouchListener true
                                 }
                                 lastClickTime = upTime
-                                val currentIndex = chars.indexOf(char)
-                                val nextIndex = (currentIndex + 1) % chars.size
-                                char = chars.getOrNull(nextIndex) ?: ""
+                                if (chars.isEmpty()) return@setOnTouchListener true
+                                char = LoginUiV2.nextChoice(chars, char)
                                 hasChange = true
                                 loginInfo[name] = char
                                 it.textView.text = if (left) char + newName else newName + char
@@ -775,26 +779,9 @@ class SourceLoginDialog :
             }
             stateJson = candidateState
             val stored = storedLoginInfo()
+            val sessionInput = getLoginData(rowUis)
             viewModel.loginInfo.clear()
-            newRows.forEach { row ->
-                val key = row.key ?: return@forEach
-                if (row.type == Type.text ||
-                    row.type == Type.password ||
-                    row.type == Type.select ||
-                    row.type == Type.toggle
-                ) {
-                    val choices = row.choices()
-                    val resolved = LoginUiV2.resolveFieldValue(row.value, null, stored[key])
-                        ?: row.default
-                        ?: choices.firstOrNull()
-                        ?: ""
-                    viewModel.loginInfo[key] = if (row.type == Type.toggle && choices.isNotEmpty()) {
-                        resolved.takeIf { it in choices } ?: choices.first()
-                    } else {
-                        resolved
-                    }
-                }
-            }
+            viewModel.loginInfo.putAll(LoginUiV2.resolveFormValues(newRows, sessionInput, stored))
             rowUis = newRows.map(::normalizeV2Row)
             buttonUi(source, rowUis)
         }
@@ -806,7 +793,7 @@ class SourceLoginDialog :
         return row.copy(
             name = key,
             viewName = row.viewName ?: row.name,
-            chars = row.chars ?: row.options,
+            chars = LoginUiV2.renderChoices(row),
         )
     }
 
