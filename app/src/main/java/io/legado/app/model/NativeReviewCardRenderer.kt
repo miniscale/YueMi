@@ -260,11 +260,18 @@ object NativeReviewCardRenderer {
         val padding = ceil(bodyPaint.textSize * appearance.paddingEm).toInt()
         // 模板间距仍控制横向布局；未提供独立排版配置时也由它维持兼容路径。
         val gap = ceil(bodyPaint.textSize * appearance.gapEm).toInt()
-        fun blockGap(paint: TextPaint): Int = if (typography == null) gap else
-            paintItems[paint]?.let(::itemParagraphGap) ?: 0
+        fun itemBottom(item: NativeReviewCardTypography.Item): Int =
+            template.contentSpacing[item.jsonKey]?.bottomDp?.let { ceil(it * density).toInt() }
+                ?: if (typography == null) gap else itemParagraphGap(item)
+        fun itemTop(item: NativeReviewCardTypography.Item): Int =
+            ceil((template.contentSpacing[item.jsonKey]?.topDp ?: 0f) * density).toInt()
+        fun blockTop(paint: TextPaint): Int = paintItems[paint]?.let(::itemTop) ?: 0
+        fun blockGap(paint: TextPaint): Int = paintItems[paint]?.let(::itemBottom)
+            ?: if (typography == null) gap else 0
+        fun rowTop(parts: List<Pair<String, NativeReviewCardTypography.Item>>): Int =
+            parts.filter { it.first.isNotBlank() }.maxOfOrNull { itemTop(it.second) } ?: 0
         fun rowGap(parts: List<Pair<String, NativeReviewCardTypography.Item>>): Int =
-            if (typography == null) gap else parts.filter { it.first.isNotBlank() }
-                .maxOfOrNull { itemParagraphGap(it.second) } ?: 0
+            parts.filter { it.first.isNotBlank() }.maxOfOrNull { itemBottom(it.second) } ?: 0
         val contentWidth = width - padding * 2
         if (contentWidth <= 0) return null
         val blocks = ArrayList<TextBlock>()
@@ -303,6 +310,8 @@ object NativeReviewCardRenderer {
         }
 
         fun addPair(left: String, right: String, leftPaint: TextPaint, rightPaint: TextPaint, thumb: Boolean = false) {
+            y += max(if (left.isNotBlank()) blockTop(leftPaint) else 0,
+                if (right.isNotBlank()) blockTop(rightPaint) else 0)
             val iconWidth = if (thumb) bodyPaint.textSize else 0f
             val rightWidth = ceil(rightPaint.measureText(right)).toInt().coerceAtLeast(1)
             val leftWidth = contentWidth - rightWidth - gap - ceil(iconWidth).toInt()
@@ -330,7 +339,7 @@ object NativeReviewCardRenderer {
                     strokeJoin = Paint.Join.ROUND
                 })
             }
-            val spaceAfter = if (typography == null) gap else max(
+            val spaceAfter = max(
                 if (left.isNotBlank()) blockGap(leftPaint) else 0,
                 if (right.isNotBlank()) blockGap(rightPaint) else 0,
             )
@@ -338,10 +347,11 @@ object NativeReviewCardRenderer {
         }
 
         fun addText(text: CharSequence, paint: TextPaint = bodyPaint, singleLine: Boolean = false,
-            paragraphAfter: Int = blockGap(paint)) {
+            paragraphAfter: Int = blockGap(paint), paragraphBefore: Int = blockTop(paint)) {
             val content = trimBlankOuterLines(text)
             // 空元数据不算段落；真实内容内部有意保留的空行不能被这里清掉。
             if (content.isBlank()) return
+            y += paragraphBefore
             val layout = layout(content, paint, contentWidth, singleLine)
             blocks.add(TextBlock(layout, padding.toFloat(), y))
             advance(layout.height, paragraphAfter)
@@ -372,6 +382,7 @@ object NativeReviewCardRenderer {
         }
 
         fun addHeader(name: String, label: String, avatarUrl: String = "", paint: TextPaint = titlePaint) {
+            y += blockTop(paint)
             val available = contentWidth - if (author) ceil(width * 0.24f).toInt() else 0
             if (!template.avatarVisibleFor(card.kind)) {
                 require(available > 0)
@@ -461,7 +472,7 @@ object NativeReviewCardRenderer {
                         (if (group.tips.isEmpty()) "" else "(${group.tips})") to NativeReviewCardTypography.Item.AUTHOR_SAY_GROUP_TIPS
                     )
                     addText(richText(groupParts, bodyPaint), snapshot(bodyPaint, bodyPaint.color),
-                        paragraphAfter = rowGap(groupParts))
+                        paragraphAfter = rowGap(groupParts), paragraphBefore = rowTop(groupParts))
                     if (group.number.isNotEmpty()) addText(NativeReviewCardTemplate.format(
                         template.groupNumber, mapOf("number" to group.number)),
                         itemPaint(NativeReviewCardTypography.Item.AUTHOR_SAY_GROUP_NUMBER, linkPaint))
@@ -510,7 +521,7 @@ object NativeReviewCardRenderer {
                         }
                         parts.add(details.substring(offset) to NativeReviewCardTypography.Item.CHAPTER_SAY_TIME)
                         addText(richText(parts, detailPaint), snapshot(detailPaint, detailPaint.color),
-                            paragraphAfter = rowGap(parts))
+                            paragraphAfter = rowGap(parts), paragraphBefore = rowTop(parts))
                     }
                 }
             }

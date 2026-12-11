@@ -3,6 +3,9 @@ export type webReadConfig = {
   customTheme: { background: string; text: string }
   font: number
   fontSize: number
+  titleFontSize: number
+  titleFontWeight: number
+  fontWeight: number
   reviewFontSize: number
   reviewLetterSpacing: number
   readWidth: number

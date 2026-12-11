@@ -21,7 +21,7 @@
 | [cache-management.md](./cache-management.md)                       | 文件缓存容量与并发、内存有效期、正则编译模式隔离及回归验证                                           | 修改 `ACache`、`CacheManager` 或 `RegexCache` 时                          |
 | [audio-playback-concurrency.md](./audio-playback-concurrency.md)   | 音频播放选择 key、URL 加载去重、播放器绑定、进度保存与旧请求隔离                                     | 修改 `AudioPlay`、`AudioPlayService` 或音频进度回归测试时                 |
 | [native-review-card.md](./native-review-card.md)                   | 原生评论卡片 v1 协议、Canvas 排版、SVG 回退与验证                                                    | 改 nativeCard、评论卡片图片加载或排版时                                   |
-| [review-card-settings-design.md](./review-card-settings-design.md) | 评论与气泡统一设置的设计及实现说明：入口、书源规则、草稿返回、独立卡片样式与主题迁移；附离线交互原型 | 设计神评／作家说等卡片配置或整合阅读／气泡／书源／主题入口前              |
+| [review-card-settings-design.md](./review-card-settings-design.md) | 评论与气泡设置说明：显示入口、独立卡片样式与主题迁移；书源草稿测试已移除，附历史离线原型             | 设计神评／作家说等卡片配置或整合阅读／气泡／书源／主题入口前              |
 | [native-paragraph-review.md](./native-paragraph-review.md)         | 正文段评原生底部弹窗、主子评论同卡、书源协议、生命周期与旧页面回退                                   | 改段评气泡点击、评论分页/回复/媒体或书源桥接时                            |
 | [rhino-initialization.md](./rhino-initialization.md)               | Rhino 冷启动初始化顺序、包装器注册与并发回归                                                         | 修改引擎初始化或排查段评、登录共同卡死时                                  |
 | [shared-image-viewer.md](./shared-image-viewer.md)                 | 全局原图查看器、来源兼容、分块解码与文件租约生命周期                                                 | 改 `PhotoDialog`、段评原图预览或公共图片查看组件时                        |

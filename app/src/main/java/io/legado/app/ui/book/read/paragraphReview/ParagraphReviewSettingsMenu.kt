@@ -23,7 +23,6 @@ import io.legado.app.domain.model.ReviewSettingsIdentity
 import io.legado.app.ui.config.bubble.BubbleManageActivity
 import io.legado.app.ui.config.review.NativeReviewCardSettingsActivity
 import io.legado.app.ui.config.review.resolveReviewSettingsContext
-import io.legado.app.ui.book.source.edit.BookSourceEditActivity
 import kotlinx.coroutines.launch
 
 /** 保留面板的书籍章节身份；恢复前台及跳转前重新核验上下文，用数据指纹区分数据变化与纯样式变化。 */
@@ -52,16 +51,13 @@ internal fun ParagraphReviewSettingsMenu(modifier: Modifier = Modifier, locator:
         }
         verified?.let { putExtra("bookName", it.bookName); putExtra("chapterName", it.chapterName) }
     }
-    fun openSettings(type: Class<*>, sourceRules: Boolean = false) {
+    fun openSettings(type: Class<*>) {
         expanded = false
         scope.launch {
             verified = resolveReviewSettingsContext(identity)
             latestOnDataIdentity(verified?.dataFingerprint)
-            if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
-                (sourceRules && verified == null)) return@launch
-            context.startActivity(destination(type).apply {
-                if (sourceRules) putExtra("cardRules", true)
-            })
+            if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
+            context.startActivity(destination(type))
         }
     }
     Box(modifier) {
@@ -75,13 +71,6 @@ internal fun ParagraphReviewSettingsMenu(modifier: Modifier = Modifier, locator:
             DropdownMenuItem(text = { Text(stringResource(R.string.review_nav_cards)) }, onClick = {
                 openSettings(NativeReviewCardSettingsActivity::class.java)
             })
-            if (verified != null) {
-                DropdownMenuItem(text = { Text(stringResource(R.string.review_nav_source_data)) }, onClick = {
-                    openSettings(BookSourceEditActivity::class.java, sourceRules = true)
-                })
-            } else {
-                DropdownMenuItem(text = { Text(stringResource(R.string.review_nav_context_missing)) }, enabled = false, onClick = {})
-            }
         }
     }
 }

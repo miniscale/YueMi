@@ -84,7 +84,7 @@ class NativeReviewCardSettingsActivity : BaseActivity<ActivityConfigBinding>() {
         private val preferences by lazy {
             NativeReviewCardPreferences(requireContext(), requireActivity().intent, preferenceScreen,
                 { draft }, { session != null }, ::changed, ::showSessionConflict,
-                { importDeferred = false; showPendingImport() }, ::applyDraft, ::openSourceRules,
+                { importDeferred = false; showPendingImport() }, ::applyDraft,
                 ::discardAndReload, { night, hasReviews ->
                     previewNight = night
                     chapterHasReviews = hasReviews
@@ -290,39 +290,6 @@ class NativeReviewCardSettingsActivity : BaseActivity<ActivityConfigBinding>() {
                         busy = false
                         if (isAdded && view != null) preferenceScreen.isEnabled = true
                     }
-                }
-            }
-        }
-
-        private fun openSourceRules() {
-            if (busy) return
-            val value = draft ?: return
-            val token = session?.generation ?: return
-            val entry = requireActivity().intent
-            if (entry.getStringExtra("sourceUrl").isNullOrBlank()) return
-            busy = true
-            preferenceScreen.isEnabled = false
-            lifecycleScope.launch {
-                try {
-                    val saved = saves.withLock {
-                        withContext(Dispatchers.IO) { NativeReviewCardDrafts.save(token, value) }
-                    }
-                    if (!isAdded || view == null) return@launch
-                    if (saved) {
-                        startActivity(Intent(requireContext(), io.legado.app.ui.book.source.edit.BookSourceEditActivity::class.java)
-                            .withReviewContext(entry).putExtra("cardRules", true))
-                    } else {
-                        session = null
-                        context?.toastOnUi("草稿会话已失效，当前输入仍保留；请处理草稿冲突")
-                        render()
-                    }
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    if (isAdded && view != null) context?.toastOnUi("草稿未能保存：${error.localizedMessage}")
-                } finally {
-                    busy = false
-                    if (isAdded && view != null) preferenceScreen.isEnabled = true
                 }
             }
         }

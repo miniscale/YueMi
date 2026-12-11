@@ -86,5 +86,5 @@ CI 里用到的检查工具分散在各 workflow 中，这里集中登记，方�
 ## 使用注意
 
 - workflow 文件以推送分支为准，本地改动后推到对应分支才会触发。
-- 涉及签名密钥的关键文件在 workflows 目录内，发布相关改动要核对 `release.yml` 与密钥引用。
+- 发布签名密钥不得提交到仓库；发布相关改动要核对 `release.yml`、`test.yml`、`.github/scripts/prepare-release-signing.sh` 与受保护的 secrets 配置。
 - 新加 workflow 后在本表登记，保持索引与实际文件一致（与 project-rules 维护约定一致）。

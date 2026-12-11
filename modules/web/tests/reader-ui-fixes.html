@@ -42,7 +42,40 @@ window.runChecks=async()=>{
   const icons=[...document.querySelectorAll('.reader-icon')]
   check(icons.length===7 && icons.every(e=>e.querySelector('path')?.getAttribute('d')),'七个独立SVG工具图标')
   check(toolState().every(item=>item.visible&&item.hit),'工具栏按钮均在视口内且中心点可命中',{tools:toolState()})
-  const cards=[...document.querySelectorAll('.chapter img.chapter-full')]
+  const settingsTool=[...document.querySelectorAll('.tool-icon')].find(e=>e.textContent.includes('设置'))
+   settingsTool.click();await flush()
+   const settings=document.querySelector('.pop-setting'), panel=settings.querySelector('.settings-wrapper')
+   const shellStyle=getComputedStyle(settings)
+   check(shellStyle.backgroundColor==='rgba(0, 0, 0, 0)' && shellStyle.borderTopWidth==='0px' && shellStyle.borderRadius===getComputedStyle(panel).borderRadius,'设置浮层外壳无白色背景与边框，圆角与面板一致')
+   for(const theme of [0,6,7]){
+    store.config.theme=theme;await flush()
+    check(getComputedStyle(settings).backgroundColor==='rgba(0, 0, 0, 0)' && Math.abs(settings.getBoundingClientRect().width-panel.getBoundingClientRect().width)<1,'设置主题切换无额外边缘 '+theme)
+   }
+   const settingList=panel.querySelector('.setting-list'), themes=[...panel.querySelectorAll('.theme-item')]
+   const originalPanelWidth=panel.style.width, originalShellWidth=settings.style.width
+   for(const width of [520,320]){
+    panel.style.width=`${width}px`;settings.style.width=`${width}px`;await flush()
+    settingList.scrollTop=0
+    for(const button of themes){
+     button.click();await flush()
+     const bounds=button.getBoundingClientRect(), area=settingList.getBoundingClientRect(), style=getComputedStyle(button)
+     const ring=parseFloat(style.outlineWidth)+parseFloat(style.outlineOffset)
+     check(bounds.left-ring>=area.left-0.5 && bounds.right+ring<=area.left+settingList.clientWidth+0.5 && bounds.top-ring>=area.top-0.5 && bounds.bottom+ring<=area.bottom+0.5,'主题选中圈完整位于滚动区域 '+width+' '+button.getAttribute('aria-label'))
+    }
+   }
+   panel.style.width=originalPanelWidth;settings.style.width=originalShellWidth;await flush()
+   for(const [label,value] of [['标题字号',36],['标题粗细',700],['正文粗细',500]]){
+    const input=panel.querySelector(`input[aria-label="${label}"]`)
+    check(!!input,'存在字体设置控件 '+label)
+    input.value=String(value);input.dispatchEvent(new Event('change',{bubbles:true}));await flush()
+   }
+   const titleStyle=getComputedStyle(document.querySelector('.chapter .title')), bodyStyle=getComputedStyle(document.querySelector('.chapter p'))
+   check(titleStyle.fontSize==='36px' && titleStyle.fontWeight==='700' && bodyStyle.fontWeight==='500','标题与正文设置从控件即时应用至阅读页')
+   await new Promise(r=>setTimeout(r,600))
+   check(window.savedConfig?.titleFontSize===36 && window.savedConfig?.titleFontWeight===700 && window.savedConfig?.fontWeight===500,'保存配置包含标题字号与独立粗细')
+   store.config.titleFontSize=24;store.config.titleFontWeight=400;store.config.fontWeight=400;await flush()
+   document.querySelector('.settings-close').click();await flush()
+   const cards=[...document.querySelectorAll('.chapter img.chapter-full')]
   check(cards.length===1 && /font-family="kaiti"/i.test(decodeURIComponent(cards[0].src)),'自包含SVG卡片收到楷体',{font:cards[0]?.src.slice(0,130)})
   for(const width of [640,960,2560]){
    closeReview();store.config.readWidth=width;await flush();window.scrollTo(0,600);await flush()

@@ -33,7 +33,7 @@ export function parseReviewSource(src) {
     } catch { /* 不是 Legado 选项后缀：保留普通 URL。 */ }
   }
   const click = options.pclick || options.click
-  const match = typeof click === 'string' && /^\s*showBrowser\s*\(\s*(['"]?)(-10|0|[1-9]\d{0,23})\1\s*\)\s*;?\s*$/.exec(click)
+  const match = typeof click === 'string' && /^\s*showBrowser\s*\(\s*(['"]?)(-10|-1|0|[1-9]\d{0,23})\1\s*\)\s*;?\s*$/.exec(click)
   return { image, options, paragraphId: match ? match[2] : null }
 }
 
@@ -212,7 +212,17 @@ export function withReadingFont(image, fontFamily, fontScope) {
 }
 
 export function renderChapterImages(content, proxy, fontFamily = '', fontScope) {
-  return mapImages(content, (tag, parsed, index) => {
+  // 段尾气泡不属于正文内容，不能让独占一段的插图退回一个字高的内联尺寸。
+  let contentImageCount = 0
+  const text = mapImages(content, (_tag, parsed) => {
+    const { image, options, paragraphId } = parseReviewSource(new Map(parsed.attributes).get('src') || '')
+    const inlineReview = /^(dp:|bubble:)/i.test(image) ||
+      (paragraphId !== null && image !== 'native://review' && options.style !== 'full')
+    if (!inlineReview) contentImageCount++
+    return ''
+  })
+  const standalone = !text.trim() && contentImageCount === 1
+  return mapImages(content, (_tag, parsed) => {
     const attributes = new Map(parsed.attributes)
     const raw = attributes.get('src')
     if (!raw) return ''
@@ -220,7 +230,6 @@ export function renderChapterImages(content, proxy, fontFamily = '', fontScope) 
     const { image, options, paragraphId } = parseReviewSource(raw)
     const bubble = /^(dp:|bubble:)/i.test(image)
     const native = image === 'native://review'
-    const standalone = !content.slice(0, index).trim() && !content.slice(index + tag.length).trim()
     const full = !bubble && (native || options.style === 'full' || (standalone && paragraphId === null))
     let src = image
     if (bubble) {

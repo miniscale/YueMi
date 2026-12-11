@@ -24,6 +24,7 @@ export type ReviewCardSnapshot = {
     cardBackground?: Record<string, { day?: string; night?: string }>
     divider?: { lengthRatio?: number; thicknessDp?: number; verticalSpacingDp?: number; color?: { day?: string; night?: string } }
     appearance?: { review?: AppearanceGeometry; discussion?: AppearanceGeometry }
+    contentSpacing?: Record<string, { topDp?: number; bottomDp?: number }>
     avatars?: { authorSay?: AvatarGeometry; chapterSay?: AvatarGeometry }
     godReviewTitle: string
     authorReviewTitle: string

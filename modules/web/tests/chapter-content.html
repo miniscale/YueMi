@@ -11,7 +11,7 @@ const flush = async () => { await nextTick(); await new Promise(r => setTimeout(
 const svg = 'data:image/svg+xml;base64,'+btoa('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="20" fill="blue"/></svg>')
 API.getProxyImageUrl = () => svg
 window.__chapterExecuted = false
-const action = '<img data-web-bubble-scale="1.5" src=\'dp:8,{"click":"showBrowser(-10)"}\'>'
+const action = '<img data-web-bubble-scale="1.5" src=\'dp:8,{"click":"showBrowser(-1)"}\'>'
 const malicious = '<svg onload="window.__chapterExecuted=true"><foreignObject><div>bad</div></foreignObject></svg><iframe srcdoc="bad"></iframe><script>window.__chapterExecuted=true</'+'script><img onerror="window.__chapterExecuted=true"><img src="https://example.invalid/error" onerror="window.__chapterExecuted=true"><a href="javascript:window.__chapterExecuted=true">link</a><style>body{display:none}</style><img src="https://example.invalid/forged" data-review-source=\'dp:5,{"click":"showBrowser(5)"}\' role="button" tabindex="0">'
 const props = reactive({ chapterIndex:3, contents:['<b>保留粗体</b><br>实体 &amp; &lt;文本&gt;'+action, malicious, `<img src='${svg},{"style":"full","click":"showBrowser(0)"}'>`, `<img src='${svg},{"style":"full"}'>`], title:'旧版标题', titleHtml:'真实标题'+action, spacing:{line:0.5,paragraph:1,letter:0}, fontFamily:'serif', fontSize:'20px' })
 const pinia = createPinia()
@@ -27,7 +27,7 @@ try {
  check(getComputedStyle(title).fontFamily === 'monospace', '标题即时响应字体设置')
  const bubble = title.querySelector('img')
  check(bubble.getAttribute('role') === 'button' && bubble.tabIndex === 0 && bubble.style.height === '1.5em', '标题气泡保留配置缩放和键盘入口')
- bubble.click(); check(events.at(-1)?.join(',') === '3,-10', '标题点击使用原始段号而不猜测')
+ bubble.click(); check(events.at(-1)?.join(',') === '3,-1', '标题点击使用原始段号而不猜测')
  bubble.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter',bubbles:true})); check(events.length === 2, '标题Enter打开原始段评')
  bubble.dispatchEvent(new KeyboardEvent('keydown', {key:' ',bubbles:true})); check(events.length === 3, '标题空格打开原始段评')
  const body = app.querySelector('p')
@@ -40,6 +40,21 @@ try {
  check(cards.length === 2 && getComputedStyle(cards.at(-1)).marginTop === '12px', '连续完整卡片保留12px间距')
  props.titleHtml = undefined; await flush()
  check(title.textContent === '旧版标题', '未提供markup时兼容旧版标题')
- result.textContent += '\nALL PASSED '+reports.length
+ props.contents = [`<img src='${svg}'>`+action, `正文<img src='${svg}'>`+action]; await flush()
+ const paragraphs = [...app.querySelectorAll('p')]
+ const illustration = paragraphs[0].querySelector('img'), review = paragraphs[0].querySelector('img[data-review-source]')
+ for (const width of [740, 320]) {
+  app.style.width = `${width}px`; await flush()
+  check(Math.abs(illustration.getBoundingClientRect().width - width) < 1 && getComputedStyle(illustration).height !== '20px', `${width}px插图带段评仍全宽并保持比例`)
+  check(getComputedStyle(review).height === '30px' && !review.classList.contains('chapter-full'), `${width}px段评保持字体相对尺寸`)
+ }
+ review.click(); check(events.at(-1)?.join(',') === '3,-1', '插图后的气泡保留原始段评入口')
+ check(!paragraphs[1].querySelector('img').classList.contains('chapter-full'), '文字中的内联图片不被误放大')
+ props.titleFontSize=36;props.titleFontWeight=700;props.fontWeight=500;await flush()
+ check(getComputedStyle(title).fontSize==='36px' && getComputedStyle(title).fontWeight==='700', '标题字号与粗细即时更新')
+ check(getComputedStyle(paragraphs[1]).fontSize==='20px' && getComputedStyle(paragraphs[1]).fontWeight==='500', '正文粗细独立更新而字号保持不变')
+ props.titleFontSize=24;props.titleFontWeight=400;props.fontWeight=400;await flush()
+ check(getComputedStyle(title).fontSize==='24px' && getComputedStyle(title).fontWeight==='400' && getComputedStyle(paragraphs[1]).fontWeight==='400', '标题与正文字体样式可恢复默认')
+ result.textContent = 'ALL PASSED '+reports.length+'\n'+reports.join('\n')
 } catch (error) { result.textContent += '\nFAIL '+error.message; console.error(error) }
 </script></html>

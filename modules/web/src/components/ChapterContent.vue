@@ -1,5 +1,5 @@
 <template>
-  <div class="title" data-chapterpos="0" ref="titleRef" :style="{ fontFamily }"
+  <div class="title" data-chapterpos="0" ref="titleRef" :style="{ fontFamily, fontSize: `${titleFontSize ?? 24}px`, fontWeight: titleFontWeight ?? 400 }"
     v-html="replaceImage(titleHtml ?? title)"
     @error.capture="handleImgLoadError" @click="openReview" @keydown="onReviewKey" />
   <div
@@ -8,7 +8,7 @@
     ref="paragraphRef"
     :data-chapterpos="chapterPos[index]"
   >
-    <p :style="{ fontFamily, fontSize }" v-html="replaceImage(para)"
+    <p :style="{ fontFamily, fontSize, fontWeight: fontWeight ?? 400 }" v-html="replaceImage(para)"
       @error.capture="handleImgLoadError" @click="openReview" @keydown="onReviewKey" />
   </div>
 </template>
@@ -33,6 +33,9 @@ const props = defineProps<{
   spacing: webReadConfig['spacing']
   fontFamily: string
   fontSize: string
+  titleFontSize?: number
+  titleFontWeight?: number
+  fontWeight?: number
 }>()
 
 const cardFontScope = Symbol('chapter-card-font')
@@ -131,7 +134,7 @@ onUnmounted(() => {
 .title {
   margin-bottom: 57px;
   font:
-    24px / 32px PingFangSC-Regular,
+    24px / 1.333333 PingFangSC-Regular,
     HelveticaNeue-Light,
     'Helvetica Neue Light',
     'Microsoft YaHei',

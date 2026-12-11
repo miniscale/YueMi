@@ -1,7 +1,8 @@
 import type { webReadConfig } from '@/web'
 
 export const readingLimits = {
-  fontSize: [12, 48], reviewFontSize: [14, 24], readWidth: [640, 2560],
+  fontSize: [12, 48], titleFontSize: [12, 64], fontWeight: [100, 900],
+  reviewFontSize: [14, 24], readWidth: [640, 2560],
   line: [0.2, 3], paragraph: [0, 4], letter: [-0.05, 0.3], jumpDuration: [0, 3000],
 } as const
 
@@ -24,6 +25,9 @@ export const normalizeReadingConfig = (input?: unknown): webReadConfig => {
     },
     font: typeof raw.font === 'number' && [-1, 0, 1, 2].includes(raw.font) ? raw.font : 0,
     fontSize: bounded(raw.fontSize, 18, ...readingLimits.fontSize),
+    titleFontSize: bounded(raw.titleFontSize, 24, ...readingLimits.titleFontSize),
+    titleFontWeight: bounded(raw.titleFontWeight, 400, ...readingLimits.fontWeight),
+    fontWeight: bounded(raw.fontWeight, 400, ...readingLimits.fontWeight),
     reviewFontSize: bounded(raw.reviewFontSize, 16, ...readingLimits.reviewFontSize),
     reviewLetterSpacing: bounded(raw.reviewLetterSpacing, 0, ...readingLimits.letter),
     readWidth: bounded(raw.readWidth, 800, ...readingLimits.readWidth),

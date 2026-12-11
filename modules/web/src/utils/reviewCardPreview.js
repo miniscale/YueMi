@@ -25,6 +25,14 @@ export function previewDivider(divider, mode = 'day') {
   }
 }
 
+// 用不折叠的块级留白近似手机内容流；缺省下方值继承原段距，显式 0 不回退。
+export function previewContentSpacing(spacing, paragraphGap = 0) {
+  return {
+    paddingTop: `${Math.ceil(number(spacing?.topDp, 0, 0, 96))}px`,
+    paddingBottom: `${Math.ceil(number(spacing?.bottomDp, number(paragraphGap, 0, 0, 96), 0, 96))}px`,
+  }
+}
+
 export function previewTypography(style, colors, mode = 'day') {
   return {
     ...(previewColor(colors, mode) ? { color: previewColor(colors, mode) } : {}),

@@ -3,6 +3,18 @@ import assert from 'node:assert/strict'
 import { parseReviewSource, renderChapterImages, replaceChapterImageTags, safeMediaUrl } from '../src/utils/paragraphReview.js'
 
 const proxy = src => `proxy:${src}`
+test('title review accepts the original -1 action and keeps its count and inline size', () => {
+ for (const image of ['dp:80', 'bubble:80', 'data:image/svg+xml;base64,PHN2Zy8+']) {
+  const raw = `${image},{"click":"showBrowser(-1)"}`
+  assert.equal(parseReviewSource(raw).paragraphId, '-1')
+  const html = renderChapterImages(`完本活动<img src='${raw}'>`, proxy)
+  assert.match(html, /data-review-source=/)
+  assert.doesNotMatch(html, /chapter-full|review-full/)
+ }
+ for (const action of ['showBrowser(-2)', 'showBrowser(-1);evil()', 'showBrowser(-11)']) {
+  assert.equal(parseReviewSource(`dp:80,${JSON.stringify({click: action})}`).paragraphId, null)
+ }
+})
 test('media accepts Android signed URL lengths and rejects unsafe schemes and credentials', () => {
  const url = 'https://example.org/image?signature=' + 'a'.repeat(8100)
  assert.equal(safeMediaUrl(url), url)
@@ -17,6 +29,20 @@ test('ordinary illustrations keep attributes before and after src and fill a sta
  assert.match(html, /title="插图"/)
  assert.match(html, /class="[^"]*chapter-full/)
  assert.match(html, /src="proxy:https:/)
+})
+test('illustrations followed by paragraph review bubbles retain full width and proxy resolution', () => {
+ for (const bubble of ['dp:4', 'bubble:4', 'data:image/svg+xml;base64,PHN2Zy8+']) {
+  const calls = []
+  const html = renderChapterImages(`<img src="https://example.org/photo.jpg"> <img src='${bubble},{"click":"showBrowser(4)"}'>`, (src, full) => { calls.push({ src, full }); return `proxy:${src}` })
+  assert.match(html, /class="chapter-full"/)
+  assert.equal(calls[0].full, true)
+  assert.match(html, /class="chapter-image"/)
+  assert.match(html, /data-review-source=/)
+ }
+})
+test('text with an inline illustration and review bubble keeps the illustration inline', () => {
+ const html = renderChapterImages('正文<img src="https://example.org/emoji.png"><img src=\'dp:4,{"click":"showBrowser(4)"}\'>', proxy)
+ assert.doesNotMatch(html, /chapter-full|review-full/)
 })
 test('standalone bubbles stay inline sized and malformed options do not truncate URLs', () => {
  const html = renderChapterImages('<img src=\'dp:3,{"click":"showBrowser(3)"}\'>', proxy)

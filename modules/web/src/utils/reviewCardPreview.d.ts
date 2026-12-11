@@ -7,6 +7,7 @@ type PreviewMode = 'day' | 'night'
 export function previewColor(value?: DayNightColor, mode?: PreviewMode): string | undefined
 export function previewDivider(divider?: { lengthRatio?: number; thicknessDp?: number; verticalSpacingDp?: number; color?: DayNightColor }, mode?: PreviewMode): Record<string, string>
 export function previewRowGap(items: Record<string, TypographyStyle>, parts: { text: string; key: string }[]): { marginBottom: string }
+export function previewContentSpacing(spacing?: { topDp?: number; bottomDp?: number }, paragraphGap?: number): { paddingTop: string; paddingBottom: string }
 export function previewTypography(style?: TypographyStyle, colors?: DayNightColor, mode?: PreviewMode): { fontSize: string; lineHeight: string; marginBottom: string; color?: string }
 export function resolveAvatarGeometry(snapshot: ReviewCardSnapshot, kind: string): Required<AvatarGeometry>
 export function previewCard(snapshot: ReviewCardSnapshot, kind: string, mode?: PreviewMode): { visible: boolean; showAvatar: boolean; style: Record<string, string> }

@@ -5,6 +5,20 @@ import org.junit.Test
 import java.util.Base64
 
 class WebSvgImageTest {
+    @Test fun titleImageIsRestoredBeforeSvgAndBubbleConversion() {
+        val image = """dp:80,{"click":"showBrowser(-1)","style":"text"}"""
+        val content = "完本活动\n　　正文"
+        val restored = WebSvgImage.withTitleImage(content, image)
+        assertEquals("完本活动<img src=\"$image\">\n　　正文", restored)
+        val converted = WebSvgImage.transformContent(restored, 1.25f) { fail(); null }
+        assertTrue(converted.substringBefore('\n').contains("data-web-bubble-scale=\"1.25\""))
+        assertTrue(converted.contains("showBrowser(-1)"))
+        assertEquals("　　正文", converted.substringAfter('\n'))
+        assertEquals(content, WebSvgImage.withTitleImage(content, null))
+        assertEquals(content, WebSvgImage.withTitleImage(content, " "))
+        assertEquals("标题<img src=\"$image\">", WebSvgImage.withTitleImage("标题", image))
+    }
+
     @Test fun embedsAvatarAndKeepsLongVector() {
         val svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"480\" height=\"300\"><image href=\"https://example.com/a.png\"/>" +
             "<path d=\"M0 0h1\"/>".repeat(3000) + "</svg>"

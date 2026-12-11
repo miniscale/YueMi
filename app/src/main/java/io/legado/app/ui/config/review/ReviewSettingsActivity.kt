@@ -59,14 +59,11 @@ class ReviewSettingsActivity : BaseActivity<ActivityConfigBinding>() {
                 val current = resolveReviewSettingsContext(entry.reviewSettingsIdentity())
                 if (!isAdded) return@launch
                 preferenceScreen.removeAll()
-                addInfo(getString(R.string.review_nav_scope), getString(R.string.review_nav_scope_description))
                 addLink(getString(R.string.review_nav_bubble), getString(R.string.review_nav_bubble_summary, bubbleName),
                     Intent(requireContext(), BubbleManageActivity::class.java).withReviewContext(entry))
                 addLink(getString(R.string.review_nav_cards), getString(R.string.review_nav_cards_summary, snapshot.showTypes.size),
                     Intent(requireContext(), NativeReviewCardSettingsActivity::class.java).withReviewContext(entry))
-                if (current == null) {
-                    addInfo(getString(R.string.review_nav_source), getString(R.string.review_nav_context_missing))
-                } else {
+                if (current != null) {
                     preferenceScreen.addPreference(PreferenceCategory(requireContext()).apply {
                         title = getString(R.string.review_nav_source)
                     }.also { category ->
@@ -87,29 +84,9 @@ class ReviewSettingsActivity : BaseActivity<ActivityConfigBinding>() {
                             summary = current.diagnostic ?: getString(R.string.review_nav_no_diagnostic)
                             isSelectable = false
                         })
-                        category.addPreference(Preference(requireContext()).apply {
-                            title = getString(R.string.review_nav_source_data)
-                            isPersistent = false
-                            setOnPreferenceClickListener {
-                                // 页面保持显示期间书源可能已被删除，点击时重新校验。
-                                lifecycleScope.launch {
-                                    if (resolveReviewSettingsContext(entry.reviewSettingsIdentity()) != null) {
-                                        startActivity(Intent(requireContext(), io.legado.app.ui.book.source.edit.BookSourceEditActivity::class.java)
-                                            .withReviewContext(entry).putExtra("cardRules", true))
-                                    } else refreshCenter()
-                                }
-                                true
-                            }
-                        })
                     })
                 }
             }
-        }
-
-        private fun addInfo(label: String, description: String) {
-            preferenceScreen.addPreference(Preference(requireContext()).apply {
-                title = label; summary = description; isSelectable = false
-            })
         }
 
         private fun addLink(label: String, description: String, destination: Intent) {

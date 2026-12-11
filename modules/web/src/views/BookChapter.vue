@@ -96,6 +96,9 @@
             :title-html="data.titleHtml"
             :spacing="store.config.spacing"
             :fontSize="fontSize"
+            :title-font-size="store.config.titleFontSize"
+            :title-font-weight="store.config.titleFontWeight"
+            :font-weight="store.config.fontWeight"
             :fontFamily="fontFamily"
             @readedLengthChange="onReadedLengthChange"
             @openReview="onOpenReview"
@@ -872,8 +875,12 @@ onBeforeRouteLeave(async (to, from, next) => {
 </style>
 
 <style lang="scss">
-.pop-setting.el-popper {
+/* 外壳由主题面板填充；选择器须覆盖组件库的浮层默认内边距。 */
+.pop-setting.el-popover.el-popper {
   box-sizing: border-box;
+  background: transparent;
+  border: 0;
+  border-radius: 16px;
   max-width: calc(100vw - 32px);
   max-height: calc(100vh - 32px);
   max-height: calc(100dvh - 32px);

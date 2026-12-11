@@ -7,8 +7,6 @@
     <string name="review_nav_cards">正文卡片显示</string>
     <string name="review_nav_cards_summary">已启用 %1$d 类卡片 · 显示类型、过滤与排版</string>
     <string name="review_nav_source">当前书源卡片数据</string>
-    <string name="review_nav_source_data">当前书源卡片规则</string>
-    <string name="review_nav_context_missing">当前源上下文不可用：未提供完整书章身份，或书源、书籍、章节已失效。请从有效阅读章节重新进入。</string>
     <string name="review_nav_source_summary">%1$s · %2$s</string>
     <string name="review_nav_god">神评</string>
     <string name="review_nav_author_review">作家评论</string>

@@ -32,7 +32,6 @@ internal class NativeReviewCardPreferences(
     private val onSessionConflict: () -> Unit,
     private val onPendingImport: () -> Unit,
     private val onApply: () -> Unit,
-    private val onSourceRules: () -> Unit,
     private val onDiscard: () -> Unit,
     private val onModeChanged: (Boolean, Boolean) -> Unit,
 ) {
@@ -48,9 +47,6 @@ internal class NativeReviewCardPreferences(
             action("处理待导入的旧包模板") { onPendingImport() }
         }
         action("应用草稿到正文") { onApply() }
-        if (!intent.getStringExtra("sourceUrl").isNullOrBlank()) {
-            action("当前书源 · 卡片数据规则（先保留全局草稿）") { onSourceRules() }
-        }
         action("放弃全部草稿，恢复已应用值") {
             AlertDialog.Builder(context).setMessage("放弃本页所有未应用修改？")
                 .setPositiveButton("放弃草稿") { _, _ -> onDiscard() }

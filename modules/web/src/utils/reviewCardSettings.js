@@ -126,7 +126,7 @@ const COLOR_KEYS = new Set([
 const CARD_KINDS = new Set(['godReview', 'authorReview', 'authorSay', 'chapterSay'])
 const TEMPLATE_FIELDS = new Set([
   'v', 'paddingEm', 'gapEm', 'cornerRadiusEm', 'bodyTextScale', 'titleTextScale', 'detailTextScale',
-  'showAvatar', 'showAuthorAvatar', 'showChapterAvatar', 'textColors', 'cardBackground', 'divider', 'appearance', 'avatars',
+  'showAvatar', 'showAuthorAvatar', 'showChapterAvatar', 'textColors', 'cardBackground', 'divider', 'appearance', 'avatars', 'contentSpacing',
   'godReviewTitle', 'authorReviewTitle', 'authorSayTitle', 'chapterSayTitle', 'replyCount',
   'groupNumber', 'reviewDetails', 'reviewDetailsNoTime',
 ])
@@ -199,6 +199,13 @@ function validateTemplate(template) {
   if (template.textColors !== undefined) assertColors(template.textColors, COLOR_KEYS)
   if (template.cardBackground !== undefined) assertColors(template.cardBackground, CARD_KINDS)
   if (template.appearance !== undefined) validateAppearance(template.appearance)
+  if (template.contentSpacing !== undefined) {
+    assertKeys(template.contentSpacing, new Set([...COLOR_KEYS].filter(key => /^(authorSay|chapterSay)\./.test(key) && key !== 'authorSay.ribbonBadge')))
+    for (const spacing of Object.values(template.contentSpacing)) {
+      assertKeys(spacing, new Set(['topDp', 'bottomDp']))
+      for (const value of Object.values(spacing)) assertNumber(value, 0, 96)
+    }
+  }
   if (template.avatars !== undefined) {
     assertKeys(template.avatars, new Set(['authorSay', 'chapterSay']))
     for (const avatar of Object.values(template.avatars)) {

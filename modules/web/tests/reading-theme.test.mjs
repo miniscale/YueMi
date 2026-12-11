@@ -24,6 +24,23 @@ test('custom colors survive normalization and invalid CSS is rejected', () => {
   assert.notEqual(normalize().customTheme, normalize().customTheme)
 })
 
+test('title size and independent text weights migrate, clamp, and survive reload', () => {
+  const { normalizeReadingConfig: normalize } = load('../src/utils/readingConfig.ts')
+  const defaults = normalize({ fontSize: 26 })
+  assert.equal(defaults.titleFontSize, 24)
+  assert.equal(defaults.titleFontWeight, 400)
+  assert.equal(defaults.fontWeight, 400)
+  const custom = normalize({ titleFontSize: 36, titleFontWeight: 700, fontWeight: 500 })
+  const reloaded = normalize(JSON.parse(JSON.stringify(custom)))
+  assert.equal(reloaded.titleFontSize, 36)
+  assert.equal(reloaded.titleFontWeight, 700)
+  assert.equal(reloaded.fontWeight, 500)
+  const invalid = normalize({ titleFontSize: 999, titleFontWeight: -1, fontWeight: Infinity })
+  assert.equal(invalid.titleFontSize, 64)
+  assert.equal(invalid.titleFontWeight, 100)
+  assert.equal(invalid.fontWeight, 400)
+})
+
 test('review spacing is independent, normalized, and survives reload', () => {
   const { normalizeReadingConfig: normalize } = load('../src/utils/readingConfig.ts')
   const config = normalize({ reviewLetterSpacing: 0.12, spacing: { letter: 0.03 } })

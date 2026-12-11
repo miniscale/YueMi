@@ -229,7 +229,7 @@ object BookController {
                 contentProcessor.getContent(book, chapter, content, includeTitle = includeTitle)
                     .toString()
             }
-            return returnData.setData(webImageContent(content))
+            return returnData.setData(webImageContent(content, if (includeTitle) chapter.imgUrl else null))
         }
         val bookSource = appDb.bookSourceDao.getBookSource(book.origin)
             ?: return returnData.setErrorMsg("未找到书源")
@@ -241,19 +241,20 @@ object BookController {
                         .toString()
                 }
             }
-            returnData.setData(webImageContent(content))
+            returnData.setData(webImageContent(content, if (includeTitle) chapter.imgUrl else null))
         } catch (e: Exception) {
             returnData.setErrorMsg(e.stackTraceStr)
         }
         return returnData
     }
 
-    private fun webImageContent(content: String): String {
+    private fun webImageContent(content: String, titleImage: String?): String {
         val loader = io.legado.app.model.WebSvgImageLoader()
         val scale = io.legado.app.help.config.BubblePackageManager.currentEntry().config.sizeScale
             .takeIf { it.isFinite() }?.coerceIn(0.5f, 1.5f) ?: 1f
         return try {
-            io.legado.app.model.WebSvgImage.transformContent(content, scale, loader::fetch)
+            val withTitleImage = io.legado.app.model.WebSvgImage.withTitleImage(content, titleImage)
+            io.legado.app.model.WebSvgImage.transformContent(withTitleImage, scale, loader::fetch)
         } catch (_: Exception) {
             // 统一转换 SVG、解析和网络异常，避免错误信息泄露书源变量或私有地址。
             throw IllegalArgumentException("章节SVG无效或超限")

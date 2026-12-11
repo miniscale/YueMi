@@ -10,6 +10,15 @@ import okio.ByteString.Companion.encodeUtf8
 
 /** 为浏览器图片上下文生成受限且无脚本的 SVG；嵌入的子资源仅允许栅格图像。 */
 object WebSvgImage {
+    /** 将独立保存的标题图片还原到首行，沿用正文图片的 JSON 选项语法及后续安全转换。 */
+    fun withTitleImage(content: String, titleImage: String?): String {
+        if (titleImage.isNullOrBlank()) return content
+        val end = content.indexOf('\n').takeIf { it >= 0 } ?: content.length
+        // 图片选项可能经过格式化；不能让其中的换行变成 Web 标题与正文的分界。
+        val source = titleImage.replace("\r", "").replace("\n", "")
+        return content.substring(0, end) + "<img src=\"$source\">" + content.substring(end)
+    }
+
     const val MAX_BYTES = 2_097_152
     data class Response(val svg: String)
 

@@ -99,6 +99,14 @@ function updateAvatar(key: 'sizeDp' | 'gapDp' | 'cornerRadiusDp', value: number 
   else avatar[key] = value
   template.avatars = { ...template.avatars, [kind]: avatar }
 }
+function updateContentSpacing(key: string, side: 'topDp' | 'bottomDp', value: number | undefined) {
+  if (!snapshot.value) return
+  const template = snapshot.value.template
+  const spacing = { ...template.contentSpacing?.[key] }
+  if (value === undefined) delete spacing[side]
+  else spacing[side] = value
+  template.contentSpacing = { ...template.contentSpacing, [key]: spacing }
+}
 type DayNightColors = { day?: string; night?: string }
 function updateTextColor(key: string, value: DayNightColors) {
   if (!snapshot.value) return
@@ -377,6 +385,11 @@ onBeforeUnmount(() => {
             <label>字号 <el-input-number v-model="style.sizeSp" :min="1" :max="160" :step="0.5" :aria-label="`${labels[String(key)]}字号`" /></label>
             <label>行距倍数 <el-input-number v-model="style.lineSpacingMultiplier" :min="0.8" :max="2" :step="0.05" :aria-label="`${labels[String(key)]}行距倍数`" /></label>
             <label>段间距 <el-input-number v-model="style.paragraphSpacingDp" :min="0" :max="96" :step="0.5" :aria-label="`${labels[String(key)]}段间距`" /></label>
+            <template v-if="hasAvatar && key !== 'authorSay.ribbonBadge'">
+              <label>上方内容间距 <el-input-number :model-value="snapshot.template.contentSpacing?.[String(key)]?.topDp" :min="0" :max="96" :step="0.5" placeholder="默认 0" :aria-label="`${labels[String(key)]}上方内容间距`" @update:model-value="updateContentSpacing(String(key), 'topDp', $event)" /></label>
+              <label>下方内容间距 <el-input-number :model-value="snapshot.template.contentSpacing?.[String(key)]?.bottomDp" :min="0" :max="96" :step="0.5" placeholder="跟随段间距" :aria-label="`${labels[String(key)]}下方内容间距`" @update:model-value="updateContentSpacing(String(key), 'bottomDp', $event)" /></label>
+              <small>单位 dp，范围 0–96；清空恢复默认。前项下方与后项上方间距相加；末项不追加下方间距。段间距仍控制文字内部换段。</small>
+            </template>
             <div class="text-color"><span>文字颜色</span><ReviewCardColorField :value="snapshot.template.textColors?.[String(key)]" :defaults="defaultTextColors(String(key))" :label="labels[String(key)] || String(key)" :disabled="busy" @update="updateTextColor(String(key), $event)" /></div>
           </fieldset>
         </div>

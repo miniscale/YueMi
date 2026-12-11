@@ -8,6 +8,25 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class NativeReviewCardTemplateTest {
+    @Test
+    fun `content spacing round trips and rejects malformed overrides`() {
+        val raw = """{"v":1,"contentSpacing":{"authorSay.reply":{"topDp":0,"bottomDp":12.5},"chapterSay.body":{"topDp":6}}}"""
+        val config = NativeReviewCardTemplate.parse(raw)!!
+        assertEquals(NativeReviewCardTemplate.ContentSpacing(0f, 12.5f), config.contentSpacing["authorSay.reply"])
+        assertEquals(config, NativeReviewCardTemplate.parse(config.toJson()))
+        assertEquals(emptyMap<String, NativeReviewCardTemplate.ContentSpacing>(), NativeReviewCardTemplate.parse("""{"v":1}""")!!.contentSpacing)
+        for (entry in listOf(
+            """"authorSay.reply":{"topDp":-1}""",
+            """"authorSay.reply":{"bottomDp":96.01}""",
+            """"authorSay.reply":{"topDp":"3"}""",
+            """"authorSay.reply":{"topDp":1,"topDp":2}""",
+            """"authorSay.reply":{"leftDp":1}""",
+            """"authorSay.ribbonBadge":{"topDp":1}""",
+            """"godReview.body":{"topDp":1}""",
+            """"authorSay.reply":{},"authorSay.reply":{}""",
+        )) assertNull(NativeReviewCardTemplate.parse("""{"v":1,"contentSpacing":{$entry}}"""))
+    }
+
     private val dollar = '$'
 
     @Test

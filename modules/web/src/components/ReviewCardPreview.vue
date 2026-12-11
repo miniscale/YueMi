@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import type { ReviewCardSnapshot } from '@/utils/reviewCardSettings'
 import { defaultCardColors, defaultTextColors, defaultDividerColors } from '@/utils/reviewCardColors'
-import { previewCard, previewText, previewTypography, previewDetails, previewRowGap, previewDivider, previewColor } from '@/utils/reviewCardPreview'
+import { previewContentSpacing, previewCard, previewText, previewTypography, previewDetails, previewDivider, previewColor } from '@/utils/reviewCardPreview'
 
 const props = defineProps<{ snapshot: ReviewCardSnapshot; expanded: boolean; kind: string }>()
 const emit = defineEmits<{ 'update:expanded': [value: boolean]; 'update:kind': [value: string] }>()
@@ -16,7 +16,10 @@ const card = computed(() => {
 const template = computed(() => props.snapshot.template)
 const dividerStyle = computed(() => ({ backgroundColor: previewColor(defaultDividerColors(template.value.cardBackground?.chapterSay), mode.value)!, ...previewDivider(template.value.divider, mode.value) }))
 const typography = (key: string) => ({ color: previewColor(defaultTextColors(key), mode.value), ...previewTypography(props.snapshot.typography.items[key], template.value.textColors?.[key], mode.value) })
-const rowGap = (parts: { text: string; key: string }[]) => previewRowGap(props.snapshot.typography.items, parts)
+const contentGap = (keys: string[]) => {
+  const values = keys.map(key => previewContentSpacing(template.value.contentSpacing?.[key], props.snapshot.typography.items[key]?.paragraphSpacingDp))
+  return { paddingTop: `${Math.max(0, ...values.map(value => parseFloat(value.paddingTop)))}px`, paddingBottom: `${Math.max(0, ...values.map(value => parseFloat(value.paddingBottom)))}px` }
+}
 // 以下作者、群组和评论文本只用于浏览器样例，不是从手机读取的真实评论数据。
 const groupParts = [{ text: '山海书友群', key: 'authorSay.groupName' }, { text: '（交流剧情）', key: 'authorSay.groupTips' }]
 const values = { authorName: '示例作者', totalCount: '128', replyCount: '12', number: '123456789' }
@@ -58,35 +61,35 @@ function defaultDetails(time: string) {
           </div>
           <template v-else-if="kind === 'authorSay'">
             <div class="ribbon-row"><span class="ribbon" :style="typography('authorSay.ribbonBadge')">作家说</span></div>
-            <div class="avatar-row">
+            <div class="avatar-row" :style="contentGap(['authorSay.title'])">
               <span v-if="card.showAvatar" class="sample-avatar" aria-hidden="true">作</span>
               <strong :style="typography('authorSay.title')">{{ previewText(template.authorSayTitle, values) }}</strong>
             </div>
-            <p v-for="line in ['今天的更新送上，感谢大家一路相伴。', '下一章的故事，我们明天继续。']" :key="line" :style="typography('authorSay.body')">{{ line }}</p>
-            <p :style="typography('authorSay.groupIntro')">欢迎加入本作品书友群</p>
-            <p :style="rowGap(groupParts)"><span :style="typography('authorSay.groupName')">山海书友群</span><span :style="typography('authorSay.groupTips')">（交流剧情）</span></p>
-            <p class="sample-link" :style="typography('authorSay.groupNumber')">{{ previewText(template.groupNumber, values) }}</p>
-            <p :style="typography('authorSay.reply')">{{ previewText(template.replyCount, values) }}</p>
-            <p :style="typography('authorSay.footer')">示例作者：愿每个故事都有人喜欢。</p>
+            <div class="sample-body" :style="[contentGap(['authorSay.body']), { '--paragraph-gap': `${snapshot.typography.items['authorSay.body']?.paragraphSpacingDp ?? 0}px` }]"><p v-for="line in ['今天的更新送上，感谢大家一路相伴。', '下一章的故事，我们明天继续。']" :key="line" :style="typography('authorSay.body')">{{ line }}</p></div>
+            <p :style="[typography('authorSay.groupIntro'), contentGap(['authorSay.groupIntro'])]">欢迎加入本作品书友群</p>
+            <p :style="contentGap(groupParts.map(part => part.key))"><span :style="typography('authorSay.groupName')">山海书友群</span><span :style="typography('authorSay.groupTips')">（交流剧情）</span></p>
+            <p class="sample-link" :style="[typography('authorSay.groupNumber'), contentGap(['authorSay.groupNumber'])]">{{ previewText(template.groupNumber, values) }}</p>
+            <p :style="[typography('authorSay.reply'), contentGap(['authorSay.reply'])]">{{ previewText(template.replyCount, values) }}</p>
+            <p :style="[typography('authorSay.footer'), contentGap(['authorSay.footer'])]">示例作者：愿每个故事都有人喜欢。</p>
           </template>
           <template v-else>
-            <div class="detail-row">
+            <div class="detail-row" :style="contentGap(['chapterSay.title', 'chapterSay.totalCount'])">
               <strong :style="typography('chapterSay.title')">{{ previewText(template.chapterSayTitle, values) }}</strong>
               <span :style="typography('chapterSay.totalCount')">128条评论 ❯</span>
             </div>
             <template v-for="(review, index) in reviews" :key="review.name">
             <div v-if="index > 0" class="sample-divider" :style="dividerStyle" role="separator" aria-label="本章说评论分隔线"></div>
             <section class="sample-review">
-              <div class="avatar-row">
+              <div class="avatar-row" :style="contentGap(['chapterSay.userName'])">
                 <span v-if="card.showAvatar" class="sample-avatar" aria-hidden="true">{{ review.name[0] }}</span>
                 <strong :style="typography('chapterSay.userName')">{{ review.name }}</strong>
               </div>
-              <p v-for="line in review.text" :key="line" :style="typography('chapterSay.body')">{{ line }}</p>
-              <div v-if="defaultDetails(review.time)" class="detail-row">
+              <div class="sample-body" :style="[contentGap(['chapterSay.body']), { '--paragraph-gap': `${snapshot.typography.items['chapterSay.body']?.paragraphSpacingDp ?? 0}px` }]"><p v-for="line in review.text" :key="line" :style="typography('chapterSay.body')">{{ line }}</p></div>
+              <div v-if="defaultDetails(review.time)" class="detail-row" :style="contentGap(review.time ? ['chapterSay.time', 'chapterSay.likes'] : ['chapterSay.likes'])">
                 <span :style="typography('chapterSay.time')">{{ review.time }}</span>
                 <span :style="typography('chapterSay.likes')">赞 {{ review.likes }}</span>
               </div>
-              <p v-else :style="rowGap(details(review.time, review.likes))"><span v-for="(part, partIndex) in details(review.time, review.likes)" :key="partIndex" :style="typography(part.key)">{{ part.text }}</span></p>
+              <p v-else :style="contentGap(details(review.time, review.likes).filter(part => part.text.trim()).map(part => part.key))"><span v-for="(part, partIndex) in details(review.time, review.likes)" :key="partIndex" :style="typography(part.key)">{{ part.text }}</span></p>
             </section>
             </template>
           </template>
@@ -117,6 +120,9 @@ function defaultDetails(time: string) {
 .sample-link, .sample-card .detail-row > span { color: var(--sample-detail); }
 .sample-card .sample-link { color: var(--sample-accent); }
 .sample-card p { margin: 0; }
+.authorSay p, .chapterSay p, .authorSay strong, .chapterSay strong, .chapterSay .detail-row > span { margin-bottom: 0 !important; }
+.authorSay > :last-child, .sample-review:last-child > :last-child { padding-bottom: 0 !important; }
+.sample-body > p:not(:last-child) { padding-bottom: var(--paragraph-gap); }
 .sample-card strong { font-weight: 600; }
 .sample-card > p:last-child, .sample-review:last-child > p:last-child { margin-bottom: 0 !important; }
 .sample-review { margin: 0; padding: 0; }

@@ -19,6 +19,9 @@ object NativeReviewCardTemplate {
     private val placeholder = Regex("\\$\\{([^{}]*)\\}")
     private val cardKinds = listOf("godReview", "authorReview", "authorSay", "chapterSay")
     private val colorKeys = NativeReviewCardTypography.Item.values().map { it.jsonKey }.toSet()
+    private val contentSpacingKeys = colorKeys.filter {
+        (it.startsWith("authorSay.") || it.startsWith("chapterSay.")) && it != "authorSay.ribbonBadge"
+    }.toSet()
     private val hexColor = Regex("#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
 
     /** 可选的日间/夜间颜色覆盖；null 或空白表示沿用渲染器已有颜色。 */
@@ -31,6 +34,13 @@ object NativeReviewCardTemplate {
             val value = (if (isNight) night else day)?.takeIf(String::isNotBlank) ?: return fallback
             val bits = value.substring(1).toLong(16)
             return (if (value.length == 7) bits or 0xFF000000L else bits).toInt()
+        }
+    }
+
+    /** 内容块的上下留白；下方缺省时继承该项原有段间距。 */
+    data class ContentSpacing(val topDp: Float? = null, val bottomDp: Float? = null) {
+        init {
+            for (value in listOfNotNull(topDp, bottomDp)) require(value.isFinite() && value in 0f..96f)
         }
     }
 
@@ -112,6 +122,7 @@ object NativeReviewCardTemplate {
         val reviewDetailsNoTime: String = "赞 \${agreeAmount}",
         val appearance: Appearance = Appearance(),
         val avatars: Map<String, AvatarStyle> = emptyMap(),
+        val contentSpacing: Map<String, ContentSpacing> = emptyMap(),
     ) {
         init {
             for (value in listOf(paddingEm, gapEm, cornerRadiusEm)) {
@@ -120,6 +131,7 @@ object NativeReviewCardTemplate {
             for (value in listOf(bodyTextScale, titleTextScale, detailTextScale)) {
                 require(value.isFinite() && value in 0.5f..2f)
             }
+            require(contentSpacing.keys.all { it in contentSpacingKeys })
             require(textColors.keys.all { it in colorKeys })
             require(cardBackground.keys.all { it in cardKinds })
             require(avatars.keys.all { it == "authorSay" || it == "chapterSay" })
@@ -183,6 +195,15 @@ object NativeReviewCardTemplate {
                     }
                 })
             }
+            if (contentSpacing.isNotEmpty()) add("contentSpacing", JsonObject().apply {
+                contentSpacing.keys.sorted().forEach { key ->
+                    val spacing = contentSpacing.getValue(key)
+                    add(key, JsonObject().apply {
+                        spacing.topDp?.let { addProperty("topDp", it) }
+                        spacing.bottomDp?.let { addProperty("bottomDp", it) }
+                    })
+                }
+            })
             addColors("textColors", colorKeys.sorted(), textColors)
             addColors("cardBackground", cardKinds, cardBackground)
             add("divider", JsonObject().apply {
@@ -248,6 +269,7 @@ object NativeReviewCardTemplate {
                         "divider" -> config.copy(divider = readDivider(reader))
                         "appearance" -> config.copy(appearance = readAppearance(reader))
                         "avatars" -> config.copy(avatars = readAvatars(reader))
+                        "contentSpacing" -> config.copy(contentSpacing = readContentSpacing(reader))
                         "godReviewTitle" -> config.copy(godReviewTitle = readString(reader))
                         "authorReviewTitle" -> config.copy(authorReviewTitle = readString(reader))
                         "authorSayTitle" -> config.copy(authorSayTitle = readString(reader))
@@ -327,6 +349,33 @@ object NativeReviewCardTemplate {
         paddingEm?.let { addProperty("paddingEm", it) }
         gapEm?.let { addProperty("gapEm", it) }
         cornerRadiusEm?.let { addProperty("cornerRadiusEm", it) }
+    }
+
+    private fun readContentSpacing(reader: JsonReader): Map<String, ContentSpacing> {
+        require(reader.peek() == JsonToken.BEGIN_OBJECT)
+        reader.beginObject()
+        val result = linkedMapOf<String, ContentSpacing>()
+        while (reader.hasNext()) {
+            val key = reader.nextName()
+            require(key in contentSpacingKeys && key !in result)
+            require(reader.peek() == JsonToken.BEGIN_OBJECT)
+            reader.beginObject()
+            val names = hashSetOf<String>()
+            var spacing = ContentSpacing()
+            while (reader.hasNext()) {
+                val name = reader.nextName()
+                require(names.add(name))
+                spacing = when (name) {
+                    "topDp" -> spacing.copy(topDp = readNumber(reader, 0f, 96f))
+                    "bottomDp" -> spacing.copy(bottomDp = readNumber(reader, 0f, 96f))
+                    else -> error("Unknown content spacing field")
+                }
+            }
+            reader.endObject()
+            result[key] = spacing
+        }
+        reader.endObject()
+        return result
     }
 
     private fun readAvatars(reader: JsonReader): Map<String, AvatarStyle> {

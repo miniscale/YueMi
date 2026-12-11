@@ -88,6 +88,22 @@
       <section class="settings-section" aria-labelledby="layout-heading">
         <h3 id="layout-heading">字号与排版</h3>
         <div class="setting-row">
+          <span>标题字号</span>
+          <ReadingNumberInput v-model="store.config.titleFontSize" label="标题字号" unit="px"
+            :min="readingLimits.titleFontSize[0]" :max="readingLimits.titleFontSize[1]" :step="2" :precision="0" />
+        </div>
+        <div class="setting-row">
+          <span>标题粗细</span>
+          <ReadingNumberInput v-model="store.config.titleFontWeight" label="标题粗细"
+            :min="readingLimits.fontWeight[0]" :max="readingLimits.fontWeight[1]" :step="100" :precision="0" />
+        </div>
+        <div class="setting-row">
+          <span>正文粗细</span>
+          <ReadingNumberInput v-model="store.config.fontWeight" label="正文粗细"
+            :min="readingLimits.fontWeight[0]" :max="readingLimits.fontWeight[1]" :step="100" :precision="0" />
+        </div>
+        <p class="setting-hint">粗细 400 为常规，700 为粗体，实际效果取决于当前字体。</p>
+        <div class="setting-row">
           <span>字体大小</span
           ><ReadingNumberInput
             v-model="store.config.fontSize"
@@ -406,7 +422,9 @@ h2 {
   min-height: 0;
   overflow: auto;
   scrollbar-gutter: stable;
-  padding-right: 4px;
+  /* 为外扩 4px 的选中圈和键盘焦点框留空间，负外边距保持内容对齐。 */
+  margin: -4px;
+  padding: 4px 8px 4px 4px;
 }
 .settings-section {
   padding: 20px 0;

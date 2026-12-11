@@ -7,8 +7,6 @@
     <string name="review_nav_cards">Body card display</string>
     <string name="review_nav_cards_summary">%1$d card types enabled · display types, filters, and typography</string>
     <string name="review_nav_source">Current source card data</string>
-    <string name="review_nav_source_data">Current source card rules</string>
-    <string name="review_nav_context_missing">Current source context is unavailable: complete book and chapter identity was not provided, or the source, book, or chapter is no longer valid. Reopen this page from a valid reading chapter.</string>
     <string name="review_nav_god">Top comment</string>
     <string name="review_nav_author_review">Author review</string>
     <string name="review_nav_author_say">Author says</string>

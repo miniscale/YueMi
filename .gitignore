@@ -67,7 +67,8 @@ node_modules/
 *.apk
 *.aab
 *.apks
-/docs/logistics/latest.md
+# Generated local review reports; shared project documentation stays versioned.
+/docs/logistics/
 # Local permission recovery snapshots and extracted dependency sources.
 /.permission-recovery/
 /META-INF/
@@ -78,3 +79,6 @@ node_modules/
 /.dsh-ops/
 /CON
 /.scratch/
+# Local ACL recovery data and skill optimization backups.
+/.acl-recovery/
+/.skillopt-sleep/
