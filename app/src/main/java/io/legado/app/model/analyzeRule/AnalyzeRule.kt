@@ -174,6 +174,12 @@ class AnalyzeRule(
         }
     }
 
+    /** 对象默认规则保留历史字面量键语义，显式路径与脚本仍由各自解析器执行。 */
+    private fun isObjectItemKey(item: Map<*, *>, sourceRule: SourceRule): Boolean {
+        return sourceRule.isSimpleMapKey() ||
+            (item is NativeObject && sourceRule.mode == Mode.Default)
+    }
+
     /**
      * 获取webJs结果
      */
@@ -216,56 +222,34 @@ class AnalyzeRule(
         val content = mContent ?: this.content
         if (content != null && ruleList.isNotEmpty()) {
             result = content
-            if (result is NativeObject) {
-                val sourceRule = ruleList.first()
+            // NativeObject 也实现 Map，必须与普通对象共用逐段管线，不能只处理首段。
+            for (sourceRule in ruleList) {
                 putRule(sourceRule.putMap)
                 sourceRule.makeUpRule(result)
-                result = if (sourceRule.getParamSize() > 1) {
-                    // 获取 {{}} 内嵌规则替换后的结果
-                    sourceRule.rule
-                } else {
-                    // 键值直接访问
-                    result[sourceRule.rule]
-                }
-                result?.let {
-                    if (sourceRule.replaceRegex.isNotEmpty() && it is List<*>) {
-                        result = it.map { o ->
-                            replaceRegex(o.toString(), sourceRule)
+                result ?: continue
+                val rule = sourceRule.rule
+                if (rule.isNotEmpty()) {
+                    result = if (result is Map<*, *> && isObjectItemKey(result, sourceRule)) {
+                        result[rule]
+                    } else when (sourceRule.mode) {
+                        Mode.WebJs -> getWebJsResult(rule, result).let {
+                            GSON.fromJsonArray<String>(it).getOrNull() ?: it
                         }
-                    } else if (sourceRule.replaceRegex.isNotEmpty()) {
-                        result = replaceRegex(result.toString(), sourceRule)
+                        Mode.Js -> evalJS(rule, result)
+                        Mode.Json -> getAnalyzeByJSonPath(result).getStringList(rule)
+                        Mode.XPath -> getAnalyzeByXPath(result).getStringList(rule)
+                        Mode.Default -> getAnalyzeByJSoup(result).getStringList(rule)
+                        else -> rule
                     }
                 }
-            } else {
-                for (sourceRule in ruleList) {
-                    putRule(sourceRule.putMap)
-                    sourceRule.makeUpRule(result)
-                    result ?: continue
-                    val rule = sourceRule.rule
-                    if (rule.isNotEmpty()) {
-                        // 对象字段也逐段执行，确保替换和后续脚本不会被跳过。
-                        result = if (result is Map<*, *> && sourceRule.isSimpleMapKey()) {
-                            result[rule]
-                        } else when (sourceRule.mode) {
-                            Mode.WebJs -> getWebJsResult(rule, result).let{
-                                GSON.fromJsonArray<String>(it).getOrNull() ?: it
-                            }
-                            Mode.Js -> evalJS(rule, result)
-                            Mode.Json -> getAnalyzeByJSonPath(result).getStringList(rule)
-                            Mode.XPath -> getAnalyzeByXPath(result).getStringList(rule)
-                            Mode.Default -> getAnalyzeByJSoup(result).getStringList(rule)
-                            else -> rule
-                        }
+                if (sourceRule.replaceRegex.isNotEmpty() && result is List<*>) {
+                    val newList = ArrayList<String>()
+                    for (item in result) {
+                        newList.add(replaceRegex(item.toString(), sourceRule))
                     }
-                    if (sourceRule.replaceRegex.isNotEmpty() && result is List<*>) {
-                        val newList = ArrayList<String>()
-                        for (item in result) {
-                            newList.add(replaceRegex(item.toString(), sourceRule))
-                        }
-                        result = newList
-                    } else if (sourceRule.replaceRegex.isNotEmpty()) {
-                        result = replaceRegex(result.toString(), sourceRule)
-                    }
+                    result = newList
+                } else if (sourceRule.replaceRegex.isNotEmpty()) {
+                    result = replaceRegex(result.toString(), sourceRule)
                 }
             }
         }
@@ -284,6 +268,11 @@ class AnalyzeRule(
                 }
             }
             return urlList
+        }
+        // JS 拼接文本可能仍是引擎的 CharSequence，不能靠泛型强转冒充 String。
+        // 已经全为 String 的列表保留原实例，避免普通字段解析额外分配。
+        if (result is List<*> && result.any { it !is String }) {
+            return result.map { it.toString() }
         }
         @Suppress("UNCHECKED_CAST")
         return result as? List<String>
@@ -322,63 +311,49 @@ class AnalyzeRule(
             val content = mContent ?: this.content
             if (content != null && ruleList.isNotEmpty()) {
                 result = content
-                if (result is NativeObject) {
-                    val sourceRule = ruleList.first()
+                var stepIndex = 0
+                // 对象条目同样逐段取值，并保留每段解析与替换的调试追踪。
+                for (sourceRule in ruleList) {
                     putRule(sourceRule.putMap)
                     sourceRule.makeUpRule(result)
-                    result = if (sourceRule.getParamSize() > 1) {
-                        // 获取 {{}} 内嵌规则替换后的结果
-                        sourceRule.rule
-                    } else {
-                        // 键值直接访问
-                        result[sourceRule.rule]?.toString()
-                    }?.let {
-                        replaceRegex(it, sourceRule)
-                    }
-                } else {
-                    var stepIndex = 0
-                    for (sourceRule in ruleList) {
-                        putRule(sourceRule.putMap)
-                        sourceRule.makeUpRule(result)
-                        result ?: continue
-                        val rule = sourceRule.rule
-                        if (rule.isNotBlank() || sourceRule.replaceRegex.isEmpty()) {
-                            val ruleType = when (sourceRule.mode) {
-                                Mode.WebJs -> io.legado.app.model.debug.RuleType.WEB_JS
-                                Mode.Js -> io.legado.app.model.debug.RuleType.JS
-                                Mode.Json -> io.legado.app.model.debug.RuleType.JSONPATH
-                                Mode.XPath -> io.legado.app.model.debug.RuleType.XPATH
-                                Mode.Default -> io.legado.app.model.debug.RuleType.CSS
-                                else -> io.legado.app.model.debug.RuleType.DEFAULT
-                            }
-                            
-                            tracker?.startStep(ruleType, rule, result)
-                            
-                            // JSONPath 等复合规则按模式解析，只有普通字段名直接查键。
-                            result = if (result is Map<*, *> && sourceRule.isSimpleMapKey()) {
-                                result[rule]
-                            } else when (sourceRule.mode) {
-                                Mode.WebJs -> getWebJsResult(rule, result)
-                                Mode.Js -> evalJS(rule, result)
-                                Mode.Json -> getAnalyzeByJSonPath(result).getString(rule)
-                                Mode.XPath -> getAnalyzeByXPath(result).getString(rule)
-                                Mode.Default -> if (isUrl) {
-                                    getAnalyzeByJSoup(result).getString0(rule)
-                                } else {
-                                    getAnalyzeByJSoup(result).getString(rule)
-                                }
+                    result ?: continue
+                    val rule = sourceRule.rule
+                    if (rule.isNotBlank() || sourceRule.replaceRegex.isEmpty()) {
+                        val ruleType = when (sourceRule.mode) {
+                            Mode.WebJs -> io.legado.app.model.debug.RuleType.WEB_JS
+                            Mode.Js -> io.legado.app.model.debug.RuleType.JS
+                            Mode.Json -> io.legado.app.model.debug.RuleType.JSONPATH
+                            Mode.XPath -> io.legado.app.model.debug.RuleType.XPATH
+                            Mode.Default -> io.legado.app.model.debug.RuleType.CSS
+                            else -> io.legado.app.model.debug.RuleType.DEFAULT
+                        }
 
-                                else -> rule
+                        tracker?.startStep(ruleType, rule, result)
+
+                        // 按对象兼容语义查键，显式路径和脚本交给对应解析器。
+                        result = if (result is Map<*, *> && isObjectItemKey(result, sourceRule)) {
+                            result[rule]
+                        } else when (sourceRule.mode) {
+                            Mode.WebJs -> getWebJsResult(rule, result)
+                            Mode.Js -> evalJS(rule, result)
+                            Mode.Json -> getAnalyzeByJSonPath(result).getString(rule)
+                            Mode.XPath -> getAnalyzeByXPath(result).getString(rule)
+                            Mode.Default -> if (isUrl) {
+                                getAnalyzeByJSoup(result).getString0(rule)
+                            } else {
+                                getAnalyzeByJSoup(result).getString(rule)
                             }
-                            
-                            tracker?.endStep(result)
-                            stepIndex++
+
+                            else -> rule
                         }
-                        if (result != null && sourceRule.replaceRegex.isNotEmpty()) {
-                            tracker?.startStep(io.legado.app.model.debug.RuleType.REPLACE, "${sourceRule.replaceRegex} -> ${sourceRule.replacement}", result)
-                            result = replaceRegex(result.toString(), sourceRule)
-                            tracker?.endStep(result)
-                        }
+
+                        tracker?.endStep(result)
+                        stepIndex++
+                    }
+                    if (result != null && sourceRule.replaceRegex.isNotEmpty()) {
+                        tracker?.startStep(io.legado.app.model.debug.RuleType.REPLACE, "${sourceRule.replaceRegex} -> ${sourceRule.replacement}", result)
+                        result = replaceRegex(result.toString(), sourceRule)
+                        tracker?.endStep(result)
                     }
                 }
             }

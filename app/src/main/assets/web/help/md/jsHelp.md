@@ -822,6 +822,8 @@ var out = java
 
 单文件 JS 书源可以不给 `loginUrl`/`loginUi` 数据，改为在脚本里声明两个函数，由阅读负责渲染登录对话框：
 
+普通书源和任务虚拟源也可以把这两个函数写在 `loginUrl` 的登录脚本中，并使用 v2 登录界面标记。`loginUrl` 支持裸 JS、`@js:` 前缀与 `<js>...</js>` 包裹；渲染界面和执行按钮动作时都会先去掉 JS 外壳。有效的 `loginUrl` 脚本优先于单文件书源的 `mainJs`；网页登录地址不作为 JS 执行。
+
 ```js
 function loginUi(state) {
   // state 是上一次 loginAction 返回的 state（首次为 {}）

@@ -93,6 +93,8 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // 服务可能在 Application 初始化后立即启动，渠道必须同步就绪，不能依赖后台协程的调度顺序。
+        createNotificationChannels()
         io.legado.app.help.config.ScriptPermissionConfig.initialize()
         CrashHandler(this)
         if (isDebuggable) {
@@ -114,7 +116,7 @@ class App : Application() {
         }
         // 冷启动最先被抢的是数据库：欢迎页读上次阅读、书架分组与书籍数据、书源列表都要用它，
         // 而 Room 首次访问会串行化建库/打开/迁移。单独起一个协程先把它开好，
-        // 不和同一段初始化里的其它慢活（Cronet 预下载、Rhino 预热、通知渠道）排在同一条队列上，
+        // 不和同一段初始化里的其它慢活（Cronet 预下载、Rhino 预热）排在同一条队列上，
         // 免得主线程稍后读到 appDb 时还要等初始化锁（冷启动与后台恢复的主要等待来源之一）。
         Coroutine.async {
             runCatching { appDb.openHelper.writableDatabase }
@@ -125,7 +127,6 @@ class App : Application() {
             LogUtils.logDeviceInfo()
             // 预下载Cronet so
             Cronet.preDownload()
-            createNotificationChannels()
             // LiveEventBus 全局配置：基于 LiveData 的事件总线，用于跨组件通信
             LiveEventBus.config()
                 .lifecycleObserverAlwaysActive(true) // 观察者始终活跃，不受 Lifecycle 状态限制（后台也能收到事件）

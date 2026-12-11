@@ -243,7 +243,8 @@ function ensureContributor(contributors, { login, name, url }) {
 }
 
 function contributorLabel(contributor) {
-  if (contributor.login) return `[@${contributor.login}](${contributor.url})`;
+  // 保留裸 @提及，交由发布平台渲染账号；无法映射的协作者仍显示名字或链接。
+  if (contributor.login) return `@${contributor.login}`;
   if (contributor.url) return `[${contributor.name}](${contributor.url})`;
   return contributor.name;
 }

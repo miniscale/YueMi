@@ -42,10 +42,8 @@ class BookSourceEditAdapter : RecyclerView.Adapter<BookSourceEditAdapter.MyViewH
                 (entity.value?.length ?: 0) > PREVIEW_MAX_CHARS
     }
 
-    // P2: 当用户设置 maxLine >= 999（即不限行数）时，在列表中 clamp 为 30 行，
-    // 避免 TextView 对全文做 StaticLayout 排版导致 measure 极重。
-    // 用户需要查看/编辑完整内容时通过已有的"全屏编辑"入口。
-    val editEntityMaxLine = if (AppConfig.sourceEditMaxLine >= 999) 30 else AppConfig.sourceEditMaxLine
+    // 尊重用户的行数设置；超大字段的排版成本由可选的长代码截断预览控制。
+    val editEntityMaxLine = AppConfig.sourceEditMaxLine
 
     var editEntities: ArrayList<EditEntity> = ArrayList()
         set(value) {

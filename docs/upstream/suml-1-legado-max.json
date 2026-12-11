@@ -1,12 +1,13 @@
 {
   "schemaVersion": 1,
   "summary": {
-    "reviewedCommits": 48,
+    "reviewedCommits": 59,
     "decisions": {
-      "skip_local": 26,
-      "skip_log": 6,
+      "skip_local": 27,
+      "skip_log": 9,
       "skip_conflict": 1,
-      "selected_pending_commit": 15
+      "adopted": 15,
+      "selected_pending_commit": 7
     }
   },
   "upstream": {
@@ -15,64 +16,63 @@
     "branch": "main"
   },
   "review": {
-    "date": "2026-12-11",
+    "date": "2026-12-12",
     "mergeBase": "c2c19cc54d778cd76e2c1b69d1f53a2a837fd688",
-    "reviewedThrough": "40aeb2a28de628960999706035357c6e4838cb23",
-    "localHead": "966a4276adda42c9b3b74d4dd91bc10e469f9697",
-    "scope": "all_commits",
-    "report": "../archive/上游选择性同步审查-20261211.md",
-    "note": "检查游标不是合入游标；本轮选择项仍在工作区，没有localIntegrationCommit，不宣称已提交。"
+    "reviewedThrough": "323bc322dfc5cef2e822593ea05c9753bea70dac",
+    "localHead": "4a12068ee01be452ad1f6b28c9d36ac0656a259c",
+    "scope": "first_parent_increment_with_history_attachment",
+    "report": "../archive/上游选择性同步审查-20261212.md",
+    "note": "检查范围为40aeb2a28到323bc322d的11个第一父提交；323bc322d连接的更早历史不重复评为新增功能。新选择项仍未提交，不冒称全部合并或发布。"
   },
   "validation": {
-    "scope": "冻结后共享工作区，包含上游适配和14项修复；JVM单测与全范围Lint终验通过",
+    "scope": "2026-12-12选择性同步后续修复：保留图片流mark/reset、避免已授权通知重复投递；完整单测和全范围Lint通过",
     "unitTests": "passed",
-    "debugBuild": "not_run_user_no_apk_aab",
-    "lint": "passed_full",
-    "deviceUI": "not_run_no_device",
     "sourceCompile": "passed_as_unit_dependency",
-    "resume": {
-      "date": "2026-12-11",
-      "unitLog": "Temp/upstream-resume-unit.log",
-      "lintLog": "Temp/upstream-resume-lint.log",
-      "standardsReview": "docs/archive/上游接续-Standards-20261211.md",
-      "specReview": "docs/archive/上游接续-Spec-20261211.md",
-      "fix": "ComparedImportCandidate 区分双类型比较候选与字典/TTS单类型候选；修正51标签测试夹具并新增嵌套数组拒绝用例，未改变生产限制",
-      "unitResult": {
-        "app": {
-          "tests": 1861,
-          "failures": 0,
-          "errors": 0,
-          "skipped": 0
-        },
-        "book": {
-          "tests": 6,
-          "failures": 0,
-          "errors": 0,
-          "skipped": 0
-        },
-        "rhino": {
-          "tests": 34,
-          "failures": 0,
-          "errors": 0,
-          "skipped": 0
-        },
-        "logResult": "BUILD SUCCESSFUL in 9m 3s",
-        "moduleTasks": "book/rhino UP-TO-DATE，应用测试实际执行",
-        "summary": "Temp/upstream-resume-unit-summary.json"
+    "lint": "passed_full",
+    "debugBuild": "not_run",
+    "deviceUI": "not_run",
+    "releaseR8": "not_run",
+    "unitResult": {
+      "app": {
+        "tests": 1861,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
       },
-      "helpMapping": "23条含未跟踪文件的工作区映射通过；跟踪文件专用CI自检仍受3个新路径未跟踪影响",
-      "diffCheck": "git -c core.whitespace=cr-at-eol diff --check 通过；默认检查仍报告既有CRLF换行告警",
-      "lintResult": {
-        "command": ":app:lintAppMaxDebug :modules:book:lintDebug :modules:rhino:lintDebug -PlintFull --console=plain --max-workers=2",
-        "result": "BUILD SUCCESSFUL in 26m 4s",
-        "sourceSnapshotUnchanged": true,
-        "scope": "dependencies and test sources included; baseline remains enabled",
-        "warnings": 549,
-        "hints": 2,
-        "baselineFiltered": {"errors": 44, "warnings": 1383, "hints": 35},
-        "baselineEntriesNotFound": 183
+      "book": {
+        "tests": 6,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "rhino": {
+        "tests": 34,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
       }
-    }
+    },
+    "unitLog": "Temp/bugfix-20261212-unit.log",
+    "lintLog": "Temp/bugfix-20261212-lint.log",
+    "lintResult": {
+      "severities": {
+        "Hint": 4,
+        "Warning": 545
+      },
+      "report": "app/build/reports/lint-results-appMaxDebug.xml",
+      "scope": "full_auto_test_and_build_changes",
+      "baselineUnchanged": true
+    },
+    "unitCommand": "./gradlew :app:testAppMaxDebugUnitTest :modules:book:testDebugUnitTest :modules:rhino:testDebugUnitTest --no-daemon --console=plain --max-workers=2",
+    "lintCommand": "./gradlew :app:lintAppMaxDebug --no-daemon --console=plain --max-workers=2",
+    "executionNote": "本次no-daemon单测和Lint命令均检查日志及退出码；通知授权交互仍未在设备验证。",
+    "standardsReview": "docs/archive/上游选择性同步-Standards-20261212.md",
+    "specReview": "docs/archive/上游选择性同步-Spec-20261212.md",
+    "checks": [
+      "node --check .github/scripts/release-notes.mjs",
+      "node scripts/help-doc-sync.mjs --verify",
+      "git -c core.whitespace=cr-at-eol diff --check"
+    ]
   },
   "records": [
     {
@@ -830,8 +830,8 @@
         "app/src/main/java/io/legado/app/web/mcp/McpTextSanitizer.kt",
         "app/src/main/java/io/legado/app/web/mcp/McpToolCatalog.kt"
       ],
-      "localIntegrationCommit": null,
-      "decision": "selected_pending_commit",
+      "localIntegrationCommit": "164c2a857f75c136c76fcebb057af96cad443b41",
+      "decision": "adopted",
       "feature": "MCP适配",
       "reason": "用户补充要求修复可解决的冲突：复用本地鉴权、脚本权限、删书用例及共享标签入口，修正参数、并发与资源预算；代码在工作区，验证和提交状态单独记录。",
       "localEvidencePaths": [
@@ -846,7 +846,8 @@
         "app/src/main/java/io/legado/app/data/repository/BookTagRepository.kt",
         "app/src/main/java/io/legado/app/domain/gateway/BookTagGateway.kt",
         "app/src/main/java/io/legado/app/service/McpService.kt"
-      ]
+      ],
+      "integrationReview": "2026-12-12：核对164c2a857路径历史与已归档终验报告，源编辑、未入书架筛选和MCP适配已提交；保留旧快照以提示后续代码演变，不重套补丁。"
     },
     {
       "commit": "01eff0d7d3e5a04a90e1241570a43d083a61fd4e",
@@ -869,8 +870,8 @@
         "app/src/main/res/values/strings.xml",
         "app/src/main/res/xml/pref_precise_manage.xml"
       ],
-      "localIntegrationCommit": null,
-      "decision": "selected_pending_commit",
+      "localIntegrationCommit": "164c2a857f75c136c76fcebb057af96cad443b41",
+      "decision": "adopted",
       "feature": "MCP适配",
       "reason": "用户补充要求修复可解决的冲突：复用本地鉴权、脚本权限、删书用例及共享标签入口，修正参数、并发与资源预算；代码在工作区，验证和提交状态单独记录。",
       "localEvidencePaths": [
@@ -894,7 +895,8 @@
         "app/src/main/java/io/legado/app/web/mcp/McpExecution.kt",
         "app/src/main/java/io/legado/app/data/repository/BookTagRepository.kt",
         "app/src/main/java/io/legado/app/domain/gateway/BookTagGateway.kt"
-      ]
+      ],
+      "integrationReview": "2026-12-12：核对164c2a857路径历史与已归档终验报告，源编辑、未入书架筛选和MCP适配已提交；保留旧快照以提示后续代码演变，不重套补丁。"
     },
     {
       "commit": "5d9810463e970994d010924d77b86753832b3099",
@@ -910,8 +912,8 @@
         "app/src/test/java/io/legado/app/help/book/BookGroupScopeTest.kt",
         "app/src/test/java/io/legado/app/web/mcp/BookshelfTagMcpToolsTest.kt"
       ],
-      "localIntegrationCommit": null,
-      "decision": "selected_pending_commit",
+      "localIntegrationCommit": "164c2a857f75c136c76fcebb057af96cad443b41",
+      "decision": "adopted",
       "feature": "MCP适配",
       "reason": "用户补充要求修复可解决的冲突：复用本地鉴权、脚本权限、删书用例及共享标签入口，修正参数、并发与资源预算；代码在工作区，验证和提交状态单独记录。",
       "localEvidencePaths": [
@@ -928,7 +930,8 @@
         "app/src/main/java/io/legado/app/web/mcp/McpExecution.kt",
         "app/src/main/java/io/legado/app/domain/gateway/BookTagGateway.kt",
         "app/src/main/java/io/legado/app/service/McpService.kt"
-      ]
+      ],
+      "integrationReview": "2026-12-12：核对164c2a857路径历史与已归档终验报告，源编辑、未入书架筛选和MCP适配已提交；保留旧快照以提示后续代码演变，不重套补丁。"
     },
     {
       "commit": "2c958ce02405f35642cc13cb598f81b1be23a66d",
@@ -940,8 +943,8 @@
         "app/src/main/java/io/legado/app/web/mcp/RssSourceMcpTools.kt",
         "app/src/main/java/io/legado/app/web/mcp/SettingsMcpTools.kt"
       ],
-      "localIntegrationCommit": null,
-      "decision": "selected_pending_commit",
+      "localIntegrationCommit": "164c2a857f75c136c76fcebb057af96cad443b41",
+      "decision": "adopted",
       "feature": "MCP适配",
       "reason": "用户补充要求修复可解决的冲突：复用本地鉴权、脚本权限、删书用例及共享标签入口，修正参数、并发与资源预算；代码在工作区，验证和提交状态单独记录。",
       "localEvidencePaths": [
@@ -954,7 +957,8 @@
         "app/src/main/java/io/legado/app/data/repository/BookTagRepository.kt",
         "app/src/main/java/io/legado/app/domain/gateway/BookTagGateway.kt",
         "app/src/main/java/io/legado/app/service/McpService.kt"
-      ]
+      ],
+      "integrationReview": "2026-12-12：核对164c2a857路径历史与已归档终验报告，源编辑、未入书架筛选和MCP适配已提交；保留旧快照以提示后续代码演变，不重套补丁。"
     },
     {
       "commit": "2292649528b401c12f703ea66d236af6afb99d59",
@@ -965,8 +969,8 @@
         "app/src/main/java/io/legado/app/web/mcp/McpToolCatalog.kt",
         "app/src/test/java/io/legado/app/web/mcp/McpToolCatalogTest.kt"
       ],
-      "localIntegrationCommit": null,
-      "decision": "selected_pending_commit",
+      "localIntegrationCommit": "164c2a857f75c136c76fcebb057af96cad443b41",
+      "decision": "adopted",
       "feature": "MCP适配",
       "reason": "用户补充要求修复可解决的冲突：复用本地鉴权、脚本权限、删书用例及共享标签入口，修正参数、并发与资源预算；代码在工作区，验证和提交状态单独记录。",
       "localEvidencePaths": [
@@ -979,7 +983,8 @@
         "app/src/main/java/io/legado/app/data/repository/BookTagRepository.kt",
         "app/src/main/java/io/legado/app/domain/gateway/BookTagGateway.kt",
         "app/src/main/java/io/legado/app/service/McpService.kt"
-      ]
+      ],
+      "integrationReview": "2026-12-12：核对164c2a857路径历史与已归档终验报告，源编辑、未入书架筛选和MCP适配已提交；保留旧快照以提示后续代码演变，不重套补丁。"
     },
     {
       "commit": "eadc8633efca3ed3db59d26f93c8cadf7e316471",
@@ -1005,8 +1010,8 @@
         "app/src/test/java/io/legado/app/web/mcp/McpToolCatalogTest.kt",
         "\"docs/MCP\\346\\234\\215\\345\\212\\241\\347\\247\\273\\346\\244\\215\\346\\226\\271\\346\\241\\210.md\""
       ],
-      "localIntegrationCommit": null,
-      "decision": "selected_pending_commit",
+      "localIntegrationCommit": "164c2a857f75c136c76fcebb057af96cad443b41",
+      "decision": "adopted",
       "feature": "MCP适配",
       "reason": "用户补充要求修复可解决的冲突：复用本地鉴权、脚本权限、删书用例及共享标签入口，修正参数、并发与资源预算；代码在工作区，验证和提交状态单独记录。",
       "localEvidencePaths": [
@@ -1021,7 +1026,8 @@
         "app/src/main/java/io/legado/app/data/repository/BookTagRepository.kt",
         "app/src/main/java/io/legado/app/domain/gateway/BookTagGateway.kt",
         "app/src/main/java/io/legado/app/service/McpService.kt"
-      ]
+      ],
+      "integrationReview": "2026-12-12：核对164c2a857路径历史与已归档终验报告，源编辑、未入书架筛选和MCP适配已提交；保留旧快照以提示后续代码演变，不重套补丁。"
     },
     {
       "commit": "c1f0c33d20b4fd32c9abefc201b2c666e5040cc0",
@@ -1033,8 +1039,8 @@
         "app/src/main/java/io/legado/app/ui/mcp/McpManageUiState.kt",
         "app/src/main/java/io/legado/app/ui/mcp/McpManageViewModel.kt"
       ],
-      "localIntegrationCommit": null,
-      "decision": "selected_pending_commit",
+      "localIntegrationCommit": "164c2a857f75c136c76fcebb057af96cad443b41",
+      "decision": "adopted",
       "feature": "MCP适配",
       "reason": "用户补充要求修复可解决的冲突：复用本地鉴权、脚本权限、删书用例及共享标签入口，修正参数、并发与资源预算；代码在工作区，验证和提交状态单独记录。",
       "localEvidencePaths": [
@@ -1047,7 +1053,8 @@
         "app/src/main/java/io/legado/app/data/repository/BookTagRepository.kt",
         "app/src/main/java/io/legado/app/domain/gateway/BookTagGateway.kt",
         "app/src/main/java/io/legado/app/service/McpService.kt"
-      ]
+      ],
+      "integrationReview": "2026-12-12：核对164c2a857路径历史与已归档终验报告，源编辑、未入书架筛选和MCP适配已提交；保留旧快照以提示后续代码演变，不重套补丁。"
     },
     {
       "commit": "380ba3a6b88f7806b566ef2255c2acc2dc20412c",
@@ -1058,8 +1065,8 @@
         "\"docs/architecture/MCP\\346\\234\\215\\345\\212\\241\\346\\236\\266\\346\\236\\204.md\"",
         "docs/architecture/README.md"
       ],
-      "localIntegrationCommit": null,
-      "decision": "selected_pending_commit",
+      "localIntegrationCommit": "164c2a857f75c136c76fcebb057af96cad443b41",
+      "decision": "adopted",
       "feature": "MCP适配",
       "reason": "用户补充要求修复可解决的冲突：复用本地鉴权、脚本权限、删书用例及共享标签入口，修正参数、并发与资源预算；代码在工作区，验证和提交状态单独记录。",
       "localEvidencePaths": [
@@ -1068,7 +1075,8 @@
         "app/src/main/java/io/legado/app/data/repository/BookTagRepository.kt",
         "app/src/main/java/io/legado/app/domain/gateway/BookTagGateway.kt",
         "app/src/main/java/io/legado/app/service/McpService.kt"
-      ]
+      ],
+      "integrationReview": "2026-12-12：核对164c2a857路径历史与已归档终验报告，源编辑、未入书架筛选和MCP适配已提交；保留旧快照以提示后续代码演变，不重套补丁。"
     },
     {
       "commit": "414d01dd601a188770e055eceb3a9ff860aa3376",
@@ -1092,15 +1100,16 @@
         "app/src/main/java/io/legado/app/ui/book/source/edit/BookSourceEditActivity.kt",
         "app/src/main/java/io/legado/app/ui/rss/source/edit/RssSourceEditActivity.kt"
       ],
-      "localIntegrationCommit": null,
-      "decision": "selected_pending_commit",
+      "localIntegrationCommit": "164c2a857f75c136c76fcebb057af96cad443b41",
+      "decision": "adopted",
       "feature": "源编辑",
       "reason": "选择性适配缺失能力，保留本地目录徽标、段评草稿、JS编辑中转与保存逻辑；实现保留在工作区。",
       "localEvidencePaths": [
         "app/src/debug/AndroidManifest.xml",
         "app/src/main/java/io/legado/app/ui/book/source/edit/BookSourceEditActivity.kt",
         "app/src/main/java/io/legado/app/ui/rss/source/edit/RssSourceEditActivity.kt"
-      ]
+      ],
+      "integrationReview": "2026-12-12：核对164c2a857路径历史与已归档终验报告，源编辑、未入书架筛选和MCP适配已提交；保留旧快照以提示后续代码演变，不重套补丁。"
     },
     {
       "commit": "5d980c8c4faa974e47574952162d98ab4c7da140",
@@ -1112,8 +1121,8 @@
         "app/src/main/java/io/legado/app/ui/rss/source/edit/RssSourceEditActivity.kt",
         "app/src/main/java/io/legado/app/ui/rss/source/edit/RssSourceEditAdapter.kt"
       ],
-      "localIntegrationCommit": null,
-      "decision": "selected_pending_commit",
+      "localIntegrationCommit": "164c2a857f75c136c76fcebb057af96cad443b41",
+      "decision": "adopted",
       "feature": "源编辑",
       "reason": "选择性适配缺失能力，保留本地目录徽标、段评草稿、JS编辑中转与保存逻辑；实现保留在工作区。",
       "localEvidencePaths": [
@@ -1121,7 +1130,8 @@
         "app/src/main/java/io/legado/app/ui/book/source/edit/BookSourceEditAdapter.kt",
         "app/src/main/java/io/legado/app/ui/rss/source/edit/RssSourceEditActivity.kt",
         "app/src/main/java/io/legado/app/ui/rss/source/edit/RssSourceEditAdapter.kt"
-      ]
+      ],
+      "integrationReview": "2026-12-12：核对164c2a857路径历史与已归档终验报告，源编辑、未入书架筛选和MCP适配已提交；保留旧快照以提示后续代码演变，不重套补丁。"
     },
     {
       "commit": "4e79fff5b5f6011e78361cfd2b527056f4d4cee4",
@@ -1134,8 +1144,8 @@
         "app/src/main/res/layout/activity_book_source_edit.xml",
         "app/src/main/res/layout/activity_rss_source_edit.xml"
       ],
-      "localIntegrationCommit": null,
-      "decision": "selected_pending_commit",
+      "localIntegrationCommit": "164c2a857f75c136c76fcebb057af96cad443b41",
+      "decision": "adopted",
       "feature": "源编辑",
       "reason": "选择性适配缺失能力，保留本地目录徽标、段评草稿、JS编辑中转与保存逻辑；实现保留在工作区。",
       "localEvidencePaths": [
@@ -1144,7 +1154,8 @@
         "app/src/main/java/io/legado/app/ui/widget/FieldNavBar.kt",
         "app/src/main/res/layout/activity_book_source_edit.xml",
         "app/src/main/res/layout/activity_rss_source_edit.xml"
-      ]
+      ],
+      "integrationReview": "2026-12-12：核对164c2a857路径历史与已归档终验报告，源编辑、未入书架筛选和MCP适配已提交；保留旧快照以提示后续代码演变，不重套补丁。"
     },
     {
       "commit": "070dc36fc264d64715665357e6af271b031e5889",
@@ -1152,13 +1163,14 @@
       "upstreamPaths": [
         "app/src/main/java/io/legado/app/ui/widget/FieldNavBar.kt"
       ],
-      "localIntegrationCommit": null,
-      "decision": "selected_pending_commit",
+      "localIntegrationCommit": "164c2a857f75c136c76fcebb057af96cad443b41",
+      "decision": "adopted",
       "feature": "源编辑",
       "reason": "选择性适配缺失能力，保留本地目录徽标、段评草稿、JS编辑中转与保存逻辑；实现保留在工作区。",
       "localEvidencePaths": [
         "app/src/main/java/io/legado/app/ui/widget/FieldNavBar.kt"
-      ]
+      ],
+      "integrationReview": "2026-12-12：核对164c2a857路径历史与已归档终验报告，源编辑、未入书架筛选和MCP适配已提交；保留旧快照以提示后续代码演变，不重套补丁。"
     },
     {
       "commit": "4224fce007184ccce0f0888d8be6ec49dace877f",
@@ -1182,8 +1194,8 @@
         "app/src/main/res/values/strings.xml",
         "\"docs/architecture/MCP\\346\\234\\215\\345\\212\\241\\346\\236\\266\\346\\236\\204.md\""
       ],
-      "localIntegrationCommit": null,
-      "decision": "selected_pending_commit",
+      "localIntegrationCommit": "164c2a857f75c136c76fcebb057af96cad443b41",
+      "decision": "adopted",
       "feature": "MCP适配",
       "reason": "用户补充要求修复可解决的冲突：复用本地鉴权、脚本权限、删书用例及共享标签入口，修正参数、并发与资源预算；代码在工作区，验证和提交状态单独记录。",
       "localEvidencePaths": [
@@ -1205,7 +1217,8 @@
         "app/src/main/java/io/legado/app/web/mcp/McpExecution.kt",
         "app/src/main/java/io/legado/app/data/repository/BookTagRepository.kt",
         "app/src/main/java/io/legado/app/domain/gateway/BookTagGateway.kt"
-      ]
+      ],
+      "integrationReview": "2026-12-12：核对164c2a857路径历史与已归档终验报告，源编辑、未入书架筛选和MCP适配已提交；保留旧快照以提示后续代码演变，不重套补丁。"
     },
     {
       "commit": "45c963714212b0b773b230cbc4146b45b754e389",
@@ -1213,8 +1226,8 @@
       "upstreamPaths": [
         "docs/MCP_API.md"
       ],
-      "localIntegrationCommit": null,
-      "decision": "selected_pending_commit",
+      "localIntegrationCommit": "164c2a857f75c136c76fcebb057af96cad443b41",
+      "decision": "adopted",
       "feature": "MCP适配",
       "reason": "用户补充要求修复可解决的冲突：复用本地鉴权、脚本权限、删书用例及共享标签入口，修正参数、并发与资源预算；代码在工作区，验证和提交状态单独记录。",
       "localEvidencePaths": [
@@ -1223,7 +1236,8 @@
         "app/src/main/java/io/legado/app/data/repository/BookTagRepository.kt",
         "app/src/main/java/io/legado/app/domain/gateway/BookTagGateway.kt",
         "app/src/main/java/io/legado/app/service/McpService.kt"
-      ]
+      ],
+      "integrationReview": "2026-12-12：核对164c2a857路径历史与已归档终验报告，源编辑、未入书架筛选和MCP适配已提交；保留旧快照以提示后续代码演变，不重套补丁。"
     },
     {
       "commit": "40aeb2a28de628960999706035357c6e4838cb23",
@@ -1239,8 +1253,8 @@
         "app/src/main/res/values-zh/strings.xml",
         "app/src/main/res/values/strings.xml"
       ],
-      "localIntegrationCommit": null,
-      "decision": "selected_pending_commit",
+      "localIntegrationCommit": "164c2a857f75c136c76fcebb057af96cad443b41",
+      "decision": "adopted",
       "feature": "未加入书架筛选",
       "reason": "选择性适配缺失能力，保留本地目录徽标、段评草稿、JS编辑中转与保存逻辑；实现保留在工作区。",
       "localEvidencePaths": [
@@ -1252,7 +1266,182 @@
         "app/src/main/res/values-zh-rTW/strings.xml",
         "app/src/main/res/values-zh/strings.xml",
         "app/src/main/res/values/strings.xml"
-      ]
+      ],
+      "integrationReview": "2026-12-12：核对164c2a857路径历史与已归档终验报告，源编辑、未入书架筛选和MCP适配已提交；保留旧快照以提示后续代码演变，不重套补丁。"
+    },
+    {
+      "commit": "1c0586d764a9aa38974c7f62f68cc81daa745366",
+      "subject": "fix(其他设置): 修复源编辑框最大行数输入被改写成错误值",
+      "decision": "skip_local",
+      "feature": "数字输入",
+      "reason": "本地 NumberInputState 已分离输入文本、合法值及确认值，并处理整数溢出，保留现有实现。",
+      "upstreamPaths": [
+        "app/src/main/java/io/legado/app/ui/widget/number/InputNumberDialog.kt"
+      ],
+      "localEvidencePaths": [
+        "app/src/main/java/io/legado/app/ui/widget/number/NumberInputState.kt",
+        "app/src/main/java/io/legado/app/ui/widget/number/InputNumberDialog.kt"
+      ],
+      "localIntegrationCommit": null
+    },
+    {
+      "commit": "f721626c9caba9f481a9d51450b965818307ece1",
+      "subject": "fix(书源编辑): 不限行数时不再把规则静默截断为 30 行",
+      "decision": "selected_pending_commit",
+      "feature": "源编辑",
+      "reason": "取消隐式30行上限；保留本地可选长代码预览、字段定位和编辑链路。",
+      "upstreamPaths": [
+        "app/src/main/assets/web/help/md/updateLog.md",
+        "app/src/main/java/io/legado/app/ui/book/source/edit/BookSourceEditAdapter.kt",
+        "app/src/main/java/io/legado/app/ui/rss/source/edit/RssSourceEditAdapter.kt"
+      ],
+      "localEvidencePaths": [
+        "app/src/main/java/io/legado/app/ui/book/source/edit/BookSourceEditAdapter.kt",
+        "app/src/main/java/io/legado/app/ui/rss/source/edit/RssSourceEditAdapter.kt"
+      ],
+      "localIntegrationCommit": null
+    },
+    {
+      "commit": "c17d990f5c96e5a5885947e0dbc170aa3b2589bb",
+      "subject": "fix(登录界面): 修复 loginUrl 带 @js:/<js> 外壳时 v2 界面加载失败",
+      "decision": "selected_pending_commit",
+      "feature": "登录界面",
+      "reason": "复用getLoginJs去壳，保留mainJs后备与本地登录框架。",
+      "upstreamPaths": [
+        "app/src/main/java/io/legado/app/model/login/BaseSourceLoginV2.kt",
+        "app/src/test/java/io/legado/app/model/login/BaseSourceLoginV2Test.kt"
+      ],
+      "localEvidencePaths": [
+        "app/src/main/java/io/legado/app/model/login/BaseSourceLoginV2.kt",
+        "app/src/test/java/io/legado/app/model/login/BaseSourceLoginV2Test.kt"
+      ],
+      "localIntegrationCommit": null
+    },
+    {
+      "commit": "5183d9b2f914fa8293fb5796fc3a98923f959873",
+      "subject": "fix(前台服务): 修复 Android 13+ 授权通知权限后前台通知不显示",
+      "decision": "selected_pending_commit",
+      "feature": "通知服务",
+      "reason": "同步创建渠道以消除协程调度竞争；授权后无条件请求补投，权限请求捕获同步及异步失败；区分请求标记与实际送达。",
+      "upstreamPaths": [
+        "app/src/main/java/io/legado/app/App.kt",
+        "app/src/main/java/io/legado/app/base/BaseService.kt"
+      ],
+      "localEvidencePaths": [
+        "app/src/main/java/io/legado/app/App.kt",
+        "app/src/main/java/io/legado/app/base/BaseService.kt"
+      ],
+      "localIntegrationCommit": null
+    },
+    {
+      "commit": "f1e9073e4fa14fb1c037c0fe9f207d059b7f4bcc",
+      "subject": "fix(书源解析): 修复 JS 对象条目上 $.name 等字段规则取不到值",
+      "decision": "selected_pending_commit",
+      "feature": "对象规则",
+      "reason": "复用本地Map逐段解析管线，移除NativeObject只处理首段的捷径，保留字面量键、替换与调试跟踪。",
+      "upstreamPaths": [
+        "app/src/main/assets/web/help/md/updateLog.md",
+        "app/src/main/assets/web/help/md/书源字段规则类型.md",
+        "app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt"
+      ],
+      "localEvidencePaths": [
+        "app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt",
+        "app/src/test/java/io/legado/app/model/analyzeRule/AnalyzeRuleObjectItemTest.kt"
+      ],
+      "localIntegrationCommit": null
+    },
+    {
+      "commit": "ce3a1f769079d7a91e2e891f6af50b1372e01e99",
+      "subject": "fix(图片加载): 跳过 data URL 的二次解密",
+      "decision": "selected_pending_commit",
+      "feature": "图片解密",
+      "reason": "与后续99817451c合并适配，不能无条件跳过密文data URL。",
+      "upstreamPaths": [
+        "app/src/main/assets/web/help/md/updateLog.md",
+        "app/src/main/assets/web/help/md/图片加载机制.md",
+        "app/src/main/java/io/legado/app/utils/ImageUtils.kt",
+        "app/src/test/java/io/legado/app/utils/ImageUtilsTest.kt"
+      ],
+      "localEvidencePaths": [
+        "app/src/main/java/io/legado/app/utils/ImageUtils.kt"
+      ],
+      "localIntegrationCommit": null
+    },
+    {
+      "commit": "99817451c63291ecb8e3b6294b6e4f86a97eeaff",
+      "subject": "fix(图片加载): data URL 解密增加结果校验与回退",
+      "decision": "selected_pending_commit",
+      "feature": "图片解密",
+      "reason": "支持成品data URL跳过和原图回退；收紧XML及容器签名，密文流只预读512字节，原图数组复制后交给脚本以保护回退数据。",
+      "upstreamPaths": [
+        "app/src/main/assets/web/help/md/updateLog.md",
+        "app/src/main/assets/web/help/md/图片加载机制.md",
+        "app/src/main/java/io/legado/app/utils/ImageUtils.kt",
+        "app/src/test/java/io/legado/app/utils/ImageUtilsTest.kt"
+      ],
+      "localEvidencePaths": [
+        "app/src/main/java/io/legado/app/utils/ImageUtils.kt",
+        "app/src/test/java/io/legado/app/utils/ImageUtilsTest.kt"
+      ],
+      "localIntegrationCommit": null
+    },
+    {
+      "commit": "33ca2f2fdfa085ee063ad5f0f2024c6d7645b5e2",
+      "subject": "ci(发布说明): 贡献者昵称改用裸 @提及，交给 GitHub 自动生成头像列表",
+      "decision": "selected_pending_commit",
+      "feature": "发布说明",
+      "reason": "仅移植裸@账号输出，保留本地发布失败处理与签名流程。",
+      "upstreamPaths": [
+        ".github/scripts/release-notes.mjs",
+        "docs/project-rules/ci-cd.md"
+      ],
+      "localEvidencePaths": [
+        ".github/scripts/release-notes.mjs",
+        "docs/project-rules/ci-cd.md"
+      ],
+      "localIntegrationCommit": null
+    },
+    {
+      "commit": "e066165f29ffcdd68743d7a49115f358e2304415",
+      "subject": "docs(文档): 重构中英文 README 为结构统一的规范化文档",
+      "decision": "skip_log",
+      "feature": "项目说明",
+      "reason": "保留本地分支说明、功能和构建约定；上游完整重写包含Suml分支身份，不能覆盖本地README。",
+      "upstreamPaths": [
+        "English.md",
+        "README.md"
+      ],
+      "localEvidencePaths": [
+        "README.md",
+        "English.md"
+      ],
+      "localIntegrationCommit": null
+    },
+    {
+      "commit": "0888f77d20e2af3c61214186064afd4907719187",
+      "subject": "docs(文档): 修正 Sigma 上游仓库地址并新增贡献者墙",
+      "decision": "skip_log",
+      "feature": "项目说明",
+      "reason": "上游贡献者墙针对Suml分支，不替换本地项目身份；本地README未包含需纠正的Luoyacheng旧链接。",
+      "upstreamPaths": [
+        "English.md",
+        "README.md"
+      ],
+      "localEvidencePaths": [
+        "README.md",
+        "English.md"
+      ],
+      "localIntegrationCommit": null
+    },
+    {
+      "commit": "323bc322dfc5cef2e822593ea05c9753bea70dac",
+      "subject": "chore(历史): 接入上游 2026-04-20 之前的完整提交历史",
+      "decision": "skip_log",
+      "feature": "历史连接",
+      "reason": "与第一父提交树完全相同，仅连接2026-04-20前历史；核对树一致，不重复移植历史功能或伪造合并祖先。",
+      "upstreamPaths": [],
+      "localEvidencePaths": [],
+      "localIntegrationCommit": null
     }
   ],
   "localEvidenceSnapshots": {
@@ -1449,8 +1638,8 @@
       "worktreeBlob": "ad4972a008d8faebf9f4d907bcac298c6f2b4f38"
     },
     "app/src/main/java/io/legado/app/ui/book/source/edit/BookSourceEditAdapter.kt": {
-      "headBlob": "98cad10cb4778d852c6375507be9c32c9670b046",
-      "worktreeBlob": "b7d6ea0cb27faf441743c8a40f68a8dbb0aeb47a"
+      "headBlob": "b7d6ea0cb27faf441743c8a40f68a8dbb0aeb47a",
+      "worktreeBlob": "ea5f5ea6527d303d9ff682a9b37d49851273a118"
     },
     "app/src/main/java/io/legado/app/ui/book/source/manage/BookSourceActivity.kt": {
       "headBlob": "7acc7f0d29c3b970ffcb1184f50ce3c8ba84d372",
@@ -1537,8 +1726,8 @@
       "worktreeBlob": "fe2083332c5103dd495179d6a2020ebcc6d40136"
     },
     "app/src/main/java/io/legado/app/ui/rss/source/edit/RssSourceEditAdapter.kt": {
-      "headBlob": "f8bde1702086d781733d04dbd731b4de5d3ae453",
-      "worktreeBlob": "cd4adbbcee26696a919b1bead6e8a9ce5eac33bb"
+      "headBlob": "cd4adbbcee26696a919b1bead6e8a9ce5eac33bb",
+      "worktreeBlob": "d98c54f9ca71a35c9c88819a361b1514b271de46"
     },
     "app/src/main/java/io/legado/app/ui/rss/source/manage/RssSourceAdapter.kt": {
       "headBlob": "74698b50034530688dc88c3b89fa058e7a2a8068",
@@ -1903,6 +2092,62 @@
     "gradle.properties": {
       "headBlob": "9c3846f1845e094c093757963fd64968bc510a52",
       "worktreeBlob": "9c3846f1845e094c093757963fd64968bc510a52"
+    },
+    "app/src/main/java/io/legado/app/ui/widget/number/NumberInputState.kt": {
+      "headBlob": "d4e72d87c1914e9f925321ec919351d712e3e1a4",
+      "worktreeBlob": "d4e72d87c1914e9f925321ec919351d712e3e1a4"
+    },
+    "app/src/main/java/io/legado/app/ui/widget/number/InputNumberDialog.kt": {
+      "headBlob": "ad599c50da91186362e8813369a14c77cfa1adee",
+      "worktreeBlob": "ad599c50da91186362e8813369a14c77cfa1adee"
+    },
+    "app/src/main/java/io/legado/app/model/login/BaseSourceLoginV2.kt": {
+      "headBlob": "682d75ae211d36d6c3fa9e19a77e96a732b3cb6a",
+      "worktreeBlob": "2d516ae7bde099b16020a555eaa4bf9b5367f70d"
+    },
+    "app/src/main/java/io/legado/app/App.kt": {
+      "headBlob": "a638cb49d87bb30c405b1f26658c715025338e32",
+      "worktreeBlob": "f6ca14977e93d3880b2e0ece14d6e1c5aa31d93c"
+    },
+    "app/src/main/java/io/legado/app/base/BaseService.kt": {
+      "headBlob": "a55226d15c3203aae9ecfb6cf46a905dd250047f",
+      "worktreeBlob": "b902a149387f64c92a5811c3138bec225689752c"
+    },
+    "app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt": {
+      "headBlob": "0a650f7651bf28f3bbb5e071ffba0aae79961ac4",
+      "worktreeBlob": "8b67a692d9d1e40772a7c765b63aaacdb6ee27f8"
+    },
+    "app/src/main/java/io/legado/app/utils/ImageUtils.kt": {
+      "headBlob": "5cae6f3719c7182bd39d9c7425fe0c6c021830f1",
+      "worktreeBlob": "0c16dbf309d31db8eb1a834668ce0e935d5e7916"
+    },
+    "app/src/test/java/io/legado/app/utils/ImageUtilsTest.kt": {
+      "headBlob": null,
+      "worktreeBlob": "7ae62092146229c7fb24b0f1d43dc8e68af4c7bd"
+    },
+    ".github/scripts/release-notes.mjs": {
+      "headBlob": "09e40c5b1dd516a588d1e4d41f22b8cd3a4bbeb2",
+      "worktreeBlob": "55804cb88f9848f0b073930e80c7cfae38e24562"
+    },
+    "docs/project-rules/ci-cd.md": {
+      "headBlob": "f66ae2332fe8b9e8cc6778c59b5331ac80752082",
+      "worktreeBlob": "5c6fe792fe77d44572708febf10ba6cc95f5817b"
+    },
+    "README.md": {
+      "headBlob": "e799fcf0b3dcfb58b422b09a8bb3084521497e50",
+      "worktreeBlob": "e799fcf0b3dcfb58b422b09a8bb3084521497e50"
+    },
+    "English.md": {
+      "headBlob": "cab740ed796c7294633be943c5c7329c69efd47c",
+      "worktreeBlob": "cab740ed796c7294633be943c5c7329c69efd47c"
+    },
+    "app/src/test/java/io/legado/app/model/login/BaseSourceLoginV2Test.kt": {
+      "headBlob": null,
+      "worktreeBlob": "3d82e488e339bad52582b7055e9d1fcb9c85f328"
+    },
+    "app/src/test/java/io/legado/app/model/analyzeRule/AnalyzeRuleObjectItemTest.kt": {
+      "headBlob": null,
+      "worktreeBlob": "f15cdf05d8d0bc348f508e31e325da19e18a0c1f"
     }
   },
   "previousValidation": {
@@ -1928,5 +2173,135 @@
       },
       "deviceUI": "not_run"
     }
-  }
+  },
+  "reviewHistory": [
+    {
+      "review": {
+        "date": "2026-12-11",
+        "mergeBase": "c2c19cc54d778cd76e2c1b69d1f53a2a837fd688",
+        "reviewedThrough": "40aeb2a28de628960999706035357c6e4838cb23",
+        "localHead": "966a4276adda42c9b3b74d4dd91bc10e469f9697",
+        "scope": "all_commits",
+        "report": "../archive/上游选择性同步审查-20261211.md",
+        "note": "检查游标不是合入游标；本轮选择项仍在工作区，没有localIntegrationCommit，不宣称已提交。"
+      },
+      "validation": {
+        "scope": "冻结后共享工作区，包含上游适配和14项修复；JVM单测与全范围Lint终验通过",
+        "unitTests": "passed",
+        "debugBuild": "not_run_user_no_apk_aab",
+        "lint": "passed_full",
+        "deviceUI": "not_run_no_device",
+        "sourceCompile": "passed_as_unit_dependency",
+        "resume": {
+          "date": "2026-12-11",
+          "unitLog": "Temp/upstream-resume-unit.log",
+          "lintLog": "Temp/upstream-resume-lint.log",
+          "standardsReview": "docs/archive/上游接续-Standards-20261211.md",
+          "specReview": "docs/archive/上游接续-Spec-20261211.md",
+          "fix": "ComparedImportCandidate 区分双类型比较候选与字典/TTS单类型候选；修正51标签测试夹具并新增嵌套数组拒绝用例，未改变生产限制",
+          "unitResult": {
+            "app": {
+              "tests": 1861,
+              "failures": 0,
+              "errors": 0,
+              "skipped": 0
+            },
+            "book": {
+              "tests": 6,
+              "failures": 0,
+              "errors": 0,
+              "skipped": 0
+            },
+            "rhino": {
+              "tests": 34,
+              "failures": 0,
+              "errors": 0,
+              "skipped": 0
+            },
+            "logResult": "BUILD SUCCESSFUL in 9m 3s",
+            "moduleTasks": "book/rhino UP-TO-DATE，应用测试实际执行",
+            "summary": "Temp/upstream-resume-unit-summary.json"
+          },
+          "helpMapping": "23条含未跟踪文件的工作区映射通过；跟踪文件专用CI自检仍受3个新路径未跟踪影响",
+          "diffCheck": "git -c core.whitespace=cr-at-eol diff --check 通过；默认检查仍报告既有CRLF换行告警",
+          "lintResult": {
+            "command": ":app:lintAppMaxDebug :modules:book:lintDebug :modules:rhino:lintDebug -PlintFull --console=plain --max-workers=2",
+            "result": "BUILD SUCCESSFUL in 26m 4s",
+            "sourceSnapshotUnchanged": true,
+            "scope": "dependencies and test sources included; baseline remains enabled",
+            "warnings": 549,
+            "hints": 2,
+            "baselineFiltered": {
+              "errors": 44,
+              "warnings": 1383,
+              "hints": 35
+            },
+            "baselineEntriesNotFound": 183
+          }
+        }
+      }
+    },
+    {
+      "phase": "sync_before_stream_notification_bugfix",
+      "review": {
+        "date": "2026-12-12",
+        "mergeBase": "c2c19cc54d778cd76e2c1b69d1f53a2a837fd688",
+        "reviewedThrough": "323bc322dfc5cef2e822593ea05c9753bea70dac",
+        "localHead": "4a12068ee01be452ad1f6b28c9d36ac0656a259c",
+        "scope": "first_parent_increment_with_history_attachment",
+        "report": "../archive/上游选择性同步审查-20261212.md",
+        "note": "检查范围为40aeb2a28到323bc322d的11个第一父提交；323bc322d连接的更早历史不重复评为新增功能。新选择项仍未提交，不冒称全部合并或发布。"
+      },
+      "validation": {
+        "scope": "2026-12-12选择性适配冻结源码；完整单测与全范围Lint通过，历史终验见reviewHistory",
+        "unitTests": "passed",
+        "sourceCompile": "passed_as_unit_dependency",
+        "lint": "passed_full",
+        "debugBuild": "not_run",
+        "deviceUI": "not_run",
+        "releaseR8": "not_run",
+        "unitResult": {
+          "app": {
+            "tests": 1860,
+            "failures": 0,
+            "errors": 0,
+            "skipped": 0
+          },
+          "book": {
+            "tests": 6,
+            "failures": 0,
+            "errors": 0,
+            "skipped": 0
+          },
+          "rhino": {
+            "tests": 34,
+            "failures": 0,
+            "errors": 0,
+            "skipped": 0
+          }
+        },
+        "unitLog": "Temp/upstream-20261212-unit-final.log",
+        "lintLog": "Temp/upstream-20261212-lint.log",
+        "lintResult": {
+          "severities": {
+            "Hint": 4,
+            "Warning": 545
+          },
+          "report": "app/build/reports/lint-results-appMaxDebug.xml",
+          "scope": "full_auto_test_and_build_changes",
+          "baselineUnchanged": true
+        },
+        "unitCommand": "./gradlew :app:testAppMaxDebugUnitTest :modules:book:testDebugUnitTest :modules:rhino:testDebugUnitTest --console=plain --max-workers=2",
+        "lintCommand": "./gradlew :app:lintAppMaxDebug --no-daemon --console=plain --max-workers=2",
+        "executionNote": "单测日志BUILD SUCCESSFUL，JUnit XML零失败；单测包装进程在Gradle结束后仍驻留，已主动终止。Lint改用no-daemon。",
+        "standardsReview": "docs/archive/上游选择性同步-Standards-20261212.md",
+        "specReview": "docs/archive/上游选择性同步-Spec-20261212.md",
+        "checks": [
+          "node --check .github/scripts/release-notes.mjs",
+          "node scripts/help-doc-sync.mjs --verify",
+          "git -c core.whitespace=cr-at-eol diff --check"
+        ]
+      }
+    }
+  ]
 }

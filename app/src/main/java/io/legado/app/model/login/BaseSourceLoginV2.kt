@@ -41,9 +41,13 @@ private fun BaseSource.jsEngineOrNull(): JsSourceEngine? {
     return JsSourceEngine(bookSource)
 }
 
-/** v2 渲染的函数来源：loginUrl 的登录 JS 优先（任务虚拟源形态），否则 JS 书源走 mainJs */
-private fun BaseSource.loginUiV2HostJs(): String? {
-    return loginUrl?.takeIf { it.isNotBlank() && !it.isAbsUrl() }
+/**
+ * v2 渲染与动作优先使用 loginUrl 的登录 JS，否则由调用方回退 mainJs。
+ *
+ * 经 [BaseSource.getLoginJs] 剥掉 `@js:` / `<js>` 外壳后才能拼接函数调用，避免语法错误。
+ */
+internal fun BaseSource.loginUiV2HostJs(): String? {
+    return getLoginJs()?.takeIf { it.isNotBlank() && !it.isAbsUrl() }
 }
 
 /** 渲染一帧：返回 `{rows:[...]}` 原文，非法结构由 [LoginUiV2.parseRender] 判负 */
