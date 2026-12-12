@@ -15,6 +15,8 @@ import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.BookSource
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.exoplayer.ExoPlayerHelper
+import io.legado.app.help.glide.progress.ProgressManager
+import io.legado.app.help.glide.progress.ProgressResponseBody
 import io.legado.app.model.CacheBook
 import io.legado.app.model.analyzeRule.AnalyzeUrl
 import io.legado.app.model.localBook.LocalBook
@@ -41,19 +43,21 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import splitties.init.appCtx
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
-import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipFile
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * 书籍缓存与章节内容的公共入口。
@@ -66,7 +70,7 @@ object BookHelp {
     private const val cacheFolderName = "book_cache"
     private const val cacheImageFolderName = "images"
     private const val cacheEpubFolderName = "epub"
-    private val downloadImages = ConcurrentHashMap<String, Mutex>()
+    private val imageDownloads = ImageDownloadCoordinator()
 
     val cachePath = FileUtils.getPath(downloadDir, cacheFolderName)
 
@@ -354,61 +358,76 @@ object BookHelp {
     }
 
     /**
-     * 下载并按书源规则解密单张图片，使用地址对应的互斥锁协调同址下载。
-     * 原生段评卡片和本地协议不落盘；已存在的文件直接复用，校验失败的数据仍写入以避免反复请求。
-     * 普通失败记录日志；协程取消直接抛出，Rhino 包装的取消分支直接返回。
+     * 下载并按书源规则解密单张图片，按书籍缓存目标协调预取、显示和离线下载。
+     * 漫画只保存可解码图片；文本保留错误数据避免重复请求。原生卡片和本地协议不落盘。
+     * 返回可复用的实际文件；普通失败记录日志并返回 null，协程取消直接抛出。
+     * [forceReload] 用于完整解码失败后的显式重试，成功下载前保留旧缓存。
      */
     suspend fun saveImage(
         bookSource: BookSource?,
         book: Book,
         src: String,
-        chapter: BookChapter? = null
-    ) {
+        chapter: BookChapter? = null,
+        forceReload: Boolean = false,
+    ): File? {
         // 原生卡片仅包含元数据，阅读时直接排版；PNG 在预览/导出时按需生成。
-        if (io.legado.app.model.NativeReviewCard.isNativeSource(src)) return
+        if (io.legado.app.model.NativeReviewCard.isNativeSource(src)) return null
         // 跳过由本地渲染处理的 dp 和 bubble 协议
         if (src.startsWith("dp:", ignoreCase = true) || src.startsWith("bubble:", ignoreCase = true)) {
-            return
+            return null
         }
-        val mutex = synchronized(this) {
-            downloadImages.getOrPut(src) { Mutex() }
-        }
-        mutex.lock()
         try {
-            if (isImageExist(book, src)) {
-                return
-            }
-            val analyzeUrl = AnalyzeUrl(
-                src, source = bookSource, coroutineContext = currentCoroutineContext()
-            )
-            val bytes = analyzeUrl.getByteArrayAwait()
-            //某些图片被加密，需要进一步解密
-            runScriptWithContext {
-                ImageUtils.decode(
-                    src, bytes, isCover = false, bookSource, book
+            return imageDownloads.withLock(getImage(book, src).absolutePath) {
+                if (!forceReload) resolveUsableImage(book, src)?.let { return@withLock it }
+                val analyzeUrl = AnalyzeUrl(
+                    src, source = bookSource, coroutineContext = currentCoroutineContext()
                 )
-            }?.let {
-                if (!checkImage(it)) {
-                    // 如果部分图片失效，每次进入正文都会花很长时间再次获取图片数据
-                    // 所以无论如何都要将数据写入到文件里
-                    // throw NoStackTraceException("数据异常")
+                val bytes = if (book.isImage && !analyzeUrl.urlNoQuery.startsWith("data:")) {
+                    downloadMangaImage(analyzeUrl, src)
+                } else analyzeUrl.getByteArrayAwait()
+                val decoded = runScriptWithContext(currentCoroutineContext()) {
+                    ImageUtils.decode(src, bytes, isCover = false, bookSource, book)
+                } ?: return@withLock null
+                currentCoroutineContext().ensureActive()
+                val valid = checkImage(decoded)
+                if (!valid) {
                     AppLog.put("${book.name} ${chapter?.title} 图片 $src 下载错误 数据异常")
                 }
-                writeImage(book, src, it)
+                if (valid || !book.isImage) {
+                    writeImage(book, src, decoded)
+                    getImage(book, src)
+                } else null
             }
         } catch (e: Throwable) {
             if (e is CancellationException) {
                 throw e
             }
             if (e is RhinoInterruptError && e.cause is CancellationException) {
-                return
+                throw e.cause as CancellationException
             }
             currentCoroutineContext().ensureActive()
             val msg = "${book.name} ${chapter?.title} 图片 $src 下载失败\n${e.localizedMessage}"
             AppLog.put(msg, e)
-        } finally {
-            downloadImages.remove(src)
-            mutex.unlock()
+            return null
+        }
+    }
+
+    /** 沿用书源请求参数和限速，响应头到达后的取消仍能中止读体；进度以原始图片地址分发。 */
+    private suspend fun downloadMangaImage(analyzeUrl: AnalyzeUrl, src: String): ByteArray {
+        val context = currentCoroutineContext()
+        var responseCall: Call? = null
+        return analyzeUrl.getResponseAwait { responseCall = it }.use { response ->
+            val call = checkNotNull(responseCall)
+            suspendCancellableCoroutine { continuation ->
+                continuation.invokeOnCancellation { call.cancel() }
+                try {
+                    context.ensureActive()
+                    val bytes = ProgressResponseBody(src, ProgressManager.LISTENER, response.body).bytes()
+                    continuation.resume(bytes)
+                } catch (error: Exception) {
+                    continuation.resumeWithException(error)
+                }
+            }
         }
     }
 
@@ -429,6 +448,16 @@ object BookHelp {
         ManagedChapterCache.read(getCacheDir(book), ManagedChapterCache.Kind.IMAGE, logicalName)?.file
     }
 
+    /** 缓存准备与漫画显示的共同入口；旧漫画坏图连同隐藏托管表示清理，文本错误缓存继续复用。 */
+    internal fun resolveUsableImage(book: Book, src: String): File? = ManagedChapterCache.withLock {
+        val file = resolveImage(book, src) ?: return@withLock null
+        if (!book.isImage || (file.isFile && file.length() > 0 && checkImage(file))) {
+            return@withLock file
+        }
+        deleteImageCache(book, getImage(book, src).name)
+        null
+    }
+
     /** 删除图片的全部协作表示，防止隐藏托管图片在坏图清理后复活。 */
     fun deleteImageCache(book: Book, logicalName: String) {
         ManagedChapterCache.deleteImage(getCacheDir(book), logicalName)
@@ -439,7 +468,7 @@ object BookHelp {
         val cacheDir = getCacheDir(book)
         ManagedChapterCache.withLock {
             ManagedChapterCache.invalidate(cacheDir)
-            getImage(book, src).createFileIfNotExist().writeBytes(bytes)
+            AtomicImageFile.write(getImage(book, src), bytes.inputStream())
         }
     }
 
@@ -448,8 +477,7 @@ object BookHelp {
         val cacheDir = getCacheDir(book)
         ManagedChapterCache.withLock {
             ManagedChapterCache.invalidate(cacheDir)
-            val target = getImage(book, src).createFileIfNotExist()
-            target.outputStream().use { output -> input.copyTo(output) }
+            AtomicImageFile.write(getImage(book, src), input)
         }
     }
 
@@ -654,10 +682,19 @@ object BookHelp {
         val op = BitmapFactory.Options()
         op.inJustDecodeBounds = true
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, op)
-        if (op.outWidth < 1 && op.outHeight < 1) {
-            return SvgUtils.getSize(ByteArrayInputStream(bytes)) != null
+        if (op.outWidth < 1 || op.outHeight < 1) {
+            return ByteArrayInputStream(bytes).use { SvgUtils.getSize(it) }
+                ?.let { it.width > 0 && it.height > 0 } == true
         }
         return true
+    }
+
+    private fun checkImage(file: File): Boolean {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, options)
+        if (options.outWidth > 0 && options.outHeight > 0) return true
+        return file.inputStream().use { SvgUtils.getSize(it) }
+            ?.let { it.width > 0 && it.height > 0 } == true
     }
 
     /**

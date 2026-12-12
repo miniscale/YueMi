@@ -14,17 +14,13 @@ import androidx.recyclerview.widget.AsyncListDiffer
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
-import com.bumptech.glide.Glide
-import com.bumptech.glide.ListPreloader.PreloadModelProvider
-import com.bumptech.glide.RequestBuilder
 import com.bumptech.glide.load.resource.bitmap.BitmapTransformation
 import io.legado.app.base.adapter.ItemViewHolder
 import io.legado.app.base.adapter.RecyclerAdapter.Companion.TYPE_FOOTER_VIEW
 import io.legado.app.databinding.ItemBookMangaEdgeBinding
 import io.legado.app.databinding.ItemBookMangaPageBinding
-import io.legado.app.help.glide.progress.ProgressManager
-import io.legado.app.model.BookCover
-import io.legado.app.model.ReadManga
+import io.legado.app.ui.book.manga.MangaImageSession
+import io.legado.app.ui.book.manga.MangaRatios
 import io.legado.app.ui.book.manga.config.MangaColorFilterConfig
 import io.legado.app.ui.book.manga.entities.EpaperTransformation
 import io.legado.app.ui.book.manga.entities.GrayscaleTransformation
@@ -34,7 +30,10 @@ import io.legado.app.utils.dpToPx
 
 
 class MangaAdapter(private val context: Context) :
-    RecyclerView.Adapter<RecyclerView.ViewHolder>(), PreloadModelProvider<Any> {
+    RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+
+    internal val ratios = MangaRatios()
+    internal var imageSession = MangaImageSession(null, null)
 
     private val inflater: LayoutInflater = LayoutInflater.from(context)
     private lateinit var mConfig: MangaColorFilterConfig
@@ -85,6 +84,7 @@ class MangaAdapter(private val context: Context) :
         MangaVH<ItemBookMangaPageBinding>(binding, context) {
 
         init {
+            ratios = this@MangaAdapter.ratios
             initComponent(
                 binding.loading,
                 binding.image,
@@ -93,11 +93,10 @@ class MangaAdapter(private val context: Context) :
                 binding.flProgress
             )
             binding.retry.setOnClickListener {
-                val item = mDiffer.currentList[layoutPosition]
+                val item = getItem(bindingAdapterPosition)
                 if (item is MangaPage) {
-                    val isLastImage = item.imageCount > 0 && item.index == item.imageCount - 1
                     loadImageWithRetry(
-                        item.mImageUrl, isHorizontal, isLastImage, mTransformation
+                        item.mImageUrl, isHorizontal, mTransformation, imageSession, forceReload = true
                     )
                 }
             }
@@ -105,8 +104,7 @@ class MangaAdapter(private val context: Context) :
 
         fun onBind(item: MangaPage) {
             setImageColorFilter()
-            val isLastImage = item.imageCount > 0 && item.index == item.imageCount - 1
-            loadImageWithRetry(item.mImageUrl, isHorizontal, isLastImage, mTransformation)
+            loadImageWithRetry(item.mImageUrl, isHorizontal, mTransformation, imageSession)
         }
 
         fun setImageColorFilter() {
@@ -181,16 +179,10 @@ class MangaAdapter(private val context: Context) :
         super.onViewRecycled(vh)
         when (vh) {
             is PageViewHolder -> {
-                // 取消正在下载到 BookHelp 缓存的协程，防止 ViewHolder 复用后回调到错误的 ImageView
-                vh.imageLoadJob?.cancel()
                 vh.itemView.updateLayoutParams<ViewGroup.LayoutParams> {
                     height = MATCH_PARENT
                 }
-                // 回收时 Activity 可能已经销毁，用 applicationContext 只清理目标 View 的请求。
-                Glide.with(context.applicationContext).clear(vh.binding.image)
-                if (vh.binding.image.tag is String) {
-                    ProgressManager.removeListener(vh.binding.image.tag as String)
-                }
+                vh.releaseImage()
             }
         }
     }
@@ -228,24 +220,6 @@ class MangaAdapter(private val context: Context) :
                 notifyItemRemoved(getActualItemCount() + index - 2)
             }
         }
-    }
-
-    override fun getPreloadItems(position: Int): List<Any> {
-        if (isEmpty() || position >= getItems().size) {
-            return emptyList()
-        }
-        return getItems().subList(position, position + 1)
-    }
-
-    override fun getPreloadRequestBuilder(item: Any): RequestBuilder<*>? {
-        if (item is MangaPage) {
-            return BookCover.preloadManga(
-                context,
-                item.mImageUrl,
-                sourceOrigin = ReadManga.book?.origin,
-            )
-        }
-        return null
     }
 
     fun setMangaImageColorFilter(config: MangaColorFilterConfig) {

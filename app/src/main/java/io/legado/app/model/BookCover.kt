@@ -11,20 +11,24 @@ import com.bumptech.glide.load.DataSource
 import com.bumptech.glide.load.Transformation
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.load.engine.GlideException
+import com.bumptech.glide.load.model.GlideUrl
 import com.bumptech.glide.load.resource.bitmap.CenterCrop
 import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
 import com.bumptech.glide.request.RequestListener
 import com.bumptech.glide.request.RequestOptions
 import com.bumptech.glide.request.target.Target
 import com.bumptech.glide.request.target.Target.SIZE_ORIGINAL
+import com.bumptech.glide.signature.ObjectKey
 import io.legado.app.R
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.entities.BaseSource
 import io.legado.app.data.entities.Book
+import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.SearchBook
 import io.legado.app.data.repository.CoverGalleryRepository
 import io.legado.app.help.CacheManager
 import io.legado.app.help.DefaultData
+import io.legado.app.help.book.isLocal
 import io.legado.app.help.config.CoverHtmlTemplateConfig
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.glide.BlurTransformation
@@ -33,14 +37,16 @@ import io.legado.app.help.glide.OkHttpModelLoader
 import io.legado.app.model.analyzeRule.AnalyzeRule
 import io.legado.app.model.analyzeRule.AnalyzeRule.Companion.setCoroutineContext
 import io.legado.app.model.analyzeRule.AnalyzeUrl
+import io.legado.app.ui.book.manga.MangaImageSession
 import io.legado.app.utils.BitmapUtils
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.getPrefString
+import io.legado.app.utils.isAbsUrl
+import io.legado.app.utils.isDataUrl
 import kotlinx.coroutines.currentCoroutineContext
 import splitties.init.appCtx
-import java.io.File
 import androidx.core.graphics.drawable.toDrawable
 
 /**
@@ -182,14 +188,17 @@ object BookCover {
      * 
      * 与普通封面加载不同，漫画图片：
      * - 请求宽度使用传入上下文的屏幕像素宽度，高度使用 SIZE_ORIGINAL
-     * - 同时缓存原始数据和变换后资源
-     * - 跳过内存缓存；最终显示比例由变换和显示控件决定
+     * - 在线书复用书籍图片缓存，回看使用 Glide 内存缓存
+     * - 其他资源保留 Glide 磁盘缓存；最终显示比例由变换和显示控件决定
      * 
      * @param context 上下文
      * @param path 图片路径或URL
      * @param loadOnlyWifi 是否仅在WiFi下加载
      * @param sourceOrigin 源来源标识
      * @param transformation 图片变换（如缩放、裁剪等）
+     * @param book 提交页面时捕获的书籍快照
+     * @param bookSource 提交页面时捕获的书源快照
+     * @param forceReload 用户显式重试时跳过旧漫画缓存，成功后原子替换
      * @return Glide请求构建器
      */
     fun loadManga(
@@ -198,54 +207,50 @@ object BookCover {
         loadOnlyWifi: Boolean = false,
         sourceOrigin: String? = null,
         transformation: Transformation<Bitmap>? = null,
+        book: Book? = ReadManga.book?.copy(),
+        bookSource: BookSource? = ReadManga.bookSource?.let {
+            it.copy(ruleContent = it.ruleContent?.copy())
+        },
+        forceReload: Boolean = false,
     ): RequestBuilder<Drawable> {
+        val origin = sourceOrigin ?: book?.origin ?: bookSource?.bookSourceUrl
         var options = RequestOptions().set(OkHttpModelLoader.loadOnlyWifiOption, loadOnlyWifi)
             .set(OkHttpModelLoader.mangaOption, true)
-        if (sourceOrigin != null) {
-            options = options.set(OkHttpModelLoader.sourceOriginOption, sourceOrigin)
+            .set(OkHttpModelLoader.mangaForceReloadOption, forceReload)
+            .skipMemoryCache(forceReload)
+            .signature(ObjectKey(MangaImageSession.cacheKey(
+                book?.bookUrl.orEmpty(), origin.orEmpty(), path.orEmpty()
+            )))
+        if (origin != null) {
+            options = options.set(OkHttpModelLoader.sourceOriginOption, origin)
+        }
+        if (bookSource != null) {
+            options = options.set(OkHttpModelLoader.mangaSourceOption, bookSource)
+        }
+        val cachedBook = book?.takeIf {
+            (path?.isDataUrl() == true || (!it.isLocal && path?.isAbsUrl() == true)) && origin == it.origin
+        }
+        if (cachedBook != null) {
+            options = options.set(OkHttpModelLoader.mangaBookOption, cachedBook)
         }
         // 漫画页可能在 Activity 销毁后的回调中继续触发加载，使用 appCtx 避免 Glide 绑定已销毁的 Activity。
-        return ImageLoader.load(appCtx, path)
+        val builder = if (cachedBook != null && path?.isDataUrl() == true) {
+            // 显式模型绕过读取全局书源的 data: loader，与网络图片共用快照及书籍缓存。
+            Glide.with(appCtx).load(GlideUrl(path))
+        } else {
+            ImageLoader.load(appCtx, path)
+        }
+        return builder
             .apply(options)
             .override(context.resources.displayMetrics.widthPixels, SIZE_ORIGINAL)
-            .diskCacheStrategy(DiskCacheStrategy.ALL)
-            .skipMemoryCache(true).let {
+            .diskCacheStrategy(if (cachedBook != null) DiskCacheStrategy.NONE else DiskCacheStrategy.ALL)
+            .let {
                 if (transformation != null) {
                     it.transform(transformation)
                 } else {
                     it
                 }
             }
-    }
-
-    /**
-     * 预加载漫画图片
-     * 
-     * 将漫画图片下载到磁盘缓存，不进行解码显示，
-     * 用于提前加载后续页面以提升阅读体验
-     * 
-     * @param context 保留的调用参数；请求使用应用上下文，不绑定该参数的生命周期
-     * @param path 图片路径或 URL
-     * @param loadOnlyWifi 是否仅在无线局域网连接下加载
-     * @param sourceOrigin 书源标识，供图片加载器使用对应配置
-     * @return 下载请求构建器，提交执行后获得缓存文件
-     */
-    fun preloadManga(
-        context: Context,
-        path: String?,
-        loadOnlyWifi: Boolean = false,
-        sourceOrigin: String? = null,
-    ): RequestBuilder<File?> {
-        var options = RequestOptions().set(OkHttpModelLoader.loadOnlyWifiOption, loadOnlyWifi)
-            .set(OkHttpModelLoader.mangaOption, true)
-        if (sourceOrigin != null) {
-            options = options.set(OkHttpModelLoader.sourceOriginOption, sourceOrigin)
-        }
-        // 预加载不依赖界面生命周期，避免 Activity 销毁后 RecyclerViewPreloader 继续触发 Glide.with(activity)。
-        return Glide.with(appCtx)
-            .downloadOnly()
-            .apply(options)
-            .load(path)
     }
 
     /**
