@@ -19,9 +19,12 @@ import io.legado.app.utils.normalizeFileName
 import io.legado.app.utils.externalFiles
 import io.legado.app.utils.getFile
 import io.legado.app.R
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import splitties.init.appCtx
 import java.util.UUID
 import java.io.File
+import java.io.IOException
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import java.util.zip.ZipEntry
@@ -611,79 +614,133 @@ object ApplicationThemeManager {
     suspend fun deleteWithComponents(context: Context, id: String, options: DeleteOptions) {
         // 内置默认主题不可删除
         if (id == builtinThemeId) return
-        val config = load().firstOrNull { it.id == id }
+        val items = load()
+        val config = items.firstOrNull { it.id == id } ?: return
+        val remaining = items.filterNot { it.id == id }
+        val removedThemes = ArrayList<ThemeConfig.Config>()
+        val themesBefore = ThemeConfig.configList.toList()
+        val navigationBefore = if (options.deleteDayBottomBar || options.deleteNightBottomBar) {
+            NavigationBarConfig.loadConfigs(context)
+        } else emptyList()
+        // 独立底栏页可以改变激活项，应用主题标记不能代替当前日夜底栏引用。
+        val sharedBottomBarIds = remaining.flatMap { listOfNotNull(it.dayBottomBarId, it.nightBottomBarId) }.toSet() +
+            listOfNotNull(NavigationBarConfig.activeId(context, false), NavigationBarConfig.activeId(context, true))
+        val removedNavigation = navigationBefore.filter {
+            !it.isBuiltin && it.id !in sharedBottomBarIds &&
+                ((!it.isNight && options.deleteDayBottomBar && it.id == config.dayBottomBarId) ||
+                    (it.isNight && options.deleteNightBottomBar && it.id == config.nightBottomBarId))
+        }
+        var themesChanged = false
+        var navigationChanged = false
 
-        // 删除关联的日间主题配置
-        if (options.deleteDayTheme && config?.dayTheme != null) {
-            val theme = config.dayTheme!!
-            val index = ThemeConfig.configList.indexOfFirst {
-                it.themeName == theme.themeName && !it.isNightTheme
+        // 应用主题写盘失败时，不能先删除它仍引用的组件资源。
+        save(remaining)
+        try {
+            // 删除关联的日间主题配置
+            if (options.deleteDayTheme && config.dayTheme != null) {
+                val theme = config.dayTheme!!
+                val index = ThemeConfig.configList.indexOfFirst {
+                    it.themeName == theme.themeName && !it.isNightTheme
+                }
+                removedThemes += theme.copy(isNightTheme = false)
+                if (index >= 0) {
+                    removedThemes += ThemeConfig.configList[index]
+                    themesChanged = true
+                    ThemeConfig.delConfig(index, deleteBackground = false)
+                }
             }
-            if (index >= 0) ThemeConfig.delConfig(index)
-        }
 
-        // 删除关联的夜间主题配置
-        if (options.deleteNightTheme && config?.nightTheme != null) {
-            val theme = config.nightTheme!!
-            val index = ThemeConfig.configList.indexOfFirst {
-                it.themeName == theme.themeName && it.isNightTheme
+            // 删除关联的夜间主题配置
+            if (options.deleteNightTheme && config.nightTheme != null) {
+                val theme = config.nightTheme!!
+                val index = ThemeConfig.configList.indexOfFirst {
+                    it.themeName == theme.themeName && it.isNightTheme
+                }
+                removedThemes += theme.copy(isNightTheme = true)
+                if (index >= 0) {
+                    removedThemes += ThemeConfig.configList[index]
+                    themesChanged = true
+                    ThemeConfig.delConfig(index, deleteBackground = false)
+                }
             }
-            if (index >= 0) ThemeConfig.delConfig(index)
-        }
 
-        // 删除关联的日间顶栏配置
-        if (options.deleteDayTopBar &&
-            config != null &&
-            config.dayTopBarDir.isNotBlank() &&
-            config.dayTopBarDir != TopBarConfig.DEFAULT_DIR_NAME
-        ) {
-            val entry = TopBarConfig.loadEntries(context, false)
-                .firstOrNull { it.dirName == config.dayTopBarDir }
-            entry?.let { TopBarConfig.deleteLocal(it) }
-        }
-
-        // 删除关联的夜间顶栏配置
-        if (options.deleteNightTopBar &&
-            config != null &&
-            config.nightTopBarDir.isNotBlank() &&
-            config.nightTopBarDir != TopBarConfig.DEFAULT_DIR_NAME
-        ) {
-            val entry = TopBarConfig.loadEntries(context, true)
-                .firstOrNull { it.dirName == config.nightTopBarDir }
-            entry?.let { TopBarConfig.deleteLocal(it) }
-        }
-
-        // 删除关联的日间底栏配置
-        if (options.deleteDayBottomBar && config?.dayBottomBarId != null) {
-            val navConfigs = NavigationBarConfig.loadConfigs(context)
-            val filtered = navConfigs.filterNot {
-                it.isNight == false && it.id == config.dayBottomBarId && !it.isBuiltin
+            if (removedNavigation.isNotEmpty()) {
+                // commit 失败也可能已更新内存，必须在调用前记录恢复责任。
+                navigationChanged = true
+                if (!NavigationBarConfig.saveConfigs(context, navigationBefore - removedNavigation.toSet())) {
+                    throw IOException("保存底栏配置失败，图标文件已保留")
+                }
             }
-            NavigationBarConfig.saveConfigs(context, filtered)
-        }
 
-        // 删除关联的夜间底栏配置
-        if (options.deleteNightBottomBar && config?.nightBottomBarId != null) {
-            val navConfigs = NavigationBarConfig.loadConfigs(context)
-            val filtered = navConfigs.filterNot {
-                it.isNight == true && it.id == config.nightBottomBarId && !it.isBuiltin
+            // 删除关联的日间顶栏配置
+            if (options.deleteDayTopBar &&
+                config.dayTopBarDir.isNotBlank() &&
+                config.dayTopBarDir != TopBarConfig.DEFAULT_DIR_NAME &&
+                remaining.none { it.dayTopBarDir == config.dayTopBarDir }
+            ) {
+                val entry = TopBarConfig.loadEntries(context, false)
+                    .firstOrNull { it.dirName == config.dayTopBarDir }
+                entry?.let { TopBarConfig.deleteLocal(it) }
             }
-            NavigationBarConfig.saveConfigs(context, filtered)
+
+            // 删除关联的夜间顶栏配置
+            if (options.deleteNightTopBar &&
+                config.nightTopBarDir.isNotBlank() &&
+                config.nightTopBarDir != TopBarConfig.DEFAULT_DIR_NAME &&
+                remaining.none { it.nightTopBarDir == config.nightTopBarDir }
+            ) {
+                val entry = TopBarConfig.loadEntries(context, true)
+                    .firstOrNull { it.dirName == config.nightTopBarDir }
+                entry?.let { TopBarConfig.deleteLocal(it) }
+            }
+
+            // 图集可跨日夜共用，同一次删除也只处理一次。
+            val sharedCoverIds = remaining.flatMap { listOfNotNull(it.dayCoverGroupId, it.nightCoverGroupId) }.toSet()
+            listOfNotNull(
+                config.dayCoverGroupId.takeIf { options.deleteDayCover },
+                config.nightCoverGroupId.takeIf { options.deleteNightCover },
+            ).distinct().filterNot { it in sharedCoverIds }.forEach {
+                CoverGalleryRepository().deleteGroup(it)
+            }
+        } catch (error: Throwable) {
+            // 保留重试入口和资源引用；恢复出错也不能掩盖原始失败或中断后续恢复。
+            withContext(NonCancellable) {
+                runCatching { save(items) }.onFailure(error::addSuppressed)
+                if (themesChanged) {
+                    ThemeConfig.configList.clear()
+                    ThemeConfig.configList.addAll(themesBefore)
+                    runCatching { ThemeConfig.save() }.onFailure(error::addSuppressed)
+                }
+                if (navigationChanged) {
+                    runCatching {
+                        if (!NavigationBarConfig.saveConfigs(context, navigationBefore)) {
+                            throw IOException("恢复底栏配置写盘失败，内存引用已恢复")
+                        }
+                    }.onFailure(error::addSuppressed)
+                }
+            }
+            throw error
         }
 
-        // 删除关联的日间封面图集
-        if (options.deleteDayCover && config?.dayCoverGroupId != null) {
-            CoverGalleryRepository().deleteGroup(config.dayCoverGroupId!!)
-        }
-
-        // 删除关联的夜间封面图集
-        if (options.deleteNightCover && config?.nightCoverGroupId != null) {
-            CoverGalleryRepository().deleteGroup(config.nightCoverGroupId!!)
-        }
-
-        // 最后删除主题配置本身
-        save(load().filterNot { it.id == id })
         if (currentId(context) == id) context.putPrefString(currentIdKey, "")
+        removedThemes.distinctBy { it.isNightTheme to it.backgroundImgPath }
+            .forEach { ThemeConfig.deleteOrphanBgImage(it) }
+        deleteUnusedNavigationIcons(context, removedNavigation)
+    }
+
+    private fun deleteUnusedNavigationIcons(
+        context: Context,
+        removed: List<NavigationBarConfig>,
+    ) {
+        if (removed.isEmpty()) return
+        val remaining = NavigationBarConfig.loadConfigs(context)
+        ThemeAssetFiles.orphanComponentDirectories(
+            context.externalFiles.getFile("navigationBarIcons"),
+            removed.map { it.id },
+            removed.flatMap { it.icons.values },
+            remaining.map { it.id },
+            remaining.flatMap { it.icons.values },
+        ).forEach { FileUtils.delete(it.absolutePath) }
     }
 
     /**

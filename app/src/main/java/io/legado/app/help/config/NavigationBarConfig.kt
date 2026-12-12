@@ -310,16 +310,17 @@ data class NavigationBarConfig(
             saveConfigs(context, configs)
         }
 
-        /** 保存用户自定义配置到 SharedPreferences（内置配置不入库） */
-        fun saveConfigs(context: Context, configs: List<NavigationBarConfig>) {
-            context.defaultSharedPreferences.edit(commit = true) {
-                putString(
+        /** 保存用户自定义配置到 SharedPreferences（内置配置不入库），返回实际写盘结果。 */
+        fun saveConfigs(context: Context, configs: List<NavigationBarConfig>): Boolean {
+            val saved = context.defaultSharedPreferences.edit()
+                .putString(
                     PREF_KEY_CUSTOM_CONFIGS,
                     GSON.toJson(configs.filter { !it.isBuiltin }),
                 )
-            }
+                .commit()
             // 写盘后键本就变了，这里再显式清一次，兜住失败/时序异常
             cachedConfigs = null
+            return saved
         }
 
         private fun parseConfigArray(stored: String): List<NavigationBarConfig> {
