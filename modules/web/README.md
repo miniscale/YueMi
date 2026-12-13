@@ -9,6 +9,8 @@
 - http://localhost:8080/#/bookSource 书源编辑
 - http://localhost:8080/#/rssSource 订阅源编辑
 
+源调试会先保存当前源；从保存开始到调试连接关闭，重复点击或回车只保留一次请求。保存失败会显示原因，离开调试组件会关闭连接，迟到结果不会重新发起调试。多标签页的调试仍共享 App 的全局调试状态，暂不支持彼此独立运行。
+
 ## 兼容性
 
 | ![IE](https://cdn.jsdelivr.net/npm/@browser-logos/edge/edge_32x32.png) | ![Firefox](https://cdn.jsdelivr.net/npm/@browser-logos/firefox/firefox_32x32.png) | ![Chrome](https://cdn.jsdelivr.net/npm/@browser-logos/chrome/chrome_32x32.png) | ![Safari](https://cdn.jsdelivr.net/npm/@browser-logos/safari/safari_32x32.png) |

@@ -23,10 +23,10 @@ object ContentHelp {
         var content1 = content
         val dict = makeDict(content1)
         var p = content1
-            .replace("&quot;".toRegex(), "“")
-            .replace("[:：]['\"‘”“]+".toRegex(), "：“")
-            .replace("[\"”“]+\\s*[\"”“][\\s\"”“]*".toRegex(), "”\n“")
-            .split("\n(\\s*)".toRegex()).toTypedArray()
+            .replace(escapedQuoteRegex, "“")
+            .replace(quoteAfterColonRegex, "：“")
+            .replace(adjacentQuoteRegex, "”\n“")
+            .split(paragraphBreakRegex).toTypedArray()
 
         //初始化StringBuilder的长度,在原content的长度基础上做冗余
         var buffer = StringBuilder((content1.length * 1.15).toInt())
@@ -34,7 +34,7 @@ object ContentHelp {
         buffer.append("  ")
         if (chapterName.trim { it <= ' ' } != p[0].trim { it <= ' ' }) {
             // 去除段落内空白；额外列出 U+3000 全角空格，补足此处 \s 的匹配范围。
-            buffer.append(p[0].replace("[\u3000\\s]+".toRegex(), ""))
+            buffer.append(p[0].replace(paragraphSpacesRegex, ""))
         }
 
         //如果原文存在分段错误，需要把段落重新黏合
@@ -47,18 +47,18 @@ object ContentHelp {
             }
             // 段落开头以外的地方不应该有空格
             // 去除段落内空白；额外列出 U+3000 全角空格，补足此处 \s 的匹配范围。
-            buffer.append(p[i].replace("[\u3000\\s]".toRegex(), ""))
+            buffer.append(p[i].replace(paragraphSpaceRegex, ""))
         }
         // 归一相邻引号并应用原有标点序列正则，再按提示语后的句点预分段。
         p = buffer.toString()
-            .replace("[\"”“]+\\s*[\"”“]+".toRegex(), "”\n“")
-            .replace("[\"”“]+(？。！?!~)[\"”“]+".toRegex(), "”$1\n“")
-            .replace("[\"”“]+(？。！?!~)([^\"”“])".toRegex(), "”$1\n$2")
+            .replace(quotedBoundaryRegex, "”\n“")
+            .replace(quotedEndRegex, "”$1\n“")
+            .replace(quoteBeforeEndRegex, "”$1\n$2")
             .replace(
-                "([问说喊唱叫骂道着答])[\\.。]".toRegex(),
+                speakerEndRegex,
                 "$1。\n"
             )
-            .split("\n".toRegex()).toTypedArray()
+            .split(lineBreakRegex).toTypedArray()
         buffer = StringBuilder((content1.length * 1.15).toInt())
         for (s in p) {
             buffer.append("\n")
@@ -66,11 +66,11 @@ object ContentHelp {
         }
         buffer = reduceLength(buffer)
         content1 = (buffer.toString() //         处理章节头部空格和换行
-            .replaceFirst("^\\s+".toRegex(), "")
-            .replace("\\s*[\"”“]+\\s*[\"”“][\\s\"”“]*".toRegex(), "”\n“")
-            .replace("[:：][”“\"\\s]+".toRegex(), "：“")
-            .replace("\n[\"“”]([^\n\"“”]+)([,:，：][\"”“])([^\n\"“”]+)".toRegex(), "\n$1：“$3")
-            .replace("\n(\\s*)".toRegex(), "\n"))
+            .replaceFirst(leadingSpacesRegex, "")
+            .replace(spacedQuoteRegex, "”\n“")
+            .replace(spacedQuoteAfterColonRegex, "：“")
+            .replace(embeddedSpeakerRegex, "\n$1：“$3")
+            .replace(paragraphBreakRegex, "\n"))
         return content1
     }
 
@@ -82,7 +82,7 @@ object ContentHelp {
      * @return 应用对话拆分后的正文缓冲区
      */
     private fun reduceLength(str: StringBuilder): StringBuilder {
-        val p = str.toString().split("\n".toRegex()).toTypedArray()
+        val p = str.toString().split(lineBreakRegex).toTypedArray()
         val l = p.size
         val b = BooleanArray(l)
         for (i in 0 until l) {
@@ -169,7 +169,7 @@ object ContentHelp {
     }
 
     // 对内容重新划分段落.输入参数str已经使用换行符预分割
-    private fun findNewLines(str: String, dict: List<String>): String {
+    private fun findNewLines(str: String, dict: Set<String>): String {
         val string = StringBuilder(str)
         // 标记string中每个引号的位置.特别的，用引号进行列举时视为只有一对引号。 如：“锅”、“碗”视为“锅、碗”，从而避免误断句。
         val arrayQuote: MutableList<Int> = ArrayList()
@@ -478,24 +478,13 @@ object ContentHelp {
      * @param str 尚未重排的正文
      * @return 重复出现的短引用词条，用于减少强调词或专名造成的错误断行
      */
-    private fun makeDict(str: String): List<String> {
-
-        // 引号中间不包含任何标点
-        val patten = Pattern.compile(
-            """
-          (?<=["'”“])([^
-          \p{P}]{1,$WORD_MAX_LENGTH})(?=["'”“])
-          """.trimIndent()
-        )
-        //Pattern patten = Pattern.compile("(?<=[\"'”“])([^\n\"'”“]{1,16})(?=[\"'”“])");
-        val matcher = patten.matcher(str)
-        val cache: MutableList<String> = ArrayList()
-        val dict: MutableList<String> = ArrayList()
+    private fun makeDict(str: String): Set<String> {
+        val matcher = dictionaryPattern.matcher(str)
+        val cache = HashSet<String>()
+        val dict = LinkedHashSet<String>()
         while (matcher.find()) {
             val word = matcher.group()
-            if (cache.contains(word)) {
-                if (!dict.contains(word)) dict.add(word)
-            } else cache.add(word)
+            if (!cache.add(word)) dict.add(word)
         }
         return dict
     }
@@ -624,6 +613,29 @@ object ContentHelp {
 
     //  限制字典的长度
     private const val WORD_MAX_LENGTH = 16
+
+    // 固定表达式跨章节复用；匹配器仍按调用创建，避免段落循环重复编译。
+    private val escapedQuoteRegex = "&quot;".toRegex()
+    private val quoteAfterColonRegex = "[:：]['\"‘”“]+".toRegex()
+    private val adjacentQuoteRegex = "[\"”“]+\\s*[\"”“][\\s\"”“]*".toRegex()
+    private val paragraphBreakRegex = "\n(\\s*)".toRegex()
+    private val paragraphSpacesRegex = "[\u3000\\s]+".toRegex()
+    private val paragraphSpaceRegex = "[\u3000\\s]".toRegex()
+    private val quotedBoundaryRegex = "[\"”“]+\\s*[\"”“]+".toRegex()
+    private val quotedEndRegex = "[\"”“]+(？。！?!~)[\"”“]+".toRegex()
+    private val quoteBeforeEndRegex = "[\"”“]+(？。！?!~)([^\"”“])".toRegex()
+    private val speakerEndRegex = "([问说喊唱叫骂道着答])[\\.。]".toRegex()
+    private val lineBreakRegex = "\n".toRegex()
+    private val leadingSpacesRegex = "^\\s+".toRegex()
+    private val spacedQuoteRegex = "\\s*[\"”“]+\\s*[\"”“][\\s\"”“]*".toRegex()
+    private val spacedQuoteAfterColonRegex = "[:：][”“\"\\s]+".toRegex()
+    private val embeddedSpeakerRegex = "\n[\"“”]([^\n\"“”]+)([,:，：][\"”“])([^\n\"“”]+)".toRegex()
+    private val dictionaryPattern = Pattern.compile(
+        """
+          (?<=["'”“])([^
+          \p{P}]{1,$WORD_MAX_LENGTH})(?=["'”“])
+          """.trimIndent()
+    )
 
     private fun match(rule: String, chr: Char): Boolean {
         return rule.indexOf(chr) != -1

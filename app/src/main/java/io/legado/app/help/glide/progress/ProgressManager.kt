@@ -46,7 +46,7 @@ object ProgressManager {
         return if (url.isEmpty() || listenersMap.isEmpty()) {
             null
         } else {
-            listenersMap[url]
+            listenersMap[getUrlNoOption(url)]
         }
     }
 

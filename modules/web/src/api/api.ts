@@ -210,6 +210,7 @@ const debug = (
   /** @type {string} */ searchKey: string,
   /** @type {(data: string) => void} */ onReceive: (data: string) => void,
   /** @type {() => void} */ onFinish: () => void,
+  onClosed: () => void = () => {},
 ) => {
   const url = new URL(
     `${isBookSource ? 'bookSource' : 'rssSource'}Debug`,
@@ -219,18 +220,45 @@ const debug = (
   const socket = new WebSocket(
     authSession.withWebSocketToken(url.toString(), legado_http_entry_point),
   )
-  socket.onerror = wsOnError
+  let finished = false
+  let closed = false
+  const finish = () => {
+    if (finished) return
+    finished = true
+    onFinish()
+  }
+  socket.onerror = event => {
+    if (finished) return
+    try {
+      wsOnError?.call(socket, event)
+    } finally {
+      try {
+        finish()
+      } finally {
+        if (socket.readyState < WebSocket.CLOSING) socket.close()
+      }
+    }
+  }
   socket.onopen = () => {
+    if (finished || socket.readyState !== WebSocket.OPEN) return
     socket.send(JSON.stringify({ tag: sourceUrl, key: searchKey }))
   }
   socket.onmessage = event => {
+    if (finished || socket.readyState !== WebSocket.OPEN) return
     onReceive(event.data)
     wsOnMessage?.call(socket, event)
   }
 
   socket.onclose = () => {
-    onFinish()
+    if (closed) return
+    closed = true
+    try {
+      finish()
+    } finally {
+      onClosed()
+    }
   }
+  return socket
 }
 
 /**

@@ -68,8 +68,6 @@ object ThemeConfig {
         ArrayList(cList)
     }
 
-    private var needClearImg = true
-
     private val recreateHandler = Handler(Looper.getMainLooper())
 
     /** 连续编辑（颜色选择器、滑条等）的重建合并窗口：把一串修改合并成一次重建 */
@@ -498,10 +496,45 @@ object ThemeConfig {
         }
     }
 
-    suspend fun delConfig(index: Int) {
-        configList.removeAt(index)
-        save()
+    /** 删除配置；批量删除应用主题时延后清图，确保应用主题本身也已成功保存。 */
+    suspend fun delConfig(index: Int, deleteBackground: Boolean = true) {
+        val removed = configList.removeAt(index)
+        try {
+            save()
+        } catch (error: Throwable) {
+            configList.add(index.coerceAtMost(configList.size), removed)
+            throw error
+        }
+        if (deleteBackground) deleteOrphanBgImage(removed)
     }
+
+    /** 删除配置后清理受管背景副本；阅读偏好及应用主题内嵌快照仍算有效引用。 */
+    internal suspend fun deleteOrphanBgImage(config: Config) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                ThemeAssetFiles.orphanBackgrounds(
+                    ThemeAssetFiles.Background(config.backgroundImgPath, config.isNightTheme),
+                    backgroundReferences(appCtx),
+                    appCtx.externalFiles.getFile(PreferKey.bgImage),
+                    appCtx.externalFiles.getFile(PreferKey.bgImageN),
+                    ::getUrlToFile,
+                ).forEach { FileUtils.delete(it.absolutePath) }
+            }.onFailure { it.printOnDebug() }
+        }
+    }
+
+    private fun backgroundReferences(context: Context, additional: List<Config> = emptyList()): List<ThemeAssetFiles.Background> =
+        (configList + additional).map { ThemeAssetFiles.Background(it.backgroundImgPath, it.isNightTheme) } +
+            listOf(
+                ThemeAssetFiles.Background(context.getPrefString(PreferKey.bgImage), false),
+                ThemeAssetFiles.Background(context.getPrefString(PreferKey.bgImageN), true),
+            ) + ApplicationThemeManager.load().flatMap {
+                // 应用时按所在日夜槽位覆盖标记，不能信任旧导入数据里的 isNightTheme。
+                listOf(
+                    ThemeAssetFiles.Background(it.dayTheme?.backgroundImgPath, false),
+                    ThemeAssetFiles.Background(it.nightTheme?.backgroundImgPath, true),
+                )
+            }
 
     suspend fun toTopConfigs(positions: List<Int>) {
         val configs = positions.map { configList[it] }
@@ -609,10 +642,6 @@ object ThemeConfig {
 
     fun applyConfig(context: Context, config: Config, applyNow: Boolean = true) {
         try {
-            if (needClearImg) {
-                needClearImg = false
-                clearBg(context)
-            }
             val primary = config.primaryColor.toColorInt()
             val accent = config.accentColor.toColorInt()
             val background = config.backgroundColor.toColorInt()
@@ -847,37 +876,23 @@ object ThemeConfig {
         ThemeStateStore.notifyThemeChanged()
     }
 
-    fun clearBg(context: Context) {
-        val (nightConfigs, dayConfigs) = configList.partition { it.isNightTheme }
-        val fileRoot = context.externalFiles
-        val nightBackgroundImgPaths = nightConfigs.mapNotNull {
-            val path = it.backgroundImgPath ?: return@mapNotNull null
-            if (path.startsWith("http")) {
-                val name = getUrlToFile(path)
-                FileUtils.getPath(fileRoot, PreferKey.bgImageN, name)
-            } else {
-                path
+    /** 清理未被主题库、应用主题快照或当前设置引用的受管背景，引用读取失败时保留文件。 */
+    fun clearBg(context: Context) = clearBg(context, emptyList())
+
+    private fun clearBg(context: Context, additional: List<Config>) {
+        runCatching {
+            val references = backgroundReferences(context, additional)
+            val day = context.externalFiles.getFile(PreferKey.bgImage)
+            val night = context.externalFiles.getFile(PreferKey.bgImageN)
+            listOf(day, night).forEach { root ->
+                root.listFiles()?.filter { it.isFile }?.forEach { file ->
+                    ThemeAssetFiles.orphanBackgrounds(
+                        ThemeAssetFiles.Background(file.absolutePath, root == night),
+                        references, day, night, ::getUrlToFile,
+                    ).forEach { it.delete() }
+                }
             }
-        }
-        val dayBackgroundImgPaths = dayConfigs.mapNotNull {
-            val path = it.backgroundImgPath ?: return@mapNotNull null
-            if (path.startsWith("http")) {
-                val name = getUrlToFile(path)
-                FileUtils.getPath(fileRoot, PreferKey.bgImage, name)
-            } else {
-                path
-            }
-        }
-        appCtx.externalFiles.getFile(PreferKey.bgImage).listFiles()?.forEach {
-            if (!dayBackgroundImgPaths.contains(it.absolutePath)) {
-                it.delete()
-            }
-        }
-        appCtx.externalFiles.getFile(PreferKey.bgImageN).listFiles()?.forEach {
-            if (!nightBackgroundImgPaths.contains(it.absolutePath)) {
-                it.delete()
-            }
-        }
+        }.onFailure { it.printOnDebug() }
     }
 
     @Keep

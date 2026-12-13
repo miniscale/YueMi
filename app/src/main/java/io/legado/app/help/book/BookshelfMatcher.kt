@@ -3,7 +3,6 @@ package io.legado.app.help.book
 import io.legado.app.data.appDb
 import io.legado.app.data.dao.ShelfKey
 import io.legado.app.domain.model.BookShelfState
-import io.legado.app.help.coroutine.Coroutine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,7 +24,7 @@ import kotlinx.coroutines.launch
  *
  * 优势：
  * - 轻量查询：只加载 name/author/bookUrl 3 个字段，不加载完整 Book 实体
- * - O(1) 匹配：使用并发键集合做 bookUrl 精确匹配、同名同作者匹配与仅书名回退匹配
+ * - O(1) 匹配：使用完整索引快照做 bookUrl 精确匹配、同名同作者匹配与仅书名回退匹配
  * - 全局共享：多个页面复用一份键集合，不必各自维护完整书籍列表订阅
  *
  * 使用方式：
@@ -36,17 +35,15 @@ import kotlinx.coroutines.launch
  */
 object BookshelfMatcher {
 
-    /** 同名同作者集合：Pair<name, author> */
-    private val nameAuthorKeys: MutableSet<Pair<String, String>> =
-        java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private class ShelfSnapshot(
+        val nameAuthorKeys: Set<Pair<String, String>>,
+        val nameOnlyKeys: Set<String>,
+        val bookUrlKeys: Set<String>,
+    )
 
-    /** 仅书名集合：用于 author 为空白时的回退匹配（兼容旧逻辑） */
-    private val nameOnlyKeys: MutableSet<String> =
-        java.util.concurrent.ConcurrentHashMap.newKeySet()
-
-    /** bookUrl 集合：用于精确 URL 匹配 */
-    private val bookUrlKeys: MutableSet<String> =
-        java.util.concurrent.ConcurrentHashMap.newKeySet()
+    // 发布后不再修改任何集合，一次查询只读一份完整快照。
+    @Volatile
+    private var snapshot = ShelfSnapshot(emptySet(), emptySet(), emptySet())
 
     /** 刷新信号（供 View 体系的 upAdapterLiveData 转发使用） */
     private val _refreshSignal = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -74,19 +71,20 @@ object BookshelfMatcher {
 
     /**
      * 收集书架键流；允许传入受控数据流，便于回归验证成员变化与刷新通知。
-     * 各集合依次清空并重建，完成后再更新版本并通知；同步查询不等待首次加载，也不提供跨集合原子快照。
+     * 后台构建全部索引后一次发布，再更新版本并通知；同步查询不等待首次加载。
      */
     internal suspend fun collectShelfKeys(keysFlow: Flow<List<ShelfKey>>) {
         // 阅读进度可能改变 SQL 返回顺序；先转集合，避免成员不变时重复重建索引和通知。
         keysFlow.map { it.toSet() }.distinctUntilChanged().collect { keys ->
-            nameAuthorKeys.clear()
-            nameOnlyKeys.clear()
-            bookUrlKeys.clear()
+            val nameAuthorKeys = HashSet<Pair<String, String>>(keys.size)
+            val nameOnlyKeys = HashSet<String>(keys.size)
+            val bookUrlKeys = HashSet<String>(keys.size)
             keys.forEach { key: ShelfKey ->
                 nameAuthorKeys.add(key.name to key.author)
                 nameOnlyKeys.add(key.name)
                 bookUrlKeys.add(key.bookUrl)
             }
+            snapshot = ShelfSnapshot(nameAuthorKeys, nameOnlyKeys, bookUrlKeys)
             _version.update { it + 1 }
             _refreshSignal.tryEmit(Unit)
         }
@@ -104,11 +102,12 @@ object BookshelfMatcher {
      *         [BookShelfState.NOT_IN_SHELF]（不在书架）
      */
     fun getState(name: String, author: String, bookUrl: String?): BookShelfState {
+        val snapshot = snapshot
         return when {
-            bookUrl != null && bookUrl in bookUrlKeys -> BookShelfState.IN_SHELF
-            (name to author) in nameAuthorKeys -> BookShelfState.SAME_NAME_AUTHOR
+            bookUrl != null && bookUrl in snapshot.bookUrlKeys -> BookShelfState.IN_SHELF
+            (name to author) in snapshot.nameAuthorKeys -> BookShelfState.SAME_NAME_AUTHOR
             // 兼容旧逻辑：当搜索结果 author 为空白时，仅按书名匹配
-            author.isBlank() && name in nameOnlyKeys -> BookShelfState.SAME_NAME_AUTHOR
+            author.isBlank() && name in snapshot.nameOnlyKeys -> BookShelfState.SAME_NAME_AUTHOR
             else -> BookShelfState.NOT_IN_SHELF
         }
     }
@@ -119,18 +118,6 @@ object BookshelfMatcher {
      * 供 SearchViewModel.isInBookShelf / ExploreShowViewModel.isInBookShelf 使用
      */
     fun isInShelf(bookUrl: String?, name: String, author: String): Boolean {
-        // 1. bookUrl 精确匹配
-        if (bookUrl != null && bookUrl in bookUrlKeys) {
-            return true
-        }
-        // 2. 同名同作者匹配
-        if ((name to author) in nameAuthorKeys) {
-            return true
-        }
-        // 3. 兼容旧逻辑：当 author 为空白时，仅按书名匹配
-        if (author.isBlank() && name in nameOnlyKeys) {
-            return true
-        }
-        return false
+        return getState(name, author, bookUrl) != BookShelfState.NOT_IN_SHELF
     }
 }

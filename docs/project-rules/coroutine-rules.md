@@ -75,6 +75,7 @@ execute {
 - ViewModel 中按其类型用 `execute { collect { … } }` 或 `viewModelScope` 消费 Flow；View 界面用宿主的 `lifecycleScope` + `repeatOnLifecycle(STARTED)` 控制收集。Compose 状态用 `collectAsStateWithLifecycle()`，不要把界面的 `lifecycleScope` 当作 ViewModel 自身的 Scope。
 - **禁止**在 Composable 函数体内直接 `collect` 或读数据库；用 `collectAsStateWithLifecycle()` 之类的桥接。
 - 访问记录等页面专属的持续观察，上游也必须跟随可见生命周期停止；只在 UI 使用生命周期收集不能取消 ViewModel 自行启动的观察。需要立即停止查询时，显式取消页面观察 Job，并在恢复可见时重新订阅；分页查询保持固定窗口，不累积无界实体列表。
+- 调度器监控的超时只报告未完成探针，不得每次超时再向堵塞的调度器提交新探针。每个目标最多保留一个在途探针，完成后再开始下一轮；关闭监控或重新初始化时取消其子任务。
 - 一次性事件（导航、toast）不要塞进 `StateFlow`：View 侧走 `LiveEventBus`，Compose 侧走 `Channel<Event>`（缓冲区分档见 compose/state-events.md §4.1，双轨选型裁决见 live-event-bus-rules.md §3 与 README 速查表）。
 
 ## 4. Compose 场景红线

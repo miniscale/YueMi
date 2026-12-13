@@ -10,6 +10,7 @@ class ConcurrentRateLimiter(source: BaseSource?) {
 
     companion object {
         val concurrentRecordMap = ConcurrentHashMap<String, ConcurrentRecord>()
+        private val ratePattern = Regex("^(\\d+)(/(\\d+))?$")
 
         /**
          * 更新并发率
@@ -59,16 +60,15 @@ class ConcurrentRateLimiter(source: BaseSource?) {
         /**
          * 校验并发率格式是否合法
          * 空字符串和 null 视为合法（表示不限制）
-         * 合法格式：纯数字 "1500" 或 "次数/毫秒" 如 "20/60000"
+         * 合法格式：纯数字 "1500" 或 "次数/毫秒" 如 "20/60000"，各数值均在正 Int 范围内。
          */
         fun isValidRate(rate: String?): Boolean {
             if (rate.isNullOrBlank()) return true
-            val regex = Regex("^(\\d+)(/(\\d+))?$")
-            val match = regex.matchEntire(rate) ?: return false
-            val num = match.groupValues[1].toInt()
+            val match = ratePattern.matchEntire(rate) ?: return false
+            val num = match.groupValues[1].toIntOrNull() ?: return false
             if (num <= 0) return false
             val denom = match.groupValues[3]
-            return denom.isEmpty() || denom.toInt() > 0
+            return denom.isEmpty() || (denom.toIntOrNull() ?: return false) > 0
         }
 
         /**

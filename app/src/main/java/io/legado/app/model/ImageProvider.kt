@@ -303,7 +303,8 @@ object ImageProvider {
     suspend fun cacheImage(
         book: Book,
         src: String,
-        bookSource: BookSource?
+        bookSource: BookSource?,
+        forceReload: Boolean = false,
     ): File {
         return withContext(IO) {
             val vFile = BookHelp.getImage(book, src)
@@ -329,24 +330,27 @@ object ImageProvider {
                 return@withContext vFile
             }
 
-            // 只读解析优先复用传统/托管的实际文件；托管正文不能作为普通 writer 目标。
-            BookHelp.resolveImage(book, src)?.let { return@withContext it }
+            if (src.startsWith("data:") || (!book.isEpub && !book.isPdf && !book.isMobi)) {
+                val file = BookHelp.saveImage(bookSource, book, src, forceReload = forceReload)
+                if (forceReload && file == null) throw NoStackTraceException("图片重新下载失败")
+                return@withContext file ?: vFile
+            }
 
-            if (!BookHelp.isImageExist(book, src)) {
+            // 本地提取也复用托管实际文件；托管文件不能作为普通 writer 目标。
+            BookHelp.resolveUsableImage(book, src)?.let { return@withContext it }
+
+            run {
                 val inputStream = when {
                     book.isEpub -> EpubFile.getImage(book, src)
                     book.isPdf -> PdfFile.getImage(book, src)
                     book.isMobi -> MobiFile.getImage(book, src)
-                    else -> {
-                        BookHelp.saveImage(bookSource, book, src)
-                        null
-                    }
+                    else -> null
                 }
                 inputStream?.use { input ->
                     BookHelp.writeImage(book, src, input)
                 }
             }
-            return@withContext BookHelp.resolveImage(book, src) ?: vFile
+            return@withContext vFile
         }
     }
 
