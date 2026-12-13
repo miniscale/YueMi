@@ -13,6 +13,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isGone
 import androidx.core.view.isInvisible
+import androidx.core.view.isVisible
 import io.legado.app.R
 import io.legado.app.constant.AppConst.timeFormat
 import io.legado.app.data.entities.Bookmark
@@ -262,20 +263,12 @@ class PageView(context: Context) : FrameLayout(context) {
                 view.isGone = template.isEmpty()
             }
             if (template.isNotEmpty()) {
-                // 电量图标画在 Span 的 Drawable 里，纯文本比较看不出电量变化（占位字符始终不变），
-                // 所以指纹必须直接取自渲染输入（含电量），否则电量更新会被当成"内容没变"跳过、
-                // 一直显示首次渲染的旧值；模板本身也要进指纹，{电量图标} 与 {电量图标数字} 的
-                // 渲染文本是一样的。
-                val renderKey =
-                    "$template|$readerInfoValues|${readerInfoView.textSize}|$readerInfoColor"
-                if (readerInfoView.lastRenderKey != renderKey) {
-                    readerInfoView.lastRenderKey = renderKey
-                    // 指纹变了才重设，避免无变化的重复 setText 造成闪烁
+                readerInfoView.slot.changedParts(readerInfoValues)?.let { parts ->
+                    // 电量图标的占位字符不变，图标内容变化时仍需更新 Span。
                     view.clearText()
                     view.setTextIfNotEqual(
                         ReaderInfoTemplateRenderer.render(
-                            template,
-                            readerInfoValues,
+                            parts,
                             readerInfoView.textSize,
                             readerInfoColor,
                         )
@@ -290,8 +283,13 @@ class PageView(context: Context) : FrameLayout(context) {
         val template: String,
         val textSize: Float,
     ) {
-        /** 上次渲染内容的指纹（含电量），用于判断是否需要重设文本 */
-        var lastRenderKey: String? = null
+        val slot = ReaderInfoSlot(template)
+    }
+
+    /** 截图前检查背景是否完整覆盖页面，透明或尚未布局时保留底图。 */
+    internal fun hasOpaquePageBackground(): Boolean = binding.vwRoot.run {
+        width > 0 && height > 0 && width == this@PageView.width && height == this@PageView.height &&
+            x == 0f && y == 0f && alpha == 1f && isVisible && isOpaque
     }
 
     /**
@@ -390,10 +388,6 @@ class PageView(context: Context) : FrameLayout(context) {
             totalChapters = chapterSize.toString(),
         )
         renderReaderInfo()
-    }
-
-    fun setAutoPager(autoPager: AutoPager?) {
-        binding.contentTextView.setAutoPager(autoPager)
     }
 
     fun submitRenderTask() {

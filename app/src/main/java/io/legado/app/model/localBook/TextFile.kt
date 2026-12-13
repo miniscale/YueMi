@@ -2,8 +2,10 @@ package io.legado.app.model.localBook
 
 import androidx.annotation.Keep
 import com.script.ScriptBindings
+import com.script.ScriptException
 import com.script.rhino.RhinoScriptEngine
 import io.legado.app.constant.AppLog
+import io.legado.app.constant.AppPattern
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
@@ -158,7 +160,7 @@ class TextFile(private var book: Book) {
      */
     private fun analyze(rr: List<String>): Pair<ArrayList<BookChapter>, Int> {
         val pattern = rr[0].toPattern(Pattern.MULTILINE)
-        val jsStr = rr.getOrNull(1)
+        val jsStr = tocScript(rr.getOrNull(1))
         if (rr[0].isEmpty()) {
             return analyze()
         }
@@ -498,13 +500,16 @@ class TextFile(private var book: Book) {
         val rules = getTocRules() //.reversed() 改动num >= maxNum条件，不需要再反转
         var maxNum = -1
         var mTocRule: TxtTocRule? = null
-        for (tocRule in rules) {
+        candidates@ for (tocRule in rules) {
             val pattern = try {
                 tocRule.rule.toPattern(Pattern.MULTILINE)
             } catch (e: PatternSyntaxException) {
                 AppLog.put("TXT目录规则正则语法错误:${tocRule.name}\n$e", e)
                 continue
             }
+            // 试跑脚本可能调用 putVolume，下一条规则不能继承上一条的卷名。
+            lastVolumeTitle.value = ""
+            val jsStr = tocScript(tocRule.replacement)
             val matcher = pattern.matcher(content)
             var start = 0
             var csNum = 0
@@ -513,7 +518,12 @@ class TextFile(private var book: Book) {
             while (matcher.find()) {
                 val contentLength = matcher.start() - start
                 if (start == 0 || contentLength > 1000) {
-                    val title = replacement(matcher.group(), tocRule.replacement, csNum, lastTitle, contentLength)
+                    val title = try {
+                        replacement(matcher.group(), jsStr, csNum, lastTitle, contentLength)
+                    } catch (e: ScriptException) {
+                        AppLog.put("TXT目录规则脚本执行失败:${tocRule.name}", e)
+                        continue@candidates
+                    }
                     if (title.isNotEmpty()) {
                         lastTitle = title
                         csNum++
@@ -532,6 +542,14 @@ class TextFile(private var book: Book) {
             }
         }
         return mTocRule
+    }
+
+    /** 只剥离整个脚本的外层标记，保留原规则和脚本字符串中的标记。 */
+    private fun tocScript(script: String?): String? {
+        if (script.isNullOrBlank()) return null
+        val matcher = AppPattern.JS_PATTERN.matcher(script.trim())
+        if (!matcher.matches()) return script
+        return matcher.group(2) ?: matcher.group(1)
     }
 
     @Keep

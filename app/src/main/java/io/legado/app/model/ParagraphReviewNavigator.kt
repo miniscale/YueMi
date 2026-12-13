@@ -28,24 +28,22 @@ object ParagraphReviewNavigator {
     private val clickPattern = Regex("""\s*showBrowser\s*\(\s*(-10|-1|[0-9]{1,24})\s*\)\s*;?\s*""")
 
     /** 校验显式标记或旧标题气泡的固定动作；原生开关仍由书源能力门禁决定。 */
-    fun matchingClick(src: String, click: String? = null): String? {
-        val paragraphId = ParagraphReviewProtocol.readerParagraphId(src) ?: return null
-        val action = click?.takeIf { it.isNotBlank() }
-            ?: ParagraphReviewProtocol.markerClick(src)
-            ?: ParagraphReviewProtocol.legacyTitleClick(src) ?: return null
-        return action.takeIf { clickPattern.matchEntire(it)?.groupValues?.get(1) == paragraphId }
-    }
+    fun matchingClick(src: String, click: String? = null): String? = matchingAction(src, click)?.click
+
+    private fun matchingAction(src: String, click: String?) =
+        ParagraphReviewProtocol.readerAction(src, click)?.takeIf { action ->
+            clickPattern.matchEntire(action.click)?.groupValues?.get(1) == action.paragraphId
+        }
 
     /** dp/SVG 被渲染为软件气泡时，仅把协议身份和已校验动作带入新载体。 */
     fun preserveMarker(src: String, bubbleUrl: String): String {
-        val paragraphId = ParagraphReviewProtocol.readerParagraphId(src) ?: return bubbleUrl
-        val click = matchingClick(src) ?: return bubbleUrl
+        val action = matchingAction(src, null) ?: return bubbleUrl
         // 只保留已校验的固定动作，绝不携带任意选项脚本。
         val options = com.google.gson.JsonObject().apply {
             addProperty("nativeReview", ParagraphReviewProtocol.MARKER)
-            addProperty("paragraphId", paragraphId)
-            addProperty("pclick", click)
-            addProperty("click", click)
+            addProperty("paragraphId", action.paragraphId)
+            addProperty("pclick", action.click)
+            addProperty("click", action.click)
         }
         // 分隔符让 JSON 后缀不会混入渲染器最终的查询值。
         return "$bubbleUrl&,$options"
@@ -54,16 +52,21 @@ object ParagraphReviewNavigator {
     /** 在导航边界捕获书源、书籍和章节；UI 与 ViewModel 只接收网关，不直接持有可变阅读状态。 */
     fun openFromReader(
         activity: AppCompatActivity,
-        locator: ParagraphReviewLocator,
+        src: String,
+        click: String?,
         host: ParagraphReviewLegacyHost,
     ): Boolean {
+        val action = matchingAction(src, click) ?: return false
         val source = ReadBook.bookSource ?: return false
         val book = ReadBook.book ?: return false
         val chapter = ReadBook.curTextChapter?.chapter ?: return false
-        if (matchingClick(locator.legacySrc, locator.legacyClick) == null ||
-            ParagraphReviewProtocol.readerParagraphId(locator.legacySrc) != locator.paragraphId ||
-            !host.isParagraphReviewContextActive(locator)
-        ) return false
+        if (book.origin != source.bookSourceUrl || chapter.bookUrl != book.bookUrl) return false
+        val locator = ParagraphReviewLocator(
+            bookUrl = book.bookUrl, sourceUrl = book.origin, chapterUrl = chapter.url,
+            chapterIndex = chapter.index, paragraphId = action.paragraphId,
+            legacySrc = src, legacyClick = action.click,
+        )
+        if (!host.isParagraphReviewContextActive(locator)) return false
         val readerContext = ParagraphReviewReaderContext(source, book, chapter)
         activity.lifecycleScope.launch {
             ParagraphReviewCapability.route(
@@ -87,10 +90,8 @@ object ParagraphReviewNavigator {
         host: ParagraphReviewLegacyHost,
         initialContext: ParagraphReviewReaderContext? = null,
     ): Boolean {
-        if (locator.context?.paragraphId != locator.paragraphId ||
-            matchingClick(locator.legacySrc, locator.legacyClick) == null ||
-            ParagraphReviewProtocol.readerParagraphId(locator.legacySrc) != locator.paragraphId
-        ) return false
+        // 定位仅由上面的已校验动作构造；异步预检后只需复核上下文和宿主。
+        if (locator.context?.paragraphId != locator.paragraphId) return false
         if (activity.isFinishing || activity.isDestroyed || !host.isParagraphReviewContextActive(locator)) return false
         val fragmentManager = activity.supportFragmentManager
         if (fragmentManager.isStateSaved) return false

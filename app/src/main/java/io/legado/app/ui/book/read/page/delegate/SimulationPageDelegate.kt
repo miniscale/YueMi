@@ -101,8 +101,7 @@ class SimulationPageDelegate(readView: ReadView) : HorizontalPageDelegate(readVi
     private val mPaint: Paint = Paint().apply { style = Paint.Style.FILL }
 
     private var curBitmap: Bitmap? = null
-    private var prevBitmap: Bitmap? = null
-    private var nextBitmap: Bitmap? = null
+    private var targetBitmap: Bitmap? = null
     private var canvas: Canvas = Canvas()
 
     init {
@@ -144,12 +143,12 @@ class SimulationPageDelegate(readView: ReadView) : HorizontalPageDelegate(readVi
     override fun setBitmap() {
         when (mDirection) {
             PageDirection.PREV -> {
-                prevBitmap = prevPage.screenshot(prevBitmap, canvas)
+                targetBitmap = prevPage.screenshot(targetBitmap, canvas)
                 curBitmap = curPage.screenshot(curBitmap, canvas)
             }
 
             PageDirection.NEXT -> {
-                nextBitmap = nextPage.screenshot(nextBitmap, canvas)
+                targetBitmap = nextPage.screenshot(targetBitmap, canvas)
                 curBitmap = curPage.screenshot(curBitmap, canvas)
             }
 
@@ -250,17 +249,17 @@ class SimulationPageDelegate(readView: ReadView) : HorizontalPageDelegate(readVi
             PageDirection.NEXT -> {
                 calcPoints()
                 drawCurrentPageArea(canvas, curBitmap)
-                drawNextPageAreaAndShadow(canvas, nextBitmap)
+                drawNextPageAreaAndShadow(canvas, targetBitmap)
                 drawCurrentPageShadow(canvas)
                 drawCurrentBackArea(canvas, curBitmap)
             }
 
             PageDirection.PREV -> {
                 calcPoints()
-                drawCurrentPageArea(canvas, prevBitmap)
+                drawCurrentPageArea(canvas, targetBitmap)
                 drawNextPageAreaAndShadow(canvas, curBitmap)
                 drawCurrentPageShadow(canvas)
-                drawCurrentBackArea(canvas, prevBitmap)
+                drawCurrentBackArea(canvas, targetBitmap)
             }
 
             else -> return

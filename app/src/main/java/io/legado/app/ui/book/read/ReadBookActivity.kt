@@ -93,7 +93,6 @@ import io.legado.app.model.NativeReviewPage
 import io.legado.app.model.ParagraphReviewLegacyHost
 import io.legado.app.domain.model.ParagraphReviewLocator
 import io.legado.app.model.ParagraphReviewNavigator
-import io.legado.app.model.ParagraphReviewProtocol
 import io.legado.app.ui.book.read.page.ContentTextView
 import io.legado.app.ui.book.read.page.ReadView
 import io.legado.app.ui.book.read.page.delegate.ScrollPageDelegate
@@ -1855,23 +1854,8 @@ class ReadBookActivity :
         return false
     }
 
-    private fun tryNativeParagraphReview(src: String, click: String? = null): Boolean {
-        val paragraphId = ParagraphReviewProtocol.readerParagraphId(src) ?: return false
-        val legacyClick = ParagraphReviewNavigator.matchingClick(src, click) ?: return false
-        val book = ReadBook.book ?: return false
-        val source = ReadBook.bookSource ?: return false
-        val chapter = ReadBook.curTextChapter?.chapter ?: return false
-        if (book.origin != source.bookSourceUrl || chapter.bookUrl != book.bookUrl) return false
-        return ParagraphReviewNavigator.openFromReader(this, ParagraphReviewLocator(
-            bookUrl = book.bookUrl,
-            sourceUrl = book.origin,
-            chapterUrl = chapter.url,
-            chapterIndex = chapter.index,
-            paragraphId = paragraphId,
-            legacySrc = src,
-            legacyClick = legacyClick,
-        ), this)
-    }
+    private fun tryNativeParagraphReview(src: String, click: String? = null): Boolean =
+        ParagraphReviewNavigator.openFromReader(this, src, click, this)
 
     override fun isParagraphReviewContextActive(locator: ParagraphReviewLocator): Boolean =
         !isFinishing && !isDestroyed && ReadBook.book?.bookUrl == locator.bookUrl &&

@@ -111,7 +111,6 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : FrameLayout(cont
     private val pageDelegate get() = callBack.pageDelegate
     var pageOffset = 0
         private set
-    private var autoPager: AutoPager? = null
     private var isScroll = false
     private val renderRunnable by lazy { Runnable { preRenderPage() } }
     private val inlineVideo by lazy { ReaderVideoPlayer(this) }
@@ -164,7 +163,6 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : FrameLayout(cont
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         drawingAnimatedColumns.clear()
-        autoPager?.onDraw(canvas)
         if (longScreenshot) {
             canvas.translate(0f, scrollY.toFloat())
         }
@@ -196,7 +194,6 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : FrameLayout(cont
 
     override fun computeScroll() {
         pageDelegate?.computeScroll()
-        autoPager?.computeOffset()
     }
 
     /**
@@ -1225,10 +1222,6 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : FrameLayout(cont
             -1 -> pageFactory.prevPage
             else -> textPage.getTextChapter().getPage(textPage.index + relativePos) ?: emptyPage
         }
-    }
-
-    fun setAutoPager(autoPager: AutoPager?) {
-        this.autoPager = autoPager
     }
 
     fun setIsScroll(value: Boolean) {

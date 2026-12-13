@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -112,7 +113,10 @@ private fun ParagraphReviewImage(url: String, reviewId: String, isReply: Boolean
             .semantics(mergeDescendants = true) { contentDescription = description }) {
             val imageModifier = Modifier.width(imageWidth).height(imageHeight).clip(composeActionShape())
                 .clearAndSetSemantics {}
-            if (isLong) {
+            if (LocalParagraphReviewDeferred.current) {
+                // 停稳后文字选择区域会首次创建，避免在这之前发起随即被销毁的图片请求。
+                Spacer(imageModifier.background(MaterialTheme.colorScheme.surfaceVariant))
+            } else if (isLong) {
                 AppLongImagePreview(url, imageModifier)
             } else {
                 AppImage(

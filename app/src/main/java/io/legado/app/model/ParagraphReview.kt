@@ -27,40 +27,44 @@ object ParagraphReviewProtocol {
     private val legacyTitleClickPattern = Regex("""\s*showBrowser\s*\(\s*-1\s*\)\s*;?\s*""")
 
     /** 仅返回显式声明本协议且段落标识有效的标记，普通旧式点击脚本不构成授权。 */
-    fun parseMarker(src: String): String? = markerOptions(src)?.text("paragraphId")
+    fun parseMarker(src: String): String? = runCatching {
+        readerOptions(src)?.explicitParagraphId()
+    }.getOrNull()
 
     /** 旧标题气泡独立保存在章节表中，允许它先进入能力门禁；不据此直接批准原生页面。 */
-    fun readerParagraphId(src: String): String? = parseMarker(src)
-        ?: legacyTitleClick(src)?.let { "-1" }
-
-    /** 只兼容无协议字段的本地标题气泡，不接管网络图片、未知协议或其他段号。 */
-    internal fun legacyTitleClick(src: String): String? = runCatching {
-        if (src.length > MAX_PAYLOAD || legacyTitlePrefixes.none(src::startsWith)) return null
-        val start = src.indexOf(",{")
-        if (start < 0) return null
-        val options = objectFrom(src.substring(start + 1))
-        if (options.has("nativeReview") || options.has("paragraphId")) return null
-        val action = options.text("pclick").ifBlank { options.text("click") }
-        action.takeIf(legacyTitleClickPattern::matches)
+    fun readerParagraphId(src: String): String? = runCatching {
+        readerOptions(src)?.readerParagraphId(src)
     }.getOrNull()
 
-    /** 仅从已校验的协议标记提取旧动作；动作是否为固定 showBrowser 调用仍由导航器校验。 */
-    internal fun markerClick(src: String): String? = runCatching {
-        val options = markerOptions(src) ?: return null
-        options.text("pclick").ifBlank { options.text("click") }
+    internal class ReaderAction(val paragraphId: String, val click: String)
+
+    /** 段号与动作取自同一份选项，避免在点击路径反复扫描大图、解析整份卡片 JSON。 */
+    internal fun readerAction(src: String, click: String?): ReaderAction? = runCatching {
+        val options = readerOptions(src) ?: return null
+        val paragraphId = options.readerParagraphId(src) ?: return null
+        ReaderAction(paragraphId, click?.takeIf(String::isNotBlank) ?: options.imageClick())
     }.getOrNull()
 
-    private fun markerOptions(src: String): JsonObject? = runCatching {
+    private fun JsonObject.imageClick() = text("pclick").ifBlank { text("click") }
+
+    private fun JsonObject.explicitParagraphId(): String? =
+        if (text("nativeReview") == MARKER) text("paragraphId").takeIf(::isParagraphId) else null
+
+    private fun JsonObject.readerParagraphId(src: String): String? {
+        if (has("nativeReview") || has("paragraphId")) return explicitParagraphId()
+        // 无标记时仅允许自身带固定动作的本地标题气泡，外部传入的点击动作不能替它补授权。
+        if (legacyTitlePrefixes.none(src::startsWith)) return null
+        return "-1".takeIf { legacyTitleClickPattern.matches(imageClick()) }
+    }
+
+    private fun readerOptions(src: String): JsonObject? {
         if (src.length > MAX_PAYLOAD) return null
         // 从第一个选项分隔符切开图片与 JSON，避免误用 click 字符串内部的分隔符。
         val start = src.indexOf(",{")
         if (start < 0) return null
-        val prefix = src.substring(0, start)
-        if (markerPrefixes.none(src::startsWith) && safeMediaUrl(prefix) == null) return null
-        val options = objectFrom(src.substring(start + 1))
-        if (options.text("nativeReview") != MARKER || !isParagraphId(options.text("paragraphId"))) return null
-        options
-    }.getOrNull()
+        if (markerPrefixes.none(src::startsWith) && safeMediaUrl(src.substring(0, start)) == null) return null
+        return objectFrom(src.substring(start + 1))
+    }
 
     /** 校验版本、书籍和章节数字标识及段落标识；解析失败返回 null，交由调用者回退。 */
     fun parseContext(json: String): ParagraphReviewContext? = runCatching {

@@ -1,9 +1,11 @@
 package io.legado.app.ui.book.read.paragraphReview
 
+import androidx.compose.runtime.Immutable
 import io.legado.app.domain.model.ParagraphReviewItem
 
 internal enum class ParagraphReviewCardSegment { SINGLE, FIRST, MIDDLE, LAST }
 
+@Immutable
 internal sealed interface ParagraphReviewListEntry {
     val key: String
     val contentType: String
@@ -72,27 +74,46 @@ internal fun paragraphReviewPrefetchEntries(
     }
 }
 
-/** 在引用文本或分页元数据变化时复用已有的对话行投影。 */
+/** 只保留当前列表的行和每个会话的起止下标，分页时复用未变化的会话。 */
 internal class ParagraphReviewListProjector {
-    private var items: List<ParagraphReviewItem>? = null
-    private var replies: Map<String, ParagraphRepliesState>? = null
-    private var conversations: List<ParagraphReviewListEntry> = emptyList()
+    private var current = ConversationRows(emptyList(), emptyMap())
 
     fun project(state: ParagraphReviewUiState): List<ParagraphReviewListEntry> {
-        // UiState 在数据变化时发布新的集合快照；仅元数据变化不会改变对话行。
-        if (items !== state.items || replies !== state.replies) {
-            conversations = paragraphReviewConversationEntries(state.items, state.replies)
-            items = state.items
-            replies = state.replies
+        if (current.items !== state.items || current.replies !== state.replies) {
+            current = ConversationRows(state.items, state.replies, current)
         }
-        return paragraphReviewListEntries(state, conversations)
+        return paragraphReviewListEntries(state, current.rows)
+    }
+}
+
+/** 累加器只追加新对象。重排或同 ID 替换时按实例复核，避免沿用旧内容和回复状态。 */
+private class ConversationRows(
+    val items: List<ParagraphReviewItem>,
+    val replies: Map<String, ParagraphRepliesState>,
+    previous: ConversationRows? = null,
+) {
+    private val starts = IntArray(items.size + 1)
+    val rows: List<ParagraphReviewListEntry> = buildList(items.size) {
+        items.forEachIndexed { index, root ->
+            val replyState = replies[root.id]
+            if (previous != null && previous.items.getOrNull(index) === root &&
+                previous.replies[root.id] === replyState
+            ) {
+                for (row in previous.starts[index] until previous.starts[index + 1]) {
+                    add(previous.rows[row])
+                }
+            } else {
+                addConversation(root, replyState)
+            }
+            starts[index + 1] = size
+        }
     }
 }
 
 /** 将对话拆成可独立惰性加载的行，同时保持根评论和回复的稳定身份。 */
 internal fun paragraphReviewListEntries(
     state: ParagraphReviewUiState,
-    conversations: List<ParagraphReviewListEntry> = paragraphReviewConversationEntries(state.items, state.replies),
+    conversations: List<ParagraphReviewListEntry> = ConversationRows(state.items, state.replies).rows,
 ): List<ParagraphReviewListEntry> = buildList {
     if (state.quote.isNotBlank()) add(ParagraphReviewListEntry.Quote(state.quote, state.quoteExpanded))
     addAll(conversations)
@@ -102,35 +123,37 @@ internal fun paragraphReviewListEntries(
     ))
 }
 
-private fun paragraphReviewConversationEntries(
-    items: List<ParagraphReviewItem>,
-    replies: Map<String, ParagraphRepliesState>,
-): List<ParagraphReviewListEntry> = buildList {
-    items.forEach { root ->
-        val repliesState = replies[root.id]
-        val expanded = repliesState?.expanded == true
-        // 同一组 ID 同时用于预览去重、已知数量统计和展开后的条目合并。
-        // ID 重合时以内嵌预览中的对象为准，与数据源优先展示预览的顺序一致。
-        val replyIds = HashSet<String>()
-        val visibleReplies = ArrayList<ParagraphReviewItem>()
-        root.replies.forEach { reply ->
-            if (replyIds.add(reply.id)) visibleReplies.add(reply)
-        }
-        val inlineCount = visibleReplies.size
-        repliesState?.items?.forEach { reply ->
-            if (replyIds.add(reply.id) && expanded) visibleReplies.add(reply)
-        }
-        val hiddenCount = (maxOf(0, root.replyCount, replyIds.size) - inlineCount).coerceAtLeast(0)
-        val hasToggle = hiddenCount > 0 || expanded
-        val hasFooter = expanded || hiddenCount > 0
-        add(ParagraphReviewListEntry.Root(root, expanded, hasToggle,
-            if (visibleReplies.isEmpty() && !hasFooter) ParagraphReviewCardSegment.SINGLE else ParagraphReviewCardSegment.FIRST))
-        visibleReplies.forEachIndexed { index, reply ->
-            val segment = if (!hasFooter && index == visibleReplies.lastIndex)
-                ParagraphReviewCardSegment.LAST else ParagraphReviewCardSegment.MIDDLE
-            add(ParagraphReviewListEntry.Reply(root.id, root.isGod, reply, expanded, hasToggle, segment))
-        }
-        if (!expanded && hiddenCount > 0) add(ParagraphReviewListEntry.ReplyToggle(root.id, root.isGod, hiddenCount))
-        if (expanded) add(ParagraphReviewListEntry.ReplyFooter(root.id, root.isGod, checkNotNull(repliesState), visibleReplies.isEmpty()))
+private fun MutableList<ParagraphReviewListEntry>.addConversation(
+    root: ParagraphReviewItem,
+    repliesState: ParagraphRepliesState?,
+) {
+    if (root.replies.isEmpty() && repliesState == null) {
+        val hasToggle = root.replyCount > 0
+        add(ParagraphReviewListEntry.Root(root, false, hasToggle,
+            if (hasToggle) ParagraphReviewCardSegment.FIRST else ParagraphReviewCardSegment.SINGLE))
+        if (hasToggle) add(ParagraphReviewListEntry.ReplyToggle(root.id, root.isGod, root.replyCount))
+        return
     }
+    val expanded = repliesState?.expanded == true
+    // ID 重合时以内嵌预览中的对象为准，已收起的独立回复仍计入已知数量。
+    val replyIds = HashSet<String>()
+    val visibleReplies = ArrayList<ParagraphReviewItem>()
+    root.replies.forEach { reply ->
+        if (replyIds.add(reply.id)) visibleReplies.add(reply)
+    }
+    val inlineCount = visibleReplies.size
+    repliesState?.items?.forEach { reply ->
+        if (replyIds.add(reply.id) && expanded) visibleReplies.add(reply)
+    }
+    val hiddenCount = maxOf(root.replyCount, replyIds.size) - inlineCount
+    val hasToggle = hiddenCount > 0 || expanded
+    add(ParagraphReviewListEntry.Root(root, expanded, hasToggle,
+        if (visibleReplies.isEmpty() && !hasToggle) ParagraphReviewCardSegment.SINGLE else ParagraphReviewCardSegment.FIRST))
+    visibleReplies.forEachIndexed { index, reply ->
+        val segment = if (!hasToggle && index == visibleReplies.lastIndex)
+            ParagraphReviewCardSegment.LAST else ParagraphReviewCardSegment.MIDDLE
+        add(ParagraphReviewListEntry.Reply(root.id, root.isGod, reply, expanded, hasToggle, segment))
+    }
+    if (!expanded && hiddenCount > 0) add(ParagraphReviewListEntry.ReplyToggle(root.id, root.isGod, hiddenCount))
+    if (expanded) add(ParagraphReviewListEntry.ReplyFooter(root.id, root.isGod, checkNotNull(repliesState), visibleReplies.isEmpty()))
 }

@@ -20,6 +20,19 @@ import splitties.init.appCtx
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+/** 每个位置只比较实际显示的片段，保留电量图标的数值和样式。换主题时随位置一起重建。 */
+internal class ReaderInfoSlot(private val template: String) {
+    private var lastParts: List<ReaderInfoPart>? = null
+
+    /** 首次显示也要处理空结果，清除旧模板留下的文字。 */
+    fun changedParts(values: ReaderInfoValues): List<ReaderInfoPart>? {
+        val parts = ReaderInfoTemplate.parse(template, values)
+        if (parts == lastParts) return null
+        lastParts = parts
+        return parts
+    }
+}
+
 /**
  * 把页眉/页脚模板渲染成可显示的富文本。
  *
@@ -43,9 +56,12 @@ object ReaderInfoTemplateRenderer {
         values: ReaderInfoValues,
         textSizeSp: Float,
         color: Int,
-    ): CharSequence {
+    ): CharSequence = render(ReaderInfoTemplate.parse(template, values), textSizeSp, color)
+
+    /** 复用比较时已解析的片段，避免再次解析模板。 */
+    internal fun render(parts: List<ReaderInfoPart>, textSizeSp: Float, color: Int): CharSequence {
         val output = SpannableStringBuilder()
-        ReaderInfoTemplate.parse(template, values).forEach { part ->
+        parts.forEach { part ->
             when (part) {
                 is ReaderInfoPart.Text -> output.append(part.value)
                 is ReaderInfoPart.BatteryIcon -> {

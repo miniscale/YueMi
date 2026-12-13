@@ -1,11 +1,13 @@
 package io.legado.app.ui.book.read.paragraphReview.components
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -16,7 +18,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -63,18 +65,23 @@ internal fun ParagraphReviewAvatar(
         avatarSize * AppDimens.PARAGRAPH_REVIEW_AVATAR_FRAME_RATIO *
             AppDimens.PARAGRAPH_REVIEW_GOLD_FRAME_OPENING_RATIO
     } else avatarSize
-    val avatarDecodeSize = with(LocalDensity.current) {
-        val pixels = portraitSize.roundToPx()
-        IntSize(pixels, pixels)
-    }
+    val description = stringResource(R.string.native_paragraph_review_avatar, reviewItem.userName)
     Box(modifier.size(avatarSize), contentAlignment = Alignment.Center) {
-        AppImage(
-            modifier = Modifier.size(portraitSize).clip(CircleShape),
-            model = reviewItem.avatar,
-            contentDescription = stringResource(R.string.native_paragraph_review_avatar, reviewItem.userName),
-            placeholderRes = R.drawable.image_legado,
-            decodeSize = avatarDecodeSize,
-        )
+        val portrait = Modifier.size(portraitSize).clip(CircleShape)
+        if (LocalParagraphReviewDeferred.current) {
+            Spacer(Modifier.size(portraitSize).background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
+                .semantics { contentDescription = description })
+            return@Box
+        }
+        if (reviewItem.avatar.isNullOrBlank()) {
+            Image(painterResource(R.drawable.image_legado), description, portrait, contentScale = ContentScale.Crop)
+        } else {
+            val pixels = with(LocalDensity.current) { portraitSize.roundToPx() }
+            AppImage(
+                modifier = portrait, model = reviewItem.avatar, contentDescription = description,
+                placeholderRes = R.drawable.image_legado, decodeSize = IntSize(pixels, pixels),
+            )
+        }
         reviewItem.avatarFrame?.takeIf(String::isNotBlank)?.let { frame ->
             // requiredSize 会按更大的头像框测量并解码采样；仅靠缩放会放大过小的解码结果。
             ParagraphReviewAvatarFrame(
@@ -145,23 +152,28 @@ private fun ParagraphReviewBadgeChip(
     val colors = ParagraphReviewBadgeStyle
     val description = stringResource(R.string.native_paragraph_review_badge_description, badge.name)
     val imageUrl = badge.imageUrl?.takeIf(String::isNotBlank)
-    var ratio by remember(imageUrl) { mutableStateOf<Float?>(null) }
-    val imageHeight = if (isReply) AppDimens.paragraphReviewReplyBadgeHeight else AppDimens.paragraphReviewBadgeHeight
-    val badgeDecodeSize = with(LocalDensity.current) {
-        IntSize(AppDimens.paragraphReviewBadgeMaxWidth.roundToPx(), imageHeight.roundToPx())
-    }
     Box(modifier = modifier.sizeIn(minWidth = AppDimens.paragraphReviewBadgeMinWidth,
         minHeight = AppDimens.paragraphReviewTouchTarget)
         .semantics(mergeDescendants = true) { contentDescription = description }
         // 段评界面有意关闭按压阴影，同时保留原生点击语义。
-        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
+        .clickable(interactionSource = null, indication = null,
             onClickLabel = description, onClick = onClick), contentAlignment = Alignment.Center) {
         if (imageUrl != null) {
             // 服务端图片已包含徽章文字，不要再次显示徽章名称。
-            AppImage(modifier = Modifier.height(imageHeight).width((imageHeight *
+            var ratio by remember(imageUrl) { mutableStateOf<Float?>(null) }
+            val imageHeight = if (isReply) AppDimens.paragraphReviewReplyBadgeHeight else AppDimens.paragraphReviewBadgeHeight
+            val imageModifier = Modifier.height(imageHeight).width((imageHeight *
                 (ratio ?: AppDimens.PARAGRAPH_REVIEW_BADGE_PLACEHOLDER_RATIO)).coerceIn(
                     AppDimens.paragraphReviewBadgeMinWidth, AppDimens.paragraphReviewBadgeMaxWidth))
-                .clearAndSetSemantics {}, model = imageUrl, contentDescription = null,
+                .clearAndSetSemantics {}
+            if (LocalParagraphReviewDeferred.current) {
+                Spacer(imageModifier)
+                return@Box
+            }
+            val badgeDecodeSize = with(LocalDensity.current) {
+                IntSize(AppDimens.paragraphReviewBadgeMaxWidth.roundToPx(), imageHeight.roundToPx())
+            }
+            AppImage(modifier = imageModifier, model = imageUrl, contentDescription = null,
                 contentScale = ContentScale.Fit, decodeSize = badgeDecodeSize, onImageDimensions = { width, height ->
                     if (ratio == null && width > 0 && height > 0) ratio = width.toFloat() / height.toFloat()
                 })
@@ -172,19 +184,18 @@ private fun ParagraphReviewBadgeChip(
                 badge.name.contains("粉丝称号")
             val textHeight = if (isReply) AppDimens.paragraphReviewReplyTextBadgeHeight
                 else AppDimens.paragraphReviewTextBadgeHeight
-            Surface(shape = colors.shape,
-                color = if (isFanTitle) colors.fanContainer else colors.textContainer) {
-                Box(modifier = Modifier.height(textHeight)
-                    .widthIn(min = AppDimens.paragraphReviewBadgeMinWidth,
-                        max = AppDimens.paragraphReviewBadgeMaxWidth)
-                    .padding(horizontal = AppDimens.paragraphReviewBadgePaddingHorizontal),
-                    contentAlignment = Alignment.Center) {
-                    Text(badge.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = colors.fontSize, lineHeight = colors.lineHeight,
-                            letterSpacing = colors.letterSpacing),
-                        color = if (isFanTitle) colors.fanContent else colors.textContent)
-                }
+            val background = if (isFanTitle) colors.fanContainer else colors.textContainer
+            Box(modifier = Modifier.height(textHeight)
+                .widthIn(min = AppDimens.paragraphReviewBadgeMinWidth,
+                    max = AppDimens.paragraphReviewBadgeMaxWidth)
+                .background(background, colors.shape)
+                .padding(horizontal = AppDimens.paragraphReviewBadgePaddingHorizontal),
+                contentAlignment = Alignment.Center) {
+                Text(badge.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = colors.fontSize, lineHeight = colors.lineHeight,
+                        letterSpacing = colors.letterSpacing),
+                    color = if (isFanTitle) colors.fanContent else colors.textContent)
             }
         }
     }

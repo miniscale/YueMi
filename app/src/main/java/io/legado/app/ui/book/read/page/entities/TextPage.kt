@@ -25,6 +25,12 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
+/** 为字形溢出和下划线留足一行或装饰高度，边缘相交仍绘制。 */
+internal fun outsideTextViewport(top: Float, bottom: Float, start: Float, end: Float, decoration: Int): Boolean {
+    val margin = max(bottom - top, decoration.toFloat())
+    return bottom + margin < start || top - margin > end
+}
+
 /**
  * 页面信息
  */
@@ -321,7 +327,7 @@ data class TextPage(
             }
         } else {
             canvas.withTranslation(0f, relativeOffset) {
-                drawPage(view, this)
+                drawPage(view, this, relativeOffset)
             }
         }
     }
@@ -341,9 +347,24 @@ data class TextPage(
         }
     }
 
-    private fun drawPage(view: ContentTextView, canvas: Canvas) {
+    /** 整页缓存没有视口偏移，必须录入当前屏幕外的行。 */
+    private fun drawPage(view: ContentTextView, canvas: Canvas, offset: Float? = null) {
+        val viewport = if (offset != null) ChapterProvider.visibleRect else null
+        val start = (viewport?.top ?: 0f) - (offset ?: 0f)
+        val end = (viewport?.bottom ?: 0f) - (offset ?: 0f)
+        val decoration = if (viewport != null && ReadBookConfig.underlineMode != 0) {
+            with(ReadBookConfig.durConfig) {
+                val extent = kotlin.math.abs(underlineOffset.dpToPx()) + underlineWidth.dpToPx() + 3.dpToPx()
+                max(10.dpToPx(), ceil(extent.toDouble()).toInt())
+            }
+        } else 10.dpToPx()
         for (i in lines.indices) {
             val line = lines[i]
+            if (viewport != null && line.onlyTextColumn && !line.isHtml && !line.isImage &&
+                outsideTextViewport(line.lineTop, line.lineBottom, start, end, decoration) &&
+                line.columns.all { it is TextColumn && it.bgImage.isEmpty() && it.bgColor == null &&
+                    it.underlineMode == 0 && it.fontPath.isEmpty() }
+            ) continue
             canvas.withTranslation(0f, line.lineTop) {
                 line.draw(view, this)
             }
