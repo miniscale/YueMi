@@ -1426,6 +1426,15 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
             }
         }
 
+    /** 从触发关闭到原生段评面板和遮罩完全消失的动画时长。 */
+    var paragraphReviewCloseDurationMs: Int
+        get() = ParagraphReviewMotion.normalizeCloseMs(
+            appCtx.getPrefInt(PreferKey.paragraphReviewCloseDurationMs, ParagraphReviewMotion.DEFAULT_CLOSE_MS),
+        )
+        set(value) {
+            appCtx.putPrefInt(PreferKey.paragraphReviewCloseDurationMs, ParagraphReviewMotion.normalizeCloseMs(value))
+        }
+
     var forceSoftwareParagraphBubble: Boolean
         get() = appCtx.getPrefBoolean(PreferKey.forceSoftwareParagraphBubble, false)
         set(value) {

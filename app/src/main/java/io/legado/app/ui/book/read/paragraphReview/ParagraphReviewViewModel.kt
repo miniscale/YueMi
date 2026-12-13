@@ -56,6 +56,9 @@ internal class ParagraphReviewViewModel(
                 selectedBadge = action.badge, previewImage = null,
             )
             ParagraphReviewAction.DismissBadge -> mutableState.value = mutableState.value.copy(selectedBadge = null)
+            is ParagraphReviewAction.ShowCloseDuration -> mutableState.value = mutableState.value.copy(
+                showCloseDuration = action.visible,
+            )
             ParagraphReviewAction.ToggleQuote -> mutableState.value = mutableState.value.copy(quoteExpanded = !mutableState.value.quoteExpanded)
             ParagraphReviewAction.Back -> eventChannel.trySend(ParagraphReviewEvent.Back)
             ParagraphReviewAction.OpenLegacy -> openLegacy()

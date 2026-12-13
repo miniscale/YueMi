@@ -32,6 +32,7 @@ internal data class ParagraphReviewUiState(
     val previewImage: String? = null,
     val quoteExpanded: Boolean = false,
     val selectedBadge: ParagraphReviewBadge? = null,
+    val showCloseDuration: Boolean = false,
     val supportsLegacyFallback: Boolean = true,
 )
 
@@ -45,6 +46,7 @@ internal sealed interface ParagraphReviewAction {
     data object DismissImage : ParagraphReviewAction
     data class ShowBadge(val badge: ParagraphReviewBadge) : ParagraphReviewAction
     data object DismissBadge : ParagraphReviewAction
+    data class ShowCloseDuration(val visible: Boolean) : ParagraphReviewAction
     data object ToggleQuote : ParagraphReviewAction
     data object Back : ParagraphReviewAction
     data object OpenLegacy : ParagraphReviewAction

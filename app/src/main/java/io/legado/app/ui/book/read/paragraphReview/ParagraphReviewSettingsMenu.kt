@@ -20,6 +20,7 @@ import io.legado.app.R
 import io.legado.app.domain.model.ParagraphReviewLocator
 import io.legado.app.domain.model.ReviewSettingsContext
 import io.legado.app.domain.model.ReviewSettingsIdentity
+import io.legado.app.lib.theme.eInkGrayscale
 import io.legado.app.ui.config.bubble.BubbleManageActivity
 import io.legado.app.ui.config.review.NativeReviewCardSettingsActivity
 import io.legado.app.ui.config.review.resolveReviewSettingsContext
@@ -27,7 +28,12 @@ import kotlinx.coroutines.launch
 
 /** 保留面板的书籍章节身份；恢复前台及跳转前重新核验上下文，用数据指纹区分数据变化与纯样式变化。 */
 @Composable
-internal fun ParagraphReviewSettingsMenu(modifier: Modifier = Modifier, locator: ParagraphReviewLocator?, onDataIdentity: (String?) -> Unit) {
+internal fun ParagraphReviewSettingsMenu(
+    modifier: Modifier = Modifier,
+    locator: ParagraphReviewLocator?,
+    onDataIdentity: (String?) -> Unit,
+    onCloseDuration: () -> Unit,
+) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -64,7 +70,14 @@ internal fun ParagraphReviewSettingsMenu(modifier: Modifier = Modifier, locator:
         IconButton(onClick = { expanded = true }) {
             Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.review_nav_more))
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(modifier = Modifier.eInkGrayscale(), expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.native_paragraph_review_close_duration)) },
+                onClick = {
+                    expanded = false
+                    onCloseDuration()
+                },
+            )
             DropdownMenuItem(text = { Text(stringResource(R.string.review_nav_bubble)) }, onClick = {
                 openSettings(BubbleManageActivity::class.java)
             })

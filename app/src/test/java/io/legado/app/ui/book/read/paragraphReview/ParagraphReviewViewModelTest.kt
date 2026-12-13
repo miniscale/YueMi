@@ -19,6 +19,21 @@ import org.junit.Test
 class ParagraphReviewViewModelTest {
     @get:Rule val main = MainDispatcherRule(StandardTestDispatcher())
 
+    @Test fun `选择关闭时长不重载段评也不发送返回事件`() = runTest(main.dispatcher) {
+        val gateway = FakeGateway().apply { pages = { _, _ -> page(emptyList(), more = false) } }
+        val vm = ParagraphReviewViewModel(gateway) { _, _ -> }
+        runCurrent()
+        val before = vm.uiState.value
+        vm.events.test {
+            vm.onAction(ParagraphReviewAction.ShowCloseDuration(true))
+            assertTrue(vm.uiState.value.showCloseDuration)
+            vm.onAction(ParagraphReviewAction.ShowCloseDuration(false))
+            assertEquals(before, vm.uiState.value)
+            assertEquals(listOf(0), gateway.calls)
+            expectNoEvents()
+        }
+    }
+
     @Test fun `切换筛选取消旧请求并只展示新筛选`() = runTest(main.dispatcher) {
         var cancelled = false
         val gateway = FakeGateway()
