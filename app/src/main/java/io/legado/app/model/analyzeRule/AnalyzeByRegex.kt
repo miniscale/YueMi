@@ -17,7 +17,7 @@ object AnalyzeByRegex {
             // 新建容器
             val info = arrayListOf<String>()
             for (groupIndex in 0..resM.groupCount()) {
-                info.add(resM.group(groupIndex)!!)
+                info.add(resM.group(groupIndex) ?: "")
             }
             info
         } else {

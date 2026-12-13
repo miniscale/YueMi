@@ -3,16 +3,22 @@ package io.legado.app.help.book
 import io.legado.app.data.dao.ShelfKey
 import io.legado.app.domain.model.BookShelfState
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.After
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** 测试生产代码中的收集器，包括两个通知通道和查询索引。 */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -150,5 +156,35 @@ class BookshelfMatcherTest {
         fixture.emit(mutable, 2)
         assertEquals(BookShelfState.NOT_IN_SHELF, BookshelfMatcher.getState(a.name, a.author, null))
         fixture.emit(mutable.toList(), 2)
+    }
+
+    @Test
+    fun `concurrent queries never lose an identity retained during rebuilds`() = runTest {
+        val retained = ShelfKey("Retained", "Author", "retained-url")
+        BookshelfMatcher.collectShelfKeys(flowOf(listOf(retained)))
+        val querying = AtomicBoolean(true)
+        val readerStarted = CompletableDeferred<Unit>()
+        val reader = backgroundScope.async(Dispatchers.Default) {
+            var misses = 0
+            readerStarted.complete(Unit)
+            while (querying.get()) {
+                if (!BookshelfMatcher.isInShelf(retained.bookUrl, retained.name, retained.author)) misses++
+                if (BookshelfMatcher.getState(retained.name, retained.author, retained.bookUrl) != BookShelfState.IN_SHELF) misses++
+            }
+            misses
+        }
+        readerStarted.await()
+        try {
+            withContext(Dispatchers.Default) {
+                BookshelfMatcher.collectShelfKeys(flow {
+                    repeat(30) { generation ->
+                        emit(List(2000) { ShelfKey("Book $it", "Author", "$generation-$it") } + retained)
+                    }
+                })
+            }
+        } finally {
+            querying.set(false)
+        }
+        assertEquals("完整刷新前后都保留的书不能短暂消失", 0, reader.await())
     }
 }
