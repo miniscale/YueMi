@@ -3,14 +3,29 @@ package io.legado.app.ui.book.read.page.delegate
 import android.view.MotionEvent
 import io.legado.app.ui.book.read.page.ReadView
 import io.legado.app.ui.book.read.page.entities.PageDirection
+import io.legado.app.utils.canvasrecorder.CanvasRecorder
 import io.legado.app.utils.canvasrecorder.CanvasRecorderFactory
+import io.legado.app.utils.canvasrecorder.CanvasRecorderImpl
 import io.legado.app.utils.screenshot
+
+/** 点击翻页与 Scroller 共用整数起点，避免每帧都带有同一小数偏差。 */
+internal fun pageTurnStartX(width: Int): Float = (width * 0.9f).toInt().toFloat()
+
+/** 覆盖回翻依赖底图，反向拖动和非整像素接缝也保留底图。 */
+internal fun coversPage(direction: PageDirection, offset: Float, width: Int, slide: Boolean): Boolean {
+    if (width <= 0 || offset != offset.toInt().toFloat()) return false
+    return when (direction) {
+        PageDirection.NEXT -> offset >= -width && offset <= 0f
+        PageDirection.PREV -> slide && offset > 0f && offset <= width
+        else -> false
+    }
+}
 
 abstract class HorizontalPageDelegate(readView: ReadView) : PageDelegate(readView) {
 
     protected var curRecorder = CanvasRecorderFactory.create()
-    protected var prevRecorder = CanvasRecorderFactory.create()
-    protected var nextRecorder = CanvasRecorderFactory.create()
+    protected var targetRecorder = CanvasRecorderFactory.create()
+    private var opaquePair = false
     private val slopSquare get() = readView.pageSlopSquare2
 
     override fun setDirection(direction: PageDirection) {
@@ -19,28 +34,34 @@ abstract class HorizontalPageDelegate(readView: ReadView) : PageDelegate(readVie
     }
 
     open fun setBitmap() {
-        when (mDirection) {
-            PageDirection.PREV -> {
-                prevPage.screenshot(prevRecorder)
-                curPage.screenshot(curRecorder)
-            }
-
-            PageDirection.NEXT -> {
-                nextPage.screenshot(nextRecorder)
-                curPage.screenshot(curRecorder)
-            }
-
-            else -> Unit
+        opaquePair = false
+        val target = when (mDirection) {
+            PageDirection.PREV -> prevPage
+            PageDirection.NEXT -> nextPage
+            else -> return
         }
+        target.screenshot(targetRecorder)
+        if (this is CoverPageDelegate && mDirection == PageDirection.PREV) return
+        curPage.screenshot(curRecorder)
+        opaquePair = target.hasOpaquePageBackground() && curPage.hasOpaquePageBackground()
+    }
+
+    /** 只在两张完整位图确实拼满当前视口时省去被遮住的正文层。 */
+    internal fun coversCurrentPage(width: Int, height: Int): Boolean {
+        if (!isRunning || !opaquePair || width != viewWidth || height != viewHeight) return false
+        if (!coversPage(mDirection, touchX - startX, width, this is SlidePageDelegate)) return false
+        fun valid(recorder: CanvasRecorder) =
+            recorder is CanvasRecorderImpl && !recorder.isDirty() &&
+                recorder.width == width && recorder.height == height
+        return valid(curRecorder) && valid(targetRecorder)
     }
 
     fun upRecorder() {
         curRecorder.recycle()
-        prevRecorder.recycle()
-        nextRecorder.recycle()
+        targetRecorder.recycle()
+        opaquePair = false
         curRecorder = CanvasRecorderFactory.create()
-        prevRecorder = CanvasRecorderFactory.create()
-        nextRecorder = CanvasRecorderFactory.create()
+        targetRecorder = CanvasRecorderFactory.create()
     }
 
     override fun onTouch(event: MotionEvent) {
@@ -133,7 +154,12 @@ abstract class HorizontalPageDelegate(readView: ReadView) : PageDelegate(readVie
             startY > viewHeight / 2 -> viewHeight.toFloat() * 0.9f
             else -> 1f
         }
-        readView.setStartPoint(viewWidth.toFloat() * 0.9f, y, false)
+        val x = if (this is SlidePageDelegate || this is CoverPageDelegate) {
+            pageTurnStartX(viewWidth)
+        } else {
+            viewWidth * 0.9f
+        }
+        readView.setStartPoint(x, y, false)
         onAnimStart(animationSpeed)
     }
 
@@ -147,9 +173,8 @@ abstract class HorizontalPageDelegate(readView: ReadView) : PageDelegate(readVie
 
     override fun onDestroy() {
         super.onDestroy()
-        prevRecorder.recycle()
+        targetRecorder.recycle()
         curRecorder.recycle()
-        nextRecorder.recycle()
     }
 
 }

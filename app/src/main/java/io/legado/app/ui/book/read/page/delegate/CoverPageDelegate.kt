@@ -6,7 +6,6 @@ import androidx.core.graphics.withClip
 import androidx.core.graphics.withTranslation
 import io.legado.app.ui.book.read.page.ReadView
 import io.legado.app.ui.book.read.page.entities.PageDirection
-import io.legado.app.utils.screenshot
 
 class CoverPageDelegate(readView: ReadView) : HorizontalPageDelegate(readView) {
     private val shadowDrawableR: GradientDrawable
@@ -33,37 +32,22 @@ class CoverPageDelegate(readView: ReadView) : HorizontalPageDelegate(readView) {
         if (mDirection == PageDirection.PREV) {
             if (offsetX <= viewWidth) {
                 canvas.withTranslation(distanceX) {
-                    prevRecorder.draw(canvas)
+                    targetRecorder.draw(canvas)
                 }
                 addShadow(distanceX, canvas)
             } else {
-                prevRecorder.draw(canvas)
+                targetRecorder.draw(canvas)
             }
         } else if (mDirection == PageDirection.NEXT) {
-            val width = nextRecorder.width.toFloat()
-            val height = nextRecorder.height.toFloat()
+            val width = targetRecorder.width.toFloat()
+            val height = targetRecorder.height.toFloat()
             canvas.withClip(width + offsetX, 0f, width, height) {
-                nextRecorder.draw(this)
+                targetRecorder.draw(this)
             }
             canvas.withTranslation(distanceX - viewWidth) {
                 curRecorder.draw(this)
             }
             addShadow(distanceX, canvas)
-        }
-    }
-
-    override fun setBitmap() {
-        when (mDirection) {
-            PageDirection.PREV -> {
-                prevPage.screenshot(prevRecorder)
-            }
-
-            PageDirection.NEXT -> {
-                nextPage.screenshot(nextRecorder)
-                curPage.screenshot(curRecorder)
-            }
-
-            else -> Unit
         }
     }
 

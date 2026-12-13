@@ -206,6 +206,13 @@ class ReadView(context: Context, attrs: AttributeSet) :
         }
     }
 
+    override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
+        if (child === curPage && (pageDelegate as? HorizontalPageDelegate)
+                ?.coversCurrentPage(width, height) == true
+        ) return false
+        return super.drawChild(canvas, child, drawingTime)
+    }
+
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
         pageDelegate?.onDraw(canvas)
@@ -216,7 +223,6 @@ class ReadView(context: Context, attrs: AttributeSet) :
 
     override fun computeScroll() {
         pageDelegate?.computeScroll()
-        autoPager.computeOffset()
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent?): Boolean {
@@ -702,6 +708,7 @@ class ReadView(context: Context, attrs: AttributeSet) :
      * 销毁事件
      */
     fun onDestroy() {
+        autoPager.stop()
         curPage.releaseVideo()
         dismissSelectionMagnifier()
         pageDelegate?.onDestroy()
@@ -765,11 +772,6 @@ class ReadView(context: Context, attrs: AttributeSet) :
             autoPager.upRecorder()
         }
         pageDelegate?.setViewSize(width, height)
-        if (isScroll) {
-            curPage.setAutoPager(autoPager)
-        } else {
-            curPage.setAutoPager(null)
-        }
         curPage.setIsScroll(isScroll)
     }
 

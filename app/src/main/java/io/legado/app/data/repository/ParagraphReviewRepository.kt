@@ -144,13 +144,19 @@ class ParagraphReviewRepository(
     override suspend fun loadReplies(root: ParagraphReviewItem, page: Int): ParagraphReviewPage =
         fetch(page, REPLIES_SCRIPT, mapOf("__rootId" to root.id, "__userId" to root.userId))
 
-    private suspend fun fetch(page: Int, script: String, arguments: Map<String, Any>): ParagraphReviewPage =
-        withContext(Dispatchers.IO) {
-            require(page >= 0)
-            // 只有首次阅读器请求可使用捕获的实体；每次命中仍重新计算账号摘要以校验身份。
-            val legacy = resolveLegacyContext(allowInitial = page == 0 && script == PAGE_SCRIPT)
+    private suspend fun fetch(page: Int, script: String, arguments: Map<String, Any>): ParagraphReviewPage {
+        require(page >= 0)
+        currentCoroutineContext().ensureActive()
+        val firstPage = page == 0 && script == PAGE_SCRIPT
+        // 阅读器从主线程发起首屏，趁此时确认弱引用宿主，避免切到 IO 后再排队等待弹窗布局。
+        // 先取走再检查，失效的快照也不能留给下一次请求。
+        val captured = if (firstPage) initialReaderContext.getAndSet(null)?.takeIf {
+            isInitialContextActive()
+        } else null
+        return withContext(Dispatchers.IO) {
+            val legacy = resolveLegacyContext(captured)
             val identity = identityOf(legacy)
-            val result = if (page == 0 && script == PAGE_SCRIPT) {
+            val result = if (firstPage) {
                 var evaluated = false
                 val key = paragraphReviewIdentityDigest(
                     identity, locator.paragraphId, locator.context?.toString(), arguments["__filter"]?.toString(),
@@ -168,6 +174,7 @@ class ParagraphReviewRepository(
             checkIdentity(legacy, identity)
             result
         }
+    }
 
     private suspend fun checkIdentity(legacy: LegacyContext, expected: String) {
         currentCoroutineContext().ensureActive()
@@ -216,13 +223,9 @@ class ParagraphReviewRepository(
         val sourcePersisted: Boolean = true,
     )
 
-    /**
-     * 优先消费仍属于当前阅读会话的一次性快照，否则按定位从数据库重新取实体并校验归属。
-     * getAndSet 在检查快照是否活跃前即清除引用，因此失效快照也不会被之后的请求再次尝试。
-     */
-    private suspend fun resolveLegacyContext(allowInitial: Boolean = false): LegacyContext {
-        val captured = if (allowInitial) initialReaderContext.getAndSet(null) else null
-        if (captured != null && isInitialContextActive()) {
+    /** 优先消费仍属于当前阅读会话的一次性快照，否则按定位从数据库重新取实体并校验归属。 */
+    private fun resolveLegacyContext(captured: ParagraphReviewReaderContext? = null): LegacyContext {
+        if (captured != null) {
             val source = captured.source
             val book = captured.book
             val chapter = captured.chapter

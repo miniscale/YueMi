@@ -194,6 +194,26 @@ class ParagraphReviewRepositoryTest {
         assertEquals(2, scripts)
     }
 
+    @Test fun `reader snapshot is checked before dispatching the first page to IO`() = runTest {
+        setup()
+        val caller = Thread.currentThread()
+        var checkedOn: Thread? = null
+        val repository = ParagraphReviewRepository(
+            books, chapters, sources, locator, pageCache = cache, logError = {},
+            initialContext = snapshot(BookSource(bookSourceUrl = "source")),
+            isInitialContextActive = { checkedOn = Thread.currentThread(); true },
+        ) { _, _, _, script, _ ->
+            assertNotSame(caller, Thread.currentThread())
+            if (script.contains("getNativeParagraphReviewContext(__paragraphId)")) {
+                """{"version":1,"bookId":"123","chapterId":"456","paragraphId":"7"}"""
+            } else {
+                """{"version":1,"page":0,"hasMore":false,"items":[]}"""
+            }
+        }
+        repository.loadPage(0, ReviewFilter.ALL)
+        assertSame(caller, checkedOn)
+    }
+
     @Test fun `inactive reader discards snapshot and validates current database`() = runTest {
         setup()
         every { books.getBook("book") } returns Book(bookUrl = "book", origin = "other")

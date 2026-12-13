@@ -79,6 +79,41 @@ class ParagraphReviewListEntriesTest {
         assertEquals(paragraphReviewListEntries(state.copy(loading = true, page = 1, quote = "quote", quoteExpanded = true)), after)
     }
 
+    @Test fun `appending a page and expanding another thread never rescan earlier replies`() {
+        val inline = CountingList(List(100) { ParagraphReviewItem(id = "r$it") })
+        val first = ParagraphReviewItem(id = "first", replies = inline)
+        val second = ParagraphReviewItem(id = "second", replyCount = 1)
+        val projector = ParagraphReviewListProjector()
+        val state = ParagraphReviewUiState(items = listOf(first))
+        val original = projector.project(state)
+        val next = state.copy(items = state.items + second, page = 1)
+        val appended = projector.project(next)
+        val expanded = next.copy(replies = mapOf("second" to ParagraphRepliesState(expanded = true,
+            items = listOf(ParagraphReviewItem(id = "new")))))
+        val updated = projector.project(expanded)
+        assertEquals(100, inline.reads)
+        assertSame(original[100], appended[100])
+        assertSame(original[100], updated[100])
+        assertEquals("footer", original.last().key)
+        assertEquals(102, original.size)
+        assertEquals(paragraphReviewListEntries(next), appended)
+        assertEquals(paragraphReviewListEntries(expanded), updated)
+    }
+
+    @Test fun `replacing a root with the same id or reordering does not retain stale entries`() {
+        val first = ParagraphReviewItem(id = "a", replies = listOf(ParagraphReviewItem(id = "r")))
+        val second = ParagraphReviewItem(id = "b")
+        val projector = ParagraphReviewListProjector()
+        val state = ParagraphReviewUiState(items = listOf(first, second))
+        val before = projector.project(state)
+        val changed = state.copy(items = listOf(first.copy(content = "new", replies = emptyList()), second))
+        assertEquals(paragraphReviewListEntries(changed), projector.project(changed))
+        val reordered = state.copy(items = listOf(second, first))
+        assertEquals(paragraphReviewListEntries(reordered), projector.project(reordered))
+        assertEquals(paragraphReviewListEntries(state), before)
+        assertEquals(paragraphReviewListEntries(ParagraphReviewUiState()), projector.project(ParagraphReviewUiState()))
+    }
+
     @Test fun `conversation projection invalidates for changed replies and changed root list`() {
         val projector = ParagraphReviewListProjector()
         val root = ParagraphReviewItem(id = "root", replyCount = 1)

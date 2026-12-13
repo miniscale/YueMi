@@ -44,11 +44,11 @@ class SlidePageDelegate(readView: ReadView) : HorizontalPageDelegate(readView) {
                 curRecorder.draw(this)
             }
             canvas.withTranslation(distanceX) {
-                prevRecorder.draw(this)
+                targetRecorder.draw(this)
             }
         } else if (mDirection == PageDirection.NEXT) {
             canvas.withTranslation(distanceX) {
-                nextRecorder.draw(this)
+                targetRecorder.draw(this)
             }
             canvas.withTranslation(distanceX - viewWidth) {
                 curRecorder.draw(this)

@@ -103,7 +103,7 @@ private fun ParagraphReviewBody(
     isReply: Boolean,
     replyTarget: String?,
 ) {
-    SelectionContainer {
+    ReviewSelection {
         Column(modifier.fillMaxWidth().semantics { isTraversalGroup = true },
             verticalArrangement = Arrangement.spacedBy(AppDimens.paragraphReviewContentSpacing)) {
             Row(
@@ -120,13 +120,19 @@ private fun ParagraphReviewBody(
                 verticalArrangement = Arrangement.spacedBy(AppDimens.paragraphReviewContentSpacing)) {
                 if (reviewItem.content.isNotEmpty() || !replyTarget.isNullOrBlank()) {
                     val prefix = replyTarget?.let { stringResource(R.string.native_paragraph_review_reply_to, it) }
-                    val accent = MaterialTheme.colorScheme.primary
-                    Text(buildAnnotatedString {
-                        if (prefix != null) withStyle(SpanStyle(color = accent, fontWeight = FontWeight.SemiBold)) {
-                            append(prefix)
+                    val style = if (isReply) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge
+                    if (prefix == null) {
+                        Text(reviewItem.content, style = style)
+                    } else {
+                        val accent = MaterialTheme.colorScheme.primary
+                        val text = remember(prefix, accent, reviewItem.content) {
+                            buildAnnotatedString {
+                                withStyle(SpanStyle(color = accent, fontWeight = FontWeight.SemiBold)) { append(prefix) }
+                                append(reviewItem.content)
+                            }
                         }
-                        append(reviewItem.content)
-                    }, style = if (isReply) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge)
+                        Text(text, style = style)
+                    }
                 }
                 ParagraphReviewMedia(reviewItem = reviewItem, audioState = audioState,
                     onAction = onAction, onAudioClick = onAudioClick, onAudioSeek = onAudioSeek, isReply = isReply)
@@ -152,6 +158,12 @@ private fun ParagraphReviewBody(
             }
         }
     }
+}
+
+/** 快滑时先排版相同的文字，停稳后再为新行注册整条评论的长按选择。 */
+@Composable
+private fun ReviewSelection(content: @Composable () -> Unit) {
+    if (LocalParagraphReviewDeferred.current) content() else SelectionContainer(content = content)
 }
 
 @Composable
