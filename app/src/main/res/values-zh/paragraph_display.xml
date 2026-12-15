@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paragraph_display_title">段评显示设置</string>
+    <string name="paragraph_display_preview">这是一条段评预览。\n排版调整也会应用到回复。</string>
+    <string name="paragraph_display_height">面板高度</string>
+    <string name="paragraph_display_default">默认</string>
+    <string name="paragraph_display_line_spacing">行距</string>
+    <string name="paragraph_display_letter_spacing">字距</string>
+    <string name="paragraph_display_collapse">长评折叠</string>
+    <string name="paragraph_display_no_collapse">不折叠</string>
+    <string name="paragraph_display_lines">超过 %1$d 行折叠</string>
+    <string name="paragraph_display_decrease">减小%1$s，当前为%2$s</string>
+    <string name="paragraph_display_increase">增大%1$s，当前为%2$s</string>
+    <string name="paragraph_display_show_more">展开全文</string>
+    <string name="paragraph_display_show_less">收起全文</string>
+</resources>

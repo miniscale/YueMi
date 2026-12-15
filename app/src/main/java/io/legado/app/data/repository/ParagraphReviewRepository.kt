@@ -1,7 +1,6 @@
 package io.legado.app.data.repository
 
 import com.script.rhino.runScriptWithContext
-import io.legado.app.constant.BookType
 import io.legado.app.data.dao.BookChapterDao
 import io.legado.app.data.dao.BookDao
 import io.legado.app.data.dao.BookSourceDao
@@ -16,7 +15,7 @@ import io.legado.app.domain.model.ReviewFilter
 import io.legado.app.help.CacheManager
 import io.legado.app.model.ParagraphReviewProtocol
 import io.legado.app.model.ParagraphReviewCapability
-import io.legado.app.ui.login.SourceLoginJsExtensions
+import io.legado.app.model.evaluateParagraphScript
 import io.legado.app.utils.DebugLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -77,14 +76,7 @@ class ParagraphReviewRepository(
     initialContext: ParagraphReviewReaderContext? = null,
     private val isInitialContextActive: suspend () -> Boolean = { true },
     private val evaluate: (BookSource, Book, BookChapter, String, Map<String, Any>) -> String? =
-        { source, book, chapter, script, arguments ->
-            source.evalJS(script) {
-                put("java", SourceLoginJsExtensions(null, source, BookType.text))
-                put("book", book)
-                put("chapter", chapter)
-                arguments.forEach { (key, value) -> put(key, value) }
-            }?.toString()
-        },
+        ::evaluateParagraphScript,
 ) : ParagraphReviewGateway {
     private val initialReaderContext = java.util.concurrent.atomic.AtomicReference(initialContext)
     private val contextMutex = Mutex()

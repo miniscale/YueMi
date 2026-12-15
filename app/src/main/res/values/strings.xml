@@ -2880,7 +2880,8 @@
     <string name="mcp_enabled_tool_count">已启用 %1$d/%2$d 个工具</string>
     <string name="mcp_copy_config">复制 MCP 配置</string>
     <string name="mcp_copy_config_done">已复制 MCP 配置</string>
-    <string name="mcp_client_config_title">客户端配置</string>
+    <string name="mcp_config_notice">配置包含首个地址和访问令牌，请仅粘贴到可信客户端。</string>
+    <string name="mcp_config_unavailable">服务启动并显示地址后即可复制配置。</string>
     <string name="mcp_local_network_note">仅向可信客户端提供访问。连接时使用当前 Web 服务令牌；关闭后停止监听。系统可能限制后台运行，悬浮球不能保证服务永久在线。</string>
     <string name="mcp_module_general">通用</string>
     <string name="mcp_module_book_source">书源</string>

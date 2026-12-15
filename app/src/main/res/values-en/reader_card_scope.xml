@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_card_hide_session">Hide cards for this session</string>
+    <string name="reader_card_hide_session_summary">Keep comment counts visible. Cards return when you reopen the book.</string>
+    <string name="reader_card_book_types">Cards shown in this book</string>
+    <string name="reader_card_follow_global">Use global settings</string>
+    <string name="reader_card_none">Hide all cards in this book</string>
+    <string name="reader_card_god_review">Top comments</string>
+    <string name="reader_card_author_review">Author comments</string>
+    <string name="reader_card_author_say">Author notes</string>
+    <string name="reader_card_chapter_say">Chapter comments</string>
+    <string name="reader_card_separator">", "</string>
+</resources>

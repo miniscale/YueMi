@@ -47,9 +47,16 @@ class SearchSourceStatusDialog : BottomSheetDialogFragment() {
         }
         recyclerView.adapter = adapter
 
+        viewModel.statusDialogVisible = true
+        viewModel.refreshRecords()
         viewModel.sourceRecordsLiveData.observe(viewLifecycleOwner) { records ->
             adapter.submitList(records.sortedByDescending { it.duration })
         }
+    }
+
+    override fun onDestroyView() {
+        viewModel.statusDialogVisible = false
+        super.onDestroyView()
     }
 
     private fun openBookSourceEdit(sourceUrl: String) {

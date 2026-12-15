@@ -169,7 +169,7 @@ class BookSourceActivity :
         upBookSource()
         initLiveDataGroup()
         initSelectActionBar()
-        resumeCheckSource()
+        observeRunningCheck()
         if (!LocalConfig.bookSourcesHelpVersionIsLast) {
             showHelp("SourceMBookHelp")
         }
@@ -630,12 +630,12 @@ class BookSourceActivity :
         startActivity<io.legado.app.ui.book.source.check.CheckSourceActivity>()
     }
 
-    private fun resumeCheckSource() {
+    private fun observeRunningCheck() {
         if (!Debug.isChecking) {
             return
         }
         keepScreenOn(true)
-        CheckSource.resume(this)
+        // 从通知进入管理页只恢复进度展示，不能改变用户选择的暂停状态。
         startCheckMessageRefreshJob(0, 0)
     }
 

@@ -11,6 +11,7 @@ import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.book.BookHelp
+import io.legado.app.help.book.ChapterSearch
 import io.legado.app.model.ReadBook
 import io.legado.app.model.localBook.LocalBook
 import io.legado.app.utils.FileDoc
@@ -26,6 +27,7 @@ class TocViewModel(application: Application) : BaseViewModel(application) {
     var chapterListCallBack: ChapterListCallBack? = null
     var bookMarkCallBack: BookmarkCallBack? = null
     var searchKey: String? = null
+    var chapterFilter: ChapterSearch.Filter? = null
 
     var searchChapterName: Boolean = true
     var searchBookText: Boolean = true
@@ -87,7 +89,7 @@ class TocViewModel(application: Application) : BaseViewModel(application) {
     }
 
     fun startChapterListSearch(newText: String?) {
-        chapterListCallBack?.upChapterList(newText)
+        chapterListCallBack?.searchChapters(newText)
     }
 
     fun startBookmarkSearch(newText: String?) {
@@ -142,6 +144,8 @@ class TocViewModel(application: Application) : BaseViewModel(application) {
 
     interface ChapterListCallBack {
         fun upChapterList(searchKey: String?)
+
+        fun searchChapters(searchKey: String?)
 
         fun clearDisplayTitle()
 

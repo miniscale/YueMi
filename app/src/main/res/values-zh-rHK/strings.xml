@@ -2330,7 +2330,8 @@
     <string name="mcp_enabled_tool_count">已啟用 %1$d/%2$d 個工具</string>
     <string name="mcp_copy_config">複製 MCP 配置</string>
     <string name="mcp_copy_config_done">已複製 MCP 配置</string>
-    <string name="mcp_client_config_title">客戶端配置</string>
+    <string name="mcp_config_notice">配置包含首個地址和存取權杖，請只貼到可信的客戶端。</string>
+    <string name="mcp_config_unavailable">服務啟動並顯示地址後即可複製配置。</string>
     <string name="mcp_local_network_note">僅向可信用戶端提供存取。連線時使用目前 Web 服務權杖；關閉後停止監聽。系統可能限制背景執行，懸浮球不能保證服務永久在線。</string>
     <string name="mcp_module_general">通用</string>
     <string name="mcp_module_book_source">書源</string>

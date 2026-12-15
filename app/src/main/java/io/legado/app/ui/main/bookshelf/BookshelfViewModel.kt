@@ -9,7 +9,7 @@ import io.legado.app.constant.AppLog
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookSource
-import io.legado.app.data.entities.BookSourcePart
+import io.legado.app.data.dao.UrlCandidate
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.book.migrateToWithCache
 import io.legado.app.help.config.AppConfig
@@ -54,7 +54,7 @@ class BookshelfViewModel(application: Application) : BaseViewModel(application) 
     fun addBookByUrl(bookUrls: String) {
         var successCount = 0
         addBookJob = execute {
-            val hasBookUrlPattern: List<BookSourcePart> by lazy {
+            val hasBookUrlPattern: List<UrlCandidate> by lazy {
                 appDb.bookSourceDao.hasBookUrlPattern
             }
             val urls = bookUrls.split("\n")
@@ -89,9 +89,8 @@ class BookshelfViewModel(application: Application) : BaseViewModel(application) 
                 if (source == null) {
                     for (bookSource in hasBookUrlPattern) { //在所有启用的书源中查找
                         try {
-                            val bs = bookSource.getBookSource()!!
-                            if (bookUrl.matches(bs.bookUrlPattern!!.toRegex())) {
-                                source = bs
+                            if (bookSource.matches(bookUrl)) {
+                                source = appDb.bookSourceDao.getBookSource(bookSource.bookSourceUrl) ?: continue
                                 break
                             }
                         } catch (_: Exception) {

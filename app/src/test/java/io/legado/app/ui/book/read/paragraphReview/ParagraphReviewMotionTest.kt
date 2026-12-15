@@ -5,6 +5,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ParagraphReviewMotionTest {
+    @Test fun `只有首屏尚未返回时才允许继续入场`() {
+        val pending = ParagraphReviewUiState(loading = true)
+        assertEquals(false, pending.firstPageResolved)
+        assertEquals(true, pending.copy(page = 0, loading = false).firstPageResolved)
+        assertEquals(true, pending.copy(page = 0, loading = true).firstPageResolved)
+        assertEquals(true, pending.copy(loading = false, error = ParagraphReviewError.LOAD_FAILED).firstPageResolved)
+    }
+
     @Test fun `关闭时长按毫秒保存且未知值回退到默认档`() {
         listOf(0, 150, 300, 450).forEach { ms ->
             assertEquals(ms, ParagraphReviewMotion.normalizeCloseMs(ms))

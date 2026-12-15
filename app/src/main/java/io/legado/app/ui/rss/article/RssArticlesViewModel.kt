@@ -174,19 +174,13 @@ class RssArticlesViewModel(application: Application) : BaseViewModel(application
         requestOrder: Long
     ): Long? {
         if (articles.isEmpty()) return null
-        val firstArticle = articles.first()
-        val dbFirstArticle = appDb.rssArticleDao.get(firstArticle.origin, firstArticle.link, firstArticle.sort)
-        ensureCurrentRequest(requestId)
-        val lastArticle = articles.last()
-        val dbLastArticle = appDb.rssArticleDao.get(lastArticle.origin, lastArticle.link, firstArticle.sort)
-        if (dbFirstArticle != null && dbLastArticle != null) return null
         ensureCurrentRequest(requestId)
         var nextOrder = requestOrder
         articles.forEach {
             it.order = nextOrder--
         }
-        appDb.rssArticleDao.append(*articles.toTypedArray())
-        return nextOrder
+        val ids = appDb.rssArticleDao.append(*articles.toTypedArray())
+        return nextOrder.takeIf { ids.any { id -> id != -1L } }
     }
 
     private fun invalidateRequest(): Long {

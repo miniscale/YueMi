@@ -224,20 +224,17 @@ class ExploreShowViewModel(application: Application) : BaseViewModel(application
             .timeout(if (BuildConfig.DEBUG) 0L else 60000L)
             .onSuccess(IO) { searchBooks ->
                 if (generation != loadGeneration) return@onSuccess
-                allBooks.addAll(searchBooks)
                 val filtered = BlockRuleStore.filterBooks(getApplication(), searchBooks, currentSourceUrl)
-                val newBooks = linkedSetOf<SearchBook>()
-                newBooks.addAll(filtered)
-                newBooks.addAll(books)
-                books = newBooks
                 appDb.searchBookDao.insert(*searchBooks.toTypedArray())
-                val blockedCount = allBooks.size - books.size
                 viewModelScope.launch(Dispatchers.Main) {
                     // 回填前在主线程做最终代际校验：与切分类/清空等主线程复位原子化，
                     // 消除"IO 回调检查后、postValue 前发生切换"的窄窗口
                     if (generation != loadGeneration) return@launch
-                    addBooksData.value = filtered
-                    blockedCountData.value = blockedCount
+                    val added = newPreviousItems(books, filtered)
+                    allBooks = (newPreviousItems(allBooks, searchBooks) + allBooks).toCollection(linkedSetOf())
+                    books = (added + books).toCollection(linkedSetOf())
+                    addBooksData.value = added
+                    blockedCountData.value = allBooks.size - books.size
                     pageLiveData.value = page
                 }
             }.onError {
@@ -276,17 +273,16 @@ class ExploreShowViewModel(application: Application) : BaseViewModel(application
             .timeout(if (BuildConfig.DEBUG) 0L else 60000L)
             .onSuccess(IO) { searchBooks ->
                 if (generation != loadGeneration) return@onSuccess
-                allBooks.addAll(searchBooks)
                 val filtered = BlockRuleStore.filterBooks(getApplication(), searchBooks, currentSourceUrl)
-                books.addAll(filtered)
                 appDb.searchBookDao.insert(*searchBooks.toTypedArray())
-                val blockedCount = allBooks.size - books.size
                 viewModelScope.launch(Dispatchers.Main) {
                     // 回填前在主线程做最终代际校验：与切分类/清空等主线程复位原子化，
                     // 消除"IO 回调检查后、postValue 前发生切换"的窄窗口
                     if (generation != loadGeneration) return@launch
+                    allBooks.addAll(searchBooks)
+                    books.addAll(filtered)
                     booksData.value = books.toList()
-                    blockedCountData.value = blockedCount
+                    blockedCountData.value = allBooks.size - books.size
                     pageLiveData.value = requestPage
                     page = requestPage + 1
                 }
@@ -401,12 +397,14 @@ class ExploreShowViewModel(application: Application) : BaseViewModel(application
             // 检查是否有预加载缓存
             val cachedData = preloadCache[newUrl]
             if (cachedData != null) {
-                // 使用缓存数据
-                books.clear()
-                allBooks.clear()
-                books.addAll(cachedData)
-                allBooks.addAll(cachedData)
-                booksData.postValue(cachedData)
+                val (raw, visible) = explorePage(cachedData) {
+                    BlockRuleStore.filterBooks(getApplication(), it, currentSourceUrl)
+                }
+                if (generation != loadGeneration) return@executeLazy
+                allBooks = raw
+                books = visible
+                blockedCountData.postValue(raw.size - visible.size)
+                booksData.postValue(visible.toList())
                 page = parsePageFromUrl(newUrl) + 1
                 exploreUrl = newUrl
                 pageLiveData.postValue(parsePageFromUrl(newUrl))
@@ -489,12 +487,7 @@ class ExploreShowViewModel(application: Application) : BaseViewModel(application
                 }.onSuccess { searchBooks ->
                     // 切源后 initData 会清 preloadCache：旧源的在途预载不能再写回来
                     if (searchBooks != null && generation == loadGeneration) {
-                        val filtered = BlockRuleStore.filterBooks(
-                            getApplication(),
-                            searchBooks,
-                            currentSourceUrl
-                        )
-                        preloadCache[url] = filtered
+                        preloadCache[url] = searchBooks.toList()
                     }
                 }
             }

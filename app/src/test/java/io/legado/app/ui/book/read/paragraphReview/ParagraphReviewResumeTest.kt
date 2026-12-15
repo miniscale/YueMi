@@ -1,8 +1,11 @@
 package io.legado.app.ui.book.read.paragraphReview
 
+import app.cash.turbine.test
 import io.legado.app.MainDispatcherRule
+import io.legado.app.data.repository.ReviewCardContextChangedException
 import io.legado.app.domain.gateway.ParagraphReviewGateway
 import io.legado.app.domain.model.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
@@ -32,6 +35,7 @@ class ParagraphReviewResumeTest {
         val vm = ParagraphReviewViewModel(gateway) { _, _ -> }
         vm.revalidateDataIdentity("old")
         runCurrent()
+        val epoch = vm.uiState.value.dataEpoch
         vm.selectFilter(ReviewFilter.AUDIO); runCurrent()
         var pageCancelled = false
         var replyCancelled = false
@@ -46,6 +50,40 @@ class ParagraphReviewResumeTest {
         assertEquals(listOf("new"), vm.uiState.value.items.map { it.id })
         assertTrue(vm.uiState.value.replies.isEmpty())
         assertEquals(0 to ReviewFilter.AUDIO, gateway.calls.last())
+        vm.selectFilter(ReviewFilter.ALL); runCurrent()
+        vm.uiState.test {
+            val state = awaitItem()
+            assertEquals(epoch + 1, state.dataEpoch)
+            assertEquals("new", state.items.single().id)
+        }
+        assertEquals(0 to ReviewFilter.ALL, gateway.calls.last())
+    }
+
+    @Test fun `快速切回原分类拒绝旧请求迟到的结果和失效信号`() = runTest(main.dispatcher) {
+        val gateway = FakeGateway()
+        val vm = ParagraphReviewViewModel(gateway) { _, _ -> }
+        vm.revalidateDataIdentity("account"); runCurrent()
+        // 模拟不配合取消的书源，在新分类已经切回以后才返回旧结果。
+        gateway.pages = { n, _ ->
+            try { awaitCancellation() } catch (_: CancellationException) { page("late", n) }
+        }
+        gateway.replies = {
+            try { awaitCancellation() } catch (_: CancellationException) { throw ReviewCardContextChangedException() }
+        }
+        vm.loadMore(); vm.toggleReplies("root"); runCurrent()
+        vm.selectFilter(ReviewFilter.IMAGE)
+        vm.selectFilter(ReviewFilter.ALL)
+        runCurrent()
+        vm.uiState.test {
+            val state = awaitItem()
+            assertNull(state.error)
+            assertEquals(0, state.page)
+            assertEquals("root", state.items.single().id)
+            assertFalse(state.replies.getValue("root").loading)
+        }
+        gateway.pages = { n, _ -> page("next", n) }
+        vm.loadMore(); runCurrent()
+        assertEquals(listOf("root", "next"), vm.uiState.value.items.map { it.id })
     }
 
     @Test fun `失效身份清除旧数据且不再请求下一页`() = runTest(main.dispatcher) {

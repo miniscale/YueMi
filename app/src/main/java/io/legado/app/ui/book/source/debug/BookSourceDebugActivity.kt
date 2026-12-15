@@ -2,21 +2,17 @@ package io.legado.app.ui.book.source.debug
 
 import android.annotation.SuppressLint
 import android.os.Bundle
-import android.text.StaticLayout
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
-import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.viewModels
 import androidx.appcompat.widget.SearchView
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.LinearLayoutManager
 import io.legado.app.R
 import io.legado.app.base.VMBaseActivity
 import io.legado.app.databinding.ActivitySourceDebugBinding
-import io.legado.app.databinding.ItemLogBinding
 import io.legado.app.help.source.clearExploreKindsCache
 import io.legado.app.help.source.exploreKinds
 import io.legado.app.lib.dialogs.selector
@@ -24,7 +20,7 @@ import io.legado.app.lib.theme.Selector
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.ui.qrcode.QrCodeResult
-import io.legado.app.ui.widget.FindOccurrence
+import io.legado.app.ui.widget.LogFindController
 import io.legado.app.ui.widget.dialog.TextDialog
 import io.legado.app.utils.ColorUtils
 import io.legado.app.utils.applyNavigationBarMargin
@@ -55,8 +51,7 @@ class BookSourceDebugActivity : VMBaseActivity<ActivitySourceDebugBinding, BookS
             startSearch(it)
         }
     }
-    private var findMatches: List<FindOccurrence> = emptyList()
-    private var findIndex = -1
+    private lateinit var findController: LogFindController
     private lateinit var findBackCallback: OnBackPressedCallback
 
     /**
@@ -74,7 +69,7 @@ class BookSourceDebugActivity : VMBaseActivity<ActivitySourceDebugBinding, BookS
         viewModel.observe { state, msg ->
             lifecycleScope.launch {
                 adapter.addItem(msg)
-                refreshFindCount()
+                findController.refresh()
                 if (state == -1 || state == 1000) {
                     binding.rotateLoading.gone()
                     binding.fbStop.invisible()
@@ -230,11 +225,10 @@ class BookSourceDebugActivity : VMBaseActivity<ActivitySourceDebugBinding, BookS
      * 初始化日志文本查找栏（默认关闭，由菜单开关控制）
      */
     private fun initFindBar() {
-        binding.findBar.onSearch = { query ->
-            performFind(query)
-        }
-        binding.findBar.onNext = { moveFind(1) }
-        binding.findBar.onPrev = { moveFind(-1) }
+        findController = LogFindController(
+            binding.findBar, binding.recyclerView, adapter::getItems,
+            adapter::setSearch, adapter::setCurrentOccurrence,
+        )
         binding.findBar.onClose = { closeFindBar() }
         findBackCallback = object : OnBackPressedCallback(false) {
             override fun handleOnBackPressed() {
@@ -254,104 +248,10 @@ class BookSourceDebugActivity : VMBaseActivity<ActivitySourceDebugBinding, BookS
     }
 
     private fun closeFindBar() {
-        findMatches = emptyList()
-        findIndex = -1
         binding.findBar.hide()
         binding.findBar.clearCount()
         findBackCallback.isEnabled = false
         adapter.setSearch(null)
-    }
-
-    private fun performFind(query: String) {
-        if (query.isBlank()) {
-            findMatches = emptyList()
-            findIndex = -1
-            binding.findBar.clearCount()
-            adapter.setSearch(null)
-            return
-        }
-        val current = findMatches.getOrNull(findIndex)
-        findMatches = findOccurrences(query)
-        findIndex = when {
-            findMatches.isEmpty() -> -1
-            current != null && current in findMatches -> findMatches.indexOf(current)
-            else -> 0
-        }
-        adapter.setSearch(query, findMatches.getOrNull(findIndex))
-        scrollToCurrentFind()
-        binding.findBar.setCount(findIndex + 1, findMatches.size)
-    }
-
-    private fun moveFind(step: Int) {
-        if (findMatches.isEmpty()) {
-            return
-        }
-        findIndex = (findIndex + step + findMatches.size) % findMatches.size
-        adapter.setCurrentOccurrence(findMatches[findIndex])
-        scrollToCurrentFind()
-        binding.findBar.setCount(findIndex + 1, findMatches.size)
-    }
-
-    /**
-     * 调试中新日志到达时重算匹配；保持当前定位处不变，不自动滚动
-     */
-    private fun refreshFindCount() {
-        if (!binding.findBar.isVisible) {
-            return
-        }
-        val query = binding.findBar.query
-        if (query.isBlank()) {
-            return
-        }
-        val current = findMatches.getOrNull(findIndex)
-        findMatches = findOccurrences(query)
-        findIndex = current?.let { findMatches.indexOf(it) }?.takeIf { it >= 0 }
-            ?: if (findMatches.isEmpty()) -1 else findMatches.lastIndex
-        val newCurrent = findMatches.getOrNull(findIndex)
-        if (newCurrent != current) {
-            adapter.setCurrentOccurrence(newCurrent)
-        }
-        binding.findBar.setCount(findIndex + 1, findMatches.size)
-    }
-
-    private fun findOccurrences(query: String): List<FindOccurrence> {
-        val result = mutableListOf<FindOccurrence>()
-        adapter.getItems().forEachIndexed { itemIndex, text ->
-            var start = text.indexOf(query, ignoreCase = true)
-            while (start >= 0) {
-                result.add(FindOccurrence(itemIndex, start))
-                start = text.indexOf(query, start + query.length, ignoreCase = true)
-            }
-        }
-        return result
-    }
-
-    /**
-     * 复用同款日志条目布局的 TextView 画笔，供静态排版测量匹配行位置
-     */
-    private val findMeasureView: TextView by lazy {
-        ItemLogBinding.inflate(layoutInflater, binding.recyclerView, false).textView
-    }
-
-    private fun scrollToCurrentFind() {
-        val occurrence = findMatches.getOrNull(findIndex) ?: return
-        val layoutManager = binding.recyclerView.layoutManager as? LinearLayoutManager ?: return
-        val text = adapter.getItems().getOrNull(occurrence.item) ?: return
-        val width = binding.recyclerView.width -
-            binding.recyclerView.paddingLeft - binding.recyclerView.paddingRight
-        if (width <= 0) {
-            return
-        }
-        // 长日志条目（如整段异常堆栈）会跨屏，用同款 TextView 的画笔静态排版，
-        // 算出匹配所在行相对条目顶部的像素位置，把该行精确滚到可视区
-        val layout = StaticLayout.Builder
-            .obtain(text, 0, text.length, findMeasureView.paint, width)
-            .build()
-        val matchY = layout.getLineTop(layout.getLineForOffset(occurrence.start))
-        layoutManager.scrollToPositionWithOffset(
-            occurrence.item,
-            binding.recyclerView.height / 4 - matchY
-        )
     }
 
     override fun onCompatCreateOptionsMenu(menu: Menu): Boolean {

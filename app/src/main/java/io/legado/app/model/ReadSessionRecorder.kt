@@ -1,10 +1,31 @@
 package io.legado.app.model
 
+import io.legado.app.constant.AppConst
 import io.legado.app.constant.AppLog
 import io.legado.app.data.appDb
+import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.readRecord.ReadRecordSession
 import io.legado.app.data.repository.ReadRecordRepository
+import io.legado.app.help.config.AppConfig
 import io.legado.app.help.globalExecutor
+
+/** 文本与漫画共用同一时刻更新阅读器和会话。音视频在暂停前另有心跳。 */
+internal inline fun recordPageTime(
+    book: Book?,
+    setStartTime: (Long) -> Unit,
+    enabled: Boolean = AppConfig.enableReadRecord,
+    device: () -> String = { AppConst.androidId },
+    record: (String, String, String, String, Long) -> Unit,
+) {
+    if (book == null || !enabled) return
+    val now = System.currentTimeMillis()
+    setStartTime(now)
+    record(device(), book.name, book.author, book.durChapterTitle.orEmpty(), now)
+}
+
+internal fun flushPageTime() {
+    if (AppConfig.enableReadRecord) ReadSessionRecorder.flush()
+}
 
 /**
  * 阅读会话缓冲器（单例）。

@@ -145,6 +145,16 @@ class SourceRecycleBinViewModelTest {
         }
     }
 
+    @Test fun mixedRestoreKeepsSkippedAndFailed() = runTest(mainDispatcherRule.dispatcher) {
+        val vm = SourceRecycleBinViewModel(repository)
+        vm.setSelected(setOf(1L, 2L, 3L))
+        repository.conflictKeys += "key2"
+        vm.restore(listOf(item(1L, "A"), item(2L, "B"), item(3L, "C")), false)
+        advanceUntilIdle()
+        assertEquals(setOf(2L, 3L), vm.selectedIds.value)
+        vm.toasts.test { assertEquals(listOf(1, 1, 1), awaitItem().counts) }
+    }
+
     @Test
     fun `确认后删除发删除事件并移除对应选中项`() = runTest(mainDispatcherRule.dispatcher) {
         val viewModel = SourceRecycleBinViewModel(repository)
@@ -210,8 +220,11 @@ private class FakeRecycleBinRepository(
 
     override suspend fun hasConflict(item: SourceRecycleBin): Boolean = item.key in conflictKeys
 
-    override suspend fun restore(item: SourceRecycleBin, overwrite: Boolean) {
+    override suspend fun restore(item: SourceRecycleBin, overwrite: Boolean): SourceRecycleBinHelp.Outcome {
+        if (item.key in conflictKeys && !overwrite) return SourceRecycleBinHelp.Outcome.Skipped
+        if (item.id == 3L) return SourceRecycleBinHelp.Outcome.Failed
         restored += Restored(item.key, overwrite)
+        return SourceRecycleBinHelp.Outcome.Restored
     }
 
     override suspend fun delete(items: List<SourceRecycleBin>) {

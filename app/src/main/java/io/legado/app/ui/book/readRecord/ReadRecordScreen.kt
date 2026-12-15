@@ -1,5 +1,9 @@
 package io.legado.app.ui.book.readRecord
 
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.legado.app.domain.model.RecordSelection
+
 import io.legado.app.lib.theme.eInkGrayscale
 
 import android.graphics.Bitmap
@@ -69,9 +73,13 @@ fun ReadRecordScreen(
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val state by viewModel.uiState.collectAsState()
-    val displayMode by viewModel.displayMode.collectAsState()
-    val enableReadRecord by viewModel.enableReadRecord.collectAsState()
+    LifecycleResumeEffect(viewModel) {
+        viewModel.onResume()
+        onPauseOrDispose { }
+    }
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val displayMode by viewModel.displayMode.collectAsStateWithLifecycle()
+    val enableReadRecord by viewModel.enableReadRecord.collectAsStateWithLifecycle()
     var showSearch by remember { mutableStateOf(false) }
     var showCalendar by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
@@ -98,7 +106,12 @@ fun ReadRecordScreen(
             title = { Text(stringResource(R.string.rr_confirm_delete)) },
             text = {
                 Column {
-                    Text(stringResource(R.string.rr_confirm_delete_msg))
+                    Text(stringResource(when (state.selectedRecords.firstOrNull()) {
+                        is RecordSelection.Book -> R.string.rr_delete_books
+                        is RecordSelection.Day -> R.string.rr_delete_days
+                        is RecordSelection.Sessions -> R.string.rr_delete_sessions
+                        null -> R.string.rr_confirm_delete_msg
+                    }))
                     Row(
                         modifier = Modifier.padding(top = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -234,7 +247,8 @@ fun ReadRecordScreen(
                         }
                         IconButton(onClick = {
                             if (state.selectedRecords.isNotEmpty()) {
-                                pendingDeleteAction = { viewModel.deleteSelectedRecords() }
+                                val selected = state.selectedRecords
+                                pendingDeleteAction = { viewModel.deleteSelectedRecords(selected) }
                                 showDeleteConfirm = true
                             }
                         }) {

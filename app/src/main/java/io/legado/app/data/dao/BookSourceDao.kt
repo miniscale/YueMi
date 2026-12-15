@@ -218,14 +218,23 @@ interface BookSourceDao {
     fun getBookSourceAddBook(baseUrl: String): BookSource?
 
     @get:Query(
-        """select bp.* 
-        from book_sources b join book_sources_part bp on b.bookSourceUrl = bp.bookSourceUrl
+        """select b.bookSourceUrl, b.bookUrlPattern
+        from book_sources b
         where b.enabled = 1 
         and trim(b.bookUrlPattern) <> '' 
         and trim(b.bookUrlPattern) <> 'NONE' 
         order by b.customOrder"""
     )
-    val hasBookUrlPattern: List<BookSourcePart>
+    val hasBookUrlPattern: List<UrlCandidate>
+
+    @get:Query("select bookSourceUrl, bookSourceName from book_sources where enabled = 1 order by customOrder")
+    val enabledCheckItems: List<CheckSourceItem>
+
+    @Query("select bookSourceUrl, bookSourceName from book_sources where bookSourceUrl in (:urls)")
+    fun checkItems(urls: List<String>): List<CheckSourceItem>
+
+    @Query("select * from book_sources_part where bookSourceUrl in (:urls)")
+    fun selectedParts(urls: List<String>): List<BookSourcePart>
 
     @get:Query("select * from book_sources where bookSourceGroup is null or bookSourceGroup = ''")
     val noGroup: List<BookSource>

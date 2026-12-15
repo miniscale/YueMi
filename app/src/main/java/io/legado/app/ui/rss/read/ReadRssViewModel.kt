@@ -51,98 +51,89 @@ class ReadRssViewModel(application: Application) : BaseViewModel(application) {
     var origin: String? = null
     var hasPreloadJs = false
 
+    private val requests = RssGeneration()
+
     fun initData(intent: Intent, success: (() -> Unit)? = null) {
+        val token = requests.begin()
+        rssArticle = null
+        rssStar = null
+        rssSource = null
         execute {
-            val origin = intent.getStringExtra("origin") ?: return@execute
-            this@ReadRssViewModel.origin = origin
-            val title = intent.getStringExtra("title") ?: rssSource!!.sourceName
-            upTitleData.postValue(title)
+            val key = intent.getStringExtra("origin") ?: return@execute
+            val source = appDb.rssSourceDao.getByKey(key)
+            val title = intent.getStringExtra("title") ?: source?.sourceName ?: key
+            val headers = runScriptWithContext { source?.getHeaderMap() ?: emptyMap() }
             val link = intent.getStringExtra("link")
-            rssSource = appDb.rssSourceDao.getByKey(origin)?.also {
-                hasPreloadJs = !it.preloadJs.isNullOrBlank()
+            val sort = intent.getStringExtra("sort")
+            val star = link?.let { appDb.rssStarDao.get(key, it) }
+            val startHtml = intent.getStringExtra("startHtml")
+            val openUrl = intent.getStringExtra("openUrl")
+            val rule = source?.ruleContent
+            val article = when {
+                link != null -> star?.toRssArticle()
+                    ?: (if (sort == null) appDb.rssArticleDao.getByLink(key, link)
+                        else appDb.rssArticleDao.get(key, link, sort))
+                    ?: appDb.rssReadRecordDao.getRecord(link, key)?.toRssArticle()
+                    ?: RssArticle(origin = key, title = title, sort = sort.orEmpty(), link = link)
+                startHtml == null && openUrl != null && !rule.isNullOrBlank() && source?.singleUrl == false ->
+                    appDb.rssArticleDao.getByLink(key, openUrl) ?: RssArticle(key, title, title, link = openUrl)
+                else -> null
             }
-            headerMap = runScriptWithContext {
-                rssSource?.getHeaderMap() ?: emptyMap()
+            requests.commit(token) {
+                origin = key
+                rssSource = source
+                hasPreloadJs = !source?.preloadJs.isNullOrBlank()
+                headerMap = headers
+                rssStar = star
+                rssArticle = article
+                upTitleData.postValue(title)
             }
-            if (link != null) {
-                rssStar = appDb.rssStarDao.get(origin, link)
-                val sort = intent.getStringExtra("sort")
-                rssArticle = rssStar?.toRssArticle()
-                    ?: if (sort == null) {
-                        appDb.rssArticleDao.getByLink(origin, link)
-                    } else {
-                        appDb.rssArticleDao.get(origin, link, sort)
-                    }
-                rssArticle?.let { article ->
-                    if (!article.description.isNullOrBlank()) {
-                        contentLiveData.postValue(article.description!!)
-                    } else {
-                        rssSource?.let {
-                            val ruleContent = it.ruleContent
-                            if (!ruleContent.isNullOrBlank()) {
-                                loadContent(article, ruleContent)
-                            } else {
-                                loadUrl(article.link, article.origin)
-                            }
-                        } ?: loadUrl(article.link, article.origin)
-                    }
-                } ?: return@execute
-            } else {
-                val ruleContent = rssSource?.ruleContent
-                val startHtml = intent.getStringExtra("startHtml")
-                val openUrl = intent.getStringExtra("openUrl")
-                if (startHtml != null) {
-                    loadStartHtml(startHtml)
-                } else if (ruleContent.isNullOrBlank() || rssSource!!.singleUrl) {
-                    loadUrl(openUrl, origin)
-                } else if (openUrl != null) {
-                    val rssArticle = appDb.rssArticleDao.getByLink(origin, openUrl) ?: RssArticle(
-                        origin, title, title, link = openUrl)
-                    loadContent(rssArticle, ruleContent)
-                }
+            if (!requests.current(token)) return@execute
+            val cached = article?.description
+            when {
+                link != null && !cached.isNullOrBlank() -> requests.commit(token) { contentLiveData.postValue(cached) }
+                article != null && !rule.isNullOrBlank() && source != null -> loadContent(article, rule, source, token)
+                link == null && startHtml != null -> loadStartHtml(startHtml, token)
+                else -> loadUrl(link ?: openUrl, key, token)
             }
         }.onSuccess {
-            success?.invoke()
+            if (requests.current(token)) success?.invoke()
         }.onFinally {
-            upStarMenuData.postValue(true)
+            if (requests.current(token)) upStarMenuData.postValue(true)
         }
     }
 
-    private suspend fun loadUrl(url: String?, baseUrl: String) {
+    private suspend fun loadUrl(url: String?, baseUrl: String, token: Long) {
         val analyzeUrl = AnalyzeUrl(
-            mUrl = url ?: baseUrl,
-            baseUrl = baseUrl,
-            source = rssSource,
-            coroutineContext = currentCoroutineContext(),
-            hasLoginHeader = false
+            mUrl = url ?: baseUrl, baseUrl = baseUrl, source = rssSource,
+            coroutineContext = currentCoroutineContext(), hasLoginHeader = false
         )
-        urlLiveData.postValue(analyzeUrl)
+        requests.commit(token) { urlLiveData.postValue(analyzeUrl) }
     }
 
-    /**
-     * 刷新序号：每次刷新自增，用于丢弃过期请求的结果，
-     * 防止快速多次点击刷新时旧请求的响应后到并覆盖新响应
-     */
-    private var refreshToken = 0
-
-    private fun loadContent(rssArticle: RssArticle, ruleContent: String, token: Int = 0) {
-        val source = rssSource ?: return
-        Rss.getContent(viewModelScope, rssArticle, ruleContent, source)
+    private fun loadContent(article: RssArticle, ruleContent: String, source: RssSource, token: Long) {
+        val task = executeLazy { Rss.getContentAwait(article, ruleContent, source) }
             .onSuccess(IO) { body ->
-                // 丢弃过期请求的结果，避免旧响应覆盖新响应
-                if (token != 0 && token != refreshToken) return@onSuccess
-                rssArticle.description = body
-                appDb.rssArticleDao.insert(rssArticle)
-                rssStar?.let {
-                    it.description = body
-                    appDb.rssStarDao.insert(it)
+                requests.commit(token) {
+                    val result = article.copy(description = body)
+                    val star = rssStar?.takeIf { it.origin == result.origin && it.link == result.link }
+                    appDb.runInTransaction {
+                        appDb.rssArticleDao.insert(result)
+                        if (star != null) appDb.rssStarDao.insert(star.copy(description = body))
+                        // 切文或刷新发生在写入期间时，文章与收藏一起回滚。
+                        if (!requests.current(token)) throw kotlinx.coroutines.CancellationException()
+                    }
+                    if (requests.current(token)) {
+                        star?.description = body
+                        rssArticle = result
+                        contentLiveData.postValue(body)
+                    }
                 }
-                this@ReadRssViewModel.rssArticle = rssArticle
-                contentLiveData.postValue(body)
-            }.onError {
-                if (token != 0 && token != refreshToken) return@onError
-                contentLiveData.postValue("加载正文失败\n${it.stackTraceToString()}")
+            }.onError { error ->
+                requests.commit(token) { contentLiveData.postValue("加载正文失败\n${error.stackTraceToString()}") }
             }
+        requests.track(token) { task.cancel() }
+        task.start()
     }
 
     fun refresh(finish: () -> Unit) {
@@ -159,7 +150,7 @@ class ReadRssViewModel(application: Application) : BaseViewModel(application) {
         // 启动页源（有 startHtml）没有 rssArticle，需要重新加载启动页
         val startHtml = rssSource.startHtml
         if (startHtml != null && rssArticle == null) {
-            loadStartHtml(startHtml)
+            loadStartHtml(startHtml, requests.begin())
             // 不调用 finish()，让 WebView 的 onProgressChanged 来隐藏进度条
             return
         }
@@ -167,15 +158,14 @@ class ReadRssViewModel(application: Application) : BaseViewModel(application) {
         // 修复：刷新必须强制重新拉取最新内容，不能直接回显本地缓存的旧 description。
         // 收藏的条目在收藏时已缓存正文，若此处短路直接 postValue 旧内容，网络请求永远不
         // 会重新发起，刷新后始终显示旧内容（URL 带时间参数的视频链接内容更新频繁，最易暴露）。
-        refreshToken++
-        val token = refreshToken
+        val token = requests.begin()
         val ruleContent = rssSource.ruleContent
         if (!ruleContent.isNullOrBlank()) {
-            loadContent(rssArticle, ruleContent, token)
+            loadContent(rssArticle, ruleContent, rssSource, token)
         } else {
             // 无正文规则时重新加载原始链接网页
             viewModelScope.launch(IO) {
-                loadUrl(rssArticle.link, rssArticle.origin)
+                loadUrl(rssArticle.link, rssArticle.origin, token)
             }
         }
         finish()
@@ -293,7 +283,7 @@ class ReadRssViewModel(application: Application) : BaseViewModel(application) {
         }
     }
 
-    private fun loadStartHtml(startHtml: String) {
+    private fun loadStartHtml(startHtml: String, token: Long) {
         val source = rssSource ?: return
         execute {
             val javascript = rssSource?.startJs
@@ -318,8 +308,9 @@ class ReadRssViewModel(application: Application) : BaseViewModel(application) {
             }
             // startHtml 启动页即便没有 preloadJs 也要注入基础 JS 桥（对齐浏览器 localHtml）
             processedHtml = clHtml(processedHtml, source.startStyle ?: source.style, injectBridge = true)
-            htmlLiveData.postValue(processedHtml)
+            requests.commit(token) { htmlLiveData.postValue(processedHtml) }
         }.onError {
+            if (!requests.current(token)) return@onError
             // 加载启动页失败时，记录错误日志并显示 Toast
             AppLog.put("加载启动页失败", it)
             appCtx.toastOnUi("加载启动页失败: ${it.message}")

@@ -9,9 +9,12 @@ class DeleteBookUseCase(
     private val clearReadingBook: () -> Unit,
 ) {
     fun execute(bookUrl: String) {
-        if (currentReadingBookUrl() == bookUrl) {
-            clearReadingBook()
-        }
-        gateway.delete(bookUrl)
+        executeBatch(listOf(bookUrl)) { gateway.delete(bookUrl) }
+    }
+
+    /** 同次选择只触发一次批量删除，保留 Room 的事务边界。 */
+    fun executeBatch(urls: Collection<String>, delete: () -> Unit) {
+        if (currentReadingBookUrl() in urls) clearReadingBook()
+        delete()
     }
 }

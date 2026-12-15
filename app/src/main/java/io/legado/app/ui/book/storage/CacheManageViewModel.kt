@@ -867,6 +867,8 @@ class CacheManageViewModel(
             try {
                 uploadPackage(item.book)
                 toast(R.string.cache_manage_upload_success)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 AppLog.put("上传缓存失败 ${item.book.name}\n${e.localizedMessage}", e)
                 toast(R.string.cache_manage_upload_failed, e.localizedMessage ?: "")
@@ -888,17 +890,21 @@ class CacheManageViewModel(
             toast(R.string.cache_manage_uploading)
             var success = 0
             var failed = 0
-            items.forEach { item ->
-                runCatching {
-                    uploadPackage(item.book)
-                }.onSuccess {
-                    success++
-                }.onFailure { e ->
-                    failed++
-                    AppLog.put("上传缓存失败 ${item.book.name}\n${e.localizedMessage}", e)
+            try {
+                for (item in items) {
+                    try {
+                        uploadPackage(item.book)
+                        success++
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failed++
+                        AppLog.put("上传缓存失败 ${item.book.name}\n${e.localizedMessage}", e)
+                    }
                 }
+            } finally {
+                _uiState.update { it.copy(working = false) }
             }
-            _uiState.update { it.copy(working = false) }
             toast(R.string.cache_manage_batch_upload_done, success, failed)
         }
     }
@@ -909,13 +915,8 @@ class CacheManageViewModel(
      * 临时包等于整本缓存，上传完还留着会白占一份空间（缓存页会把整个目录算进去）
      */
     private suspend fun uploadPackage(book: Book) {
-        val zipFile = withContext(Dispatchers.IO) { createCachePackage(book) }
-        try {
-            withContext(Dispatchers.IO) {
-                AppWebDav.uploadCachePackage(zipFile.name, zipFile)
-            }
-        } finally {
-            withContext(Dispatchers.IO) { zipFile.delete() }
+        withUploadFile({ createCachePackage(book) }) { file ->
+            AppWebDav.uploadCachePackage(file.name, file)
         }
     }
 
@@ -1096,3 +1097,14 @@ private fun File.directorySize(): Long {
     if (isFile) return length()
     return listFiles()?.sumOf { it.directorySize() } ?: 0L
 }
+
+/** 创建成功后在同一调度上下文内接管文件，取消也能同步清理。 */
+internal suspend fun withUploadFile(create: () -> File, upload: suspend (File) -> Unit) =
+    withContext(Dispatchers.IO) {
+        val file = create()
+        try {
+            upload(file)
+        } finally {
+            if (!file.delete() && file.exists()) AppLog.put("未能删除临时缓存包 $file")
+        }
+    }

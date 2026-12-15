@@ -469,17 +469,10 @@ object AppWebDav {
      * @param fileName 导出文件名
      */
     suspend fun exportWebDav(uri: Uri, fileName: String) {
-        if (!NetworkUtils.isAvailable()) return
-        try {
-            val config = connectionConfig
-            config.authorization?.let {
-                val putUrl = config.exportsWebDavUrl + fileName
-                WebDav(putUrl, it).upload(uri, "text/plain")
-            }
-        } catch (e: Exception) {
-            currentCoroutineContext().ensureActive()
-            AppLog.put("WebDav导出失败\n${e.localizedMessage}", e, true)
-        }
+        if (!NetworkUtils.isAvailable()) throw java.io.IOException("网络不可用")
+        val config = connectionConfig
+        val auth = config.authorization ?: throw java.io.IOException("未配置 WebDAV")
+        WebDav(config.exportsWebDavUrl + fileName, auth).upload(uri, "text/plain")
     }
 
     // ==================== 书籍进度同步 ====================

@@ -1,27 +1,43 @@
 package io.legado.app.ui.mcp
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import io.legado.app.R
 import io.legado.app.ui.theme.AppDimens
+import io.legado.app.ui.theme.composeActionShape
 
 /** 工具模块区块：模块名 + 工具数 + 开关，点击行展开具体工具清单，顶部展示已启用/总工具数 */
 @Composable
@@ -29,72 +45,98 @@ internal fun McpManageModuleCard(
     state: McpManageUiState,
     onAction: (McpManageAction) -> Unit,
 ) {
-    // 展开状态是纯展示态：跨重组保留（rememberSaveable）即可，不必进 UiState 污染状态机
-    var expandedIds by rememberSaveable { mutableStateOf(emptySet<String>()) }
     McpManageCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(R.string.mcp_tool_modules),
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Medium,
-            )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(AppDimens.manageCardTitleSpacing),
+        ) {
+            McpManageCardTitle(stringResource(R.string.mcp_tool_modules))
             Text(
                 text = stringResource(
                     R.string.mcp_enabled_tool_count,
                     state.enabledToolCount,
                     state.totalToolCount,
                 ),
-                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.align(Alignment.CenterVertically),
+                style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        Spacer(Modifier.height(AppDimens.manageActionSpacing))
         state.modules.forEach { module ->
-            HorizontalDivider(
-                modifier = Modifier.padding(vertical = AppDimens.manageRowSpacing),
-                thickness = AppDimens.dividerThickness,
-            )
-            val expanded = module.id in expandedIds
-            // 整行点击切换展开；开关自身消费点击事件，不会误触展开
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        expandedIds = if (expanded) expandedIds - module.id else expandedIds + module.id
-                    },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(module.titleRes),
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                Text(
-                    text = "(${module.toolCount})",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.width(AppDimens.panelRowTrailingSpacing))
-                Switch(
-                    checked = module.enabled,
-                    onCheckedChange = {
-                        onAction(McpManageAction.SetModuleEnabled(module.id, it))
-                    },
-                )
-            }
-            if (expanded) {
-                // 工具名是 MCP 客户端实际调用的标识，保持原文不本地化；等宽排版更易读
-                Text(
-                    text = module.toolNames.joinToString("\n"),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = AppDimens.manageRowSpacing),
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            key(module.id) {
+                HorizontalDivider(thickness = AppDimens.dividerThickness)
+                ModuleRow(module = module) {
+                    onAction(McpManageAction.SetModuleEnabled(module.id, it))
+                }
             }
         }
     }
 }
 
+@Composable
+private fun ModuleRow(module: McpManageModule, onEnabledChange: (Boolean) -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val title = stringResource(module.titleRes)
+    val expandAction = stringResource(if (expanded) R.string.homepage_collapse else R.string.expand)
+    Row(
+        modifier = Modifier.fillMaxWidth().semantics { isTraversalGroup = true },
+        horizontalArrangement = Arrangement.spacedBy(AppDimens.panelRowTrailingSpacing),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // 标题和箭头共享一个展开目标，开关作为同级控件单独响应点击。
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clickable(role = Role.Button, onClickLabel = expandAction) { expanded = !expanded }
+                .heightIn(min = AppDimens.manageTouchTarget),
+            horizontalArrangement = Arrangement.spacedBy(AppDimens.manageActionSpacing),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Image(
+                imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                contentDescription = null,
+                modifier = Modifier.size(AppDimens.panelRowIconSize),
+                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant),
+            )
+            Text(
+                text = title,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Text(
+                text = module.toolCount.toString(),
+                modifier = Modifier
+                    .background(MaterialTheme.colorScheme.surface, composeActionShape())
+                    .padding(
+                        horizontal = AppDimens.manageBadgePaddingHorizontal,
+                        vertical = AppDimens.manageBadgePaddingVertical,
+                    ),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        Switch(
+            checked = module.enabled,
+            onCheckedChange = onEnabledChange,
+            modifier = Modifier
+                .heightIn(min = AppDimens.manageTouchTarget)
+                .semantics { contentDescription = title },
+        )
+    }
+    if (expanded) {
+        // 工具名是客户端调用标识，保留原文和等宽排版。
+        Text(
+            text = remember(module.toolNames) { module.toolNames.joinToString("\n") },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = AppDimens.manageActionSpacing)
+                .background(MaterialTheme.colorScheme.surface, composeActionShape())
+                .padding(AppDimens.manageCardPadding),
+            style = MaterialTheme.typography.bodyMedium,
+            fontFamily = FontFamily.Monospace,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}

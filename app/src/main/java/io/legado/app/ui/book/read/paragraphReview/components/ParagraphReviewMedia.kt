@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -44,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -209,9 +211,10 @@ private fun ParagraphReviewAudio(
                     }
                 },
             shape = composeActionShape(),
-            color = colors.secondaryContainer,
-            tonalElevation = if (AppConfig.isEInkMode) AppDimens.paragraphReviewSheetElevationEInk
-                else AppDimens.paragraphReviewCardShadowElevation,
+            // 神评与回复共用的卡片底色和 secondaryContainer 同色，灰阶下也要有独立轮廓。
+            color = lerp(colors.surface, colors.primary, AUDIO_TINT),
+            contentColor = colors.onSurface,
+            border = BorderStroke(AppDimens.manageCardBorderWidth, colors.onSurface.copy(alpha = AUDIO_OUTLINE_ALPHA)),
             onClick = { onAudioClick(url) },
         ) {
             Row(Modifier.padding(horizontal = AppDimens.paragraphReviewAudioHorizontalPadding,
@@ -245,7 +248,7 @@ private fun ParagraphReviewAudio(
                 )
                 if (hasDuration) {
                     Text(stringResource(R.string.native_paragraph_review_audio_seconds, durationSeconds),
-                        style = MaterialTheme.typography.labelLarge, color = colors.onSecondaryContainer)
+                        style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -277,7 +280,7 @@ private fun ParagraphAudioWaveform(progress: Float, animate: Boolean) {
                 ),
                 label = "paragraphAudioWaveformBar$index",
             )
-            val color = MaterialTheme.colorScheme.onSecondaryContainer
+            val color = MaterialTheme.colorScheme.onSurface
             Box(
                 Modifier.width(AppDimens.paragraphReviewAudioWaveBarWidth)
                     .height(barHeight)
@@ -291,6 +294,8 @@ private fun ParagraphAudioWaveform(progress: Float, animate: Boolean) {
     }
 }
 
+private const val AUDIO_TINT = 0.10f
+private const val AUDIO_OUTLINE_ALPHA = 0.65f
 private const val MILLIS_PER_SECOND = 1_000L
 private const val WAVEFORM_ANIMATION_DURATION_MS = 300
 private const val WAVEFORM_PHASE_DELAY_MS = 150

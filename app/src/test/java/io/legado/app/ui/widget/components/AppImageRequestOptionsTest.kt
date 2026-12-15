@@ -5,6 +5,7 @@ import android.text.TextUtils
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.IntSize
+import com.bumptech.glide.Priority
 import com.bumptech.glide.load.resource.bitmap.CenterCrop
 import com.bumptech.glide.load.resource.bitmap.CenterInside
 import com.bumptech.glide.load.resource.bitmap.DownsampleStrategy
@@ -13,6 +14,7 @@ import com.bumptech.glide.request.RequestOptions
 import io.mockk.every
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,6 +34,19 @@ class AppImageRequestOptionsTest {
     @After
     fun tearDown() {
         unmockkStatic(TextUtils::class)
+    }
+
+    @Test
+    fun `portrait priority preserves sampling and leaves other requests unchanged`() = runTest {
+        val size = IntSize(108, 108)
+        val portrait = appImageRequestOptions(ContentScale.Crop, size, priority = Priority.HIGH)
+        val normal = appImageRequestOptions(ContentScale.Crop, size)
+
+        assertEquals(Priority.HIGH, portrait.priority)
+        assertEquals(108, portrait.overrideWidth)
+        assertEquals(108, portrait.overrideHeight)
+        assertEquals(normal.transformations, portrait.transformations)
+        assertEquals(Priority.LOW, RequestOptions().priority(Priority.LOW).apply(normal).priority)
     }
 
     @Test

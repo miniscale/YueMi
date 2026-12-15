@@ -138,8 +138,8 @@ class AddToBookshelfDialog() : BaseDialogFragment(R.layout.dialog_add_to_bookshe
                 }
                 appDb.bookSourceDao.hasBookUrlPattern.forEach { source ->
                     try {
-                        val bs = source.getBookSource()!!
-                        if (bookUrl.matches(bs.bookUrlPattern!!.toRegex())) {
+                        if (source.matches(bookUrl)) {
+                            val bs = appDb.bookSourceDao.getBookSource(source.bookSourceUrl) ?: return@forEach
                             getBookInfo(bookUrl, bs)?.let { book ->
                                 return@execute book
                             }

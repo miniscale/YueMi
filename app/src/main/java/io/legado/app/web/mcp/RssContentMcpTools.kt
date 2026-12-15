@@ -121,9 +121,7 @@ object RssContentMcpTools {
                     val article = article(args)
                     val record = article.toRecord().apply { durPos = args.int("position", article.durPos.coerceAtLeast(0)) }
                     appDb.runInTransaction {
-                        // 历史表仅以链接为主键，不得覆盖其他来源的记录。
-                        val existing = appDb.rssReadRecordDao.getRecords().firstOrNull { it.record == record.record }
-                        require(existing == null || existing.origin == record.origin) { "This link belongs to another source's history" }
+                        val existing = appDb.rssReadRecordDao.getRecord(record.record, record.origin)
                         if (existing == null) appDb.rssReadRecordDao.insertRecord(record) else appDb.rssReadRecordDao.update(record)
                     }
                     GSON.toJsonTree(record)
@@ -275,14 +273,11 @@ object RssContentMcpTools {
     private fun nullableText(args: JsonObject, key: String, fallback: String?): String? =
         if (!args.has(key)) fallback else if (args.get(key).isJsonNull) null else args.string(key)
 
-    /** 按链接与来源在同一事务内检查并删除单条历史，避免误删其他来源的记录。 */
+    /** 使用受影响行数区分已删除与未命中。 */
     private fun deleteReadRecord(origin: String, link: String): Boolean {
         var deleted = false
         appDb.runInTransaction {
-            if (appDb.rssReadRecordDao.getRecord(link, origin) == null) return@runInTransaction
-            deleted = appDb.openHelper.writableDatabase.delete(
-                "rssReadRecords", "record = ? and origin = ?", arrayOf(link, origin)
-            ) > 0
+            deleted = appDb.rssReadRecordDao.deleteRecord(link, origin) > 0
         }
         return deleted
     }

@@ -36,7 +36,6 @@ import io.legado.app.utils.NetworkUtils
 import io.legado.app.utils.activityPendingIntent
 import io.legado.app.utils.cnCompare
 import io.legado.app.utils.createFileIfNotExist
-import io.legado.app.utils.delete
 import io.legado.app.utils.find
 import io.legado.app.utils.list
 import io.legado.app.utils.mapAsync
@@ -82,6 +81,7 @@ import kotlin.math.min
 class ExportBookService : BaseService() {
 
     companion object {
+        private const val RETRY_UPLOAD = "retryExportUpload"
         val exportProgress = ConcurrentHashMap<String, Int>()
         val exportMsg = ConcurrentHashMap<String, String>()
     }
@@ -95,6 +95,8 @@ class ExportBookService : BaseService() {
 
     private val groupKey = "${appCtx.packageName}.exportBook"
     private val waitExportBooks = linkedMapOf<String, ExportConfig>()
+    private val failedUploads = linkedMapOf<String, android.net.Uri>()
+    private var failedBooks = 0
     private var exportJob: Job? = null
     private var notificationContentText = appCtx.getString(R.string.service_starting)
 
@@ -116,6 +118,15 @@ class ExportBookService : BaseService() {
                 }
             }.onFailure {
                 toastOnUi(it.localizedMessage)
+            }
+
+            RETRY_UPLOAD -> {
+                if (exportJob?.isActive != true) {
+                    val names = intent.getStringArrayExtra("names").orEmpty()
+                    val uris = intent.getStringArrayExtra("uris").orEmpty()
+                    names.zip(uris).forEach { (name, uri) -> failedUploads[name] = android.net.Uri.parse(uri) }
+                    export(retry = true)
+                }
             }
 
             IntentAction.stop -> {
@@ -156,6 +167,13 @@ class ExportBookService : BaseService() {
             .setDeleteIntent(servicePendingIntent<ExportBookService>(IntentAction.stop))
             .setGroup(groupKey)
             .setOnlyAlertOnce(true)
+        if (finish && failedUploads.isNotEmpty()) {
+            notification.addAction(R.drawable.ic_export, getString(R.string.retry),
+                servicePendingIntent<ExportBookService>(RETRY_UPLOAD) {
+                    putExtra("names", failedUploads.keys.toTypedArray())
+                    putExtra("uris", failedUploads.values.map { it.toString() }.toTypedArray())
+                })
+        }
         if (!finish) {
             notification.setOngoing(true)
             notification.addAction(
@@ -167,23 +185,42 @@ class ExportBookService : BaseService() {
         notificationManager.notify(NotificationId.ExportBook, notification.build())
     }
 
-    private fun export() {
+    private suspend fun upload(name: String, uri: android.net.Uri) {
+        try {
+            AppWebDav.exportWebDav(uri, name)
+            failedUploads.remove(name)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            failedUploads[name] = uri
+            AppLog.put("本地已导出，WebDAV 上传失败 $name", error)
+        }
+    }
+
+    private fun export(retry: Boolean = false) {
         if (exportJob?.isActive == true) {
             return
         }
         exportJob = lifecycleScope.launch(IO) {
+            if (retry) failedUploads.toMap().forEach { (name, uri) -> upload(name, uri) }
             while (isActive) {
                 val (bookUrl, exportConfig) = waitExportBooks.entries.firstOrNull() ?: let {
-                    notificationContentText = "导出完成"
+                    notificationContentText = buildString {
+                        append(if (failedBooks == 0) "本地导出完成" else "本地导出失败 $failedBooks 本")
+                        if (failedUploads.isNotEmpty()) append("，WebDAV 未上传 ${failedUploads.size} 个文件")
+                    }
                     upExportNotification(true)
                     stopSelf()
                     return@launch
                 }
                 exportProgress[bookUrl] = 0
                 waitExportBooks.remove(bookUrl)
-                val book = appDb.bookDao.getBook(bookUrl)
+                var label = bookUrl
+                val failuresBefore = failedUploads.size
                 try {
-                    book ?: throw NoStackTraceException("获取${bookUrl}书籍出错")
+                    val book = appDb.bookDao.getBook(bookUrl) ?: throw NoStackTraceException("获取${bookUrl}书籍出错")
+                    label = book.name
                     AppLog.put("📤开始导出《${book.name}》")
                     refreshChapterList(book)
                     notificationContentText = getString(
@@ -204,12 +241,17 @@ class ExportBookService : BaseService() {
                     } else {
                         exportTxt(exportConfig.path, book)
                     }
-                    AppLog.put("《${book.name}》导出成功")
-                    exportMsg[book.bookUrl] = getString(R.string.export_success)
+                    val result = if (failedUploads.size > failuresBefore) "本地已导出，WebDAV 上传未完成"
+                        else getString(R.string.export_success)
+                    AppLog.put("《${book.name}》$result")
+                    exportMsg[bookUrl] = result
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
                 } catch (e: Throwable) {
                     ensureActive()
+                    failedBooks++
                     exportMsg[bookUrl] = e.localizedMessage ?: "ERROR"
-                    AppLog.put("❌导出书籍<${book?.name ?: bookUrl}>出错", e)
+                    AppLog.put("❌导出书籍<$label>出错", e)
                 } finally {
                     exportProgress.remove(bookUrl)
                     postEvent(EventBus.EXPORT_BOOK, bookUrl)
@@ -222,14 +264,11 @@ class ExportBookService : BaseService() {
         if (!book.isLocalModified()) {
             return
         }
-        kotlin.runCatching {
-            LocalBook.getChapterList(book)
-        }.onSuccess {
-            appDb.bookChapterDao.delByBook(book.bookUrl)
-            appDb.bookChapterDao.insert(*it.toTypedArray())
-            appDb.bookDao.update(book)
-            ReadBook.onChapterListUpdated(book)
-        }
+        val chapters = LocalBook.getChapterList(book)
+        check(chapters.isNotEmpty()) { "本地目录为空" }
+        book.totalChapterNum = chapters.size
+        appDb.bookChapterDao.replaceForBook(book, chapters)
+        ReadBook.onChapterListUpdated(book)
     }
 
     private data class SrcData(
@@ -248,72 +287,72 @@ class ExportBookService : BaseService() {
 
     private suspend fun exportTxt(fileDoc: FileDoc, book: Book) {
         val filename = book.getExportFileName("txt")
-        fileDoc.find(filename)?.delete()
 
-        val bookDoc = fileDoc.createFileIfNotExist(filename)
         val charset = Charset.forName(AppConfig.exportCharset)
         // 图片按「书名_作者/images/章节序号_章节名」分目录存放，这些名字同样来自书名/章节标题，
         // 含 `/`、`\`、`*`、`|` 时会在导出目录里多出层级甚至创建失败，统一换成全角同形字符；
         // 章节目录再加序号前缀：标题为空、重名或顺序变动时都不会互相覆盖，排序也与目录一致
         val imageBookDir = "${book.name}_${book.author}".toSafeFileName().ifBlank { "book" }
-        bookDoc.openOutputStream().getOrThrow().bufferedWriter(charset).use { bw ->
-            getAllContents(book) { text, srcList ->
-                var exportText = text
-                val nativeFiles = HashMap<String, java.io.File>()
-                srcList?.filter { NativeReviewCard.isNativeSource(it.src) }?.forEach { image ->
-                    val rendered = runCatching { ImageProvider.cacheImage(book, image.src, null) }
-                    rendered.onSuccess { nativeFiles[image.src] = it }
-                    if (rendered.isFailure) {
-                        val matcher = AppPattern.imgPattern.matcher(exportText)
-                        while (matcher.find()) {
-                            if (matcher.group(1) == image.src) {
-                                exportText = exportText.replace(
-                                    matcher.group(), NativeReviewCard.fallbackText(image.src) ?: "[原生评论数据损坏]"
-                                )
-                                break
+        val bookDoc = fileDoc.publishExport(filename) { output ->
+            output.openOutputStream().getOrThrow().bufferedWriter(charset).use { bw ->
+                getAllContents(book) { text, srcList ->
+                    var exportText = text
+                    val nativeFiles = HashMap<String, java.io.File>()
+                    srcList?.filter { NativeReviewCard.isNativeSource(it.src) }?.forEach { image ->
+                        val rendered = runCatching { ImageProvider.cacheImage(book, image.src, null) }
+                        rendered.onSuccess { nativeFiles[image.src] = it }
+                        if (rendered.isFailure) {
+                            val matcher = AppPattern.imgPattern.matcher(exportText)
+                            while (matcher.find()) {
+                                if (matcher.group(1) == image.src) {
+                                    exportText = exportText.replace(
+                                        matcher.group(), NativeReviewCard.fallbackText(image.src) ?: "[原生评论数据损坏]"
+                                    )
+                                    break
+                                }
                             }
                         }
                     }
-                }
-                if (srcList == null) {
-                    val matcher = AppPattern.imgPattern.matcher(exportText)
-                    val nativeTags = mutableListOf<Pair<String, String>>()
-                    while (matcher.find()) {
-                        val src = matcher.group(1) ?: continue
-                        if (NativeReviewCard.isNativeSource(src)) {
-                            nativeTags.add(matcher.group() to src)
+                    if (srcList == null) {
+                        val matcher = AppPattern.imgPattern.matcher(exportText)
+                        val nativeTags = mutableListOf<Pair<String, String>>()
+                        while (matcher.find()) {
+                            val src = matcher.group(1) ?: continue
+                            if (NativeReviewCard.isNativeSource(src)) {
+                                nativeTags.add(matcher.group() to src)
+                            }
+                        }
+                        nativeTags.forEach { (tag, src) ->
+                            exportText = exportText.replace(tag, NativeReviewCard.fallbackText(src) ?: "[原生评论数据损坏]")
                         }
                     }
-                    nativeTags.forEach { (tag, src) ->
-                        exportText = exportText.replace(tag, NativeReviewCard.fallbackText(src) ?: "[原生评论数据损坏]")
-                    }
-                }
-                bw.write(exportText)
-                srcList?.forEach {
-                    val nativeCard = NativeReviewCard.isNativeSource(it.src)
-                    val vFile = if (nativeCard) {
-                        nativeFiles[it.src]
-                    } else {
-                        BookHelp.getImage(book, it.src)
-                    }
-                    if (vFile?.exists() == true) {
-                        val suffix = if (nativeCard) "png" else "jpg"
-                        fileDoc.createFileIfNotExist(
-                            "${it.imageIndex}-${MD5Utils.md5Encode16(it.src)}.$suffix",
-                            subDirs = arrayOf(
-                                imageBookDir,
-                                "images",
-                                // chapter.index 是 0 起的排序序号，目录前缀按人读的 1 起编号
-                                it.chapterTitle.toImageChapterDir(it.chapterIndex + 1),
-                            ),
-                        ).writeFile(vFile)
+                    bw.write(exportText)
+                    srcList?.forEach {
+                        val nativeCard = NativeReviewCard.isNativeSource(it.src)
+                        val vFile = if (nativeCard) {
+                            nativeFiles[it.src]
+                        } else {
+                            BookHelp.getImage(book, it.src)
+                        }
+                        if (vFile?.exists() == true) {
+                            val suffix = if (nativeCard) "png" else "jpg"
+                            fileDoc.createFileIfNotExist(
+                                "${it.imageIndex}-${MD5Utils.md5Encode16(it.src)}.$suffix",
+                                subDirs = arrayOf(
+                                    imageBookDir,
+                                    "images",
+                                    // chapter.index 是 0 起的排序序号，目录前缀按人读的 1 起编号
+                                    it.chapterTitle.toImageChapterDir(it.chapterIndex + 1),
+                                ),
+                            ).writeFile(vFile)
+                        }
                     }
                 }
             }
         }
         if (AppConfig.exportToWebDav) {
             // 导出到webdav
-            AppWebDav.exportWebDav(bookDoc.uri, filename)
+            upload(filename, bookDoc.uri)
         }
     }
 
@@ -400,7 +439,6 @@ class ExportBookService : BaseService() {
 
     private suspend fun exportEpub(fileDoc: FileDoc, book: Book) {
         val filename = book.getExportFileName("epub")
-        fileDoc.find(filename)?.delete()
 
         val epubBook = EpubBook()
         epubBook.version = "2.0"
@@ -414,21 +452,19 @@ class ExportBookService : BaseService() {
         // 设置正文
         setEpubContent(contentModel, book, epubBook)
 
-        val bookDoc = fileDoc.createFileIfNotExist(filename)
-        val exportContext = currentCoroutineContext()
-        EpubExportResources.write(
-            epubBook,
-            openOutput = { bookDoc.openOutputStream().getOrThrow() },
-            deleteOutput = {
-                bookDoc.asFile()?.let { !it.exists() || it.delete() }
-                    ?: bookDoc.asDocumentFile()?.delete() ?: false
-            },
-            checkActive = { exportContext.ensureActive() },
-        )
+        val bookDoc = fileDoc.publishExport(filename) { output ->
+            val exportContext = currentCoroutineContext()
+            EpubExportResources.write(
+                epubBook,
+                openOutput = { output.openOutputStream().getOrThrow() },
+                deleteOutput = { true },
+                checkActive = { exportContext.ensureActive() },
+            )
+        }
 
         if (AppConfig.exportToWebDav) {
             // 导出到webdav
-            AppWebDav.exportWebDav(bookDoc.uri, filename)
+            upload(filename, bookDoc.uri)
         }
     }
 
@@ -859,7 +895,6 @@ class ExportBookService : BaseService() {
             var contentModel = ""
             for (i in 1..paresNumOfEpub) {
                 val filename = book.getExportFileName("epub", i)
-                fileDoc.find(filename)?.delete()
 
                 val epubBook = EpubBook()
                 epubBook.version = "2.0"
@@ -885,26 +920,24 @@ class ExportBookService : BaseService() {
             fileDoc: FileDoc,
             callback: (total: Int, progress: Int) -> Unit,
         ) {
-            val bookDoc = fileDoc.createFileIfNotExist(filename)
-            val exportContext = currentCoroutineContext()
-            EpubExportResources.write(
-                epubBook,
-                writer = EpubWriter().setCallback(object : EpubWriterProcessor.Callback {
-                    override fun onProgressing(total: Int, progress: Int) {
-                        callback(total, progress)
-                    }
-                }),
-                openOutput = { bookDoc.openOutputStream().getOrThrow() },
-                deleteOutput = {
-                    bookDoc.asFile()?.let { !it.exists() || it.delete() }
-                        ?: bookDoc.asDocumentFile()?.delete() ?: false
-                },
-                checkActive = { exportContext.ensureActive() },
-            )
+            val bookDoc = fileDoc.publishExport(filename) { output ->
+                val exportContext = currentCoroutineContext()
+                EpubExportResources.write(
+                    epubBook,
+                    writer = EpubWriter().setCallback(object : EpubWriterProcessor.Callback {
+                        override fun onProgressing(total: Int, progress: Int) {
+                            callback(total, progress)
+                        }
+                    }),
+                    openOutput = { output.openOutputStream().getOrThrow() },
+                    deleteOutput = { true },
+                    checkActive = { exportContext.ensureActive() },
+                )
+            }
 
             if (AppConfig.exportToWebDav) {
                 // 导出到webdav
-                AppWebDav.exportWebDav(bookDoc.uri, filename)
+                upload(filename, bookDoc.uri)
             }
         }
 

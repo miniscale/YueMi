@@ -24,7 +24,7 @@ import io.legado.app.base.BaseViewModel
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.IntentAction
 import io.legado.app.data.appDb
-import io.legado.app.data.entities.BookSource
+import io.legado.app.data.dao.CheckSourceItem
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.model.CheckSource
 import io.legado.app.model.CheckSourceResultEvent
@@ -167,6 +167,8 @@ enum class ResultFilter {
  * 书源检测UI状态 - 使用sealed class确保类型安全
  */
 sealed class CheckSourceUIState {
+    val canStop: Boolean get() = this is Checking || this is Paused
+
     data class Idle(
         val results: List<CheckResult> = emptyList(),
         val statistics: CheckStatistics = CheckStatistics()
@@ -200,7 +202,7 @@ class CheckSourceViewModel internal constructor(
     application: Application,
     initializeFromDatabase: Boolean,
     private val command: (String, List<String>) -> Unit,
-    private val readDebugResult: ((BookSource) -> CheckResult?)?,
+    private val readDebugResult: ((CheckSourceItem) -> CheckResult?)?,
     private val log: (String) -> Unit
 ) : BaseViewModel(application) {
 
@@ -228,13 +230,13 @@ class CheckSourceViewModel internal constructor(
     var filteredResults by mutableStateOf<List<CheckResult>>(emptyList())
         private set
 
-    var availableSources by mutableStateOf<List<BookSource>>(emptyList())
+    var availableSources by mutableStateOf<List<CheckSourceItem>>(emptyList())
         private set
 
     var selectedSourceUrls by mutableStateOf<Set<String>>(emptySet())
         private set
 
-    private var selectedSources: List<BookSource> = emptyList()
+    private var selectedSources: List<CheckSourceItem> = emptyList()
     private val checkResultMap = mutableMapOf<String, CheckResult>()
     private val statisticsAccumulator = CheckStatisticsAccumulator()
     private var lastCheckedUrls: List<String> = emptyList()
@@ -243,17 +245,17 @@ class CheckSourceViewModel internal constructor(
     private var publishedResults: List<CheckResult> = emptyList()
     private var pendingProgress: CheckProgress? = null
     private var pendingMessage: String? = null
+    private var pendingControl: String? = null
 
     init {
         if (initializeFromDatabase) {
             loadAvailableSources()
-            loadResultsFromDatabase()
         }
     }
 
     private fun loadAvailableSources() {
         execute {
-            val sources = appDb.bookSourceDao.allEnabled
+            val sources = appDb.bookSourceDao.enabledCheckItems
             withContext(Dispatchers.Main) {
                 availableSources = sources
                 if (selectedSourceUrls.isEmpty()) {
@@ -262,16 +264,15 @@ class CheckSourceViewModel internal constructor(
                     val availableUrls = sources.map { it.bookSourceUrl }.toSet()
                     selectedSourceUrls = selectedSourceUrls.intersect(availableUrls)
                 }
+                loadResultsFromDatabase(sources)
             }
         }
     }
 
-    private fun loadResultsFromDatabase() {
+    private fun loadResultsFromDatabase(sources: List<CheckSourceItem>) {
         execute {
             try {
                 log("从数据库加载书源检测结果")
-                val sources = appDb.bookSourceDao.allEnabled
-
                 if (sources.isNotEmpty()) {
                     val loadedResults = mutableListOf<CheckResult>()
                     var hasResults = false
@@ -297,6 +298,7 @@ class CheckSourceViewModel internal constructor(
 
                     if (hasResults) {
                         withContext(Dispatchers.Main) {
+                            if (lastCheckedUrls.isNotEmpty()) return@withContext
                             loadedResults.forEach { result ->
                                 checkResultMap[result.sourceUrl] = result
                                 statisticsAccumulator.record(result)
@@ -318,7 +320,7 @@ class CheckSourceViewModel internal constructor(
 
     fun startCheckEnabledSources() {
         execute {
-            val sources = appDb.bookSourceDao.allEnabled
+            val sources = appDb.bookSourceDao.enabledCheckItems
             withContext(Dispatchers.Main) {
                 if (sources.isNotEmpty()) {
                     startCheck(sources)
@@ -330,7 +332,7 @@ class CheckSourceViewModel internal constructor(
     fun startCheckSelectedSources() {
         execute {
             val selectedUrls = selectedSourceUrls
-            val sources = selectedUrls.mapNotNull { appDb.bookSourceDao.getBookSource(it) }
+            val sources = checkItems(selectedUrls)
             withContext(Dispatchers.Main) {
                 if (sources.isNotEmpty()) {
                     startCheck(sources)
@@ -355,9 +357,8 @@ class CheckSourceViewModel internal constructor(
         selectedSourceUrls = emptySet()
     }
 
-    fun startCheck(sources: List<BookSource>) {
-        val currentState = _uiState.value
-        if (currentState is CheckSourceUIState.Checking || currentState is CheckSourceUIState.Paused) {
+    fun startCheck(sources: List<CheckSourceItem>) {
+        if (_uiState.value.canStop) {
             log("书源检测已在进行中，忽略重复启动请求")
             return
         }
@@ -366,6 +367,7 @@ class CheckSourceViewModel internal constructor(
 
         selectedSources = sources
         lastCheckedUrls = sources.map { it.bookSourceUrl }
+        pendingControl = null
         checkResultMap.clear()
         statisticsAccumulator.clear()
         snapshotDirty = false
@@ -392,6 +394,8 @@ class CheckSourceViewModel internal constructor(
     }
 
     fun stopCheck() {
+        if (!_uiState.value.canStop) return
+        pendingControl = null
         log("停止书源检测")
         command(IntentAction.stop, emptyList())
         progressUpdateJob?.cancel()
@@ -403,30 +407,32 @@ class CheckSourceViewModel internal constructor(
     }
 
     fun pauseCheck() {
+        if (_uiState.value !is CheckSourceUIState.Checking || pendingControl != null) return
         log("请求暂停书源检测，等待服务确认")
-        if (_uiState.value is CheckSourceUIState.Checking) {
-            command(IntentAction.pause, emptyList())
-        }
+        pendingControl = IntentAction.pause
+        command(IntentAction.pause, emptyList())
     }
 
     /** 服务确认已停止领取新书源后再切换 UI 状态。 */
     fun onCheckPaused() {
         if (_uiState.value is CheckSourceUIState.Checking) {
+            pendingControl = null
             publishSnapshot(force = true, nextState = CheckState.PAUSED)
         }
     }
 
     fun resumeCheck() {
+        if (_uiState.value !is CheckSourceUIState.Paused || pendingControl != null) return
         log("请求恢复书源检测，等待服务确认")
-        if (_uiState.value is CheckSourceUIState.Paused) {
-            command(IntentAction.resume, emptyList())
-        }
+        pendingControl = IntentAction.resume
+        command(IntentAction.resume, emptyList())
     }
 
     /** 服务确认恢复领取新书源后再切换 UI 状态。 */
     fun onCheckResumed() {
         val currentState = _uiState.value
         if (currentState is CheckSourceUIState.Paused) {
+            pendingControl = null
             _uiState.value = CheckSourceUIState.Checking(
                 progress = currentState.progress,
                 currentMessage = "检测继续中...",
@@ -437,6 +443,11 @@ class CheckSourceViewModel internal constructor(
         }
     }
 
+    private fun checkItems(urls: Collection<String>) = urls.chunked(900).flatMap { batch ->
+        val byUrl = appDb.bookSourceDao.checkItems(batch).associateBy { it.bookSourceUrl }
+        batch.mapNotNull { byUrl[it] }
+    }
+
     fun reCheck() {
         if (lastCheckedUrls.isEmpty()) {
             log("没有上次检测的书源列表，无法重新检测")
@@ -444,10 +455,7 @@ class CheckSourceViewModel internal constructor(
         }
 
         execute {
-            val sources = lastCheckedUrls.mapNotNull { url ->
-                appDb.bookSourceDao.getBookSource(url)
-            }
-
+            val sources = checkItems(lastCheckedUrls)
             if (sources.isNotEmpty()) {
                 withContext(Dispatchers.Main) {
                     startCheck(sources)
@@ -460,7 +468,7 @@ class CheckSourceViewModel internal constructor(
 
     fun reCheck(sourceUrl: String) {
         execute {
-            appDb.bookSourceDao.getBookSource(sourceUrl)?.let { source ->
+            checkItems(listOf(sourceUrl)).firstOrNull()?.let { source ->
                 withContext(Dispatchers.Main) {
                     startCheck(listOf(source))
                 }
@@ -495,6 +503,7 @@ class CheckSourceViewModel internal constructor(
     }
 
     fun onCheckComplete() {
+        pendingControl = null
         log("书源检测完成")
         progressUpdateJob?.cancel()
         progressUpdateJob = null
@@ -599,7 +608,7 @@ class CheckSourceViewModel internal constructor(
         }
     }
 
-    private fun debugResult(source: BookSource): CheckResult? {
+    private fun debugResult(source: CheckSourceItem): CheckResult? {
         readDebugResult?.let { return it(source) }
         val message = Debug.debugMessageMap[source.bookSourceUrl] ?: return null
         val success = message.contains("成功")

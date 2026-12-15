@@ -34,6 +34,8 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
     private val handler = Handler(Looper.getMainLooper())
 
     private var fullItems: List<BookChapter> = emptyList()
+    private var isSearching = false
+    private var refreshVolumeIndicators = false
     private val collapsedVolumes = mutableSetOf<Int>()
     private var pendingVolumeToggleIndex: Int? = null
 
@@ -68,6 +70,13 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
 
     override fun onCurrentListChanged() {
         super.onCurrentListChanged()
+        if (refreshVolumeIndicators) {
+            // 同一个卷名可能同时出现在搜索和完整目录中，DiffUtil 不会主动重绑它。
+            refreshVolumeIndicators = false
+            getItems().forEachIndexed { position, chapter ->
+                if (chapter.isVolume) notifyItemChanged(position)
+            }
+        }
         pendingVolumeToggleIndex?.let { volumeIndex ->
             handler.post {
                 val index = getItems().indexOfFirst { it.index == volumeIndex }
@@ -80,14 +89,21 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
         callback.onListChanged()
     }
 
-    fun setChapterItems(items: List<BookChapter>, applyCollapse: Boolean = true) {
-        fullItems = items
-        if (applyCollapse) {
+    /** 搜索时暂时显示命中行，清除后还原该份目录上手动折叠的卷。 */
+    fun setChapterItems(items: List<BookChapter>, searchResults: List<BookChapter>?) {
+        if (fullItems !== items) {
+            fullItems = items
             resetCollapsedVolumes()
             autoExpandVolumeForChapter(callback.durChapterIndex())
+        }
+        if (isSearching != (searchResults != null)) {
+            isSearching = searchResults != null
+            refreshVolumeIndicators = true
+        }
+        if (searchResults == null) {
             applyFilter()
         } else {
-            setItems(items)
+            setItems(searchResults)
         }
     }
 
@@ -198,11 +214,14 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
             val replaceBook = book.toReplaceBook()
             val useReplace = AppConfig.tocUiUseReplace && book.getUseReplaceRule()
             val items = getItems()
+            if (items.isEmpty()) return@async
+            // 切换筛选后 RecyclerView 可能还报告旧列表的首行位置。
+            val first = startIndex.coerceIn(items.indices)
             // 收集需要刷新的位置, 计算完后批量 notifyItemRangeChanged, 避免逐项刷新引发闪烁
             val changedForward = mutableListOf<Int>()
             val changedBackward = mutableListOf<Int>()
             launch {
-                for (i in startIndex until items.size) {
+                for (i in first until items.size) {
                     val item = items[i]
                     if (displayTitleMap[item.title] == null) {
                         ensureActive()
@@ -212,10 +231,10 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
                         changedForward.add(i)
                     }
                 }
-                flushChangedItems(changedForward)
+                flushChangedItems(items, changedForward)
             }
             launch {
-                for (i in startIndex downTo 0) {
+                for (i in first - 1 downTo 0) {
                     val item = items[i]
                     if (displayTitleMap[item.title] == null) {
                         ensureActive()
@@ -225,7 +244,7 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
                         changedBackward.add(i)
                     }
                 }
-                flushChangedItems(changedBackward)
+                flushChangedItems(items, changedBackward)
             }
         }
     }
@@ -234,9 +253,11 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
      * 将分散的 [notifyItemChanged] 合并为连续区间的 [notifyItemRangeChanged],
      * 减少 RecyclerView 的刷新次数, 避免逐项刷新动画造成的视觉闪烁。
      */
-    private fun flushChangedItems(positions: List<Int>) {
+    private fun flushChangedItems(items: List<BookChapter>, positions: List<Int>) {
         if (positions.isEmpty()) return
         handler.post {
+            // 筛选已更换列表时，原列表的索引不再有效。
+            if (items !== getItems()) return@post
             val sorted = positions.sorted()
             var rangeStart = sorted.first()
             var prev = rangeStart
@@ -296,7 +317,7 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
                         tvChapterItem.background =
                             ThemeUtils.resolveDrawable(context, android.R.attr.selectableItemBackground)
                     }
-                    if (volumeHasChapters(item.index)) {
+                    if (!isSearching && volumeHasChapters(item.index)) {
                         ivVolumeIndicator.visible()
                         ivVolumeIndicator.rotation =
                             if (isVolumeCollapsed(item.index)) 0f else 90f
@@ -344,16 +365,16 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
 
     override fun registerListener(holder: ItemViewHolder, binding: ItemChapterListBinding) {
         holder.itemView.setOnClickListener {
-            getItem(holder.layoutPosition)?.let {
+            getItem(holder.bindingAdapterPosition)?.let {
                 if (it.isVolume) {
-                    toggleVolume(it.index)
+                    if (!isSearching) toggleVolume(it.index)
                 } else {
                     callback.openChapter(it)
                 }
             }
         }
         holder.itemView.setOnLongClickListener {
-            getItem(holder.layoutPosition)?.let { item ->
+            getItem(holder.bindingAdapterPosition)?.let { item ->
                 context.longToastOnUi(getDisplayTitle(item))
             }
             true

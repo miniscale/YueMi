@@ -1,6 +1,7 @@
 package io.legado.app.ui.book.read.config
 
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.DialogInterface
 import android.content.SharedPreferences
 import android.os.Bundle
@@ -12,17 +13,21 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.LinearLayout
+import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
 import io.legado.app.R
 import io.legado.app.base.BasePrefDialogFragment
 import io.legado.app.constant.EventBus
 import io.legado.app.constant.PreferKey
 import io.legado.app.help.config.AppConfig
+import io.legado.app.help.config.NativeReviewCardSettings
 import io.legado.app.help.config.ReadBookConfig
+import io.legado.app.lib.prefs.SwitchPreference
 import io.legado.app.lib.prefs.fragment.PreferenceFragment
 import io.legado.app.lib.theme.bottomBackground
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.model.ReadBook
+import io.legado.app.model.ReaderCardScope
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.ui.book.read.TextMenuConfigDialog
 import io.legado.app.ui.book.read.page.provider.ChapterProvider
@@ -32,6 +37,9 @@ import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.removePref
 import io.legado.app.utils.setEdgeEffectColor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 阅读界面"更多设置"对话框
@@ -99,6 +107,15 @@ class MoreConfigDialog : BasePrefDialogFragment() {
 
         /** 系统默认触摸灵敏度阈值 */
         private val slopSquare by lazy { ViewConfiguration.get(requireContext()).scaledTouchSlop }
+        private var cardDialog: AlertDialog? = null
+        private val cardLabels by lazy {
+            linkedMapOf(
+                "godReview" to getString(R.string.reader_card_god_review),
+                "authorReview" to getString(R.string.reader_card_author_review),
+                "authorSay" to getString(R.string.reader_card_author_say),
+                "chapterSay" to getString(R.string.reader_card_chapter_say),
+            )
+        }
 
         /**
          * 加载偏好设置XML配置
@@ -107,6 +124,26 @@ class MoreConfigDialog : BasePrefDialogFragment() {
         @SuppressLint("RestrictedApi")
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             addPreferencesFromResource(R.xml.pref_config_read)
+            preferenceScreen.addPreference(SwitchPreference(requireContext()).apply {
+                key = "hideReviewCardsForSession"
+                order = -3
+                isPersistent = false
+                setTitle(R.string.reader_card_hide_session)
+                setSummary(R.string.reader_card_hide_session_summary)
+                setOnPreferenceChangeListener { _, value ->
+                    ReadBook.hideReviewCardsForSession(value == true)
+                }
+            })
+            preferenceScreen.addPreference(Preference(requireContext()).apply {
+                key = "bookReviewCardTypes"
+                order = -2
+                isPersistent = false
+                setTitle(R.string.reader_card_book_types)
+                setOnPreferenceClickListener {
+                    showBookCardTypes()
+                    true
+                }
+            })
             preferenceScreen.addPreference(Preference(requireContext()).apply {
                 key = "reviewAndBubbleSettings"
                 title = "评论与气泡"
@@ -145,9 +182,60 @@ class MoreConfigDialog : BasePrefDialogFragment() {
 
         override fun onResume() {
             super.onResume()
+            refreshCardPreferences()
             preferenceManager
                 .sharedPreferences
                 ?.registerOnSharedPreferenceChangeListener(this)
+        }
+
+        private fun refreshCardPreferences() {
+            val book = ReadBook.book
+            findPreference<SwitchPreference>("hideReviewCardsForSession")?.apply {
+                isEnabled = book != null
+                isChecked = book != null && ReaderCardScope.active.isHidden(book.bookUrl)
+            }
+            findPreference<Preference>("bookReviewCardTypes")?.apply {
+                isEnabled = book != null
+                val types = book?.readConfig?.reviewCardTypes
+                summary = if (types == null) getString(R.string.reader_card_follow_global) else {
+                    cardLabels.filterKeys { it in types }.values.joinToString(getString(R.string.reader_card_separator))
+                        .ifEmpty { getString(R.string.reader_card_none) }
+                }
+            }
+        }
+
+        private fun showBookCardTypes() {
+            val bookUrl = ReadBook.book?.bookUrl ?: return
+            viewLifecycleOwner.lifecycleScope.launch {
+                val defaults = withContext(Dispatchers.IO) { NativeReviewCardSettings.current().showTypes }
+                val current = ReadBook.book?.takeIf { it.bookUrl == bookUrl } ?: return@launch
+                if (!isResumed || cardDialog?.isShowing == true) return@launch
+                // 临时隐藏时仍编辑本书原选择，避免把临时的全关状态固化到书籍。
+                val types = current.readConfig?.reviewCardTypes ?: defaults
+                val keys = cardLabels.keys.toList()
+                val checked = BooleanArray(keys.size) { keys[it] in types }
+                fun applyTypes(selection: Set<String>?) {
+                    ReadBook.setBookReviewCardTypes(bookUrl, selection)
+                    refreshCardPreferences()
+                }
+                cardDialog = AlertDialog.Builder(requireContext())
+                    .setTitle(R.string.reader_card_book_types)
+                    .setMultiChoiceItems(cardLabels.values.toTypedArray(), checked) { _, index, selected ->
+                        checked[index] = selected
+                    }
+                    .setPositiveButton(android.R.string.ok) { _, _ ->
+                        applyTypes(keys.filterIndexed { index, _ -> checked[index] }.toSet())
+                    }
+                    .setNeutralButton(R.string.reader_card_follow_global) { _, _ -> applyTypes(null) }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            }
+        }
+
+        override fun onDestroyView() {
+            cardDialog?.dismiss()
+            cardDialog = null
+            super.onDestroyView()
         }
 
         override fun onPause() {

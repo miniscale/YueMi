@@ -6,7 +6,6 @@ import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.BookProgress
-import io.legado.app.constant.AppConst
 import io.legado.app.data.entities.BookSource
 import io.legado.app.help.AppWebDav
 import io.legado.app.help.ConcurrentRateLimiter
@@ -142,45 +141,12 @@ object ReadManga : CoroutineScope by MainScope() {
      * 翻页心跳：只延长内存中的打开会话，不逐页写库。
      * 会话在暂停/退出/换书/跨度过长时由 [ReadSessionRecorder] 统一落库。
      */
-    fun upReadTime() {
-        val book = book ?: return
-        if (!AppConfig.enableReadRecord) {
-            return
-        }
-        val now = System.currentTimeMillis()
-        readStartTime = now
-        ReadSessionRecorder.onReadTick(
-            deviceId = AppConst.androidId,
-            bookName = book.name,
-            bookAuthor = book.author,
-            chapterTitle = book.durChapterTitle.orEmpty(),
-            now = now
-        )
-    }
+    fun upReadTime() = recordPageTime(book, { readStartTime = it }, record = ReadSessionRecorder::onReadTick)
 
-    /** 阅读暂停/退出：落库当前会话 */
-    fun flushReadTime() {
-        if (!AppConfig.enableReadRecord) {
-            return
-        }
-        ReadSessionRecorder.flush()
-    }
+    /** 阅读暂停或退出时落库，不额外产生心跳。 */
+    fun flushReadTime() = flushPageTime()
 
-    fun markReadStart() {
-        val book = book ?: return
-        if (!AppConfig.enableReadRecord) {
-            return
-        }
-        val now = System.currentTimeMillis()
-        readStartTime = now
-        ReadSessionRecorder.onReadStart(
-            deviceId = AppConst.androidId,
-            bookName = book.name,
-            bookAuthor = book.author,
-            chapterTitle = book.durChapterTitle.orEmpty(),
-            now = now
-        )
-    }
+    fun markReadStart() = recordPageTime(book, { readStartTime = it }, record = ReadSessionRecorder::onReadStart)
 
     @Synchronized
     private fun addLoading(index: Int): Boolean {
@@ -223,7 +189,16 @@ object ReadManga : CoroutineScope by MainScope() {
             val book = book!!
             val chapter = appDb.bookChapterDao.getChapter(book.bookUrl, index) ?: return@async
             if (addLoading(index)) {
-                BookHelp.getContent(book, chapter)?.let {
+                val text = try {
+                    BookHelp.getContent(book, chapter)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    removeLoading(index)
+                    throw cancelled
+                } catch (error: Exception) {
+                    contentLoadFinish(chapter, null, error.localizedMessage ?: "缓存读取失败")
+                    throw error
+                }
+                text?.let {
                     contentLoadFinish(chapter, it)
                 } ?: run {
                     download(downloadScope, chapter)

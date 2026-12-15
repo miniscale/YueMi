@@ -19,6 +19,19 @@ import org.junit.Test
 class ParagraphReviewViewModelTest {
     @get:Rule val main = MainDispatcherRule(StandardTestDispatcher())
 
+    @Test fun `手势关闭保留右滑和下拉方向`() = runTest(main.dispatcher) {
+        val gateway = FakeGateway().apply { pages = { _, _ -> page(emptyList(), more = false) } }
+        val vm = ParagraphReviewViewModel(gateway) { _, _ -> }
+        runCurrent()
+        vm.events.test {
+            vm.onAction(ParagraphReviewAction.Dismiss(ParagraphReviewDismiss.RIGHT))
+            assertEquals(ParagraphReviewEvent.Dismiss(ParagraphReviewDismiss.RIGHT), awaitItem())
+            vm.onAction(ParagraphReviewAction.Dismiss(ParagraphReviewDismiss.DOWN))
+            assertEquals(ParagraphReviewEvent.Dismiss(ParagraphReviewDismiss.DOWN), awaitItem())
+            expectNoEvents()
+        }
+    }
+
     @Test fun `选择关闭时长不重载段评也不发送返回事件`() = runTest(main.dispatcher) {
         val gateway = FakeGateway().apply { pages = { _, _ -> page(emptyList(), more = false) } }
         val vm = ParagraphReviewViewModel(gateway) { _, _ -> }
@@ -240,7 +253,7 @@ class ParagraphReviewViewModelTest {
         }
     }
 
-    @Test fun `换筛选清空主列表与回复已见key`() = runTest(main.dispatcher) {
+    @Test fun `不同筛选隔离主列表与回复已见key`() = runTest(main.dispatcher) {
         val gateway = FakeGateway().apply {
             pages = { _, _ -> page(listOf(review("root"))) }
             replies = { _, n -> page(emptyList(), n) }
@@ -252,6 +265,107 @@ class ParagraphReviewViewModelTest {
         assertTrue(vm.uiState.value.hasMore)
         vm.toggleReplies("root"); runCurrent()
         assertTrue(vm.uiState.value.replies.getValue("root").hasMore)
+    }
+
+    @Test fun `切回分类恢复主评回复引用和去重进度且不恢复弹层`() = runTest(main.dispatcher) {
+        val gateway = FakeGateway().apply {
+            pages = { n, filter ->
+                page(listOf(review("root"), review("$filter$n")), n)
+                    .copy(pageKey = "key${n % 2}", quote = filter.wireValue)
+            }
+            replies = { _, n -> page(listOf(review("r$n")), n).copy(pageKey = "key${n % 2}") }
+        }
+        val vm = ParagraphReviewViewModel(gateway) { _, _ -> }
+        runCurrent()
+        vm.loadMore(); vm.toggleReplies("root"); runCurrent()
+        vm.loadReplies("root"); runCurrent()
+        vm.onAction(ParagraphReviewAction.ToggleQuote)
+        val all = vm.uiState.value
+        vm.onAction(ParagraphReviewAction.PreviewImage("image"))
+        vm.onAction(ParagraphReviewAction.ShowCloseDuration(true))
+        vm.selectFilter(ReviewFilter.IMAGE); runCurrent()
+        assertFalse(vm.uiState.value.quoteExpanded)
+        assertTrue(vm.uiState.value.replies.isEmpty())
+        vm.toggleReplies("root"); runCurrent()
+        vm.selectFilter(ReviewFilter.ALL); runCurrent()
+        vm.uiState.test { assertEquals(all, awaitItem()) }
+        assertEquals(listOf(0, 1, 0), gateway.calls)
+        vm.loadMore(); vm.loadReplies("root"); runCurrent()
+        vm.uiState.test {
+            val state = awaitItem()
+            assertEquals(listOf("root", "ALL0", "ALL1", "ALL2"), state.items.map { it.id })
+            assertFalse(state.hasMore)
+            val replies = state.replies.getValue("root")
+            assertEquals(listOf("r0", "r1", "r2"), replies.items.map { it.id })
+            assertFalse(replies.hasMore)
+        }
+    }
+
+    @Test fun `切换取消在途分页和回复且切回可以接续`() = runTest(main.dispatcher) {
+        var cancelled = 0
+        val gateway = FakeGateway().apply {
+            pages = { n, _ ->
+                if (n == 1) try { awaitCancellation() } finally { cancelled++ }
+                page(listOf(review("root")))
+            }
+            replies = { _, _ -> try { awaitCancellation() } finally { cancelled++ } }
+        }
+        val vm = ParagraphReviewViewModel(gateway) { _, _ -> }
+        runCurrent()
+        vm.loadMore(); vm.toggleReplies("root"); runCurrent()
+        vm.selectFilter(ReviewFilter.AUDIO); runCurrent()
+        vm.selectFilter(ReviewFilter.ALL); runCurrent()
+        assertEquals(2, cancelled)
+        vm.uiState.test {
+            val state = awaitItem()
+            assertFalse(state.loading)
+            assertTrue(state.replies.getValue("root").expanded)
+            assertFalse(state.replies.getValue("root").loading)
+        }
+        gateway.pages = { n, _ -> page(listOf(review("next")), n) }
+        gateway.replies = { _, n -> page(listOf(review("reply")), n) }
+        vm.loadMore(); vm.loadReplies("root"); runCurrent()
+        assertEquals(listOf(0, 1, 0, 1), gateway.calls)
+        assertEquals(0, vm.uiState.value.replies.getValue("root").page)
+    }
+
+    @Test fun `一键收起当前分类全部回复且再次展开复用已加载页`() = runTest(main.dispatcher) {
+        var replyCalls = 0
+        val gateway = FakeGateway().apply {
+            pages = { _, _ -> page(listOf(review("a"), review("b"))) }
+            replies = { root, n -> replyCalls++; page(listOf(review("${root.id}$n")), n) }
+        }
+        val vm = ParagraphReviewViewModel(gateway) { _, _ -> }
+        runCurrent()
+        vm.toggleReplies("a"); vm.toggleReplies("b"); runCurrent()
+        vm.onAction(ParagraphReviewAction.CollapseAll)
+        vm.uiState.test { assertTrue(awaitItem().replies.values.none { it.expanded }) }
+        vm.toggleReplies("a"); runCurrent()
+        assertEquals("a0", vm.uiState.value.replies.getValue("a").items.single().id)
+        assertEquals(2, replyCalls)
+    }
+
+    @Test fun `空分类允许显式重试和切回重取且首屏失败可恢复`() = runTest(main.dispatcher) {
+        var attempts = 0
+        val gateway = FakeGateway().apply {
+            pages = { _, filter ->
+                if (filter == ReviewFilter.ALL) page(listOf(review("root"))) else when (++attempts) {
+                    1, 2 -> page(emptyList(), more = false)
+                    3 -> error("network")
+                    else -> page(listOf(review("new")))
+                }
+            }
+        }
+        val vm = ParagraphReviewViewModel(gateway) { _, _ -> }
+        runCurrent()
+        vm.selectFilter(ReviewFilter.IMAGE); runCurrent()
+        vm.retry(); runCurrent()
+        assertEquals(2, attempts)
+        vm.selectFilter(ReviewFilter.ALL); vm.selectFilter(ReviewFilter.IMAGE); runCurrent()
+        assertEquals(ParagraphReviewError.LOAD_FAILED, vm.uiState.value.error)
+        vm.selectFilter(ReviewFilter.ALL); vm.selectFilter(ReviewFilter.IMAGE); runCurrent()
+        vm.uiState.test { assertEquals("new", awaitItem().items.single().id) }
+        assertEquals(listOf(0, 0, 0, 0, 0), gateway.calls)
     }
 
     @Test fun `分类总数不会覆盖全部总数且缺失计数回退当前分类total`() = runTest(main.dispatcher) {
@@ -439,9 +553,45 @@ class ParagraphReviewViewModelTest {
         val vm = ParagraphReviewViewModel(gateway) { _, _ -> }
         vm.events.test {
             runCurrent()
-            assertEquals(ParagraphReviewError.LOAD_FAILED, vm.uiState.value.error)
+            assertEquals(ParagraphReviewError.CONTEXT_INVALID, vm.uiState.value.error)
+            vm.retry(); vm.openLegacy(); runCurrent()
+            assertEquals(listOf(0), gateway.calls)
             expectNoEvents()
         }
+    }
+
+    @Test fun `回复身份失效清空所有分类并锁定旧数据直到重新核验`() = runTest(main.dispatcher) {
+        val gateway = FakeGateway().apply {
+            pages = { _, _ -> page(listOf(review("old"))).copy(total = 12L) }
+            replies = { _, _ -> throw ReviewCardContextChangedException() }
+        }
+        val vm = ParagraphReviewViewModel(gateway) { _, _ -> }
+        vm.revalidateDataIdentity("old"); runCurrent()
+        val epoch = vm.uiState.value.dataEpoch
+        vm.selectFilter(ReviewFilter.IMAGE); runCurrent()
+        assertEquals(epoch, vm.uiState.value.dataEpoch)
+        vm.toggleReplies("old"); runCurrent()
+        vm.uiState.test {
+            val state = awaitItem()
+            assertEquals(ParagraphReviewError.CONTEXT_INVALID, state.error)
+            assertEquals(epoch + 1, state.dataEpoch)
+            assertTrue(state.items.isEmpty() && state.replies.isEmpty())
+            assertTrue(state.quote.isEmpty())
+            assertNull(state.total); assertNull(state.imageCount)
+            assertFalse(state.supportsLegacyFallback)
+        }
+        vm.revalidateDataIdentity(null)
+        vm.selectFilter(ReviewFilter.ALL); vm.retry(); runCurrent()
+        assertEquals(epoch + 1, vm.uiState.value.dataEpoch)
+        assertEquals(ParagraphReviewError.CONTEXT_INVALID, vm.uiState.value.error)
+        assertTrue(vm.uiState.value.items.isEmpty())
+        assertEquals(listOf(0, 0), gateway.calls)
+        gateway.pages = { _, _ -> page(listOf(review("new"))) }
+        vm.revalidateDataIdentity("new"); runCurrent()
+        assertEquals(epoch + 2, vm.uiState.value.dataEpoch)
+        assertEquals("new", vm.uiState.value.items.single().id)
+        vm.selectFilter(ReviewFilter.IMAGE); runCurrent()
+        assertEquals("new", vm.uiState.value.items.single().id)
     }
 
     @Test fun `通用规则首屏失败保留重试且不回退旧页面`() = runTest(main.dispatcher) {

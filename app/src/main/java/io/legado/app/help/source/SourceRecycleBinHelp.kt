@@ -140,55 +140,58 @@ object SourceRecycleBinHelp {
         appDb.sourceRecycleBinDao.insert(*items.toTypedArray())
     }
 
-    fun restore(item: SourceRecycleBin, overwrite: Boolean) {
+    enum class Outcome { Restored, Skipped, Failed }
+
+    /** 跳过的冲突和无法解析的记录仍留在回收站。 */
+    fun restore(item: SourceRecycleBin, overwrite: Boolean): Outcome {
         cleanupExpired()
         when (item.type) {
             TYPE_BOOK_SOURCE -> {
-                val source = GSON.fromJsonObject<BookSource>(item.payload).getOrNull() ?: return
+                val source = GSON.fromJsonObject<BookSource>(item.payload).getOrNull() ?: return Outcome.Failed
                 val existing = appDb.bookSourceDao.getBookSource(source.bookSourceUrl)
                 if (existing != null) {
-                    if (!overwrite) return
+                    if (!overwrite) return Outcome.Skipped
                     // 同意覆盖：被覆盖的旧源先送进回收站，再由恢复的源 REPLACE 掉它
                     recycleBookSources(listOf(existing))
                 }
                 appDb.bookSourceDao.insert(source)
             }
             TYPE_RSS_SOURCE -> {
-                val source = GSON.fromJsonObject<RssSource>(item.payload).getOrNull() ?: return
+                val source = GSON.fromJsonObject<RssSource>(item.payload).getOrNull() ?: return Outcome.Failed
                 val existing = appDb.rssSourceDao.getByKey(source.sourceUrl)
                 if (existing != null) {
-                    if (!overwrite) return
+                    if (!overwrite) return Outcome.Skipped
                     // 同意覆盖：被覆盖的旧源先送进回收站，再由恢复的源 REPLACE 掉它
                     recycleRssSources(listOf(existing))
                 }
                 appDb.rssSourceDao.insert(source)
             }
             TYPE_REPLACE_RULE -> {
-                val rule = GSON.fromJsonObject<ReplaceRule>(item.payload).getOrNull() ?: return
-                if (!overwrite && appDb.replaceRuleDao.findById(rule.id) != null) return
+                val rule = GSON.fromJsonObject<ReplaceRule>(item.payload).getOrNull() ?: return Outcome.Failed
+                if (!overwrite && appDb.replaceRuleDao.findById(rule.id) != null) return Outcome.Skipped
                 appDb.replaceRuleDao.insert(rule)
             }
             TYPE_TXT_TOC_RULE -> {
-                val rule = GSON.fromJsonObject<TxtTocRule>(item.payload).getOrNull() ?: return
-                if (!overwrite && appDb.txtTocRuleDao.get(rule.id) != null) return
+                val rule = GSON.fromJsonObject<TxtTocRule>(item.payload).getOrNull() ?: return Outcome.Failed
+                if (!overwrite && appDb.txtTocRuleDao.get(rule.id) != null) return Outcome.Skipped
                 appDb.txtTocRuleDao.insert(rule)
             }
             TYPE_HTTP_TTS -> {
-                val rule = GSON.fromJsonObject<HttpTTS>(item.payload).getOrNull() ?: return
-                if (!overwrite && appDb.httpTTSDao.get(rule.id) != null) return
+                val rule = GSON.fromJsonObject<HttpTTS>(item.payload).getOrNull() ?: return Outcome.Failed
+                if (!overwrite && appDb.httpTTSDao.get(rule.id) != null) return Outcome.Skipped
                 appDb.httpTTSDao.insert(rule)
             }
             TYPE_DICT_RULE -> {
-                val rule = GSON.fromJsonObject<DictRule>(item.payload).getOrNull() ?: return
-                if (!overwrite && appDb.dictRuleDao.getByName(rule.name) != null) return
+                val rule = GSON.fromJsonObject<DictRule>(item.payload).getOrNull() ?: return Outcome.Failed
+                if (!overwrite && appDb.dictRuleDao.getByName(rule.name) != null) return Outcome.Skipped
                 appDb.dictRuleDao.insert(rule)
             }
             TYPE_HIGHLIGHT_RULE -> {
-                val rule = GSON.fromJsonObject<HighlightRule>(item.payload).getOrNull() ?: return
+                val rule = GSON.fromJsonObject<HighlightRule>(item.payload).getOrNull() ?: return Outcome.Failed
                 val rules = HighlightRuleStore.load(appCtx)
                 val index = rules.indexOfFirst { it.id == rule.id }
                 if (index >= 0) {
-                    if (!overwrite) return
+                    if (!overwrite) return Outcome.Skipped
                     rules[index] = rule
                 } else {
                     rules.add(rule)
@@ -196,19 +199,21 @@ object SourceRecycleBinHelp {
                 HighlightRuleStore.save(appCtx, rules)
             }
             TYPE_SEARCH_ENGINE -> {
-                val engine = GSON.fromJsonObject<SearchEngine>(item.payload).getOrNull() ?: return
+                val engine = GSON.fromJsonObject<SearchEngine>(item.payload).getOrNull() ?: return Outcome.Failed
                 val engines = SearchEngineHelper.loadSearchEngines(appCtx).toMutableList()
                 val index = engines.indexOfFirst { it.url == engine.url }
                 if (index >= 0) {
-                    if (!overwrite) return
+                    if (!overwrite) return Outcome.Skipped
                     engines[index] = engine
                 } else {
                     engines.add(engine)
                 }
                 SearchEngineHelper.saveSearchEngines(appCtx, engines)
             }
+            else -> return Outcome.Failed
         }
         appDb.sourceRecycleBinDao.delete(item)
+        return Outcome.Restored
     }
 
     fun hasConflict(item: SourceRecycleBin): Boolean {

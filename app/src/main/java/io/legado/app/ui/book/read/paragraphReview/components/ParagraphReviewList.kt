@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.ButtonDefaults
@@ -52,6 +51,7 @@ import io.legado.app.ui.book.read.paragraphReview.ParagraphAudioState
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewAction
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewCardSegment
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewCollapseScrollRequest
+import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewDismiss
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewListEntry
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewPullDismiss
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewUiState
@@ -71,13 +71,14 @@ import kotlinx.coroutines.sync.withLock
 @Composable
 internal fun ParagraphReviewList(
     modifier: Modifier = Modifier,
+    listState: LazyListState,
+    localFilter: Boolean,
     state: ParagraphReviewUiState,
     audioState: ParagraphAudioState,
     onAction: (ParagraphReviewAction) -> Unit,
     onAudioClick: (String) -> Unit,
     onAudioSeek: (Long) -> Unit,
 ) {
-    val listState = rememberLazyListState()
     val rowGate = remember(listState) { Mutex() }
     val latestOnAction by rememberUpdatedState(onAction)
     val threshold = with(LocalDensity.current) { AppDimens.paragraphReviewPullDismissDistance.toPx() }
@@ -100,7 +101,7 @@ internal fun ParagraphReviewList(
 
             override suspend fun onPreFling(available: Velocity): Velocity {
                 if (pull.release()) {
-                    latestOnAction(ParagraphReviewAction.Back)
+                    latestOnAction(ParagraphReviewAction.Dismiss(ParagraphReviewDismiss.DOWN))
                     return available
                 }
                 return Velocity.Zero
@@ -132,7 +133,7 @@ internal fun ParagraphReviewList(
             collapseRequest.value = null
         }
     }
-    ObserveReviewPagination(listState, { latestEntries }, { latestOnAction(it) })
+    ObserveReviewPagination(listState, localFilter, { latestEntries }, { latestOnAction(it) })
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxWidth().pointerInput(pull) {
@@ -148,7 +149,7 @@ internal fun ParagraphReviewList(
         verticalArrangement = Arrangement.Top,
     ) {
         items(items = entries, key = { it.key }, contentType = { it.contentType }) { entry ->
-            ParagraphReviewRow(entry, listState, rowGate, audioState.forItem(entry), latestOnAction,
+            ParagraphReviewRow(entry, listState, rowGate, localFilter, audioState.forItem(entry), latestOnAction,
                 onAudioClick, onAudioSeek, onToggleReplies)
         }
     }
@@ -157,10 +158,11 @@ internal fun ParagraphReviewList(
 @Composable
 private fun ObserveReviewPagination(
     listState: LazyListState,
+    localFilter: Boolean,
     latestEntries: () -> List<ParagraphReviewListEntry>,
     onAction: (ParagraphReviewAction) -> Unit,
 ) {
-    LaunchedEffect(listState) {
+    LaunchedEffect(listState, localFilter) {
         snapshotFlow {
             val rows = latestEntries()
             val layout = listState.layoutInfo
@@ -180,7 +182,8 @@ private fun ObserveReviewPagination(
         }.collect { candidateFooters ->
             candidateFooters.forEach { entry ->
                 when (entry) {
-                    is ParagraphReviewListEntry.Footer -> if (!entry.loading && entry.hasMore && !entry.failed) {
+                    // 本地筛选无命中时不能让尾行自动连续请求整章，改为用户明确翻页。
+                    is ParagraphReviewListEntry.Footer -> if (!localFilter && !entry.loading && entry.hasMore && !entry.failed) {
                         onAction(ParagraphReviewAction.LoadMore)
                     }
                     is ParagraphReviewListEntry.ReplyFooter -> if (!entry.state.loading && entry.state.hasMore && entry.state.error == null) {
@@ -213,6 +216,7 @@ private fun ParagraphReviewRow(
     entry: ParagraphReviewListEntry,
     listState: LazyListState,
     rowGate: Mutex,
+    localFilter: Boolean,
     audioState: ParagraphAudioState,
     onAction: (ParagraphReviewAction) -> Unit,
     onAudioClick: (String) -> Unit,
@@ -259,7 +263,9 @@ private fun ParagraphReviewRow(
         }
         is ParagraphReviewListEntry.ReplyFooter -> ParagraphReviewReplyFooter(entry = entry, onAction = onAction)
         is ParagraphReviewListEntry.Footer -> Box(Modifier.padding(top = AppDimens.paragraphReviewCardSpacing)) {
-            if (entry.loading || entry.failed || entry.hasMore) {
+            if (localFilter && !entry.loading && !entry.failed) {
+                ReviewFocusFooter(entry) { onAction(ParagraphReviewAction.LoadMore) }
+            } else if (entry.loading || entry.failed || entry.hasMore) {
                 ParagraphReviewLoadRow(loading = entry.loading, failed = entry.failed,
                     onLoad = { onAction(ParagraphReviewAction.Retry) })
             } else ParagraphReviewEndText(stringResource(if (entry.empty)

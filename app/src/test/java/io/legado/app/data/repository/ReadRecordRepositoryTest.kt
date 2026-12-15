@@ -397,7 +397,9 @@ class ReadRecordRepositoryTest {
         dao.insertSession(ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookName = "Delete Book", bookAuthor = "Author", startTime = dayOneStart, endTime = dayOneEnd, words = 0L))
         dao.insertSession(ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookName = "Delete Book", bookAuthor = "Author", startTime = dayTwoStart, endTime = dayTwoEnd, words = 0L))
 
-        repository.deleteReadRecordByDate(record, "2026-05-02")
+        repository.deleteSelection(setOf(io.legado.app.domain.model.RecordSelection.Day(
+            record.deviceId, record.bookName, record.bookAuthor, "2026-05-02",
+        )))
 
         val remainingRecord = dao.getReadRecord(CURRENT_DEVICE_ID, "Delete Book", "Author")
         assertNotNull(remainingRecord)
@@ -405,6 +407,18 @@ class ReadRecordRepositoryTest {
         assertEquals(dayTwoEnd, remainingRecord?.lastRead)
         assertEquals(listOf("2026-05-03"), dao.getDetailsByBook(CURRENT_DEVICE_ID, "Delete Book", "Author").map { it.date })
         assertEquals(1, dao.getSessionsByBook(CURRENT_DEVICE_ID, "Delete Book", "Author").size)
+    }
+
+    @Test
+    fun selectionKeepsOtherSessionOfSameDay() = runBlocking {
+        val dao = FakeReadRecordDao()
+        val start = LocalDateTime.of(2026, 5, 2, 10, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val first = ReadRecordSession(id = 31, deviceId = CURRENT_DEVICE_ID, bookName = "B", bookAuthor = "A", startTime = start, endTime = start + 60000, words = 0)
+        dao.insertSession(first)
+        dao.insertSession(first.copy(id = 32, startTime = start + 3600000, endTime = start + 3720000))
+        ReadRecordRepository(dao).deleteSelection(setOf(io.legado.app.domain.model.RecordSelection.Sessions(listOf(31L))))
+        assertEquals(listOf(32L), dao.getSessionsByBook(CURRENT_DEVICE_ID, "B", "A").map { it.id })
+        assertEquals(120000L, dao.getReadRecord(CURRENT_DEVICE_ID, "B", "A")?.readTime)
     }
 
     @Test

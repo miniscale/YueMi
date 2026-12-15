@@ -26,7 +26,7 @@ interface RecycleBinRepository {
 
     suspend fun hasConflict(item: SourceRecycleBin): Boolean
 
-    suspend fun restore(item: SourceRecycleBin, overwrite: Boolean)
+    suspend fun restore(item: SourceRecycleBin, overwrite: Boolean): SourceRecycleBinHelp.Outcome
 
     suspend fun delete(items: List<SourceRecycleBin>)
 

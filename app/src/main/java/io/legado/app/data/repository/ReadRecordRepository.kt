@@ -30,7 +30,7 @@ class ReadRecordRepository(
     companion object {
         const val CURRENT_REPAIR_VERSION = 5
 
-        /** 相邻阅读片段的会话合并阈值（毫秒）：间隔 ≤ 20 分钟视为同一次阅读，与时间线视图 mergeContinuousSessions 口径一致 */
+        /** 相邻片段间隔 ≤ 20 分钟视为同一次阅读，与时间线 mergeTimelineSessions 口径一致。 */
         const val SESSION_MERGE_GAP = 20 * 60 * 1000L
 
         /**
@@ -458,6 +458,9 @@ class ReadRecordRepository(
     /** 按精确作品身份清理所有设备的汇总、每日明细和会话，事务由 DAO 统一提供。 */
     suspend fun deleteHistoryByNameAndAuthor(bookName: String, bookAuthor: String): Int =
         dao.deleteHistoryByNameAndAuthor(bookName, bookAuthor)
+
+    /** 一次提交选择时冻结的删除范围。 */
+    suspend fun deleteSelection(rows: Set<io.legado.app.domain.model.RecordSelection>) = dao.deleteSelection(rows)
 
     suspend fun deleteReadRecord(record: ReadRecord) {
         dao.deleteReadRecord(record)

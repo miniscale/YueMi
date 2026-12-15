@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="toc_filter_image">Images %1$d</string>
+    <string name="toc_filter_video">Videos %1$d</string>
+    <string name="toc_filter_easter_egg">Easter eggs %1$d</string>
+    <string name="toc_filter_extra">Extras %1$d</string>
+</resources>

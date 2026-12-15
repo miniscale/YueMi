@@ -298,23 +298,22 @@ object BookController {
         GSON.fromJsonObject<BookProgress>(postData)
             .onFailure { it.printOnDebug() }
             .getOrNull()?.let { bookProgress ->
-                appDb.bookDao.getBook(bookProgress.name, bookProgress.author)?.let { book ->
-                    book.durChapterIndex = bookProgress.durChapterIndex
-                    book.durChapterPos = bookProgress.durChapterPos
-                    book.durChapterTitle = bookProgress.durChapterTitle
-                    book.durChapterTime = bookProgress.durChapterTime
-                    AppWebDav.uploadBookProgress(bookProgress) {
-                        book.syncTime = System.currentTimeMillis()
-                    }
-                    appDb.bookDao.update(book)
-                    ReadBook.book?.let {
-                        if (it.name == bookProgress.name &&
-                            it.author == bookProgress.author
-                        ) {
-                            ReadBook.webBookProgress = bookProgress
+                return ProgressOrder.save(bookProgress.name, bookProgress.author) {
+                    val dao = appDb.bookDao
+                    val url = dao.getBook(bookProgress.name, bookProgress.author)?.bookUrl
+                        ?: return@save returnData.setErrorMsg("书籍不存在")
+                    with(bookProgress) {
+                        if (dao.saveWebProgress(url, durChapterIndex, durChapterPos, durChapterTitle, durChapterTime) != 1) {
+                            return@save returnData.setErrorMsg("进度保存失败")
                         }
+                        if (ReadBook.book?.bookUrl == url) ReadBook.webBookProgress = bookProgress
+                        var uploaded = false
+                        AppWebDav.uploadBookProgress(bookProgress) { uploaded = true }
+                        if (uploaded) dao.markWebProgressSynced(
+                            url, durChapterIndex, durChapterPos, durChapterTitle, durChapterTime, System.currentTimeMillis(),
+                        )
                     }
-                    return returnData.setData("")
+                    returnData.setData("")
                 }
             }
         return returnData.setErrorMsg("格式不对")

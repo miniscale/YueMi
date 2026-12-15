@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="toc_filter_image">图片 %1$d</string>
+    <string name="toc_filter_video">视频 %1$d</string>
+    <string name="toc_filter_easter_egg">彩蛋 %1$d</string>
+    <string name="toc_filter_extra">番外 %1$d</string>
+</resources>

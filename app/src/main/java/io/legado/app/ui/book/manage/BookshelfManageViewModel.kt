@@ -62,7 +62,7 @@ class BookshelfManageViewModel(application: Application) : BaseViewModel(applica
 
     fun deleteBook(books: List<Book>, deleteOriginal: Boolean = false) {
         execute {
-            appDb.bookDao.delete(*books.toTypedArray())
+            io.legado.app.help.book.BookDeletion.executeBatch(books)
             books.forEach {
                 if (it.isLocal) {
                     // 本地书由 LocalBook 一并清缓存与封面

@@ -2316,7 +2316,7 @@ class ReadBookActivity :
         popupAction.dismiss()
         binding.webSearchPanel.onDestroy()
         binding.readView.onDestroy()
-        ReadBook.unregister(this)
+        ReadBook.unregister(this, changingConfigurations = isChangingConfigurations)
         stopAutoShelfTimer(accumulate = false)
         handler.removeCallbacksAndMessages(null) // 清理Handler消息
         if (!ReadBook.inBookshelf && !isChangingConfigurations) {

@@ -7,6 +7,8 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.viewModelScope
 import io.legado.app.base.BaseViewModel
 import io.legado.app.constant.AppLog
+import io.legado.app.constant.PreferKey
+import io.legado.app.utils.getPrefBoolean
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.SearchBook
 import io.legado.app.data.entities.SearchKeyword
@@ -33,11 +35,12 @@ class SearchViewModel(application: Application) : BaseViewModel(application) {
     var searchKey: String = ""
     var hasMore = true
     private var searchID = 0L
+    @Volatile var statusDialogVisible = false
+    @Volatile var showProgress = application.getPrefBoolean(PreferKey.showSearchProgress)
     private val searchModel = SearchModel(viewModelScope, object : SearchModel.CallBack {
 
-        override fun getSearchScope(): SearchScope {
-            return searchScope
-        }
+        override fun searchSources() = searchScope.getBookSourceParts()
+        override fun wantsSourceStates() = statusDialogVisible || showProgress
 
         override fun onSearchStart() {
             isSearchLiveData.postValue(true)
@@ -100,6 +103,10 @@ class SearchViewModel(application: Application) : BaseViewModel(application) {
             }
             searchModel.search(searchID, searchKey)
         }
+    }
+
+    fun refreshRecords() {
+        sourceRecordsLiveData.value = searchModel.currentRecords()
     }
 
     fun stop() {

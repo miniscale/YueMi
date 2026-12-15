@@ -1,0 +1,17 @@
+<resources>
+    <string name="review_tools">Filter comments and quick actions</string>
+    <string name="review_focus_hint">Filter loaded top-level comments</string>
+    <string name="review_focus_all">Clear filter</string>
+    <string name="review_focus_god">Featured only</string>
+    <string name="review_focus_author">Liked by author</string>
+    <string name="review_focus_popular">At least 10 likes</string>
+    <string name="review_focus_result">%1$s · Matches %2$d / %3$d</string>
+    <string name="review_focus_empty">No matches in loaded comments</string>
+    <string name="review_focus_end">All comments in this category filtered</string>
+    <string name="review_focus_load">Load and filter next page</string>
+    <string name="review_show_quote">View quoted passage</string>
+    <string name="review_collapse_all">Collapse all expanded replies</string>
+    <string name="review_jump_top">Back to top</string>
+    <string name="review_context_expired">Comments are out of date. Reopen them from the book.</string>
+    <string name="review_return_to_book">Return to book</string>
+</resources>

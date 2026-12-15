@@ -31,7 +31,7 @@ import kotlin.math.max
 /**
  * 使用阅读字体快照和主题颜色绘制卡片，不依赖正文的逐字排版或 SVG 内嵌字体。
  *
- * 先测量所有文字，确认全卡可容纳才返回绘制计划；作者正文、群附加文案、本章说绝不
+ * 先测量所有文字，确认当前整卡或分片可容纳才返回绘制计划；作者正文、群附加文案、本章说绝不
  * 裁切或省略。只有原 SVG 就是摘要的神评允许单行省略。头像由排版阶段可选加载，
  * 缺图时使用首字占位；点击保留原始 src，旧 SVG 沿用原图导出，独立载体按需导出 PNG。
  * Prepared 不分配卡片位图；头像失效的备用计划共用测量结果，不重新排版。
@@ -602,6 +602,11 @@ object NativeReviewCardRenderer {
         } else null
         val key = buildString {
             append(RENDER_VERSION).append('|').append(rawSrc.encodeUtf8().sha256().hex())
+            // 同源分片可能文字和尺寸完全相同，但正文、群介绍和页尾适用不同样式。
+            if (card is NativeReviewCard.AuthorSay) {
+                append("|author:").append(card.text.length).append(':').append(card.groups.size)
+                append(':').append(card.replyCount).append(':').append(card.footer.length)
+            }
             append('|').append(template.toJson().encodeUtf8().sha256().hex())
             append('|').append(typography?.toJson()?.encodeUtf8()?.sha256()?.hex() ?: "legacy")
             if (typography != null) append('|').append(scaledDensity)

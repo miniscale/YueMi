@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_card_hide_session">本次阅读隐藏正文卡片</string>
+    <string name="reader_card_hide_session_summary">保留段评数字气泡，退出阅读后恢复</string>
+    <string name="reader_card_book_types">本书显示的正文卡片</string>
+    <string name="reader_card_follow_global">跟随全局</string>
+    <string name="reader_card_none">本书全部隐藏</string>
+    <string name="reader_card_god_review">神评论</string>
+    <string name="reader_card_author_review">作家评论</string>
+    <string name="reader_card_author_say">作家的话</string>
+    <string name="reader_card_chapter_say">本章说</string>
+    <string name="reader_card_separator">、</string>
+</resources>

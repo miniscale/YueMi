@@ -177,6 +177,8 @@ class StorageManageViewModel(
                 _cacheItems.value = items
                 _totalSize.value = items.sumOf { it.size }
                 _uiState.value = StorageUiState.Idle
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.value = StorageUiState.Error(e.message ?: dataProvider.loadFailedMessage())
             }
@@ -210,6 +212,8 @@ class StorageManageViewModel(
             try {
                 dataProvider.clear(cacheType, detailId)
                 loadCacheInfo()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.value = StorageUiState.Error(e.message ?: dataProvider.clearFailedMessage())
             }
@@ -222,6 +226,8 @@ class StorageManageViewModel(
             try {
                 dataProvider.clearAll()
                 loadCacheInfo()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.value = StorageUiState.Error(e.message ?: dataProvider.clearFailedMessage())
             }

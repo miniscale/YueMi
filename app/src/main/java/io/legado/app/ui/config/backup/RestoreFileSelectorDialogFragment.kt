@@ -65,7 +65,7 @@ class RestoreFileSelectorDialogFragment : BaseComposeDialogFragment() {
             dismiss()
             return
         }
-        viewModel.loadFiles(backupPath, arguments?.getString(ARG_POLICY))
+        viewModel.loadFiles(backupPath, arguments?.getString(ARG_POLICY), arguments?.getString(ARG_DIGEST))
     }
 
     @Composable
@@ -183,15 +183,18 @@ class RestoreFileSelectorDialogFragment : BaseComposeDialogFragment() {
 
     companion object {
         private const val ARG_BACKUP_PATH = "backupPath"
+        private const val ARG_DIGEST = "preparedDigest"
         private const val ARG_POLICY = "policy"
 
         fun newInstance(
             backupPath: String,
+            digest: String,
             policy: RestorePolicy = RestorePolicy.Merge,
         ): RestoreFileSelectorDialogFragment = RestoreFileSelectorDialogFragment().apply {
             arguments = Bundle().apply {
                 putString(ARG_BACKUP_PATH, backupPath)
                 putString(ARG_POLICY, policy.key)
+                putString(ARG_DIGEST, digest)
             }
         }
     }

@@ -4,6 +4,7 @@ import androidx.room.*
 import io.legado.app.data.entities.readRecord.ReadRecord
 import io.legado.app.data.entities.readRecord.ReadRecordDetail
 import io.legado.app.data.entities.readRecord.ReadRecordSession
+import io.legado.app.domain.model.RecordSelection
 import kotlinx.coroutines.flow.Flow
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -278,33 +279,58 @@ interface ReadRecordDao {
                         )
                     }
                 }
-                val allRemainingSessions = getSessionsByBook(deviceId, bookName, bookAuthor)
-                val allRemainingDetails = getDetailsByBook(deviceId, bookName, bookAuthor)
-                if (allRemainingSessions.isEmpty() && allRemainingDetails.isEmpty()) {
-                    getReadRecord(deviceId, bookName, bookAuthor)?.let { deleteReadRecord(it) }
-                } else {
-                    val sessionTotalTime = allRemainingSessions.sumOf { it.endTime - it.startTime }
-                    val detailTotalTime = allRemainingDetails.sumOf { it.readTime }
-                    val totalTime = maxOf(sessionTotalTime, detailTotalTime, 0L)
-                    val sessionLastRead = allRemainingSessions.maxOfOrNull { it.endTime } ?: 0L
-                    val detailLastRead = allRemainingDetails.maxOfOrNull { it.lastReadTime } ?: 0L
-                    val lastRead = maxOf(sessionLastRead, detailLastRead, 0L)
-                    val existingRecord = getReadRecord(deviceId, bookName, bookAuthor)
-                    if (existingRecord != null) {
-                        update(existingRecord.copy(readTime = totalTime, lastRead = lastRead))
-                    } else {
-                        insert(
-                            ReadRecord(
-                                deviceId = deviceId,
-                                bookName = bookName,
-                                bookAuthor = bookAuthor,
-                                readTime = totalTime,
-                                lastRead = lastRead,
-                            ),
-                        )
-                    }
-                }
+                rebuildTotal(deviceId, bookName, bookAuthor)
             }
+    }
+
+    /** 日期行共享一次重算，时间线沿用按原始片段删除的事务。 */
+    @Transaction
+    suspend fun deleteSelection(rows: Set<RecordSelection>) {
+        rows.filterIsInstance<RecordSelection.Book>().forEach { (device, name, author) ->
+            getReadRecord(device, name, author)?.let { deleteReadRecord(it) }
+            deleteDetailsByBook(device, name, author)
+            deleteSessionsByBook(device, name, author)
+        }
+        rows.filterIsInstance<RecordSelection.Day>().groupBy { SessionIdentity(it.device, it.name, it.author) }
+            .forEach { (key, days) ->
+                val (device, name, author) = key
+                days.forEach { day ->
+                    getDetail(device, name, author, day.date)?.let { deleteDetail(it) }
+                    deleteSessionsByBookAndDate(device, name, author, day.date)
+                }
+                rebuildTotal(device, name, author)
+            }
+        val ids = rows.filterIsInstance<RecordSelection.Sessions>().flatMap { it.ids }
+        if (ids.isNotEmpty()) deleteSessionsAndRebuild(ids)
+    }
+
+    private suspend fun rebuildTotal(deviceId: String, bookName: String, bookAuthor: String) {
+        val allRemainingSessions = getSessionsByBook(deviceId, bookName, bookAuthor)
+        val allRemainingDetails = getDetailsByBook(deviceId, bookName, bookAuthor)
+        if (allRemainingSessions.isEmpty() && allRemainingDetails.isEmpty()) {
+            getReadRecord(deviceId, bookName, bookAuthor)?.let { deleteReadRecord(it) }
+        } else {
+            val sessionTotalTime = allRemainingSessions.sumOf { it.endTime - it.startTime }
+            val detailTotalTime = allRemainingDetails.sumOf { it.readTime }
+            val totalTime = maxOf(sessionTotalTime, detailTotalTime, 0L)
+            val sessionLastRead = allRemainingSessions.maxOfOrNull { it.endTime } ?: 0L
+            val detailLastRead = allRemainingDetails.maxOfOrNull { it.lastReadTime } ?: 0L
+            val lastRead = maxOf(sessionLastRead, detailLastRead, 0L)
+            val existingRecord = getReadRecord(deviceId, bookName, bookAuthor)
+            if (existingRecord != null) {
+                update(existingRecord.copy(readTime = totalTime, lastRead = lastRead))
+            } else {
+                insert(
+                    ReadRecord(
+                        deviceId = deviceId,
+                        bookName = bookName,
+                        bookAuthor = bookAuthor,
+                        readTime = totalTime,
+                        lastRead = lastRead,
+                    ),
+                )
+            }
+        }
     }
 
     @Query("DELETE FROM readRecordSession WHERE deviceId = :deviceId AND bookName = :bookName AND bookAuthor = :bookAuthor")

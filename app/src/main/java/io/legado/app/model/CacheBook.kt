@@ -508,22 +508,30 @@ object CacheBook {
                 stop()
                 return
             }
-            if (BookHelp.hasImageContent(book, chapter)) {
+            val cached = if (BookHelp.hasContent(book, chapter)) {
+                try {
+                    BookHelp.getContent(book, chapter)
+                } catch (error: java.io.IOException) {
+                    AppLog.put("缓存读取失败，重新下载", error)
+                    null
+                }
+            } else null
+            if (cached != null && BookHelp.imagesReady(book, cached) ||
+                cached == null && chapter.isVolume && chapter.url.startsWith(chapter.title)
+            ) {
                 waitDownloadSet.remove(chapterIndex)
                 return
             }
             waitDownloadSet.remove(chapterIndex)
             onDownloadSet.add(chapterIndex)
-            if (BookHelp.hasContent(book, chapter)) {
+            if (cached != null) {
                 val task = Coroutine.async(
                     scope,
                     context,
                     start = CoroutineStart.LAZY,
                     executeContext = context
                 ) {
-                    BookHelp.getContent(book, chapter)?.let {
-                        BookHelp.saveImages(bookSource, book, chapter, it, 1)
-                    }
+                    BookHelp.saveImages(bookSource, book, chapter, cached, 1)
                 }.onSuccess {
                     onSuccess(chapter)
                 }.onError {
@@ -547,15 +555,11 @@ object CacheBook {
                 task.start()
                 return
             }
-            val task = WebBook.getContent(
-                scope,
-                bookSource,
-                book,
-                chapter,
-                context = context,
-                start = CoroutineStart.LAZY,
-                executeContext = context
-            ).onSuccess { content ->
+            val task = Coroutine.async(scope, context, start = CoroutineStart.LAZY, executeContext = context) {
+                val content = WebBook.getContentAwait(bookSource, book, chapter, needSave = false)
+                BookHelp.saveOfflineText(book, chapter, content)
+                content
+            }.onSuccess { content ->
                 onSuccess(chapter)
                 downloadFinish(chapter, content)
             }.onError {

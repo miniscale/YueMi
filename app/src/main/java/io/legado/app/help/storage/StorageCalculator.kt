@@ -475,12 +475,8 @@ object StorageCalculator {
         if (isCacheValid() && cachedDbSize.get() >= 0) {
             return@withContext cachedDbSize.get()
         }
-        val size = try {
-            appDb.cacheDao.getAllRuntimeSourceCaches().sumOf { cache ->
-                cache.key.toByteArray().size + (cache.value?.toByteArray()?.size ?: 0) + Long.SIZE_BYTES
-            }.toLong()
-        } catch (e: Exception) {
-            0L
+        val size = appDb.cacheDao.getAllRuntimeSourceCaches().sumOf { cache ->
+            cache.key.toByteArray().size.toLong() + (cache.value?.toByteArray()?.size ?: 0) + Long.SIZE_BYTES
         }
         cachedDbSize.set(size)
         markCacheTime()
@@ -535,14 +531,7 @@ object StorageCalculator {
         details.sortedByDescending { it.size }
     }
 
-    suspend fun clearDbCache() = withContext(Dispatchers.IO) {
-        invalidateCache()
-        try {
-            appDb.cacheDao.deleteAllRuntimeSourceCaches()
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
+    suspend fun clearDbCache() = clearDbCacheByPrefix(null)
 
     suspend fun calculateDbCacheDetailsAccurate(): List<CacheDetail> = withContext(Dispatchers.IO) {
         val details = mutableListOf<CacheDetail>()
@@ -572,14 +561,10 @@ object StorageCalculator {
 
     suspend fun clearDbCacheByPrefix(prefix: String?) = withContext(Dispatchers.IO) {
         invalidateCache()
-        try {
-            if (prefix == null) {
-                appDb.cacheDao.deleteAllRuntimeSourceCaches()
-            } else {
-                appDb.cacheDao.deleteRuntimeSourceCachesByPrefix(prefix)
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
+        if (prefix == null) {
+            appDb.cacheDao.deleteAllRuntimeSourceCaches()
+        } else {
+            appDb.cacheDao.deleteRuntimeSourceCachesByPrefix(prefix)
         }
     }
 

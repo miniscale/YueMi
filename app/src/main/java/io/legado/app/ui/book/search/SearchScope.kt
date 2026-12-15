@@ -2,7 +2,7 @@ package io.legado.app.ui.book.search
 
 import androidx.lifecycle.MutableLiveData
 import io.legado.app.R
-import io.legado.app.data.appDb
+import io.legado.app.data.repository.resolveSearchScope
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.BookSourcePart
 import io.legado.app.help.config.AppConfig
@@ -113,46 +113,14 @@ data class SearchScope(private var scope: String) {
         stateLiveData.postValue(this.scope)
     }
 
-    /**
-     * 搜索范围书源
-     * 临时分组通过展开为临时书源实现
-     */
+    /** 仅本机搜索页修正当前范围，保留临时指定书源不写配置的约定。 */
     fun getBookSourceParts(): List<BookSourcePart> {
-        val list = hashSetOf<BookSourcePart>()
-        if (scope.isEmpty()) {
-            list.addAll(appDb.bookSourceDao.allEnabledPart)
-        } else {
-            if (scope.contains("::")) {
-                scope.split(";;").forEach { sourceScope ->
-                    sourceScope.substringAfter("::").let { url ->
-                        appDb.bookSourceDao.getBookSourcePart(url)?.let { source ->
-                            list.add(source)
-                        }
-                    }
-                }
-            } else {
-                val oldScope = scope.splitNotBlank(",")
-                val newScope = oldScope.filter {
-                    val bookSources = appDb.bookSourceDao.getEnabledPartByGroup(it)
-                    list.addAll(bookSources)
-                    bookSources.isNotEmpty()
-                }
-                if (oldScope.size != newScope.size) {
-                    update(newScope)
-                    stateLiveData.postValue(scope)
-                }
-            }
-            if (list.isEmpty()) {
-                scope = ""
-                appDb.bookSourceDao.allEnabledPart.let {
-                    if (it.isNotEmpty()) {
-                        stateLiveData.postValue(scope)
-                        list.addAll(it)
-                    }
-                }
-            }
+        val raw = scope
+        val result = resolveSearchScope(raw)
+        if (scope == raw && result.scope != raw) {
+            update(result.scope, save = !raw.contains("::"))
         }
-        return list.sortedBy { it.customOrder }
+        return result.parts
     }
 
     fun isAll(): Boolean {

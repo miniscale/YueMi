@@ -29,8 +29,9 @@ import io.legado.app.model.NativeReviewCard
 import io.legado.app.model.NativeReviewAvatarBudget
 import io.legado.app.model.NativeReviewAvatarCache
 import io.legado.app.model.NativeReviewCardRenderer
+import io.legado.app.model.paginateReviewCard
 import io.legado.app.model.NativeReviewCardDisplayPolicy
-import io.legado.app.model.ParagraphBubbleTemplate
+import io.legado.app.model.ParagraphBubbleSource
 import io.legado.app.model.NativeReviewCardHtml
 import io.legado.app.model.ParagraphBubbleRenderer
 import io.legado.app.model.ReaderVideo
@@ -66,8 +67,6 @@ import java.util.LinkedList
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 import android.util.Size
-import android.util.Base64
-import android.net.Uri
 import androidx.core.text.HtmlCompat
 import io.legado.app.constant.AppPattern.noWordCountRegex
 import io.legado.app.data.appDb
@@ -564,14 +563,12 @@ class TextChapterLayout(
     }
 
     /**
-     * 按本次排版捕获的卡片字体与模板测量块级原生卡片，无法容纳或元数据无效时返回 null。
+     * 按本次排版捕获的字体与模板测量并放置块级卡片。返回 false 时尚未放置任何分片。
      * 保留原 src 供点击与预览使用；有 SVG 载体时缓存原图，纯原生来源则由图片提供器按需生成导出图。
      */
-    private suspend fun resolveNativeReviewCard(parsed: NativeReviewCard.ParsedSource): ResolvedImage? {
+    private suspend fun placeNativeReviewCard(parsed: NativeReviewCard.ParsedSource): Boolean {
         val rawSrc = parsed.rawSrc
         val card = parsed.card
-        // 仅增强块级卡片，沿用同一次严格解析得到的选项。
-        if (!parsed.isFull) return null
         val template = nativeReviewSettings.template
         val paint = TextPaint(contentPaint).apply {
             textSize = android.util.TypedValue.applyDimension(
@@ -581,41 +578,68 @@ class TextChapterLayout(
             )
         }
         val width = visibleWidth
-        val height = visibleHeight.toInt().coerceAtLeast(1)
+        val height = visibleHeight.coerceAtLeast(1)
         val textColor = layoutContext.textColor
         val bgColor = layoutContext.bgColor
         val night = layoutContext.night
         // 先拒绝版面容不下的卡片，再按需联网加载头像；头像绑定复用同一文字布局。
-        val geometry = NativeReviewCardRenderer.prepare(
-            rawSrc, width, height, paint, textColor, bgColor, template, isNightTheme = night,
-            typography = nativeReviewSettings.typography,
-            scaledDensity = layoutContext.displayMetrics.scaledDensity,
-            density = layoutContext.displayMetrics.density,
-            parsedSource = parsed,
-        ) ?: return null
-        val avatarUrls = if (template.avatarVisibleFor(card.kind)) {
-            when (card) {
-                is NativeReviewCard.AuthorSay -> listOf(card.avatarUrl)
-                is NativeReviewCard.ChapterSay -> card.reviews.map { it.avatarUrl }
-                is NativeReviewCard.Review -> emptyList()
-            }
-        } else emptyList()
+        val context = currentCoroutineContext()
+        fun measure(part: NativeReviewCard.Card, limit: Int): NativeReviewCardRenderer.Prepared? {
+            context.ensureActive()
+            return NativeReviewCardRenderer.prepare(
+                rawSrc, width, limit, paint, textColor, bgColor, template, isNightTheme = night,
+                typography = nativeReviewSettings.typography,
+                scaledDensity = layoutContext.displayMetrics.scaledDensity,
+                density = layoutContext.displayMetrics.density,
+                parsedSource = if (part === card) parsed else NativeReviewCard.ParsedSource(
+                    rawSrc, part, parsed.isFull, parsed.click,
+                ),
+            )
+        }
+        val scrolling = pageAnim == PageAnim.scrollPageAnim
+        // 紧凑行距可能让游标仍位于上一行内部。刚切到右栏时不能取左栏末行的高度。
+        val hasLineInColumn = !doublePage || absStartX < viewWidth / 2 ||
+            pendingTextPage.lineSize > pendingTextPage.leftLineSize
+        val previous = pendingTextPage.lines.lastOrNull()
+        val top = if (!scrolling && hasLineInColumn && previous != null) {
+            maxOf(durY, previous.lineBottom - paddingTop)
+        } else durY
+        val plans = if (scrolling) {
+            listOf(measure(card, height) ?: return false)
+        } else {
+            paginateReviewCard(card, (visibleHeight - top).toInt(), height) { part, limit ->
+                measure(part, limit)?.let { it to it.size.height }
+            } ?: return false
+        }
+        val avatarUrls = plans.flatMap { it.avatarUrls }.distinct()
         val avatarBitmaps = NativeReviewAvatarCache.loadAll(avatarUrls, nativeReviewAvatarBudget)
-        val plan = if (avatarBitmaps.isEmpty()) geometry else geometry.withAvatars(avatarBitmaps)
         // 纯原生元数据没有 SVG 载体，导出时由 ImageProvider 延迟渲染；仅为有载体的来源缓存原图。
         if (!NativeReviewCard.isNativeSource(rawSrc)) {
             ImageProvider.cacheImage(book, rawSrc, layoutContext.bookSource)
         }
-        return ResolvedImage(rawSrc, Book.imgStyleFull, plan.size, parsed.click, false, plan)
+        durY = top
+        plans.forEachIndexed { index, geometry ->
+            if (index > 0) prepareNextPageIfNeed()
+            val plan = if (avatarBitmaps.isEmpty()) geometry else geometry.withAvatars(avatarBitmaps)
+            setTypeImage(book, rawSrc, contentPaintTextHeight, Book.imgStyleFull, plan.size,
+                parsed.click, nativeCard = plan)
+        }
+        return true
     }
 
     /** 无 SVG 载体不能缩成空白图片：超高卡片完整交给正文分页，且不解释正文中的 HTML。 */
-    private suspend fun setResolvedImage(image: ResolvedImage) {
-        if (image.hidden) return
+    private suspend fun setResolvedImage(resolved: ResolvedImage) {
+        if (resolved.hidden) return
+        // 同段图片先于前文被识别，直到前文排完才能确定本栏剩余高度。
+        val parsed = resolved.nativeSource
+        val image = if (parsed == null) resolved else {
+            if (placeNativeReviewCard(parsed)) return
+            resolveOriginalImage(resolved.src, resolved.style, parsed)
+        }
         val fallback = image.fallbackText
         if (fallback == null) {
             setTypeImage(book, image.src, contentPaintTextHeight, image.style,
-                image.size, image.click, image.isAnimated, image.nativeCard)
+                image.size, image.click, image.isAnimated)
             return
         }
         for (paragraph in fallback.split('\n')) {
@@ -637,7 +661,7 @@ class TextChapterLayout(
         val size: Size,
         val click: String?,
         val isAnimated: Boolean,
-        val nativeCard: NativeReviewCardRenderer.Prepared? = null,
+        val nativeSource: NativeReviewCard.ParsedSource? = null,
         val fallbackText: String? = null,
         val hidden: Boolean = false,
     )
@@ -653,9 +677,15 @@ class TextChapterLayout(
         if (mode == NativeReviewCardDisplayPolicy.Mode.HIDDEN) {
             return ResolvedImage(rawImgSrc, Book.imgStyleFull, Size(0, 0), null, false, hidden = true)
         }
-        if (mode == NativeReviewCardDisplayPolicy.Mode.NATIVE && parsed != null) {
-            resolveNativeReviewCard(parsed)?.let { return it }
+        if (mode == NativeReviewCardDisplayPolicy.Mode.NATIVE && parsed?.isFull == true) {
+            return ResolvedImage(rawImgSrc, Book.imgStyleFull, Size(0, 0), parsed.click, false, nativeSource = parsed)
         }
+        return resolveOriginalImage(rawImgSrc, imageStyle, parsed)
+    }
+
+    private suspend fun resolveOriginalImage(
+        rawImgSrc: String, imageStyle: String?, parsed: NativeReviewCard.ParsedSource?,
+    ): ResolvedImage {
         if (NativeReviewCard.isNativeSource(rawImgSrc)) {
             return ResolvedImage(
                 rawImgSrc, Book.imgStyleFull, Size(0, 0), null, false,
@@ -984,6 +1014,7 @@ class TextChapterLayout(
                 }
             }
             val textLine = TextLine(isImage = true)
+            textLine.isLeftLine = !doublePage || absStartX < viewWidth / 2
             textLine.text = " "
             textLine.lineTop = durY + paddingTop
             durY += height
@@ -2953,7 +2984,8 @@ class TextChapterLayout(
         // 1. dp: 协议 —— 由独立的 dpProtocolEnabled 控制（默认开启，无需打开强制软件气泡）
         if (src.startsWith(PARAGRAPH_BUBBLE_PREFIX, ignoreCase = true)) {
             if (!layoutContext.dpProtocolEnabled) return ForcedBubbleResult(src, null)
-            return parseParagraphBubble(src)
+            val result = ParagraphBubbleSource.parse(src)
+            return ForcedBubbleResult(result.renderSrc, result.click)
         }
         // 2. 其他强制软件气泡 —— 由 forceSoftwareParagraphBubble 控制
         if (!layoutContext.forceSoftwareParagraphBubble) return ForcedBubbleResult(src, null)
@@ -2965,47 +2997,9 @@ class TextChapterLayout(
         val option = GSON.fromJsonObject<Map<String, String>>(optionStr).getOrNull()
             ?: return ForcedBubbleResult(src, null)
         if (!isForcedBubbleCandidate(src, option)) return ForcedBubbleResult(src, null)
-        val displayText = extractForcedBubbleDisplayText(src, renderSrc, option)
+        val result = ParagraphBubbleSource.fromImage(src, renderSrc, option)
             ?: return ForcedBubbleResult(src, null)
-        val status = option.valueIgnoreCase("status")?.takeIf { it.isNotBlank() } ?: "normal"
-        val displayColor = extractForcedBubbleColor(src, renderSrc, option)
-        val colorQuery = displayColor?.let { "&displayColor=${Uri.encode(it)}" }.orEmpty()
-        val encodedText = Uri.encode(displayText)
-        val encodedStatus = Uri.encode(status)
-        val pclick = option.valueIgnoreCase("pclick")?.takeIf { it.isNotBlank() }
-        val click = option.valueIgnoreCase("click")?.takeIf { it.isNotBlank() }
-        val bubbleUrl = "bubble://paragraph?displayText=$encodedText&num=$encodedText&status=$encodedStatus$colorQuery" +
-            bubbleBadgeQuery(src, option)
-        return ForcedBubbleResult(io.legado.app.model.ParagraphReviewNavigator.preserveMarker(src, bubbleUrl), pclick ?: click)
-    }
-
-    /**
-     * 解析 dp: 协议的段评气泡 src。
-     *
-     * 格式：dp:<count>,{"pclick":"...","status":"normal","displayColor":"..."}
-     * - count 部分作为气泡显示文本的 fallback
-     * - option JSON 中的 displayText/num/count 等优先作为显示文本
-     * - pclick/click 保留为点击脚本
-     */
-    private fun parseParagraphBubble(src: String): ForcedBubbleResult {
-        val result = io.legado.app.model.ParagraphBubbleSource.parse(src)
         return ForcedBubbleResult(result.renderSrc, result.click)
-    }
-
-    /** 将显式角标或已知旧 SVG 的配音标记带入内部 URL，保留原点击脚本。 */
-    private fun bubbleBadgeQuery(src: String, option: Map<String, String>): String {
-        val matcher = paramPattern.matcher(src)
-        val sourcePart = if (matcher.find()) src.substring(0, matcher.start()) else src
-        val svg = decodeDataSvg(sourcePart)
-        val type = ParagraphBubbleTemplate.badgeType(option, svg)
-        val badge = ParagraphBubbleTemplate.badgeText(option, svg)
-        val marker = when {
-            type > 0 -> "&badgeType=$type"
-            badge.isNotEmpty() -> "&badgeText=${Uri.encode(badge)}"
-            else -> return ""
-        }
-        val color = ParagraphBubbleTemplate.badgeColor(option)
-        return marker + color?.let { "&badgeColor=${Uri.encode(it)}" }.orEmpty()
     }
 
     /** 判断图片源是否像段评气泡入口 */
@@ -3024,91 +3018,6 @@ class TextChapterLayout(
             click.contains("paragraph")
         val dataSvg = src.trimStart().startsWith("data:image/svg+xml", ignoreCase = true)
         return knownType || clickLike || (styleText && dataSvg)
-    }
-
-    /** 从图片源中提取气泡显示文本 */
-    private fun extractForcedBubbleDisplayText(
-        src: String,
-        renderSrc: String,
-        option: Map<String, String>,
-    ): String? {
-        listOf("displayText", "num", "\$num", "\${num}", "{{num}}", "count", "text", "label").forEach { key ->
-            normalizeForcedBubbleText(option.valueIgnoreCase(key).orEmpty())?.let { return it }
-        }
-        listOf("click", "pclick", "js").forEach { key ->
-            extractForcedBubbleTextFromScript(option.valueIgnoreCase(key).orEmpty())?.let { return it }
-        }
-        listOf(src, renderSrc).distinct().forEach { source ->
-            FORCED_BUBBLE_DISPLAY_PARAM_REGEX.find(source)?.groupValues?.getOrNull(1)?.let {
-                normalizeForcedBubbleText(Uri.decode(it))?.let { value -> return value }
-            }
-            val optionMatcher = paramPattern.matcher(source)
-            val sourcePart = if (optionMatcher.find()) {
-                source.substring(0, optionMatcher.start())
-            } else {
-                source
-            }
-            decodeDataSvg(sourcePart)
-                ?.let { extractForcedBubbleTextFromSvg(it) }
-                ?.let { return it }
-        }
-        return null
-    }
-
-    /** 从脚本中提取 createSvg 调用的 count 参数 */
-    private fun extractForcedBubbleTextFromScript(script: String): String? {
-        if (script.isBlank()) return null
-        return FORCED_BUBBLE_CREATE_SVG_COUNT_REGEX.find(script)
-            ?.groupValues
-            ?.getOrNull(1)
-            ?.let { normalizeForcedBubbleText(it) }
-    }
-
-    /** 从 SVG 中提取 <text> 标签内容 */
-    private fun extractForcedBubbleTextFromSvg(svg: String): String? {
-        val texts = FORCED_BUBBLE_TEXT_REGEX.findAll(svg)
-            .mapNotNull { normalizeForcedBubbleText(it.groupValues[1]) }
-            .toList()
-        return texts.firstOrNull { text -> text.any { it.isDigit() } }
-            ?: texts.singleOrNull()
-            ?: texts.firstOrNull()
-    }
-
-    /** 从图片源中提取气泡颜色 */
-    private fun extractForcedBubbleColor(
-        src: String,
-        renderSrc: String,
-        option: Map<String, String>,
-    ): String? {
-        listOf("displayColor", "color", "\$color", "\${color}", "{{color}}").forEach { key ->
-            normalizeForcedBubbleText(option.valueIgnoreCase(key).orEmpty())?.let { return it }
-        }
-        listOf(src, renderSrc).distinct().forEach { source ->
-            FORCED_BUBBLE_COLOR_PARAM_REGEX.find(source)?.groupValues?.getOrNull(1)?.let {
-                normalizeForcedBubbleText(Uri.decode(it))?.let { value -> return value }
-            }
-        }
-        return null
-    }
-
-    /** 规范化气泡文本：去除 HTML 标签、trim、限制长度 */
-    private fun normalizeForcedBubbleText(raw: String): String? = HtmlCompat.fromHtml(raw, HtmlCompat.FROM_HTML_MODE_LEGACY)
-        .toString()
-        .trim()
-        .takeIf { it.isNotBlank() }
-        ?.take(24)
-
-    /** 解码 data:image/svg+xml URL */
-    private fun decodeDataSvg(sourcePart: String): String? {
-        if (!sourcePart.startsWith("data:image/svg+xml", ignoreCase = true)) return null
-        return runCatching {
-            if (sourcePart.contains(";base64,", ignoreCase = true)) {
-                val base64 = sourcePart.substringAfter(";base64,")
-                String(Base64.decode(base64, Base64.DEFAULT), Charsets.UTF_8)
-            } else {
-                Uri.decode(sourcePart.substringAfter(",", ""))
-            }
-        }.getOrNull()
     }
 
     private fun Map<String, String>.valueIgnoreCase(key: String): String? = entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value
@@ -3250,23 +3159,6 @@ class TextChapterLayout(
     private companion object {
         /** 气泡 js 执行的最大并发数，防止瞬时请求压垮书源服务器（见 preprocessBubbleJs 注释） */
         private const val BUBBLE_JS_MAX_CONCURRENCY = 2
-        val FORCED_BUBBLE_TEXT_REGEX = Regex(
-            """<text\b[^>]*>(.*?)</text>""",
-            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
-        )
-        val FORCED_BUBBLE_DISPLAY_PARAM_REGEX = Regex(
-            """(?:^|[?&,])(?:displayText|num|\${'$'}num|\${'$'}\{num\}|\{\{num\}\}|count|text|label)=([^&,\s]{1,48})""",
-            RegexOption.IGNORE_CASE,
-        )
-        val FORCED_BUBBLE_COLOR_PARAM_REGEX = Regex(
-            """(?:^|[?&,])(?:displayColor|color|\${'$'}color|\${'$'}\{color\}|\{\{color\}\})=([^&,\s]{1,32})""",
-            RegexOption.IGNORE_CASE,
-        )
-        val FORCED_BUBBLE_CREATE_SVG_COUNT_REGEX = Regex(
-            """createSvg2?\s*\((?:[^,)]*,){3}\s*([0-9]{1,8})""",
-            RegexOption.IGNORE_CASE,
-        )
-
         /** 宽高均小于该值的图片按文字内嵌（text）样式排版 */
         private const val SMALL_IMAGE_THRESHOLD_PX = 80
         const val PARAGRAPH_BUBBLE_PREFIX = "dp:"

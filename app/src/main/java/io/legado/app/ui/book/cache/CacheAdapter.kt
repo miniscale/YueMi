@@ -20,8 +20,23 @@ import io.legado.app.utils.ConvertUtils
 import io.legado.app.utils.gone
 import io.legado.app.utils.visible
 
+internal fun cachePositions(urls: List<String>) = buildMap {
+    urls.forEachIndexed { index, url -> put(url, index) }
+}
+
 class CacheAdapter(context: Context, private val callBack: CallBack) :
     DiffRecyclerAdapter<Book, ItemDownloadBinding>(context) {
+
+    private var positions = emptyMap<String, Int>()
+
+    override fun onCurrentListChanged() {
+        positions = cachePositions(getItems().map { it.bookUrl })
+    }
+
+    fun refreshRow(url: String) {
+        val index = positions[url] ?: return
+        if (getItem(index)?.bookUrl == url) updateItem(index, true)
+    }
 
     override val diffItemCallback: DiffUtil.ItemCallback<Book>
         get() = object : DiffUtil.ItemCallback<Book>() {

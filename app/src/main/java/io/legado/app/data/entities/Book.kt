@@ -460,6 +460,7 @@ data class Book(
         var closeCredits: Int = 0, // 音频片尾
         var playMode: Int = 0, // 音频播放模式
         var playSpeed: Float = 1.0f, // 音频播放速度
+        var reviewCardTypes: Set<String>? = null, // null 跟随全局，空集合表示本书全部隐藏
     ) : Parcelable
 
     class Converters {

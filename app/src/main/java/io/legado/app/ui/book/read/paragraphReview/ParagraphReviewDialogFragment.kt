@@ -3,6 +3,8 @@ package io.legado.app.ui.book.read.paragraphReview
 import android.animation.ValueAnimator
 import android.app.Dialog
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -13,10 +15,21 @@ import android.view.WindowManager
 import android.view.animation.AnimationUtils
 import android.widget.Toast
 import androidx.activity.addCallback
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.animation.doOnEnd
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
 import androidx.core.view.doOnPreDraw
 import androidx.fragment.app.viewModels
@@ -49,6 +62,9 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
     private var diagnosticContext = ""
     private var settingsLocator: io.legado.app.domain.model.ParagraphReviewLocator? = null
     private var observedSheetContainer: View? = null
+    private val displayState by lazy { ParagraphReviewDisplayState(requireContext()) }
+    private var panelTop by mutableIntStateOf(0)
+    private val scrim = ColorDrawable(Color.BLACK).apply { alpha = 0 }
     private var transition: ValueAnimator? = null
     private var closing = false
     private var opened = false
@@ -89,6 +105,18 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
     @Suppress("DEPRECATION")
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog =
         object : BottomSheetDialog(requireContext(), theme) {
+            override fun onAttachedToWindow() {
+                super.onAttachedToWindow()
+                // Material 挂载时会重设系统栏避让，整窗背景需要铺到透明状态栏下方。
+                window?.let { window ->
+                    WindowCompat.setDecorFitsSystemWindows(window, false)
+                    window.statusBarColor = Color.TRANSPARENT
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        window.isStatusBarContrastEnforced = false
+                    }
+                }
+            }
+
             override fun dispatchTouchEvent(event: MotionEvent): Boolean =
                 closing || super.dispatchTouchEvent(event)
 
@@ -123,10 +151,17 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
         (view as ComposeView).setContent {
             LegadoTheme {
                 ParagraphReviewRoute(
+                    // ComposeView 只覆盖底部面板，扣除面板上方已经避开的区域。底部由列表处理。
+                    modifier = Modifier.consumeWindowInsets(WindowInsets(top = panelTop))
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
                     viewModel = viewModel,
                     locator = settingsLocator,
                     onBack = { closePanel() },
                     onLegacy = { closePanel(openLegacy = true) },
+                    onGestureDismiss = { closePanel(direction = it) },
+                    onFirstPageResolved = { if (!closing) transition?.end() },
+                    displayState = displayState,
+                    onHeightChanged = { observedSheetContainer?.let { applySheetHeight(it.height) } },
                 )
             }
         }
@@ -141,7 +176,7 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
         }
         val bottomDialog = dialog as? BottomSheetDialog ?: return
         bottomDialog.window?.apply {
-            setBackgroundDrawableResource(android.R.color.transparent)
+            setBackgroundDrawable(scrim)
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         }
@@ -150,9 +185,9 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
         val sheet = bottomDialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
             ?: return
         val container = sheet.parent as? View ?: return
-        val scrim = bottomDialog.findViewById<View>(com.google.android.material.R.id.touch_outside)
-        scrim?.setBackgroundColor(Color.BLACK)
-        scrim?.setOnClickListener { closePanel() }
+        // 外部点击层可能避让系统栏，仅用于接收点击，避免与整窗遮罩重复变暗。
+        bottomDialog.findViewById<View>(com.google.android.material.R.id.touch_outside)
+            ?.setOnClickListener { closePanel() }
         bottomDialog.behavior.apply {
             isHideable = false
             isDraggable = false
@@ -170,53 +205,68 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
                 closePanel()
                 true
             }
-            if (opened) {
-                renderProgress(sheet, scrim, 1f)
+            // 缓存命中可能早于首次布局，此时不再把已经就绪的列表移出屏幕。
+            if (opened || viewModel.uiState.value.firstPageResolved) {
+                renderProgress(sheet, 1f)
             } else {
-                opened = true
-                animatePanel(sheet, scrim, opening = true)
+                animatePanel(sheet)
             }
+            opened = true
         }
     }
 
-    private fun closePanel(openLegacy: Boolean = false) {
-        if (closing) return
+    private fun closePanel(openLegacy: Boolean = false, direction: ParagraphReviewDismiss? = null) {
+        if (closing) {
+            // 手势退场时再次按返回，直接结束本次退场。
+            if (direction == null && !openLegacy) transition?.end()
+            return
+        }
         closing = true
-        val bottomDialog = dialog as? BottomSheetDialog
-        val sheet = bottomDialog?.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+        cancelTransition()
         if (openLegacy && token?.let(ParagraphReviewNavigator::openLegacy) != true) {
             Toast.makeText(requireContext(), R.string.native_paragraph_review_reader_closed, Toast.LENGTH_SHORT).show()
         }
-        if (sheet == null || progress == 0f) {
-            cancelTransition()
+        val sheet = dialog?.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+        if (direction == null || sheet == null || progress == 0f) {
             dismissAllowingStateLoss()
             return
         }
-        animatePanel(sheet, bottomDialog.findViewById(com.google.android.material.R.id.touch_outside), opening = false)
+        animatePanel(sheet, direction)
     }
 
-    /** 打开途中关闭时从当前帧反向滑出。遮罩与面板共用进度，末帧直接移除窗口。 */
-    private fun animatePanel(sheet: View, scrim: View?, opening: Boolean) {
-        cancelTransition()
+    /** 入场从底部滑入，手势退场沿对应方向从当前帧滑出，遮罩同步淡出。 */
+    private fun animatePanel(sheet: View, direction: ParagraphReviewDismiss? = null) {
+        val opening = direction == null
         val durationMs = ParagraphReviewMotion.durationMs(
             opening = opening,
             animationsEnabled = !AppConfig.isEInkMode && ValueAnimator.areAnimatorsEnabled(),
             closeMs = AppConfig.paragraphReviewCloseDurationMs,
         )
-        val target = if (opening) 1f else 0f
         if (durationMs == 0L) {
-            renderProgress(sheet, scrim, target)
-            if (!opening) dismissAllowingStateLoss()
+            if (opening) renderProgress(sheet, 1f) else dismissAllowingStateLoss()
             return
         }
-        renderProgress(sheet, scrim, progress)
-        val animator = ValueAnimator.ofFloat(progress, target).apply {
+        val startProgress = progress
+        val startY = sheet.translationY
+        if (opening) renderProgress(sheet, 0f)
+        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = durationMs
             interpolator = AnimationUtils.loadInterpolator(
                 sheet.context,
                 if (opening) android.R.interpolator.linear_out_slow_in else android.R.interpolator.fast_out_linear_in,
             )
-            addUpdateListener { renderProgress(sheet, scrim, it.animatedValue as Float) }
+            addUpdateListener {
+                val fraction = it.animatedFraction
+                val visible = if (opening) fraction else startProgress * (1f - fraction)
+                if (direction == ParagraphReviewDismiss.RIGHT) {
+                    // 入场未结束时固定当前纵坐标，避免右滑先跳回顶部或斜向退场。
+                    sheet.translationX = (observedSheetContainer?.width ?: sheet.width) * fraction
+                    sheet.translationY = startY
+                    renderScrim(visible)
+                } else {
+                    renderProgress(sheet, visible)
+                }
+            }
             doOnEnd {
                 transition = null
                 if (!opening) dismissAllowingStateLoss()
@@ -226,10 +276,15 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
         animator.start()
     }
 
-    private fun renderProgress(sheet: View, scrim: View?, value: Float) {
-        progress = value
+    private fun renderProgress(sheet: View, value: Float) {
+        sheet.translationX = 0f
         sheet.translationY = sheet.height * (1f - value)
-        scrim?.alpha = if (AppConfig.isEInkMode) 0f else AppDimens.paragraphReviewSheetDimAmount * value
+        renderScrim(value)
+    }
+
+    private fun renderScrim(value: Float) {
+        progress = value
+        scrim.alpha = if (AppConfig.isEInkMode) 0 else (255 * AppDimens.paragraphReviewSheetDimAmount * value).roundToInt()
     }
 
     private fun cancelTransition() {
@@ -245,7 +300,8 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
         val bottomDialog = dialog as? BottomSheetDialog ?: return
         val sheet = bottomDialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
             ?: return
-        val panelHeight = (availableHeight * AppDimens.paragraphReviewSheetHeightFraction).roundToInt()
+        val panelHeight = displayState.display.panelHeight(availableHeight)
+        panelTop = availableHeight - panelHeight
         if (sheet.layoutParams.height != panelHeight) {
             sheet.layoutParams = sheet.layoutParams.apply {
                 width = ViewGroup.LayoutParams.MATCH_PARENT

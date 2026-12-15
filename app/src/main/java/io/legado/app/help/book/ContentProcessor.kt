@@ -54,6 +54,11 @@ class ContentProcessor private constructor(
             return processor
         }
 
+        internal fun notifyLegacyMarker(book: Book, name: String, remove: Boolean) {
+            val cache = processors[book.name + book.origin]?.get()?.legacyMarkers ?: return
+            if (remove) cache.remove(name) else cache.add(name)
+        }
+
         fun upReplaceRules() {
             processors.forEach {
                 it.value.get()?.upReplaceRules()
@@ -63,7 +68,12 @@ class ContentProcessor private constructor(
 
     private val titleReplaceRules = CopyOnWriteArrayList<ReplaceRule>()
     private val contentReplaceRules = CopyOnWriteArrayList<ReplaceRule>()
-    val removeSameTitleCache = hashSetOf<String>()
+    private var legacyMarkers: HashSet<String>? = null
+
+    /** 仅为实际读取旧属性的脚本保留兼容视图，正文处理始终按文件标记判断。 */
+    @Deprecated("使用 BookHelp.removeSameTitle")
+    val removeSameTitleCache: HashSet<String>
+        get() = legacyMarkers ?: hashSetOf<String>().also { legacyMarkers = it }
 
     init {
         upReplaceRules()
@@ -81,23 +91,6 @@ class ContentProcessor private constructor(
             clear()
             addAll(appDb.replaceRuleDao.findEnabledByContentScope(bookName, bookOrigin))
         }
-    }
-
-    /**
-     * 重新扫描整本书缓存目录以填充 removeSameTitleCache。
-     *
-     * 注意：此方法会扫描整本书的缓存目录，开销较大，不再在 init 中自动调用。
-     * removeSameTitleCache 现在仅在 [BookHelp.setRemoveSameTitle] 被用户调用时增量更新，
-     * [getContent] 中的去除重复标题判断已改为按单章按需检查 .nr 文件，
-     * 避免每次进入正文都扫描整本书的缓存目录。
-     */
-    private fun upRemoveSameTitle() {
-        val book = appDb.bookDao.getBookByOrigin(bookName, bookOrigin) ?: return
-        removeSameTitleCache.clear()
-        val files = BookHelp.getChapterFiles(book).filter {
-            it.endsWith("nr")
-        }
-        removeSameTitleCache.addAll(files)
     }
 
     fun getTitleReplaceRules(): List<ReplaceRule> = titleReplaceRules

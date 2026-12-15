@@ -1,6 +1,6 @@
 package io.legado.app.ui.book.source.check
 
-import android.os.Bundle
+import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.legado.app.base.BaseComposeActivity
@@ -17,37 +17,34 @@ import io.legado.app.utils.startActivity
 
 class CheckSourceActivity : BaseComposeActivity() {
 
-    private var currentViewModel: CheckSourceViewModel? = null
+    private val currentViewModel by viewModels<CheckSourceViewModel>()
 
     override fun observeLiveBus() {
         observeEvent<String>(EventBus.CHECK_SOURCE) { message ->
-            currentViewModel?.updateCheckMessage(message)
+            currentViewModel.updateCheckMessage(message)
         }
 
         observeEvent<CheckSourceResultEvent>(EventBus.CHECK_SOURCE_RESULT) { result ->
-            currentViewModel?.onCheckResult(result)
+            currentViewModel.onCheckResult(result)
         }
 
         observeEvent<Int>(EventBus.CHECK_SOURCE_PAUSED) {
-            currentViewModel?.onCheckPaused()
+            currentViewModel.onCheckPaused()
         }
 
         observeEvent<Int>(EventBus.CHECK_SOURCE_RESUMED) {
-            currentViewModel?.onCheckResumed()
+            currentViewModel.onCheckResumed()
         }
 
         observeEvent<Int>(EventBus.CHECK_SOURCE_DONE) {
-            currentViewModel?.onCheckComplete()
+            currentViewModel.onCheckComplete()
         }
     }
 
     @Composable
     override fun ComposeContent() {
-        val viewModel: CheckSourceViewModel = viewModel()
-        currentViewModel = viewModel
-
         CheckSourceScreen(
-            viewModel = viewModel,
+            viewModel = currentViewModel,
             onBackClick = { finish() },
             onOpenConfig = { showDialogFragment<CheckSourceConfig>() },
             onEditSource = { sourceUrl ->

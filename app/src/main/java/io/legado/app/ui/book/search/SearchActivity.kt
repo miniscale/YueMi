@@ -250,6 +250,8 @@ class SearchActivity :
                 )
                 showSearchProgressMenuItem?.isChecked =
                     getPrefBoolean(PreferKey.showSearchProgress)
+                viewModel.showProgress = getPrefBoolean(PreferKey.showSearchProgress)
+                viewModel.refreshRecords()
                 // 联动更新字号调节选项可见性
                 searchProgressFontSizeMenuItem?.isVisible =
                     getPrefBoolean(PreferKey.showSearchProgress)

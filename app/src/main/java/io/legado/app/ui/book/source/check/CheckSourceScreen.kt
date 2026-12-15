@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.legado.app.R
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.legado.app.data.entities.BookSource
+import io.legado.app.data.dao.CheckSourceItem
 import io.legado.app.ui.theme.pageAccentColor
 import io.legado.app.ui.theme.pageMutedIconTint
 import io.legado.app.ui.theme.pageSecondaryTextColor
@@ -408,7 +408,7 @@ fun CheckSourceTopBar(
     val subtitleText = when (uiState) {
         is CheckSourceUIState.Idle -> "准备就绪"
         is CheckSourceUIState.Checking -> "检测中..."
-        is CheckSourceUIState.Paused -> "已暂停"
+        is CheckSourceUIState.Paused -> stringResource(R.string.source_check_paused)
         is CheckSourceUIState.Completed -> "检测完成"
     }
 
@@ -423,11 +423,11 @@ fun CheckSourceTopBar(
                     contentDescription = stringResource(R.string.setting),
                 )
             }
-            if (uiState is CheckSourceUIState.Checking) {
+            if (uiState.canStop) {
                 IconButton(onClick = onStopClick) {
                     Icon(
                         imageVector = Icons.Default.Stop,
-                        contentDescription = stringResource(R.string.cancel),
+                        contentDescription = stringResource(R.string.stop),
                     )
                 }
             }
@@ -520,7 +520,7 @@ fun ProgressCard(
                             text = when (checkState) {
                                 CheckState.IDLE -> "准备就绪"
                                 CheckState.CHECKING -> "检测中..."
-                                CheckState.PAUSED -> "已暂停"
+                                CheckState.PAUSED -> stringResource(R.string.source_check_paused)
                                 CheckState.COMPLETED -> "检测完成"
                             },
                             style = MaterialTheme.typography.titleLarge.copy(
@@ -637,7 +637,7 @@ fun ProgressCard(
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("暂停")
+                                Text(stringResource(R.string.pause))
                             }
                         }
                         CheckState.PAUSED -> {
@@ -651,7 +651,7 @@ fun ProgressCard(
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("继续")
+                                Text(stringResource(R.string.resume))
                             }
                         }
                         CheckState.COMPLETED -> {
@@ -1292,7 +1292,7 @@ fun ResultDetailDialog(
 
 @Composable
 fun SourcePickerDialog(
-    sources: List<BookSource>,
+    sources: List<CheckSourceItem>,
     selectedUrls: Set<String>,
     onDismiss: () -> Unit,
     onToggleSource: (String) -> Unit,

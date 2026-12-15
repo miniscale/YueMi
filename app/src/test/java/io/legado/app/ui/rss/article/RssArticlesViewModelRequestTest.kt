@@ -59,7 +59,7 @@ class RssArticlesViewModelRequestTest {
         val database = mockk<AppDatabase>()
         every { appDb } returns database
         every { database.rssArticleDao } returns dao
-        every { dao.get(any(), any(), any()) } returns null
+        every { dao.append(*anyVararg()) } returns longArrayOf(1)
         mockkObject(Rss, AppLog)
         every { AppLog.put(any(), any(), any(), any(), any()) } returns Unit
         every { Rss.getArticles(any(), any(), any(), any(), any(), any(), any()) } answers {
@@ -370,6 +370,21 @@ class RssArticlesViewModelRequestTest {
         verify(exactly = 0) { dao.append(*anyVararg()) }
     }
 
+    @Test fun middleInsertAdvancesOrderButDuplicatesStop() = runTest {
+        val vm = newViewModel()
+        vm.loadArticles(source())
+        requests.single().succeed(this, article("A"), "page2")
+        val order = vm.order
+        every { dao.append(*anyVararg()) } returnsMany listOf(longArrayOf(-1, 2, -1), longArrayOf(-1))
+        vm.loadMore(source())
+        requests.last().page(this, mutableListOf(article("A"), article("B"), article("C")))
+        assertEquals(order - 3, vm.order)
+        vm.loadMore(source())
+        requests.last().succeed(this, article("C"), null)
+        assertEquals(order - 3, vm.order)
+        assertEquals(false, vm.loadFinallyLiveData.value)
+    }
+
     private fun newViewModel() = RssArticlesViewModel(mockk<Application>(relaxed = true))
     private fun source() = RssSource(sourceUrl = "https://example.org/feed", ruleNextPage = "next")
     private fun article(link: String) = RssArticle(origin = "https://example.org/feed", link = link)
@@ -405,6 +420,10 @@ class RssArticlesViewModelRequestTest {
 
         suspend fun succeed(scope: CoroutineScope, article: RssArticle, next: String?) {
             success.invoke(scope, mutableListOf(article) to next)
+        }
+
+        suspend fun page(scope: CoroutineScope, articles: MutableList<RssArticle>) {
+            success.invoke(scope, articles to "page3")
         }
 
         suspend fun fail(scope: CoroutineScope) {

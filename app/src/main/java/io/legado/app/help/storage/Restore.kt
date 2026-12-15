@@ -165,15 +165,15 @@ object Restore {
         onProgress: ((String) -> Unit)? = null,
     ): RestoreResult {
         LogUtils.d(TAG, "开始恢复备份 uri:$uri policy:${policy.key}")
-        kotlin.runCatching {
+        val digest = kotlin.runCatching {
             prepareRestore(context, uri, onProgress)
-        }.onFailure {
+        }.getOrElse {
             if (it is CancellationException) throw it
             AppLog.put("复制解压文件出错\n${it.localizedMessage}", it, toast = true)
             return RestoreResult(listOf(RestoreItemResult("unzipBackup", RestoreItemStatus.Failure, it)))
         }
         return kotlin.runCatching {
-            restoreLocked(Backup.backupPath, policy, onProgress)
+            restorePrepared(Backup.backupPath, digest, null, policy, onProgress)
         }.getOrElse {
             if (it is CancellationException) throw it
             AppLog.put("恢复备份出错\n${it.localizedMessage}", it, toast = true)
@@ -182,8 +182,8 @@ object Restore {
     }
 
     /** 选择器与直接恢复共用输入阶段；加密认证完成后才解压。 */
-    suspend fun prepareRestore(context: Context, uri: Uri, onProgress: ((String) -> Unit)? = null) {
-        Backup.workMutex.withLock {
+    suspend fun prepareRestore(context: Context, uri: Uri, onProgress: ((String) -> Unit)? = null): String {
+        return Backup.workMutex.withLock {
             onProgress?.invoke(BackupInfoHelper.getDisplayName("unzipBackup"))
             FileUtils.delete(Backup.backupPath)
             val source = File(Backup.zipFilePath)
@@ -213,12 +213,14 @@ object Restore {
                 FileUtils.delete(decrypted.absolutePath)
                 FileUtils.delete(source.absolutePath)
             }
+            sourceDigest(File(Backup.backupPath))
         }
     }
 
     /** 云端输入阶段与本地共用预算、解密和清理；保留目录供选择器与失败重试使用。 */
     suspend fun prepareWebDavRestore(name: String) = Backup.workMutex.withLock {
         prepareWebDavRestoreLocked(name)
+        sourceDigest(File(Backup.backupPath))
     }
 
     private suspend fun prepareWebDavRestoreLocked(name: String) {
@@ -280,6 +282,15 @@ object Restore {
         executeRestore(path, selectedFiles.toSet(), policy, onProgress)
     }
 
+    /** 准备和提交之间允许其他任务使用暂存区，必须在同一把锁下重新确认来源。 */
+    internal suspend fun restorePrepared(
+        path: String, digest: String, selected: List<String>?, policy: RestorePolicy,
+        onProgress: ((String) -> Unit)? = null,
+    ): RestoreResult = Backup.workMutex.withLock {
+        check(sourceDigest(File(path)) == digest) { "备份暂存目录已改变，请重新选择备份" }
+        executeRestore(path, selected?.toSet(), policy, onProgress, verifiedDigest = digest)
+    }
+
     /** 重试上次失败的提交边界，成功项不再执行。 */
     suspend fun retryFailed(
         path: String,
@@ -302,6 +313,7 @@ object Restore {
         policy: RestorePolicy,
         onProgress: ((String) -> Unit)? = null,
         previous: RestoreResult? = null,
+        verifiedDigest: String? = null,
     ): RestoreResult {
         val plan = RestorePlan.build(File(path), selected, policy)
         LogUtils.d(TAG, "恢复计划 ${plan.describe()}")
@@ -319,7 +331,7 @@ object Restore {
         }
 
         val originalSession = previous?.session ?: RestoreSession(
-            plan.dir.canonicalPath, sourceDigest(plan.dir), selected, policy,
+            plan.dir.canonicalPath, verifiedDigest ?: sourceDigest(plan.dir), selected, policy,
             snapshotRequired = AppConfig.preRestoreSnapshot,
         )
         if (originalSession.snapshotRequired) progress(RestoreSnapshotGuard.KEY)
@@ -430,7 +442,7 @@ object Restore {
 
 
     /** 对源目录做流式摘要，避免重试时悄悄导入被另一次操作替换的备份。 */
-    private suspend fun sourceDigest(dir: File): String {
+    internal suspend fun sourceDigest(dir: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
         val scope = currentCoroutineContext()
         val files = dir.walkTopDown().filter { it.isFile }.sortedBy { it.relativeTo(dir).invariantSeparatorsPath }

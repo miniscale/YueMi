@@ -42,7 +42,7 @@ sealed interface RecycleBinDialogState {
 
 /** 回收站 UI 事件 */
 sealed interface RecycleBinEvent {
-    data class Toast(@StringRes val msgRes: Int) : RecycleBinEvent
+    data class Toast(@StringRes val msgRes: Int, val counts: List<Int> = emptyList()) : RecycleBinEvent
 }
 
 /**
@@ -131,9 +131,31 @@ class SourceRecycleBinViewModel(
 
     fun restore(items: List<SourceRecycleBin>, overwrite: Boolean) {
         viewModelScope.launch {
-            items.forEach { repository.restore(it, overwrite) }
-            _toasts.trySend(RecycleBinEvent.Toast(R.string.source_recycle_bin_restored))
-            removeSelected(items.map { it.id })
+            val restored = mutableListOf<Long>()
+            var skipped = 0
+            var failed = 0
+            for (item in items) {
+                val outcome = try {
+                    repository.restore(item, overwrite)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    io.legado.app.constant.AppLog.put("回收站恢复失败 ${item.id}", e)
+                    SourceRecycleBinHelp.Outcome.Failed
+                }
+                when (outcome) {
+                    SourceRecycleBinHelp.Outcome.Restored -> restored.add(item.id)
+                    SourceRecycleBinHelp.Outcome.Skipped -> skipped++
+                    SourceRecycleBinHelp.Outcome.Failed -> failed++
+                }
+            }
+            removeSelected(restored)
+            val message = if (skipped + failed == 0) {
+                RecycleBinEvent.Toast(R.string.source_recycle_bin_restored)
+            } else {
+                RecycleBinEvent.Toast(R.string.recycle_restore_counts, listOf(restored.size, skipped, failed))
+            }
+            _toasts.trySend(message)
         }
     }
 

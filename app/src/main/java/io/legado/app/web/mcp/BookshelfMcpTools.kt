@@ -947,7 +947,6 @@ object BookshelfMcpTools {
     private fun listChapters(arguments: JsonObject): Map<String, Any?> {
         val book = resolveBook(arguments)
             ?: return notFound("native://bookshelf/chapters", "未找到书籍，请检查 work_key、book_url 或 name/author")
-        val all = appDb.bookChapterDao.getChapterList(book.bookUrl)
         val start = (arguments.get("start").asIntOrNull() ?: 0).coerceAtLeast(0)
         val includeAll = arguments.get("include_all").asBooleanOrNull() ?: false
         val limit = if (includeAll) {
@@ -957,13 +956,19 @@ object BookshelfMcpTools {
                 .coerceIn(1, MAX_CHAPTER_LIST_LIMIT)
         }
         val requestedEnd = arguments.get("end").asIntOrNull()
-            ?: min(all.size, start + limit)
-        val end = min(requestedEnd.coerceIn(start, all.size), start + limit)
+        // 目录刷新可能替换整表中的本书章节。只在同一快照中读总数和窗口，缓存检查放在事务外。
+        val (total, end, chapters) = appDb.runInTransaction(java.util.concurrent.Callable {
+            val dao = appDb.bookChapterDao
+            val count = dao.getChapterCount(book.bookUrl)
+            val until = chapterWindowEnd(start, limit, count, requestedEnd)
+            val rows = if (start < until) dao.getChapterList(book.bookUrl, start, until - 1) else emptyList()
+            Triple(count, until, rows)
+        })
+        val truncated = !includeAll && requestedEnd != null && requestedEnd > end
         val keyword = arguments.get("keyword").asStringOrNull()?.trim()?.takeIf { it.isNotEmpty() }
         val includeCacheStatus = arguments.get("include_cache_status").asBooleanOrNull() ?: false
         val includeDetail = arguments.get("include_detail").asBooleanOrNull() ?: false
-        val filtered = all.asSequence()
-            .filter { it.index in start until end }
+        val filtered = chapters.asSequence()
             .filter { keyword == null || it.title.contains(keyword, ignoreCase = true) }
             .map { it.toMcpMap(book, includeCacheStatus, includeDetail) }
             .toList()
@@ -976,13 +981,13 @@ object BookshelfMcpTools {
                 "start" to start,
                 "end" to end,
                 "limit" to limit.takeIf { it != Int.MAX_VALUE },
-                "total" to all.size,
+                "total" to total,
                 "filtered_total" to filtered.size,
-                "has_more" to (end < all.size),
+                "has_more" to (end < total),
                 "compact" to !includeDetail,
-                "truncated_by_mcp" to (!includeAll && requestedEnd > end)
+                "truncated_by_mcp" to truncated
             ),
-            warnings = if (!includeAll && (requestedEnd > end || end < all.size)) {
+            warnings = if (!includeAll && (truncated || end < total)) {
                 listOf("章节列表默认分页并使用精简字段；需要更多章节请用 start/limit 继续分页，确需完整字段再传 include_detail=true")
             } else {
                 emptyList()
@@ -2323,12 +2328,6 @@ object BookshelfMcpTools {
         val truncated: Boolean
     )
 
-    private fun Book.matchesBookKeyword(keyword: String): Boolean {
-        return sequenceOf(name, author, originName, origin, kind, intro, customTag, latestChapterTitle)
-            .filterNotNull()
-            .any { it.contains(keyword, ignoreCase = true) }
-    }
-
     private fun ReplaceRule.matchesBookScope(book: Book): Boolean {
         val scopeValue = scope
         val excludeValue = excludeScope
@@ -2701,4 +2700,10 @@ object BookshelfMcpTools {
             .digest(toByteArray(Charsets.UTF_8))
             .joinToString("") { byte -> "%02x".format(byte) }
     }
+}
+
+/** 协议右端点不含本章，include_all 的 Int.MAX_VALUE 不能直接与起点相加。 */
+internal fun chapterWindowEnd(start: Int, limit: Int, total: Int, end: Int?): Int {
+    val from = start.coerceIn(0, total)
+    return minOf((end ?: total).coerceIn(from, total), from + minOf(limit, total - from))
 }

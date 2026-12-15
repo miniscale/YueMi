@@ -32,7 +32,7 @@ class SourceRecycleBinActivity : BaseComposeActivity() {
     private fun collectToasts() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.toasts.collect { toastOnUi(it.msgRes) }
+                viewModel.toasts.collect { toastOnUi(getString(it.msgRes, *it.counts.toTypedArray())) }
             }
         }
     }

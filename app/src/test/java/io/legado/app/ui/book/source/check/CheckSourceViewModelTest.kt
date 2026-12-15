@@ -3,7 +3,7 @@ package io.legado.app.ui.book.source.check
 import android.app.Application
 import app.cash.turbine.test
 import io.legado.app.MainDispatcherRule
-import io.legado.app.data.entities.BookSource
+import io.legado.app.data.dao.CheckSourceItem
 import io.legado.app.model.CheckSourceResultEvent
 import io.mockk.mockk
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -34,7 +34,44 @@ class CheckSourceViewModelTest {
         CheckSourceResultEvent(url, url, success, time, if (success) null else "超时", if (success) "NONE" else "TIMEOUT", time)
 
     private fun start(vm: CheckSourceViewModel) {
-        vm.startCheck(listOf(BookSource(bookSourceUrl = "a", bookSourceName = "a"), BookSource(bookSourceUrl = "b", bookSourceName = "b")))
+        vm.startCheck(listOf(CheckSourceItem("a", "a"), CheckSourceItem("b", "b")))
+    }
+
+    @Test
+    fun `repeated controls issue one command until service acknowledgement`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm = viewModel()
+        try {
+            vm.stopCheck()
+            start(vm)
+            repeat(2) { vm.pauseCheck() }
+            vm.onCheckPaused()
+            repeat(2) { vm.resumeCheck() }
+            vm.onCheckResumed()
+            vm.pauseCheck()
+            assertEquals(listOf("start", "pause", "resume", "pause"), commands)
+        } finally { vm.clearResults() }
+    }
+
+    @Test
+    fun `notification pause permits direct stop and retains in flight results`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm = viewModel()
+        try {
+            start(vm)
+            vm.uiState.test {
+                assertTrue(awaitItem().canStop)
+                vm.onCheckPaused()
+                assertTrue((awaitItem() as CheckSourceUIState.Paused).canStop)
+                vm.onCheckResult(event("a"))
+                repeat(2) { vm.stopCheck() }
+                val completed = awaitItem() as CheckSourceUIState.Completed
+                assertTrue(!completed.canStop)
+                assertEquals(listOf("a"), completed.results.map { it.sourceUrl })
+                vm.onCheckResumed()
+                vm.onCheckComplete()
+                expectNoEvents()
+                assertEquals(listOf("start", "stop"), commands)
+            }
+        } finally { vm.clearResults() }
     }
 
     @Test
@@ -83,7 +120,7 @@ class CheckSourceViewModelTest {
         val vm = viewModel()
         try {
             vm.startCheck((0 until 1_000).map { index ->
-                BookSource(bookSourceUrl = "$index", bookSourceName = "$index")
+                CheckSourceItem(bookSourceUrl = "$index", bookSourceName = "$index")
             })
             vm.uiState.test {
                 awaitItem()

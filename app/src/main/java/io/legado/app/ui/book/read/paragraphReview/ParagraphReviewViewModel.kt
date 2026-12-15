@@ -10,10 +10,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** 独立段评状态机；gateway 由宿主注入，并负责保证 suspend 数据访问对主线程安全。 */
@@ -30,10 +30,8 @@ internal class ParagraphReviewViewModel(
     val events = eventChannel.receiveAsFlow()
     private var pageJob: Job? = null
     private val replyJobs = mutableMapOf<String, Job>()
-    private val seenPageKeys = mutableSetOf<String>()
-    private val seenReplyPageKeys = mutableMapOf<String, MutableSet<String>>()
-    private var itemAccumulator = ParagraphReviewItemAccumulator()
-    private val replyAccumulators = mutableMapOf<String, ParagraphReviewItemAccumulator>()
+    private val inactiveFilters = mutableMapOf<ReviewFilter, FilterSnapshot>()
+    private var pagination = FilterPagination()
     private var generation = 0L
     private var initialFallbackTriggered = false
     private var dataIdentityInitialized = false
@@ -47,6 +45,7 @@ internal class ParagraphReviewViewModel(
             ParagraphReviewAction.LoadMore -> loadMore()
             ParagraphReviewAction.Retry -> retry()
             is ParagraphReviewAction.ToggleReplies -> toggleReplies(action.rootId)
+            ParagraphReviewAction.CollapseAll -> collapseAllReplies()
             is ParagraphReviewAction.MoreReplies -> loadReplies(action.rootId)
             is ParagraphReviewAction.PreviewImage -> mutableState.value = mutableState.value.copy(
                 previewImage = action.url, selectedBadge = null,
@@ -60,36 +59,47 @@ internal class ParagraphReviewViewModel(
                 showCloseDuration = action.visible,
             )
             ParagraphReviewAction.ToggleQuote -> mutableState.value = mutableState.value.copy(quoteExpanded = !mutableState.value.quoteExpanded)
+            is ParagraphReviewAction.Dismiss -> eventChannel.trySend(ParagraphReviewEvent.Dismiss(action.direction))
             ParagraphReviewAction.Back -> eventChannel.trySend(ParagraphReviewEvent.Back)
             ParagraphReviewAction.OpenLegacy -> openLegacy()
         }
     }
 
     fun openLegacy() {
-        if (gateway.supportsLegacyFallback) eventChannel.trySend(ParagraphReviewEvent.OpenLegacy)
+        if (mutableState.value.supportsLegacyFallback) eventChannel.trySend(ParagraphReviewEvent.OpenLegacy)
     }
 
     fun reportMediaError(context: String, error: Throwable) { logError(context, error) }
 
+    /** 分类独立保留列表和去重进度，标签计数则始终使用最近一次请求确认的值。 */
     fun selectFilter(filter: ReviewFilter) {
         val current = mutableState.value
         if (current.filter == filter) return
+        if (current.error == ParagraphReviewError.CONTEXT_INVALID) {
+            mutableState.value = current.copy(filter = filter)
+            return
+        }
+        cancelRequests()
+        inactiveFilters[current.filter] = FilterSnapshot(current.forFilterCache(), pagination)
+        val saved = inactiveFilters.remove(filter)
+        pagination = saved?.pagination ?: FilterPagination()
+        val target = saved?.state ?: ParagraphReviewUiState(
+            filter = filter, quote = current.quote, dataEpoch = current.dataEpoch,
+            supportsLegacyFallback = current.supportsLegacyFallback,
+        )
+        mutableState.value = target.copy(
+            total = current.total, audioCount = current.audioCount, imageCount = current.imageCount,
+        )
+        if (target.items.isEmpty()) retry()
+    }
+
+    private fun cancelRequests() {
+        // 先让旧请求失效，避免切回同一分类时迟到的结果污染原分页索引。
         generation++
         pageJob?.cancel()
+        pageJob = null
         replyJobs.values.forEach { it.cancel() }
         replyJobs.clear()
-        seenPageKeys.clear()
-        seenReplyPageKeys.clear()
-        itemAccumulator = ParagraphReviewItemAccumulator()
-        replyAccumulators.clear()
-        mutableState.value = ParagraphReviewUiState(
-            filter = filter, quote = current.quote, total = current.total,
-            audioCount = current.audioCount, imageCount = current.imageCount,
-            supportsLegacyFallback = gateway.supportsLegacyFallback,
-            hasMore = !dataIdentityInitialized || dataIdentity != null,
-            error = if (dataIdentityInitialized && dataIdentity == null) ParagraphReviewError.LOAD_FAILED else null,
-        )
-        loadMore()
     }
 
     /** 页面恢复时在本地校验数据身份，不包含显示设置；身份未变化时保留完整界面状态。 */
@@ -102,25 +112,29 @@ internal class ParagraphReviewViewModel(
         if (dataIdentityInitialized && dataIdentity == identity) return
         dataIdentityInitialized = true
         dataIdentity = identity
-        generation++
-        pageJob?.cancel()
-        pageJob = null
-        replyJobs.values.forEach { it.cancel() }
-        replyJobs.clear()
-        seenPageKeys.clear()
-        seenReplyPageKeys.clear()
-        itemAccumulator = ParagraphReviewItemAccumulator()
-        replyAccumulators.clear()
+        cancelRequests()
+        inactiveFilters.clear()
+        pagination = FilterPagination()
         mutableState.value = ParagraphReviewUiState(
             filter = mutableState.value.filter,
-            supportsLegacyFallback = gateway.supportsLegacyFallback,
+            dataEpoch = mutableState.value.dataEpoch + 1,
+            supportsLegacyFallback = identity != null && gateway.supportsLegacyFallback,
             hasMore = identity != null,
-            error = if (identity == null) ParagraphReviewError.LOAD_FAILED else null,
+            error = if (identity == null) ParagraphReviewError.CONTEXT_INVALID else null,
         )
         if (identity != null) loadMore()
     }
 
-    fun retry() { loadMore() }
+    /** 空结果走到末页后才重查首页，过滤产生的中间空页仍接续下一页。 */
+    fun retry() {
+        val current = mutableState.value
+        if (current.error == ParagraphReviewError.CONTEXT_INVALID) return
+        if (current.items.isEmpty() && !current.hasMore) {
+            pagination = FilterPagination()
+            mutableState.value = current.copy(page = -1, pageKey = null, hasMore = true)
+        }
+        loadMore()
+    }
 
     fun loadMore() {
         val before = mutableState.value
@@ -133,8 +147,8 @@ internal class ParagraphReviewViewModel(
                 val page = gateway.loadPage(nextPage, before.filter)
                 if (generation != requestGeneration) return@launch
                 val current = mutableState.value
-                val merged = itemAccumulator.append(page.items)
-                val repeatedKey = page.pageKey.isNotBlank() && !seenPageKeys.add(page.pageKey)
+                val merged = pagination.items.append(page.items)
+                val repeatedKey = page.pageKey.isNotBlank() && !pagination.seenPageKeys.add(page.pageKey)
                 val progressed = if (page.items.isEmpty()) page.pageKey.isNotBlank()
                     else merged.size > current.items.size
                 mutableState.value = current.copy(
@@ -161,9 +175,12 @@ internal class ParagraphReviewViewModel(
             } catch (error: Exception) {
                 logError("AppTag.ParagraphReviewViewModel loadPage filter=${before.filter} page=$nextPage", error)
                 if (generation == requestGeneration) {
+                    if (error is ReviewCardContextChangedException) {
+                        revalidateDataIdentity(null)
+                        return@launch
+                    }
                     mutableState.value = mutableState.value.copy(loading = false, error = ParagraphReviewError.LOAD_FAILED)
-                    if (error !is ReviewCardContextChangedException &&
-                        before.filter == ReviewFilter.ALL && nextPage == 0 && before.items.isEmpty() &&
+                    if (before.filter == ReviewFilter.ALL && nextPage == 0 && before.items.isEmpty() &&
                         gateway.supportsLegacyFallback && !initialFallbackTriggered
                     ) {
                         initialFallbackTriggered = true
@@ -182,6 +199,14 @@ internal class ParagraphReviewViewModel(
         if (next.expanded && next.page < 0 && !next.loading) loadReplies(rootId)
     }
 
+    private fun collapseAllReplies() {
+        val current = mutableState.value
+        if (current.replies.values.none { it.expanded }) return
+        mutableState.value = current.copy(replies = current.replies.mapValues { (_, replies) ->
+            if (replies.expanded) replies.copy(expanded = false) else replies
+        })
+    }
+
     fun loadReplies(rootId: String) {
         val root = mutableState.value.items.find { it.id == rootId } ?: return
         val previous = mutableState.value.replies[rootId] ?: ParagraphRepliesState(items = replyAccumulator(root).items)
@@ -195,7 +220,7 @@ internal class ParagraphReviewViewModel(
                 if (generation != requestGeneration) return@launch
                 val current = mutableState.value.replies[rootId] ?: return@launch
                 val merged = replyAccumulator(root).append(page.items)
-                val seenKeys = seenReplyPageKeys.getOrPut(rootId) { mutableSetOf() }
+                val seenKeys = pagination.seenReplyPageKeys.getOrPut(rootId) { mutableSetOf() }
                 val repeatedKey = page.pageKey.isNotBlank() && !seenKeys.add(page.pageKey)
                 // 首次返回可能与主列表附带的回复预览重合，空过滤页则以原始页指纹判断推进。
                 val progressed = if (page.items.isEmpty()) page.pageKey.isNotBlank()
@@ -215,6 +240,10 @@ internal class ParagraphReviewViewModel(
             } catch (error: Exception) {
                 logError("AppTag.ParagraphReviewViewModel loadReplies root=$rootId page=$nextPage", error)
                 if (generation == requestGeneration) {
+                    if (error is ReviewCardContextChangedException) {
+                        revalidateDataIdentity(null)
+                        return@launch
+                    }
                     val current = mutableState.value.replies[rootId] ?: return@launch
                     updateReplies(rootId, current.copy(loading = false, error = ParagraphReviewError.LOAD_FAILED))
                 }
@@ -226,7 +255,28 @@ internal class ParagraphReviewViewModel(
         mutableState.value = mutableState.value.copy(replies = mutableState.value.replies + (rootId to replies))
     }
 
-    private fun replyAccumulator(root: ParagraphReviewItem) = replyAccumulators.getOrPut(root.id) {
+    private fun replyAccumulator(root: ParagraphReviewItem) = pagination.replies.getOrPut(root.id) {
         ParagraphReviewItemAccumulator(root.replies)
     }
+
+    /** 非相邻重复页也要停翻，恢复分类时必须连同历史页指纹一起恢复。 */
+    private class FilterPagination {
+        val seenPageKeys = mutableSetOf<String>()
+        val seenReplyPageKeys = mutableMapOf<String, MutableSet<String>>()
+        val items = ParagraphReviewItemAccumulator()
+        val replies = mutableMapOf<String, ParagraphReviewItemAccumulator>()
+    }
+
+    private data class FilterSnapshot(val state: ParagraphReviewUiState, val pagination: FilterPagination)
+
+    /** 已取消的分页由列表重新进入可见范围时接续，不恢复加载标记或临时弹层。 */
+    private fun ParagraphReviewUiState.forFilterCache() = copy(
+        loading = false,
+        replies = if (replies.values.none { it.loading }) replies else replies.mapValues { (_, reply) ->
+            if (reply.loading) reply.copy(loading = false) else reply
+        },
+        previewImage = null,
+        selectedBadge = null,
+        showCloseDuration = false,
+    )
 }

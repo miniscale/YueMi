@@ -7,7 +7,7 @@ import io.legado.app.data.entities.SearchBook
 import io.legado.app.help.config.AppConfig
 import io.legado.app.model.webBook.SearchModel
 import io.legado.app.model.webBook.SourceSearchRecord
-import io.legado.app.ui.book.search.SearchScope
+import io.legado.app.data.repository.resolveSearchScope
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.isJson
@@ -81,7 +81,7 @@ class BookSearchWebSocket(handshakeRequest: NanoHTTPD.IHTTPSession) :
 
     }
 
-    override fun getSearchScope(): SearchScope = SearchScope(AppConfig.searchScope)
+    override fun searchSources() = resolveSearchScope(AppConfig.searchScope).parts
 
     override fun onSearchStart() {
 

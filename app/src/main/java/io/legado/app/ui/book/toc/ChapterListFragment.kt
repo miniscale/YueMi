@@ -4,9 +4,14 @@ import android.annotation.SuppressLint
 import android.app.Activity.RESULT_OK
 import android.content.Intent
 import android.graphics.PorterDuff
+import android.graphics.drawable.InsetDrawable
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
 import android.view.ViewConfiguration
+import androidx.appcompat.widget.AppCompatCheckBox
+import androidx.core.view.children
+import androidx.core.view.isVisible
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
 import io.legado.app.R
@@ -19,17 +24,22 @@ import io.legado.app.data.entities.BookChapter
 import io.legado.app.databinding.FragmentChapterListBinding
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.ChapterSearch
+import io.legado.app.help.book.ChapterSearch.Filter
 import io.legado.app.help.book.isLocal
-import io.legado.app.help.book.readSimulating
 import io.legado.app.help.book.isVideo
+import io.legado.app.help.book.readSimulating
 import io.legado.app.help.book.simulatedTotalChapterNum
 import io.legado.app.help.config.AppConfig
+import io.legado.app.lib.theme.Selector
+import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.bottomBackground
 import io.legado.app.lib.theme.getPrimaryTextColor
 import io.legado.app.ui.widget.recycler.UpLinearLayoutManager
 import io.legado.app.ui.widget.recycler.VerticalDivider
 import io.legado.app.utils.ColorUtils
 import io.legado.app.utils.applyNavigationBarPadding
+import io.legado.app.utils.dpToPx
+import io.legado.app.utils.getCompatColor
 import io.legado.app.utils.gone
 import io.legado.app.utils.observeEvent
 import io.legado.app.utils.observeEventSticky
@@ -39,6 +49,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers.Default
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.Dispatchers.Main
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -53,6 +64,11 @@ class ChapterListFragment : VMBaseFragment<TocViewModel>(R.layout.fragment_chapt
     private var durChapterIndex = 0
     private var shouldAutoScrollToCurrent = false
     private val viewScope get() = viewLifecycleOwner.lifecycleScope
+    private var catalog: ChapterSearch.Catalog? = null
+    private val chapterList get() = catalog?.chapters
+    private var query = ""
+    private var loadJob: Job? = null
+    private var searchJob: Job? = null
 
     override fun onFragmentCreated(view: View, savedInstanceState: Bundle?) = binding.run {
         viewModel.chapterListCallBack = this@ChapterListFragment
@@ -64,9 +80,14 @@ class ChapterListFragment : VMBaseFragment<TocViewModel>(R.layout.fragment_chapt
         ivChapterBottom.setColorFilter(btc, PorterDuff.Mode.SRC_IN)
         initRecyclerView()
         initView()
-        viewModel.bookData.observe(this@ChapterListFragment) {
+        viewModel.bookData.observe(viewLifecycleOwner) {
             initBook(it)
         }
+    }
+
+    override fun onDestroyView() {
+        if (viewModel.chapterListCallBack === this) viewModel.chapterListCallBack = null
+        super.onDestroyView()
     }
 
     private fun initRecyclerView() {
@@ -93,7 +114,8 @@ class ChapterListFragment : VMBaseFragment<TocViewModel>(R.layout.fragment_chapt
             }
         }
         tvCurrentChapterInfo.setOnClickListener {
-            mLayoutManager.scrollToPositionWithOffset(durChapterIndex, 0)
+            val position = adapter.getItems().indexOfFirst { it.index == durChapterIndex }
+            if (position >= 0) mLayoutManager.scrollToPositionWithOffset(position, 0)
         }
         binding.llChapterBaseInfo.applyNavigationBarPadding()
     }
@@ -107,10 +129,10 @@ class ChapterListFragment : VMBaseFragment<TocViewModel>(R.layout.fragment_chapt
             upChapterList(null)
             AppLog.putReaderDebug("[TOC-Frag] initBook after upChapterList: adapter.itemCount=${adapter.itemCount}")
             // 如果数据库为空且不是本地书，可能正在渐进加载中，延迟重试
-            if (adapter.itemCount == 0 && !book.isLocal) {
+            if (chapterList.isNullOrEmpty() && !book.isLocal) {
                 delay(2000)
                 AppLog.putReaderDebug("[TOC-Frag] 延迟重试: adapter.itemCount=${adapter.itemCount}")
-                if (adapter.itemCount == 0) {
+                if (chapterList.isNullOrEmpty()) {
                     upChapterList(null)
                     AppLog.putReaderDebug("[TOC-Frag] 重试后: adapter.itemCount=${adapter.itemCount}")
                 }
@@ -192,12 +214,11 @@ class ChapterListFragment : VMBaseFragment<TocViewModel>(R.layout.fragment_chapt
     }
 
     override fun upChapterList(searchKey: String?) {
-        viewScope.launch {
-            withContext(IO) {
-                val currentBook = book
-                // 同步当前章节索引(目录反转等操作会更新 book.durChapterIndex),
-                // 保证列表刷新后高亮仍指向同一章节
-                currentBook?.let { durChapterIndex = it.durChapterIndex }
+        if (searchKey != null) query = searchKey.trim()
+        loadJob?.cancel()
+        loadJob = viewScope.launch {
+            val currentBook = book
+            val chapters = withContext(IO) {
                 val isPartialLoadingBook = AppConfig.isTocPartialLoad &&
                         currentBook?.isLocal == false &&
                         !currentBook.readSimulating()
@@ -206,44 +227,97 @@ class ChapterListFragment : VMBaseFragment<TocViewModel>(R.layout.fragment_chapt
                 } else {
                     (currentBook?.simulatedTotalChapterNum() ?: Int.MAX_VALUE) - 1
                 }
-                AppLog.putReaderDebug("[TOC-Frag] upChapterList: bookUrl=${viewModel.bookUrl}, totalChapterNum=${book?.totalChapterNum}, end=$end")
-                val chapters = appDb.bookChapterDao.getChapterList(viewModel.bookUrl, 0, end)
-                if (searchKey.isNullOrBlank()) {
-                    chapterList = chapters
-                    AppLog.putReaderDebug("[TOC-Frag] DB查询结果: count=${chapters.size}")
-                    chapters
-                } else {
-                    chapters.filter { ChapterSearch.matches(it, searchKey) }
-                }
-            }.let {
-                adapter.setChapterItems(it, applyCollapse = searchKey.isNullOrBlank())
-                if (searchKey.isNullOrBlank()) {
-                    book?.let(::updateCurrentChapterInfo)
-                    // 全量刷新时重新扫描缓存文件, 确保缓存状态图标与实际文件同步
-                    book?.let(::initCacheFileNames)
-                } else {
-                    upCurrentChapterInfo(it)
-                }
+                AppLog.putReaderDebug("[TOC-Frag] upChapterList: bookUrl=${viewModel.bookUrl}, totalChapterNum=${currentBook?.totalChapterNum}, end=$end")
+                appDb.bookChapterDao.getChapterList(viewModel.bookUrl, 0, end)
             }
+            val updated = withContext(Default) { ChapterSearch.Catalog(chapters) }
+            catalog = updated
+            // 进度、缓存及视频分卷跳转始终基于完整目录。
+            currentBook?.let {
+                durChapterIndex = it.durChapterIndex
+                updateCurrentChapterInfo(it)
+                initCacheFileNames(it)
+            }
+            bindFilters(updated.counts)
+            applySearch()
         }
     }
 
-    private fun upCurrentChapterInfo(chapters: List<BookChapter>) {
-        val book = book ?: return
-        val title = book.durChapterTitle
-            ?.takeIf { it.isNotBlank() }
-            ?: chapters.getOrNull(book.durChapterIndex)?.title
-            ?: chapters.firstOrNull()?.title
-            ?: getString(R.string.loading)
-        val total = if (AppConfig.isTocPartialLoad && !book.isLocal && !book.readSimulating()) {
-            chapters.size.takeIf { it > 0 } ?: book.simulatedTotalChapterNum()
-        } else {
-            book.simulatedTotalChapterNum()
+    override fun searchChapters(searchKey: String?) {
+        query = searchKey.orEmpty().trim()
+        applySearch()
+    }
+
+    private fun applySearch() {
+        searchJob?.cancel()
+        val source = catalog ?: return
+        val filter = viewModel.chapterFilter
+        val key = query
+        searchJob = viewScope.launch {
+            val results = if (filter == null && key.isEmpty()) null else withContext(Default) {
+                source.search(filter, key)
+            }
+            binding.tvTocEmpty.isVisible = results?.isEmpty() == true
+            adapter.setChapterItems(source.chapters, results)
         }
-        binding.tvCurrentChapterInfo.text = "$title(${book.durChapterIndex + 1}/$total)"
+    }
+
+    private fun bindFilters(counts: Map<Filter, Int>) = binding.run {
+        tocFilterBar.isVisible = counts.isNotEmpty()
+        tocFilters.removeAllViews()
+        viewModel.chapterFilter = viewModel.chapterFilter?.takeIf { it in counts }
+        for ((filter, count) in counts) {
+            val label = when (filter) {
+                Filter.IMAGE -> R.string.toc_filter_image
+                Filter.VIDEO -> R.string.toc_filter_video
+                Filter.EASTER_EGG -> R.string.toc_filter_easter_egg
+                Filter.EXTRA -> R.string.toc_filter_extra
+            }
+            val chip = createFilterChip()
+            chip.text = getString(label, count)
+            chip.isChecked = viewModel.chapterFilter == filter
+            chip.setOnClickListener {
+                viewModel.chapterFilter = filter.takeIf { chip.isChecked }
+                tocFilters.children.filterIsInstance<AppCompatCheckBox>().forEach { other ->
+                    if (other !== chip) other.isChecked = false
+                }
+                applySearch()
+            }
+            tocFilters.addView(chip)
+        }
+    }
+
+    private fun createFilterChip() = AppCompatCheckBox(requireContext()).apply {
+        buttonDrawable = null
+        gravity = Gravity.CENTER
+        isSingleLine = true
+        textSize = 13f
+        minHeight = 48.dpToPx()
+        minWidth = 48.dpToPx()
+        setOnCheckedChangeListener { _, checked ->
+            paint.isFakeBoldText = checked
+            invalidate()
+        }
+        val textColor = context.getCompatColor(R.color.primaryText)
+        setTextColor(textColor)
+        val shape = Selector.shapeBuild()
+            .setCornerRadius(16.dpToPx())
+            .setStrokeWidth(1.dpToPx())
+            .setDefaultBgColor(ColorUtils.adjustAlpha(textColor, 0.07f))
+            .setCheckedBgColor(ColorUtils.adjustAlpha(context.accentColor, 0.18f))
+            .setCheckedStrokeColor(context.accentColor)
+            .setPressedBgColor(ColorUtils.adjustAlpha(context.accentColor, 0.25f))
+            .setFocusedStrokeColor(textColor)
+            .create()
+        // 保留 48dp 点击区域，视觉上只占一行紧凑的标签。
+        val x = 4.dpToPx()
+        val y = 8.dpToPx()
+        background = InsetDrawable(shape, x, y, x, y)
+        setPadding(12.dpToPx(), y, 12.dpToPx(), y)
     }
 
     override fun onListChanged() {
+        if (view == null) return
         viewScope.launch {
             val shouldAutoScroll = shouldAutoScrollToCurrent
             var targetPos = mLayoutManager.findFirstVisibleItemPosition().coerceAtLeast(0)
@@ -286,7 +360,6 @@ class ChapterListFragment : VMBaseFragment<TocViewModel>(R.layout.fragment_chapt
     override fun durChapterIndex(): Int {
         return durChapterIndex
     }
-    private var chapterList: List<BookChapter>? = null
 
     override fun openChapter(bookChapter: BookChapter) {
         activity?.run {

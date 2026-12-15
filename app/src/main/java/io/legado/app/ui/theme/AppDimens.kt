@@ -87,6 +87,7 @@ object AppDimens {
     /** 卡片操作按钮的高度与最小宽度（48dp 同时满足无障碍最小命中区） */
     val manageActionHeight: Dp = 34.dp
     val manageActionMinWidth: Dp = 48.dp
+    val manageTouchTarget: Dp = 48.dp
 
     /** 卡片操作按钮之间的间距 */
     val manageActionSpacing: Dp = 8.dp
@@ -612,7 +613,7 @@ object AppDimens {
     val paragraphReviewBadgeMinWidth: Dp = 24.dp
     val paragraphReviewBadgeMaxWidth: Dp = 88.dp
     const val PARAGRAPH_REVIEW_BADGE_PLACEHOLDER_RATIO = 2.5f
-    val paragraphReviewFilterSpacing: Dp = 24.dp
+    val paragraphReviewFilterSpacing: Dp = 8.dp
     val paragraphReviewFilterUnderlineWidth: Dp = 32.dp
     val paragraphReviewFilterUnderlineHeight: Dp = 3.dp
     val paragraphReviewFilterLabelBottomSpacing: Dp = 2.dp

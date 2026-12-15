@@ -488,13 +488,13 @@ class BackupConfigFragment : PreferenceFragment(),
         waitDialog.show()
         val task = Coroutine.async {
             Restore.prepareWebDavRestore(name)
-        }.onSuccess {
+        }.onSuccess { digest ->
             if (AppConfig.restoreShowSelector) {
-                showRestoreSelectorFromPath(Backup.backupPath, currentRestorePolicy())
+                showRestoreSelectorFromPath(Backup.backupPath, digest, currentRestorePolicy())
             } else {
                 waitDialog.setText(getString(R.string.fvd_restoring))
                 val restoreTask = Coroutine.async {
-                    Restore.restoreLocked(Backup.backupPath, currentRestorePolicy()) { itemName ->
+                    Restore.restorePrepared(Backup.backupPath, digest, null, currentRestorePolicy()) { itemName ->
                         updateWaitDialog(getString(R.string.restore), itemName)
                     }
                 }.onSuccess { result ->
@@ -574,8 +574,8 @@ class BackupConfigFragment : PreferenceFragment(),
 
         lifecycleScope.launch {
             try {
-                withContext(IO) { Restore.prepareRestore(requireContext(), uri) }
-                showRestoreSelectorFromPath(Backup.backupPath, currentRestorePolicy())
+                val digest = withContext(IO) { Restore.prepareRestore(requireContext(), uri) }
+                showRestoreSelectorFromPath(Backup.backupPath, digest, currentRestorePolicy())
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
                 waitDialog.dismiss()
@@ -590,13 +590,14 @@ class BackupConfigFragment : PreferenceFragment(),
      */
     private fun showRestoreSelectorFromPath(
         tempPath: String,
+        digest: String,
         policy: RestorePolicy = currentRestorePolicy(),
     ) {
         // 选择器自身有独立的进度弹窗，这里必须收起等待框，
         // 否则用户取消选择器后「读取备份文件…」会一直留在屏幕上
         waitDialog.dismiss()
         showDialogFragment(
-            RestoreFileSelectorDialogFragment.newInstance(tempPath, policy)
+            RestoreFileSelectorDialogFragment.newInstance(tempPath, digest, policy)
         )
     }
 

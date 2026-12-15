@@ -22,7 +22,7 @@ import io.legado.app.ui.widget.components.navigationBarBottomInset
 /**
  * MCP 服务管理页（入口：我的 - 精准管理 - MCP 服务管理）。
  *
- * 单列可滚动，自上而下：服务（开关/状态/地址）、后台保活悬浮球、端口、工具模块、客户端配置、说明。
+ * 将连接信息与配置复制放在首卡，避免工具列表展开后难以找到连接入口。
  * 只读 [McpManageUiState]、只抛 [McpManageAction]，平台操作由 `McpManageActivity` 执行。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -62,7 +62,6 @@ fun McpManageScreen(
             item(key = "keepAlive") { McpManageKeepAliveCard(state, onAction) }
             item(key = "port") { McpManagePortCard(state, onAction) }
             item(key = "modules") { McpManageModuleCard(state, onAction) }
-            item(key = "client") { McpManageClientConfigCard(state, onAction) }
             item(key = "note") { McpManageNoteCard() }
         }
     }
@@ -70,6 +69,7 @@ fun McpManageScreen(
 }
 
 @Preview(showBackground = true)
+@Preview(name = "窄屏大字", widthDp = 320, fontScale = 1.5f, locale = "zh", showBackground = true)
 @Composable
 private fun McpManageScreenPreview() {
     io.legado.app.ui.theme.LegadoTheme {

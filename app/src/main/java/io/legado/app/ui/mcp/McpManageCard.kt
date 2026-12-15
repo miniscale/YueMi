@@ -10,6 +10,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import io.legado.app.ui.theme.AppDimens
@@ -20,8 +22,9 @@ import io.legado.app.ui.theme.pageCardContainerColor
 internal fun McpManageCardTitle(text: String) {
     Text(
         text = text,
+        modifier = Modifier.semantics { heading() },
         style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
     )
 }
 
@@ -29,7 +32,7 @@ internal fun McpManageCardTitle(text: String) {
 @Composable
 internal fun McpManageCard(content: @Composable ColumnScope.() -> Unit) {
     Card(
-        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+        modifier = Modifier.fillMaxWidth().semantics { isTraversalGroup = true },
         shape = composePanelShape(),
         colors = CardDefaults.cardColors(containerColor = pageCardContainerColor()),
     ) {
@@ -41,4 +44,3 @@ internal fun McpManageCard(content: @Composable ColumnScope.() -> Unit) {
         )
     }
 }
-

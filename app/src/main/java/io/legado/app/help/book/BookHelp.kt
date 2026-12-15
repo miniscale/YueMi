@@ -271,7 +271,7 @@ object BookHelp {
 
     /**
      * 保存非空正文并发送保存事件；图片下载由其他调用点安排。
-     * 保存或事件发送异常在此记录，不继续向调用方抛出。
+     * 在线阅读允许缓存失败，取消仍交给调用方。
      */
     suspend fun saveContent(
         bookSource: BookSource,
@@ -280,12 +280,24 @@ object BookHelp {
         content: String
     ) {
         try {
-            saveText(book, bookChapter, content)
-            //saveImages(bookSource, book, bookChapter, content)
-            postEvent(EventBus.SAVE_CONTENT, Pair(book, bookChapter))
-        } catch (e: Throwable) {
-            e.printStackTrace()
+            saveOfflineText(book, bookChapter, content)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
             AppLog.put("保存正文失败 ${book.name} ${bookChapter.title}", e)
+        }
+    }
+
+    /** 离线下载以写入成功为准，通知失败不能让已写入的章节重新下载。 */
+    internal fun saveOfflineText(book: Book, bookChapter: BookChapter, content: String) {
+        if (content.isEmpty() && !bookChapter.isVolume) throw IOException("正文为空")
+        saveText(book, bookChapter, content)
+        try {
+            postEvent(EventBus.SAVE_CONTENT, Pair(book, bookChapter))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            AppLog.put("正文已保存，通知失败", error)
         }
     }
 
@@ -303,12 +315,7 @@ object BookHelp {
         val cacheDir = getCacheDir(book)
         ManagedChapterCache.withLock {
             ManagedChapterCache.invalidate(cacheDir)
-            FileUtils.createFileIfNotExist(
-                downloadDir,
-                cacheFolderName,
-                book.getFolderName(),
-                bookChapter.getFileName(),
-            ).writeText(content)
+            File(cacheDir, bookChapter.getFileName()).commitChapter { it.writeText(content) }
         }
         if (book.isOnLineTxt && AppConfig.tocCountWords) {
             // 先移除完整图片标签（包含段评图片数据），再过滤空白及零宽字符。
@@ -635,7 +642,7 @@ object BookHelp {
                 bookChapter.getFileName(),
                 bookChapter.url,
                 CacheManifestHelper.historicalTextNames(manifest, bookChapter),
-            ) != null
+            )?.file?.usableChapter() == true
         }
     }
 
@@ -643,13 +650,15 @@ object BookHelp {
      * 检测图片是否下载
      */
     fun hasImageContent(book: Book, bookChapter: BookChapter): Boolean {
-        if (!hasContent(book, bookChapter)) {
-            return false
-        }
+        if (!hasContent(book, bookChapter)) return false
+        return imagesReady(book, getContent(book, bookChapter))
+    }
+
+    internal fun imagesReady(book: Book, content: String?): Boolean {
         var ret = true
         val op = BitmapFactory.Options()
         op.inJustDecodeBounds = true
-        getContent(book, bookChapter)?.let {
+        content?.let {
             val matcher = AppPattern.imgPattern.matcher(it)
             while (matcher.find()) {
                 val src = matcher.group(1)!!
@@ -745,12 +754,9 @@ object BookHelp {
 
     /**
      * 设置单章是否去除正文开头的重复标题。
-     * removeSameTitle 为 true 时删除 nr 标记；为 false 时创建标记，并同步处理器内存集合。
+     * removeSameTitle 为 true 时删除 nr 标记；为 false 时创建标记。
      */
     fun setRemoveSameTitle(book: Book, bookChapter: BookChapter, removeSameTitle: Boolean) {
-        val fileName = bookChapter.getFileName("nr")
-        // 处理器初始化会查规则数据库，必须在文件门外完成。
-        val contentProcessor = ContentProcessor.get(book)
         val manifest = CacheManifestHelper.read(book)
         val cacheDir = getCacheDir(book)
         ManagedChapterCache.withLock {
@@ -774,8 +780,7 @@ object BookHelp {
                 }
             }
         }
-        if (removeSameTitle) contentProcessor.removeSameTitleCache.remove(fileName)
-        else contentProcessor.removeSameTitleCache.add(fileName)
+        ContentProcessor.notifyLegacyMarker(book, bookChapter.getFileName("nr"), removeSameTitle)
     }
 
     /**

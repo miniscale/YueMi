@@ -7,8 +7,8 @@ import io.legado.app.utils.isPad
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookSource
 import io.legado.app.help.config.AppConfig
-import io.legado.app.help.config.NativeReviewCardSettings
 import io.legado.app.help.config.ReadBookConfig
+import io.legado.app.model.ReaderCardScope
 import io.legado.app.ui.book.read.config.highlight.HighlightRuleRepository
 import splitties.init.appCtx
 
@@ -19,6 +19,7 @@ import splitties.init.appCtx
  * 书源由调用方按目标书籍提供，不能借用当前阅读会话的书源。
  */
 class LayoutContext private constructor(
+    book: Book,
     val bookSource: BookSource?,
     val pageAnim: Int,
     val imageStyle: String?,
@@ -67,7 +68,7 @@ class LayoutContext private constructor(
     val night = AppConfig.isNightTheme
     val dpProtocolEnabled = AppConfig.dpProtocolEnabled
     val forceSoftwareParagraphBubble = AppConfig.forceSoftwareParagraphBubble
-    val nativeReviewSettings = NativeReviewCardSettings.current()
+    val nativeReviewSettings = ReaderCardScope.active.resolve(book)
     val highlightRules = HighlightRuleRepository.loadEnabledRules(appCtx).map { it.copy() }
     val displayMetrics = DisplayMetrics().apply { setTo(appCtx.resources.displayMetrics) }
     val density = displayMetrics.density
@@ -82,7 +83,7 @@ class LayoutContext private constructor(
             viewWidth: Int = ChapterProvider.viewWidth,
             viewHeight: Int = ChapterProvider.viewHeight,
         ): LayoutContext =
-            LayoutContext(bookSource?.copy(
+            LayoutContext(book, bookSource?.copy(
                 ruleExplore = bookSource.ruleExplore?.copy(),
                 ruleSearch = bookSource.ruleSearch?.copy(),
                 ruleBookInfo = bookSource.ruleBookInfo?.copy(),

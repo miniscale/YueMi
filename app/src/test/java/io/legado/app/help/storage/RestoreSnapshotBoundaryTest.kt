@@ -43,6 +43,17 @@ class RestoreSnapshotBoundaryTest {
 
     @After fun tearDown() = unmockkAll()
 
+    @Test fun replacedBeforeFirstConfirmation() = runTest {
+        val digest = Restore.sourceDigest(folder.root)
+        File(folder.root, "servers.json").writeText("[{}]")
+        val error = runCatching {
+            Restore.restorePrepared(folder.root.path, digest, listOf("servers.json"), RestorePolicy.Replace)
+        }.exceptionOrNull()
+        assertTrue(error?.message.orEmpty().contains("重新选择"))
+        coVerify(exactly = 0) { Backup.createSnapshot(any()) }
+        verify { database wasNot Called }
+    }
+
     @Test fun exceptionNullAndInvalidArchiveCannotReachOverwrite() = runTest {
         val invalid = folder.newFile("invalid.zip").apply { writeText("invalid zip") }
         for (create in listOf<suspend () -> File?>({ throw IOException("disk full") }, { null }, { invalid })) {

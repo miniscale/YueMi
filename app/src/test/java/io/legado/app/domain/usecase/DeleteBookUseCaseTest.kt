@@ -5,6 +5,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DeleteBookUseCaseTest {
+    @Test fun batchClearsOnlyMatchingSessionOnce() {
+        val events = mutableListOf<String>()
+        val useCase = DeleteBookUseCase(BookDeletionGateway { fail() }, { "b" }, { events.add("clear") })
+        useCase.executeBatch(listOf("a", "c")) { events.add("ac") }
+        useCase.executeBatch(listOf("a", "b")) { events.add("ab") }
+        assertEquals(listOf("ac", "clear", "ab"), events)
+    }
+
     @Test fun `matching reader is cleared before record deletion`() {
         val events = mutableListOf<String>()
         val bookUrl = "file:///books/原文 book.epub?key=a%2Fb"

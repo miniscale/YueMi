@@ -10,18 +10,20 @@ import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.CacheManifestHelper
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.isMedia
-import io.legado.app.help.book.isVideo
 import io.legado.app.help.coroutine.Coroutine
-import io.legado.app.help.exoplayer.ExoPlayerHelper
-import io.legado.app.utils.sendValue
+import io.legado.app.utils.mapParallel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.collections.set
 
+
+internal fun <T, R> scanCaches(items: List<T>, scan: suspend (T) -> R) =
+    items.asFlow().mapParallel(4) { scan(it) }
+
+internal fun needsChapters(media: Boolean, names: Set<String>) = media || names.isNotEmpty()
 
 class CacheViewModel(application: Application) : BaseViewModel(application) {
     val upAdapterLiveData = MutableLiveData<String>()
@@ -34,60 +36,36 @@ class CacheViewModel(application: Application) : BaseViewModel(application) {
     private val bookRepository = BookRepository()
     
     // 用于检测是否是相同的书籍列表，避免重复加载
-    private var lastLoadedBooksKey: String? = null
+    private var lastLoadedBooksKey: Set<String>? = null
     // 正在重新计算的书籍，避免下载进度事件频繁触发重复计算
     private val refreshingBooks = hashSetOf<String>()
     // 刷新期间又收到刷新请求的书籍，结束后补刷一次
     private val pendingRefreshBooks = hashSetOf<String>()
-    // 防止并发加载的标志
-    private var isLoading = false
-
-    /**
-     * 加载书籍缓存文件信息
-     * 优化点：
-     * 1. 使用booksKey检测相同列表，避免重复计算
-     * 2. 使用isLoading防止并发加载
-     * 3. 每本书独立async并行：DB查询 + 文件扫描 + UI刷新，先完成的先显示
-     * 4. 并行DB查询替代串行forEach
-     */
+    /** 同一批只加载一次，列表变化时取消旧批次，已提交的统计继续复用。 */
     fun loadCacheFiles(books: List<Book>) {
-        if (isLoading) return
-
-        val booksKey = books.map { it.bookUrl }.sorted().joinToString(",")
-        if (booksKey == lastLoadedBooksKey) return
-
+        val key = books.mapTo(hashSetOf()) { it.bookUrl }
+        if (key == lastLoadedBooksKey) return
+        lastLoadedBooksKey = key
         loadChapterCoroutine?.cancel()
+        val pending = books.filter { !it.isLocal && it.bookUrl !in cacheChapters }
+        if (pending.isEmpty()) return
         loadChapterCoroutine = execute {
-            isLoading = true
-            try {
-                val newBooks = books.filter { !it.isLocal && !cacheChapters.contains(it.bookUrl) }
-                if (newBooks.isEmpty()) {
-                    lastLoadedBooksKey = booksKey
-                    return@execute
+            scanCaches(pending) { book ->
+                val result = try {
+                    calcBookCache(book)
+                } catch (e: Exception) {
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    hashSetOf<String>() to 0L
                 }
-
-                // 每本书独立async并行处理，先完成的先刷新UI
-                newBooks.map { book ->
-                    async(Dispatchers.IO) {
-                        try {
-                            val (chapterCaches, cacheSize) = calcBookCache(book)
-                            Triple(book.bookUrl, chapterCaches, cacheSize)
-                        } catch (e: Exception) {
-                            Triple(book.bookUrl, hashSetOf<String>(), 0L)
-                        }
+                book.bookUrl to result
+            }.collect { (url, result) ->
+                withContext(Dispatchers.Main) {
+                    if (lastLoadedBooksKey === key && url !in cacheChapters) {
+                        cacheChapters[url] = result.first
+                        cacheSizes[url] = result.second
+                        upAdapterLiveData.value = url
                     }
-                }.awaitAll().forEach { (bookUrl, chapterCaches, cacheSize) ->
-                    //结果统一回到 Main 线程写入，界面同时在读这两个 Map
-                    withContext(Dispatchers.Main) {
-                        cacheChapters[bookUrl] = chapterCaches
-                        cacheSizes[bookUrl] = cacheSize
-                    }
-                    upAdapterLiveData.sendValue(bookUrl)
                 }
-
-                lastLoadedBooksKey = booksKey
-            } finally {
-                isLoading = false
             }
         }
     }
@@ -96,12 +74,13 @@ class CacheViewModel(application: Application) : BaseViewModel(application) {
      * 计算单本书的已缓存章节与缓存目录占用
      */
     private suspend fun calcBookCache(book: Book): Pair<HashSet<String>, Long> {
-        // 查询该书章节
-        val chapters = appDb.bookChapterDao.getChapterList(book.bookUrl)
         // 扫描该书缓存文件
         val cacheNames = BookHelp.getCacheFiles(setOf(book.getFolderName()))[book.getFolderName()]
             ?: hashSetOf()
-        // 匹配已缓存章节
+        // 媒体书还需检查媒体清单和旧版缓存，文字书空目录仍统计占用。
+        val chapters = if (needsChapters(book.isMedia, cacheNames)) {
+            appDb.bookChapterDao.getChapterList(book.bookUrl)
+        } else emptyList()
         val chapterCaches = hashSetOf<String>()
         if (book.isMedia) {
             // 音视频章节的离线内容是媒体文件，按媒体缓存判定（地址可能变过，走可用缓存地址）
@@ -179,12 +158,11 @@ class CacheViewModel(application: Application) : BaseViewModel(application) {
 
     /**
      * 清理单本书的缓存状态
-     * 清理后重置lastLoadedBooksKey，确保下次重新计算
+     * 单书清空后保留零值，避免未完成的初始统计覆盖。
      */
     fun clearCache(bookUrl: String) {
         cacheChapters[bookUrl] = hashSetOf()
         cacheSizes[bookUrl] = 0L
-        lastLoadedBooksKey = null
     }
 
     /**
@@ -192,6 +170,7 @@ class CacheViewModel(application: Application) : BaseViewModel(application) {
      * 清理后重置lastLoadedBooksKey，确保下次重新计算
      */
     fun clearAllCache() {
+        loadChapterCoroutine?.cancel()
         cacheChapters.clear()
         cacheSizes.clear()
         lastLoadedBooksKey = null

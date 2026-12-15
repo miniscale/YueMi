@@ -4,9 +4,8 @@ import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.BookSource
 import com.script.rhino.runScriptWithContext
-import io.legado.app.constant.BookType
 import io.legado.app.model.ParagraphReviewCapability
-import io.legado.app.ui.login.SourceLoginJsExtensions
+import io.legado.app.model.evaluateParagraphScript
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -23,12 +22,10 @@ class ParagraphReviewReaderContext(source: BookSource, book: Book, chapter: Book
     /** 在 IO 线程执行共享的段评上下文能力检查，供创建原生界面前判断协议是否可用。 */
     internal suspend fun evaluateNativeCapability(paragraphId: String): String? = withContext(Dispatchers.IO) {
         runScriptWithContext {
-            source.evalJS(ParagraphReviewCapability.CONTEXT_SCRIPT) {
-                put("java", SourceLoginJsExtensions(null, source, BookType.text))
-                put("book", book)
-                put("chapter", chapter)
-                put("__paragraphId", paragraphId)
-            }?.toString()
+            evaluateParagraphScript(
+                source, book, chapter, ParagraphReviewCapability.CONTEXT_SCRIPT,
+                mapOf("__paragraphId" to paragraphId),
+            )
         }
     }
 }

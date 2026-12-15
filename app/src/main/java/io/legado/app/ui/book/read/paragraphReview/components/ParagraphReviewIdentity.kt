@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
+import com.bumptech.glide.Priority
 import io.legado.app.R
 import io.legado.app.domain.model.ParagraphReviewBadge
 import io.legado.app.domain.model.ParagraphReviewItem
@@ -80,6 +81,8 @@ internal fun ParagraphReviewAvatar(
             AppImage(
                 modifier = portrait, model = reviewItem.avatar, contentDescription = description,
                 placeholderRes = R.drawable.image_legado, decodeSize = IntSize(pixels, pixels),
+                // 仅让已放行的头像优先于徽章和正文图，快滑时仍只显示占位。
+                priority = Priority.HIGH,
             )
         }
         reviewItem.avatarFrame?.takeIf(String::isNotBlank)?.let { frame ->

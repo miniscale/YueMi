@@ -21,7 +21,7 @@ import io.legado.app.model.debug.DebugEvent
 import io.legado.app.model.debug.DebugLevel
 import io.legado.app.model.jsSource.isJsSource
 import io.legado.app.model.webBook.SearchModel
-import io.legado.app.ui.book.search.SearchScope
+import io.legado.app.data.repository.resolveSearchScope
 import io.legado.app.utils.GSON
 import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.getPrefStringSet
@@ -983,15 +983,15 @@ object McpServer {
             .coerceIn(1, MAX_SEARCH_RESULT_LIMIT)
         val includeDetail = arguments.asBooleanOrNull("include_detail") ?: false
         val books = Collections.synchronizedList(mutableListOf<SearchBook>())
-        val searchScope = SearchScope(scopeText)
-        val sourceCount = searchScope.getBookSourceParts().size
+        val searchScope = resolveSearchScope(scopeText)
+        val sourceCount = searchScope.parts.size
         val errorMessage = AtomicReference<String?>(null)
         val done = AtomicBoolean(false)
         val batchCount = AtomicInteger(0)
         val returnSignal = CompletableDeferred<Unit>()
         val scope = CoroutineScope(coroutineContext + SupervisorJob(coroutineContext[Job]) + Dispatchers.IO)
         val callback = object : SearchModel.CallBack {
-            override fun getSearchScope(): SearchScope = searchScope
+            override fun searchSources() = searchScope.parts
             override fun onSearchStart() = Unit
             override fun onSearchSuccess(searchBooks: List<SearchBook>) {
                 books.clear()
@@ -1030,7 +1030,7 @@ object McpServer {
                     "done" to true,
                     "source_count" to 0,
                     "batch_count" to 0,
-                    "search_scope" to searchScope.toString(),
+                    "search_scope" to searchScope.scope,
                     "error_message" to "启用书源为空"
                 ),
                 warnings = listOf("启用书源为空")
@@ -1065,7 +1065,7 @@ object McpServer {
                 "done" to isDone,
                 "source_count" to sourceCount,
                 "batch_count" to batchCount.get(),
-                "search_scope" to searchScope.toString(),
+                "search_scope" to searchScope.scope,
                 "wait_for_finish" to waitForFinish,
                 "min_results" to minResults,
                 "error_message" to (error ?: if (returned) null else "Search timed out before completion")

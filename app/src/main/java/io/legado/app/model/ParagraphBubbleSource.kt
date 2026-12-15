@@ -29,16 +29,28 @@ object ParagraphBubbleSource {
             emptyMap()
         }
         val displayText = extractForcedBubbleDisplayText(src, src, option) ?: count
+        return encode(src, src, option, displayText)
+    }
+
+    /** 普通图片由排版层检查来源。没有文字时保留原图，不能使用 dp 的数字回退。 */
+    internal fun fromImage(src: String, renderSrc: String, option: Map<String, String>): Result? {
+        val text = extractForcedBubbleDisplayText(src, renderSrc, option) ?: return null
+        return encode(src, renderSrc, option, text)
+    }
+
+    internal fun clickAction(option: Map<String, String>): String? =
+        option.valueIgnoreCase("pclick")?.takeIf { it.isNotBlank() }
+            ?: option.valueIgnoreCase("click")?.takeIf { it.isNotBlank() }
+
+    private fun encode(src: String, renderSrc: String, option: Map<String, String>, displayText: String): Result {
         val status = option.valueIgnoreCase("status")?.takeIf { it.isNotBlank() } ?: "normal"
-        val displayColor = extractForcedBubbleColor(src, src, option)
+        val displayColor = extractForcedBubbleColor(src, renderSrc, option)
         val colorQuery = displayColor?.let { "&displayColor=${Uri.encode(it)}" }.orEmpty()
         val encodedText = Uri.encode(displayText)
         val encodedStatus = Uri.encode(status)
-        val pclick = option.valueIgnoreCase("pclick")?.takeIf { it.isNotBlank() }
-        val click = option.valueIgnoreCase("click")?.takeIf { it.isNotBlank() }
         val bubbleUrl = "bubble://paragraph?displayText=$encodedText&num=$encodedText&status=$encodedStatus$colorQuery" +
             bubbleBadgeQuery(src, option)
-        return Result(ParagraphReviewNavigator.preserveMarker(src, bubbleUrl), pclick ?: click)
+        return Result(ParagraphReviewNavigator.preserveMarker(src, bubbleUrl), clickAction(option))
     }
 
     private fun bubbleBadgeQuery(src: String, option: Map<String, String>): String {

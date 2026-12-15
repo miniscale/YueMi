@@ -1,5 +1,6 @@
 package io.legado.app.model.analyzeRule
 
+import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -139,7 +140,8 @@ class RuleDataVariableConcurrencyTest {
         assertTrue("写入抛出异常: ${errors.take(3)}", errors.isEmpty())
         // json 反序列化后必须与内存 map 一致且值合法
         val json = ruleData.getVariable()
-        assertTrue(json != null && json.contains("custom"))
-        assertTrue(ruleData.getVariable("custom").isNotBlank())
+        val stored = JsonParser.parseString(requireNotNull(json)).asJsonObject.get("custom").asString
+        assertEquals(ruleData.getVariable("custom"), stored)
+        assertTrue((0 until threadCount).any { stored == "$it-${putsPerThread - 1}" })
     }
 }

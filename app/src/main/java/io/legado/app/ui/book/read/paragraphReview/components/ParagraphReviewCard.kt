@@ -7,14 +7,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
@@ -25,16 +30,21 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.legado.app.R
 import io.legado.app.domain.model.ParagraphReviewItem
+import io.legado.app.ui.book.read.paragraphReview.LocalParagraphReviewDisplay
 import io.legado.app.ui.book.read.paragraphReview.ParagraphAudioState
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewAction
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewCardSegment
+import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewDisplay
 import io.legado.app.ui.book.read.paragraphReview.paragraphMetadata
 import io.legado.app.ui.theme.AppDimens
 import io.legado.app.ui.theme.composeActionShape
@@ -103,6 +113,13 @@ private fun ParagraphReviewBody(
     isReply: Boolean,
     replyTarget: String?,
 ) {
+    val display = LocalParagraphReviewDisplay.current
+    // 快滑和停稳会更换选择容器，展开状态留在外层，避免展开的评论又自动收起。
+    val folding = display.collapseLines > 0 && (reviewItem.content.isNotEmpty() || !replyTarget.isNullOrBlank())
+    val expanded = if (folding) rememberSaveable(reviewItem.id, reviewItem.content, display.collapseLines) {
+        mutableStateOf(false)
+    } else null
+    val canToggle = if (folding) remember(reviewItem.content, display.collapseLines) { mutableStateOf(false) } else null
     ReviewSelection {
         Column(modifier.fillMaxWidth().semantics { isTraversalGroup = true },
             verticalArrangement = Arrangement.spacedBy(AppDimens.paragraphReviewContentSpacing)) {
@@ -120,9 +137,15 @@ private fun ParagraphReviewBody(
                 verticalArrangement = Arrangement.spacedBy(AppDimens.paragraphReviewContentSpacing)) {
                 if (reviewItem.content.isNotEmpty() || !replyTarget.isNullOrBlank()) {
                     val prefix = replyTarget?.let { stringResource(R.string.native_paragraph_review_reply_to, it) }
-                    val style = if (isReply) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge
+                    val style = display.bodyStyle(isReply)
+                    val maxLines = display.maxLines(expanded?.value == true)
+                    val overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis
+                    val onLayout: ((TextLayoutResult) -> Unit)? = if (canToggle == null) null else { result ->
+                        canToggle.value = display.needsToggle(result.lineCount, result.didOverflowHeight)
+                    }
                     if (prefix == null) {
-                        Text(reviewItem.content, style = style)
+                        Text(reviewItem.content, style = style, maxLines = maxLines, overflow = overflow,
+                            onTextLayout = onLayout)
                     } else {
                         val accent = MaterialTheme.colorScheme.primary
                         val text = remember(prefix, accent, reviewItem.content) {
@@ -131,7 +154,20 @@ private fun ParagraphReviewBody(
                                 append(reviewItem.content)
                             }
                         }
-                        Text(text, style = style)
+                        Text(text, style = style, maxLines = maxLines, overflow = overflow,
+                            onTextLayout = onLayout ?: {})
+                    }
+                    if (expanded != null && canToggle?.value == true) {
+                        DisableSelection {
+                            TextButton(
+                                modifier = Modifier.heightIn(min = AppDimens.paragraphReviewTouchTarget),
+                                shape = composeActionShape(),
+                                onClick = { expanded.value = !expanded.value },
+                            ) {
+                                Text(stringResource(if (expanded.value) R.string.paragraph_display_show_less
+                                    else R.string.paragraph_display_show_more))
+                            }
+                        }
                     }
                 }
                 ParagraphReviewMedia(reviewItem = reviewItem, audioState = audioState,
@@ -157,6 +193,20 @@ private fun ParagraphReviewBody(
                 ParagraphReviewFooter(reviewItem = reviewItem)
             }
         }
+    }
+}
+
+/** 字号变化时同步增加行高，让额外行距独立生效，默认时完整沿用现有主题。 */
+@Composable
+internal fun ParagraphReviewDisplay.bodyStyle(isReply: Boolean): TextStyle {
+    val base = if (isReply) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge
+    if (fontDelta == 0 && lineDelta == 0 && letterDelta == 0) return base
+    return remember(base, fontDelta, lineDelta, letterDelta) {
+        base.copy(
+            fontSize = (base.fontSize.value + fontDelta).sp,
+            lineHeight = (base.lineHeight.value + fontDelta + lineDelta).sp,
+            letterSpacing = (base.letterSpacing.value + letterDelta).sp,
+        )
     }
 }
 

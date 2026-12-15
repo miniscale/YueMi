@@ -2741,7 +2741,8 @@ Night: %5$s / %6$s / %7$s / %8$s</string>
     <string name="mcp_enabled_tool_count">%1$d/%2$d tools enabled</string>
     <string name="mcp_copy_config">Copy MCP config</string>
     <string name="mcp_copy_config_done">MCP config copied</string>
-    <string name="mcp_client_config_title">Client config</string>
+    <string name="mcp_config_notice">The config includes the first address and your access token. Paste it only into a trusted client.</string>
+    <string name="mcp_config_unavailable">You can copy the config once the service starts and an address appears.</string>
     <string name="mcp_local_network_note">Connect trusted clients using the current Web service token. Disabling stops the listener. System background limits still apply; the floating ball cannot guarantee continuous service.</string>
     <string name="mcp_module_general">General</string>
     <string name="mcp_module_book_source">Book sources</string>

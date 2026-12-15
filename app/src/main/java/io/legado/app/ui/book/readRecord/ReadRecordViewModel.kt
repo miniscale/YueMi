@@ -1,5 +1,6 @@
 package io.legado.app.ui.book.readRecord
 
+import io.legado.app.domain.model.RecordSelection
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.legado.app.constant.AppConst
@@ -51,7 +52,15 @@ import splitties.init.appCtx
 
 private const val TAG = "AppTag.ReadRecordViewModel"
 
-private typealias RecordIdentity = Triple<String, String, String>
+internal fun recordDays(now: () -> java.time.ZonedDateTime = { java.time.ZonedDateTime.now() }) =
+    kotlinx.coroutines.flow.flow {
+        while (true) {
+            val time = now()
+            emit(time.toLocalDate())
+            val next = time.toLocalDate().plusDays(1).atStartOfDay(time.zone)
+            kotlinx.coroutines.delay(java.time.Duration.between(time, next).toMillis().coerceAtLeast(1))
+        }
+    }
 
 data class ReadRecordUiState(
     val isLoading: Boolean = true,
@@ -71,7 +80,7 @@ data class ReadRecordUiState(
     val dailyReadCounts: Map<LocalDate, Int> = emptyMap(),
     val dailyReadTimes: Map<LocalDate, Long> = emptyMap(),
     val isSelectionMode: Boolean = false,
-    val selectedRecords: Set<RecordIdentity> = emptySet(),
+    val selectedRecords: Set<RecordSelection> = emptySet(),
     val timelineHasMore: Boolean = false,
     val timelineLoadingMore: Boolean = false,
     val timelineError: String? = null,
@@ -96,6 +105,7 @@ private data class ModeData(
 
 /** 轻量级统计数据（SQL 聚合，始终加载）。 */
 private data class StatsData(
+    val today: LocalDate,
     val totalReadTime: Long,
     val dailyStats: List<DailyReadStat>,
     val todayReadTime: Long,
@@ -125,7 +135,7 @@ class ReadRecordViewModel : ViewModel() {
     private val _searchKey = MutableStateFlow("")
     private val _selectedDate = MutableStateFlow<LocalDate?>(null)
     private val _isSelectionMode = MutableStateFlow(false)
-    private val _selectedRecords = MutableStateFlow<Set<RecordIdentity>>(emptySet())
+    private val _selectedRecords = MutableStateFlow<Set<RecordSelection>>(emptySet())
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -156,13 +166,16 @@ class ReadRecordViewModel : ViewModel() {
     /**
      * 轻量级统计数据 Flow —— SQL 聚合，始终加载。
      */
-    private val statsFlow = combine(
-        repository.getTotalReadTime(),
-        repository.getDailyStats(),
-        repository.getReadTimeByDate(LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)),
-        repository.getBookCountByDate(LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)),
-    ) { total, daily, todayTime, todayCount ->
-        StatsData(total, daily, todayTime, todayCount)
+    private val resumeTick = MutableStateFlow(0L)
+    fun onResume() { resumeTick.value++ }
+
+    private val statsFlow = resumeTick.flatMapLatest { recordDays() }.flatMapLatest { day ->
+        combine(
+            repository.getTotalReadTime(),
+            repository.getDailyStats(),
+            repository.getReadTimeByDate(day.toString()),
+            repository.getBookCountByDate(day.toString()),
+        ) { total, daily, time, count -> StatsData(day, total, daily, time, count) }
     }
 
     /**
@@ -287,7 +300,7 @@ class ReadRecordViewModel : ViewModel() {
         val timelineLoadingMore: Boolean,
         val timelineError: String?,
         val isSelectionMode: Boolean,
-        val selectedRecords: Set<RecordIdentity>,
+        val selectedRecords: Set<RecordSelection>,
     )
 
     private val extraState = combine(timelinePager.state, selectionState, sessionChangesError) { page, selection, observerError ->
@@ -324,15 +337,15 @@ class ReadRecordViewModel : ViewModel() {
         val activeDays = dailyReadCounts.size
 
         // 本月阅读时长 = 当月各天阅读时长之和
-        val currentMonth = LocalDate.now().withDayOfMonth(1)
+        val currentMonth = stats.today.withDayOfMonth(1)
         val monthReadTime = dailyReadTimes.entries
-            .filter { it.key >= currentMonth }
+            .filter { it.key >= currentMonth && it.key < currentMonth.plusMonths(1) }
             .sumOf { it.value }
 
         // 连续阅读天数：从有阅读记录的日期集合中计算
         val sortedActiveDates = dailyReadCounts.keys.sorted()
         val activeDateSet = dailyReadCounts.keys
-        val currentStreak = calcCurrentStreak(activeDateSet)
+        val currentStreak = calcCurrentStreak(activeDateSet, stats.today)
         val longestStreak = calcLongestStreak(sortedActiveDates)
 
         ReadRecordUiState(
@@ -374,11 +387,13 @@ class ReadRecordViewModel : ViewModel() {
         .toSortedMap(compareByDescending { it })
 
     fun setSearchKey(query: String) {
+        if (_searchKey.value != query) exitSelectionMode()
         _searchKey.value = query
         refreshTimeline()
     }
 
     fun setDisplayMode(mode: DisplayMode) {
+        if (_displayMode.value != mode) exitSelectionMode()
         _displayMode.value = mode
         refreshTimeline()
         appCtx.putPrefInt(PreferKey.readRecordDisplayMode, mode.ordinal)
@@ -390,6 +405,7 @@ class ReadRecordViewModel : ViewModel() {
     }
 
     fun setSelectedDate(date: LocalDate?) {
+        if (_selectedDate.value != date) exitSelectionMode()
         _selectedDate.value = date
         refreshTimeline()
     }
@@ -411,33 +427,6 @@ class ReadRecordViewModel : ViewModel() {
                 repository.deleteReadRecordByDate(record, selectedDate)
             }
         }
-    }
-
-    private fun mergeContinuousSessions(sessions: List<ReadRecordSession>): List<ReadRecordSession> {
-        if (sessions.isEmpty()) return emptyList()
-        val sortedSessions = sessions.sortedBy { it.startTime }
-        val mergedList = mutableListOf<ReadRecordSession>()
-        mergedList.add(sortedSessions.first().copy())
-
-        val gapLimit = 20 * 60 * 1000L
-
-        for (i in 1 until sortedSessions.size) {
-            val current = sortedSessions[i]
-            val last = mergedList.last()
-            if (current.bookName == last.bookName &&
-                current.bookAuthor == last.bookAuthor &&
-                (current.startTime - last.endTime) <= gapLimit
-            ) {
-                mergedList[mergedList.lastIndex] = last.copy(
-                    endTime = maxOf(last.endTime, current.endTime),
-                    // 章节名取最新碎片：连续阅读时碎片会不断合并，必须跟随最后读到的章节
-                    durChapterTitle = current.durChapterTitle.ifBlank { last.durChapterTitle },
-                )
-            } else {
-                mergedList.add(current.copy())
-            }
-        }
-        return mergedList
     }
 
     suspend fun getChapterTitle(bookName: String, bookAuthor: String, chapterIndexLong: Long): String? = bookRepository.getChapterTitle(bookName, bookAuthor, chapterIndexLong.toInt())
@@ -465,102 +454,59 @@ class ReadRecordViewModel : ViewModel() {
         }
     }
 
-    fun enterSelectionMode(record: ReadRecord) {
-        _isSelectionMode.value = true
-        _selectedRecords.value = setOf(recordIdentity(record.deviceId, record.bookName, record.bookAuthor))
+    private fun key(row: ReadRecord): RecordSelection {
+        val date = uiState.value.selectedDate
+        return if (date == null) RecordSelection.Book(row.deviceId, row.bookName, row.bookAuthor)
+        else RecordSelection.Day(row.deviceId, row.bookName, row.bookAuthor, date.toString())
     }
 
-    fun enterSelectionMode(detail: ReadRecordDetail) {
-        _isSelectionMode.value = true
-        _selectedRecords.value = setOf(recordIdentity(detail.deviceId, detail.bookName, detail.bookAuthor))
+    private fun key(row: ReadRecordDetail) = RecordSelection.Day(row.deviceId, row.bookName, row.bookAuthor, row.date)
+    private fun key(row: ReadTimelineSession) = RecordSelection.Sessions(row.members.map { it.id })
+
+    private fun setSelection(rows: Set<RecordSelection>) {
+        _selectedRecords.value = rows
+        _isSelectionMode.value = rows.isNotEmpty()
     }
 
-    fun enterSelectionMode(session: ReadTimelineSession) {
-        _isSelectionMode.value = true
-        _selectedRecords.value = setOf(recordIdentity(session.deviceId, session.bookName, session.bookAuthor))
+    fun exitSelectionMode() = setSelection(emptySet())
+    private fun toggle(row: RecordSelection) {
+        val current = _selectedRecords.value
+        setSelection(if (row in current) current - row else current + row)
     }
 
-    fun exitSelectionMode() {
-        _isSelectionMode.value = false
-        _selectedRecords.value = emptySet()
-    }
+    fun enterSelectionMode(row: ReadRecord) = setSelection(setOf(key(row)))
+    fun toggleRecordSelection(row: ReadRecord) = toggle(key(row))
+    fun isSelected(row: ReadRecord) = key(row) in _selectedRecords.value
 
-    fun toggleRecordSelection(record: ReadRecord) {
-        val identity = recordIdentity(record.deviceId, record.bookName, record.bookAuthor)
-        toggleIdentitySelection(identity)
-    }
+    fun enterSelectionMode(row: ReadRecordDetail) = setSelection(setOf(key(row)))
+    fun toggleRecordSelection(row: ReadRecordDetail) = toggle(key(row))
+    fun isSelected(row: ReadRecordDetail) = key(row) in _selectedRecords.value
 
-    fun toggleRecordSelection(detail: ReadRecordDetail) {
-        val identity = recordIdentity(detail.deviceId, detail.bookName, detail.bookAuthor)
-        toggleIdentitySelection(identity)
-    }
-
-    fun toggleRecordSelection(session: ReadTimelineSession) {
-        val identity = recordIdentity(session.deviceId, session.bookName, session.bookAuthor)
-        toggleIdentitySelection(identity)
-    }
-
-    private fun toggleIdentitySelection(identity: RecordIdentity) {
-        val currentSelection = _selectedRecords.value.toMutableSet()
-        if (currentSelection.contains(identity)) {
-            currentSelection.remove(identity)
-            if (currentSelection.isEmpty()) {
-                _isSelectionMode.value = false
-            }
-        } else {
-            currentSelection.add(identity)
-        }
-        _selectedRecords.value = currentSelection
-    }
+    fun enterSelectionMode(row: ReadTimelineSession) = setSelection(setOf(key(row)))
+    fun toggleRecordSelection(row: ReadTimelineSession) = toggle(key(row))
+    fun isSelected(row: ReadTimelineSession) = key(row) in _selectedRecords.value
 
     fun selectAllRecords(displayMode: DisplayMode) {
-        val allIdentities = _selectedRecords.value.toMutableSet()
-        when (displayMode) {
-            DisplayMode.LATEST -> {
-                allIdentities.addAll(
-                    uiState.value.latestRecords.map {
-                        recordIdentity(it.deviceId, it.bookName, it.bookAuthor)
-                    },
-                )
-            }
-            DisplayMode.READ_TIME -> {
-                allIdentities.addAll(
-                    uiState.value.readTimeRecords.map {
-                        recordIdentity(it.deviceId, it.bookName, it.bookAuthor)
-                    },
-                )
-            }
-            DisplayMode.AGGREGATE -> {
-                allIdentities.addAll(
-                    uiState.value.groupedRecords.values.flatten().map {
-                        recordIdentity(it.deviceId, it.bookName, it.bookAuthor)
-                    },
-                )
-            }
-            DisplayMode.TIMELINE -> {
-                allIdentities.addAll(
-                    uiState.value.timelineRecords.values.flatten().map {
-                        recordIdentity(it.deviceId, it.bookName, it.bookAuthor)
-                    },
-                )
-            }
-        }
-        _selectedRecords.value = allIdentities
+        val state = uiState.value
+        setSelection(when (displayMode) {
+            DisplayMode.LATEST -> state.latestRecords.map { key(it) }
+            DisplayMode.READ_TIME -> state.readTimeRecords.map { key(it) }
+            DisplayMode.AGGREGATE -> state.groupedRecords.values.flatten().map { key(it) }
+            DisplayMode.TIMELINE -> state.timelineRecords.values.flatten().map { key(it) }
+        }.toSet())
     }
 
-    fun deleteSelectedRecords() {
+    fun deleteSelectedRecords(rows: Set<RecordSelection>) {
+        if (rows.isEmpty() || rows != _selectedRecords.value) return
         viewModelScope.launch {
-            val selectedList = _selectedRecords.value.map { identity ->
-                ReadRecord(
-                    deviceId = identity.first,
-                    bookName = identity.second,
-                    bookAuthor = identity.third,
-                )
+            try {
+                repository.deleteSelection(rows)
+                if (rows == _selectedRecords.value) exitSelectionMode()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                AppLog.put("$TAG: 删除阅读记录失败", error)
             }
-            selectedList.forEach { record ->
-                repository.deleteReadRecord(record)
-            }
-            exitSelectionMode()
         }
     }
 
@@ -588,23 +534,14 @@ class ReadRecordViewModel : ViewModel() {
         return record
     }
 
-    fun isSelected(record: ReadRecord): Boolean = _selectedRecords.value.contains(recordIdentity(record.deviceId, record.bookName, record.bookAuthor))
-
-    fun isSelected(detail: ReadRecordDetail): Boolean = _selectedRecords.value.contains(recordIdentity(detail.deviceId, detail.bookName, detail.bookAuthor))
-
-    fun isSelected(session: ReadTimelineSession): Boolean = _selectedRecords.value.contains(recordIdentity(session.deviceId, session.bookName, session.bookAuthor))
-
 }
-
-private fun recordIdentity(deviceId: String, bookName: String, bookAuthor: String): RecordIdentity = Triple(deviceId, bookName, bookAuthor)
 
 /**
  * 当前连续阅读天数：从今天（或昨天）开始往前数，连续有阅读记录的最大天数。
  * 参数为 Set 以保证 `in` 操作 O(1) 查找。
  */
-private fun calcCurrentStreak(activeDates: Set<LocalDate>): Int {
+private fun calcCurrentStreak(activeDates: Set<LocalDate>, today: LocalDate): Int {
     if (activeDates.isEmpty()) return 0
-    val today = LocalDate.now()
     val yesterday = today.minusDays(1)
     // 今天有记录则从今天开始；今天没有但昨天有则从昨天开始
     val start = when {

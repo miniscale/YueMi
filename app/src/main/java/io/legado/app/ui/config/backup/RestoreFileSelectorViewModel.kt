@@ -75,13 +75,15 @@ class RestoreFileSelectorViewModel(application: Application) : BaseViewModel(app
     val events = _events.receiveAsFlow()
 
     private var validationJob: Job? = null
+    private var preparedDigest: String? = null
     private var restoreJob: Coroutine<RestoreResult>? = null
 
     /**
      * 扫描备份目录，加载文件列表。
      */
-    fun loadFiles(backupPath: String, policyKey: String? = null) {
+    fun loadFiles(backupPath: String, policyKey: String? = null, digest: String? = null) {
         if (_uiState.value.files.isNotEmpty()) return
+        preparedDigest = digest
         viewModelScope.launch(Dispatchers.IO) {
             val files = BackupInfoHelper.scanRestoreDirectory(backupPath)
 
@@ -232,7 +234,10 @@ class RestoreFileSelectorViewModel(application: Application) : BaseViewModel(app
             if (previous != null) {
                 Restore.retryFailed(backupPath, previous, state.policy, progress)
             } else {
-                Restore.restoreSelected(context, backupPath, state.selectedKeys.toList(), state.policy, progress)
+                Restore.restorePrepared(
+                    backupPath, requireNotNull(preparedDigest) { "请重新选择备份" },
+                    state.selectedKeys.toList(), state.policy, progress,
+                )
             }
         }.onSuccess { result ->
             _uiState.update {

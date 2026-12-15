@@ -1,0 +1,17 @@
+<resources>
+    <string name="review_tools">段評篩選與快捷操作</string>
+    <string name="review_focus_hint">篩選已載入的主評</string>
+    <string name="review_focus_all">取消篩選</string>
+    <string name="review_focus_god">只看神評</string>
+    <string name="review_focus_author">作者按過讚</string>
+    <string name="review_focus_popular">至少 10 讚</string>
+    <string name="review_focus_result">%1$s · 符合 %2$d 則，共載入 %3$d 則</string>
+    <string name="review_focus_empty">已載入的主評中沒有符合項目</string>
+    <string name="review_focus_end">已篩選完本分類</string>
+    <string name="review_focus_load">載入下一頁並篩選</string>
+    <string name="review_show_quote">查看引用原文</string>
+    <string name="review_collapse_all">收合所有已展開的回覆</string>
+    <string name="review_jump_top">回到頂端</string>
+    <string name="review_context_expired">目前段評已失效，請返回正文重新開啟</string>
+    <string name="review_return_to_book">返回正文</string>
+</resources>

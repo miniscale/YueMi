@@ -21,7 +21,7 @@ object DatabaseMigrations {
             migration_35_36, migration_36_37, migration_37_38, migration_38_39,
             migration_39_40, migration_40_41, migration_41_42, migration_42_43,
             migration_95_96, migration_96_97, migration_97_98, migration_98_99,
-            migration_99_100, migration_101_102, migration_103_104
+            migration_99_100, migration_101_102, migration_103_104, migration_104_105
         )
     }
 
@@ -699,6 +699,22 @@ object DatabaseMigrations {
     (exploreUrl is not null and trim(exploreUrl) <> '') hasExploreUrl, eventListener, bookSourceType
     from book_sources"""
             )
+        }
+    }
+
+    /** 原样保留旧来源（包括空来源），不能把同一链接的续播进度复制给其他来源。 */
+    private val migration_104_105 = object : Migration(104, 105) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("""CREATE TABLE rssHistoryNew (
+                record TEXT NOT NULL, title TEXT, readTime INTEGER, `read` INTEGER NOT NULL,
+                origin TEXT NOT NULL DEFAULT '', sort TEXT NOT NULL DEFAULT '', image TEXT,
+                type INTEGER NOT NULL DEFAULT 0, durPos INTEGER NOT NULL DEFAULT 0, pubDate TEXT,
+                PRIMARY KEY(record, origin))""")
+            db.execSQL("""INSERT INTO rssHistoryNew SELECT record, title, readTime, `read`,
+                origin, sort, image, type, durPos, pubDate FROM rssReadRecords""")
+            db.execSQL("DROP TABLE rssReadRecords")
+            db.execSQL("ALTER TABLE rssHistoryNew RENAME TO rssReadRecords")
+            db.execSQL("CREATE INDEX index_rssReadRecords_origin ON rssReadRecords(origin)")
         }
     }
 

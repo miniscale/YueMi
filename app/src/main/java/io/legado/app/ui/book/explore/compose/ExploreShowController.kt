@@ -260,7 +260,7 @@ class ExploreShowController(
             // 空态必须一并置 hasMore=false：否则空列表触底会被视口上报当成"到底了"，
             // 用残留的 exploreUrl 反复发起空请求（与 clearBooksToEmpty 同一口径）
             footer = ExploreLoadMoreState(message = appCtx.getString(R.string.empty), hasMore = false)
-        } else if (books.size == loaded.size) {
+        } else if (books == loaded) {
             // 书源没有返回新增数据（整页被屏蔽等），显示到底
             footer = ExploreLoadMoreState(hasMore = false)
         } else {
@@ -275,8 +275,6 @@ class ExploreShowController(
                     restorePendingUrl = currentKindUrl()
                     scrollCommand = ExploreScrollCommand.RestoreCategory(restorePendingUrl)
                 }
-            } else if (loaded.size > oldCount) {
-                updateBooks(books + loaded.subList(oldCount, loaded.size))
             } else {
                 updateBooks(loaded)
             }

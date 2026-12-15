@@ -183,6 +183,14 @@ data class BookShelfDisplay(
 @Dao
 interface BookDao {
 
+    @Query("""UPDATE books SET durChapterIndex=:chapter, durChapterPos=:pos,
+        durChapterTitle=:title, durChapterTime=:time WHERE bookUrl=:url""")
+    fun saveWebProgress(url: String, chapter: Int, pos: Int, title: String?, time: Long): Int
+
+    @Query("""UPDATE books SET syncTime=:synced WHERE bookUrl=:url AND durChapterTime=:time
+        AND durChapterIndex=:chapter AND durChapterPos=:pos AND durChapterTitle IS :title""")
+    fun markWebProgressSynced(url: String, chapter: Int, pos: Int, title: String?, time: Long, synced: Long): Int
+
     /** 标签读改写必须在同一个数据库事务中读取最新投影。 */
     @Transaction
     suspend fun withTagTransaction(block: suspend () -> Unit) { block() }
@@ -191,30 +199,10 @@ interface BookDao {
     fun tagInfosByUrls(urls: List<String>): List<BookTagInfo>
 
     /** MCP 列表固定窗口，避免为一页加载全库完整实体。 */
-    @Query("""SELECT * FROM books WHERE (:includeNotShelf OR (type & ${BookType.notShelf}) = 0)
-        AND (:groupId IS NULL OR :groupId = -1
-            OR (:groupId = -100 AND (type & ${BookType.text}) > 0 AND NOT ((type = 0 AND (origin = '${BookType.localTag}' OR origin LIKE '${BookType.webDavTag}%')) OR (type & ${BookType.local}) > 0) AND (type & ${BookType.audio}) = 0 AND (type & ${BookType.video}) = 0 AND (`group` & coalesce((SELECT sum(groupId) FROM book_groups WHERE groupId > 0), 0)) = 0)
-            OR (:groupId = -2 AND ((type = 0 AND (origin = '${BookType.localTag}' OR origin LIKE '${BookType.webDavTag}%')) OR (type & ${BookType.local}) > 0))
-            OR (:groupId = -3 AND (type & ${BookType.audio}) > 0)
-            OR (:groupId = -6 AND (type & ${BookType.video}) > 0)
-            OR (:groupId = -11 AND (type & ${BookType.updateError}) > 0)
-            OR (:groupId = -4 AND NOT ((type = 0 AND (origin = '${BookType.localTag}' OR origin LIKE '${BookType.webDavTag}%')) OR (type & ${BookType.local}) > 0) AND (type & ${BookType.audio}) = 0 AND (type & ${BookType.video}) = 0 AND (`group` & coalesce((SELECT sum(groupId) FROM book_groups WHERE groupId > 0), 0)) = 0)
-            OR (:groupId = -5 AND ((type = 0 AND (origin = '${BookType.localTag}' OR origin LIKE '${BookType.webDavTag}%')) OR (type & ${BookType.local}) > 0) AND (`group` & coalesce((SELECT sum(groupId) FROM book_groups WHERE groupId > 0), 0)) = 0)
-            OR (:groupId > 0 AND (`group` & :groupId) > 0))
-        AND (:keyword = '' OR instr(lower(coalesce(name, '') || char(10) || coalesce(author, '') || char(10) || coalesce(originName, '') || char(10) || coalesce(origin, '') || char(10) || coalesce(kind, '') || char(10) || coalesce(intro, '') || char(10) || coalesce(customTag, '') || char(10) || coalesce(latestChapterTitle, '')), lower(:keyword)) > 0) ORDER BY durChapterTime DESC, name, bookUrl LIMIT :limit OFFSET :offset""")
+    @Query("SELECT * FROM books " + MCP_BOOK_FILTER + " ORDER BY durChapterTime DESC, name, bookUrl LIMIT :limit OFFSET :offset")
     fun mcpBookPage(groupId: Long?, includeNotShelf: Boolean, keyword: String, offset: Int, limit: Int): List<Book>
 
-    @Query("""SELECT count(*) FROM books WHERE (:includeNotShelf OR (type & ${BookType.notShelf}) = 0)
-        AND (:groupId IS NULL OR :groupId = -1
-            OR (:groupId = -100 AND (type & ${BookType.text}) > 0 AND NOT ((type = 0 AND (origin = '${BookType.localTag}' OR origin LIKE '${BookType.webDavTag}%')) OR (type & ${BookType.local}) > 0) AND (type & ${BookType.audio}) = 0 AND (type & ${BookType.video}) = 0 AND (`group` & coalesce((SELECT sum(groupId) FROM book_groups WHERE groupId > 0), 0)) = 0)
-            OR (:groupId = -2 AND ((type = 0 AND (origin = '${BookType.localTag}' OR origin LIKE '${BookType.webDavTag}%')) OR (type & ${BookType.local}) > 0))
-            OR (:groupId = -3 AND (type & ${BookType.audio}) > 0)
-            OR (:groupId = -6 AND (type & ${BookType.video}) > 0)
-            OR (:groupId = -11 AND (type & ${BookType.updateError}) > 0)
-            OR (:groupId = -4 AND NOT ((type = 0 AND (origin = '${BookType.localTag}' OR origin LIKE '${BookType.webDavTag}%')) OR (type & ${BookType.local}) > 0) AND (type & ${BookType.audio}) = 0 AND (type & ${BookType.video}) = 0 AND (`group` & coalesce((SELECT sum(groupId) FROM book_groups WHERE groupId > 0), 0)) = 0)
-            OR (:groupId = -5 AND ((type = 0 AND (origin = '${BookType.localTag}' OR origin LIKE '${BookType.webDavTag}%')) OR (type & ${BookType.local}) > 0) AND (`group` & coalesce((SELECT sum(groupId) FROM book_groups WHERE groupId > 0), 0)) = 0)
-            OR (:groupId > 0 AND (`group` & :groupId) > 0))
-        AND (:keyword = '' OR instr(lower(coalesce(name, '') || char(10) || coalesce(author, '') || char(10) || coalesce(originName, '') || char(10) || coalesce(origin, '') || char(10) || coalesce(kind, '') || char(10) || coalesce(intro, '') || char(10) || coalesce(customTag, '') || char(10) || coalesce(latestChapterTitle, '')), lower(:keyword)) > 0)""")
+    @Query("SELECT count(*) FROM books " + MCP_BOOK_FILTER)
     fun mcpBookCount(groupId: Long?, includeNotShelf: Boolean, keyword: String): Int
 
 
@@ -613,3 +601,15 @@ data class BookTagInfo(
     val lastCheckCount: Int,
     val canUpdate: Boolean,
 )
+
+private const val MCP_BOOK_FILTER = """WHERE (:includeNotShelf OR (type & ${BookType.notShelf}) = 0)
+        AND (:groupId IS NULL OR :groupId = -1
+            OR (:groupId = -100 AND (type & ${BookType.text}) > 0 AND NOT ((type = 0 AND (origin = '${BookType.localTag}' OR origin LIKE '${BookType.webDavTag}%')) OR (type & ${BookType.local}) > 0) AND (type & ${BookType.audio}) = 0 AND (type & ${BookType.video}) = 0 AND (`group` & coalesce((SELECT sum(groupId) FROM book_groups WHERE groupId > 0), 0)) = 0)
+            OR (:groupId = -2 AND ((type = 0 AND (origin = '${BookType.localTag}' OR origin LIKE '${BookType.webDavTag}%')) OR (type & ${BookType.local}) > 0))
+            OR (:groupId = -3 AND (type & ${BookType.audio}) > 0)
+            OR (:groupId = -6 AND (type & ${BookType.video}) > 0)
+            OR (:groupId = -11 AND (type & ${BookType.updateError}) > 0)
+            OR (:groupId = -4 AND NOT ((type = 0 AND (origin = '${BookType.localTag}' OR origin LIKE '${BookType.webDavTag}%')) OR (type & ${BookType.local}) > 0) AND (type & ${BookType.audio}) = 0 AND (type & ${BookType.video}) = 0 AND (`group` & coalesce((SELECT sum(groupId) FROM book_groups WHERE groupId > 0), 0)) = 0)
+            OR (:groupId = -5 AND ((type = 0 AND (origin = '${BookType.localTag}' OR origin LIKE '${BookType.webDavTag}%')) OR (type & ${BookType.local}) > 0) AND (`group` & coalesce((SELECT sum(groupId) FROM book_groups WHERE groupId > 0), 0)) = 0)
+            OR (:groupId > 0 AND (`group` & :groupId) > 0))
+        AND (:keyword = '' OR instr(lower(coalesce(name, '') || char(10) || coalesce(author, '') || char(10) || coalesce(originName, '') || char(10) || coalesce(origin, '') || char(10) || coalesce(kind, '') || char(10) || coalesce(intro, '') || char(10) || coalesce(customTag, '') || char(10) || coalesce(latestChapterTitle, '')), lower(:keyword)) > 0)"""

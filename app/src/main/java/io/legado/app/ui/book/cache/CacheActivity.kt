@@ -340,16 +340,7 @@ class CacheActivity :
         }
     }
 
-    private fun notifyItemChanged(bookUrl: String) {
-        kotlin.runCatching {
-            adapter.getItems().forEachIndexed { index, book ->
-                if (bookUrl == book.bookUrl) {
-                    adapter.notifyItemChanged(index, true)
-                    return
-                }
-            }
-        }
-    }
+    private fun notifyItemChanged(bookUrl: String) = adapter.refreshRow(bookUrl)
 
     override fun observeLiveBus() {
         viewModel.upAdapterLiveData.observe(this) {

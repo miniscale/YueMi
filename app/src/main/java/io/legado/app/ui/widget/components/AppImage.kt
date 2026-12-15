@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.bumptech.glide.Glide
+import com.bumptech.glide.Priority
 import com.bumptech.glide.load.resource.bitmap.DownsampleStrategy
 import com.bumptech.glide.request.RequestOptions
 import com.bumptech.glide.request.target.CustomTarget
@@ -66,6 +67,7 @@ import io.legado.app.ui.theme.LegadoTheme
  * @param decodeSize 可选的正像素解码尺寸；已知显示上界时可提前加载，并避免比例回调改变布局后重复请求。
  * 不传时仍按实测尺寸加载；传入后不改变布局。居中 Crop 会按解码尺寸预裁切，
  * 因此必须与最终布局保持相同宽高比；比例未知或会变化的图片应使用 Fit。
+ * @param priority 仅调整 Glide 队列优先级，默认沿用请求管理器的配置。
  */
 @Composable
 fun AppImage(
@@ -80,6 +82,7 @@ fun AppImage(
     alignment: Alignment = Alignment.Center,
     onImageDimensions: ((Int, Int) -> Unit)? = null,
     decodeSize: IntSize? = null,
+    priority: Priority? = null,
 ) {
     val context = LocalContext.current
     val currentOnImageDimensions by rememberUpdatedState(onImageDimensions)
@@ -87,7 +90,7 @@ fun AppImage(
     val error = remember(errorRes) { errorRes?.let { context.drawableOf(it) } }
     var bounds by remember { mutableStateOf(IntSize.Zero) }
     val requestSize = appImageRequestSize(bounds, decodeSize)
-    val loadState = remember(model, sourceOrigin, requestSize, contentScale, alignment) {
+    val loadState = remember(model, sourceOrigin, requestSize, contentScale, alignment, priority) {
         mutableStateOf(AppImageRequestState.LOADING)
     }
     val loadedPainter = remember { AppDrawablePainter() }
@@ -114,7 +117,7 @@ fun AppImage(
                 onStateChanged = { loadState.value = it },
                 onImageDimensions = { width, height -> currentOnImageDimensions?.invoke(width, height) },
             )
-            var options = appImageRequestOptions(contentScale, requestSize, alignment)
+            var options = appImageRequestOptions(contentScale, requestSize, alignment, priority)
             if (sourceOrigin != null) {
                 options = options.set(OkHttpModelLoader.sourceOriginOption, sourceOrigin)
             }
@@ -215,8 +218,10 @@ internal fun appImageRequestOptions(
     contentScale: ContentScale,
     requestSize: IntSize,
     alignment: Alignment = Alignment.Center,
+    priority: Priority? = null,
 ): RequestOptions {
     val options = RequestOptions().override(requestSize.width, requestSize.height)
+    if (priority != null) options.priority(priority)
     return when (contentScale) {
         ContentScale.Crop -> if (alignment == Alignment.Center) {
             options.centerCrop()

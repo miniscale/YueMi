@@ -8,11 +8,9 @@ import io.legado.app.data.appDb
 import io.legado.app.data.repository.CardReviewGatewayFactory
 import io.legado.app.data.repository.CardReviewRuleMapper
 import io.legado.app.domain.model.ReviewCardRequest
-import io.legado.app.help.config.NativeReviewCardSettings
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.BookProgress
-import io.legado.app.constant.AppConst
 import io.legado.app.data.entities.BookSource
 import io.legado.app.help.AppWebDav
 import io.legado.app.help.book.BookHelp
@@ -74,6 +72,7 @@ object ReadBook : CoroutineScope by MainScope() {
         set(value) {
             synchronized(progressGuard) {
                 progressGuard.onBookChanged(value)
+                ReaderCardScope.active.onBookChanged(value?.bookUrl)
                 field = value
             }
         }
@@ -100,6 +99,8 @@ object ReadBook : CoroutineScope by MainScope() {
      */
     private var lastLayoutNightTheme: Boolean = false
     private val reviewCardLayouts = ConcurrentHashMap<Int, Any>()
+    private data class CardAnchor(val bookUrl: String, val chapter: Int, val position: Int, val body: Int)
+    @Volatile private var cardAnchor: CardAnchor? = null
     private val chapterLoadingJobs = ConcurrentHashMap<Int, Coroutine<*>>()
     private val prevChapterLoadingLock = Mutex()
     private val curChapterLoadingLock = Mutex()
@@ -290,6 +291,7 @@ object ReadBook : CoroutineScope by MainScope() {
      * 清除文本章节
      */
     fun clearTextChapter() {
+        cardAnchor = null
         reviewCardLayouts.clear()
         clearExpiredChapterLoadingJob(true)
         clearAdjacentTextChapters()
@@ -395,45 +397,12 @@ object ReadBook : CoroutineScope by MainScope() {
      * 翻页心跳：只延长内存中的打开会话，不逐页写库（避免产生海量碎片会话）。
      * 会话在暂停/退出/换书/跨度过长时由 [ReadSessionRecorder] 统一落库。
      */
-    fun upReadTime() {
-        val book = book ?: return
-        if (!AppConfig.enableReadRecord) {
-            return
-        }
-        val now = System.currentTimeMillis()
-        readStartTime = now
-        ReadSessionRecorder.onReadTick(
-            deviceId = AppConst.androidId,
-            bookName = book.name,
-            bookAuthor = book.author,
-            chapterTitle = book.durChapterTitle.orEmpty(),
-            now = now
-        )
-    }
+    fun upReadTime() = recordPageTime(book, { readStartTime = it }, record = ReadSessionRecorder::onReadTick)
 
-    /** 阅读暂停/退出：落库当前会话 */
-    fun flushReadTime() {
-        if (!AppConfig.enableReadRecord) {
-            return
-        }
-        ReadSessionRecorder.flush()
-    }
+    /** 阅读暂停或退出时落库，不额外产生心跳。 */
+    fun flushReadTime() = flushPageTime()
 
-    fun markReadStart() {
-        val book = book ?: return
-        if (!AppConfig.enableReadRecord) {
-            return
-        }
-        val now = System.currentTimeMillis()
-        readStartTime = now
-        ReadSessionRecorder.onReadStart(
-            deviceId = AppConst.androidId,
-            bookName = book.name,
-            bookAuthor = book.author,
-            chapterTitle = book.durChapterTitle.orEmpty(),
-            now = now
-        )
-    }
+    fun markReadStart() = recordPageTime(book, { readStartTime = it }, record = ReadSessionRecorder::onReadStart)
 
     fun upMsg(msg: String?) {
         if (ReadBook.msg != msg) {
@@ -958,6 +927,50 @@ object ReadBook : CoroutineScope by MainScope() {
         loadingChapters.remove(index)
     }
 
+    /** 临时开关只影响本次阅读，保留本书独立选择。 */
+    internal fun hideReviewCardsForSession(hidden: Boolean): Boolean {
+        val current = book ?: return false
+        if (ReaderCardScope.active.isHidden(current.bookUrl) != hidden) {
+            ReaderCardScope.active.setHidden(current.bookUrl, hidden)
+            reloadReviewCards()
+        }
+        return true
+    }
+
+    /** 确认弹窗时校验目标书，避免将旧选择写给新打开的书。 */
+    internal fun setBookReviewCardTypes(bookUrl: String, types: Set<String>?) {
+        val current = book?.takeIf { it.bookUrl == bookUrl } ?: return
+        if (current.readConfig?.reviewCardTypes == types) return
+        current.readConfig = current.config.copy(reviewCardTypes = types?.toSet())
+        saveRead(pageChanged = true)
+        if (!ReaderCardScope.active.isHidden(bookUrl)) reloadReviewCards()
+    }
+
+    /** 主动丢弃未启用预加载方向的旧页，同时保留章节定位和滚动偏移。 */
+    private fun reloadReviewCards() {
+        invalidateReviewCardLayout()
+        loadContent(resetPageOffset = false, forceReload = true)
+    }
+
+    private fun invalidateReviewCardLayout() {
+        val current = book ?: return
+        val index = durChapterIndex
+        val position = durChapterPos
+        // 连续切换时上一轮可能还没排到当前位置，此时沿用首次捕获的正文锚点。
+        val anchor = cardAnchor?.takeIf {
+            it.bookUrl == current.bookUrl && it.chapter == index && it.position == position
+        } ?: curTextChapter?.takeIf {
+            it.chapter.index == index && position in 1 until Int.MAX_VALUE
+        }?.let { chapter ->
+            val ranges = (0 until chapter.pageSize).asSequence().mapNotNull(chapter::getPage)
+                .takeWhile { it.chapterPosition <= position }
+                .flatMap(ReaderCardPosition::ranges)
+            CardAnchor(current.bookUrl, index, position, ReaderCardPosition.toBody(position, ranges))
+        }
+        clearTextChapter()
+        cardAnchor = anchor
+    }
+
     /** 新快照使本章的所有旧结果失效，包括 await 和懒加载路径的结果。 */
     private fun beginReviewCardLayout(chapter: BookChapter): Any = Any().also {
         reviewCardLayouts[chapter.index] = it
@@ -980,10 +993,10 @@ object ReadBook : CoroutineScope by MainScope() {
         ticket: Any,
     ): io.legado.app.help.book.BookContent = withContext(IO) {
         checkReviewCardLayout(ticket, book, chapter)
-        val settings = NativeReviewCardSettings.current()
+        val settings = ReaderCardScope.active.resolve(book)
         val snapshot = ReaderReviewCards.snapshot(contents.textList)
         val source = bookSource?.takeIf { it.bookSourceUrl == book.origin }
-        if (source == null || book.isLocal) {
+        if (settings.showTypes.isEmpty() || source == null || book.isLocal) {
             return@withContext contents.copy(textList = snapshot.merge(snapshot.existing, settings.showTypes))
         }
         val rules = CardReviewRuleMapper.fromEntity(source.ruleReview?.cardRules)
@@ -994,13 +1007,13 @@ object ReadBook : CoroutineScope by MainScope() {
         val sourceRevision = CardReviewGatewayFactory.sourceRevisionFingerprint(source)
         val expected = CardReviewGatewayFactory.sourceAuthFingerprint(source, bookUrl, chapterUrl)
         val identity = listOf(origin, bookUrl, chapterUrl, chapter.index, chapterBase,
-            rules, settings.revision, expected).toString()
+            rules, settings.revision, settings.showTypes, expected).toString()
         suspend fun validateLayout() {
             checkReviewCardLayout(ticket, book, chapter)
             if (bookSource !== source || book.bookUrl != bookUrl || book.origin != origin ||
                 chapter.url != chapterUrl || chapter.baseUrl != chapterBase ||
                 CardReviewRuleMapper.fromEntity(source.ruleReview?.cardRules) != rules ||
-                NativeReviewCardSettings.current().revision != settings.revision ||
+                ReaderCardScope.active.resolve(book) != settings ||
                 CardReviewGatewayFactory.sourceRevisionFingerprint(source) != sourceRevision) {
                 throw CancellationException("review_card_context_changed")
             }
@@ -1069,8 +1082,32 @@ object ReadBook : CoroutineScope by MainScope() {
                 }
                 callBack?.upMenuView()
                 var available = false
+                val anchor = cardAnchor?.takeIf {
+                    it.bookUrl == book.bookUrl && it.chapter == chapter.index && it.position == durChapterPos
+                }
+                var target = anchor?.body ?: 0
+                suspend fun restoreAnchor(position: Int) {
+                    if (anchor == null || cardAnchor !== anchor) return
+                    withContext(Main) {
+                        checkReviewCardLayout(reviewTicket, book, chapter)
+                        if (cardAnchor === anchor) {
+                            if (anchor.chapter == durChapterIndex && anchor.position == durChapterPos) {
+                                durChapterPos = position
+                            }
+                            cardAnchor = null
+                        }
+                    }
+                }
                 for (page in textChapter.layoutChannel) {
                     val index = page.index
+                    if (anchor != null && cardAnchor === anchor && durChapterPos == anchor.position) {
+                        target = ReaderCardPosition.toLayout(target, ReaderCardPosition.ranges(page))
+                        if (!page.containPos(target)) {
+                            callBack?.onLayoutPageCompleted(index, page)
+                            continue
+                        }
+                        restoreAnchor(target)
+                    }
                     if (!available && page.containPos(durChapterPos)) {
                         if (upContent) {
                             callBack?.upContent(offset, resetPageOffset)
@@ -1083,6 +1120,11 @@ object ReadBook : CoroutineScope by MainScope() {
                         }
                     }
                     callBack?.onLayoutPageCompleted(index, page)
+                }
+                // 停在章末卡片上时，隐藏后锚点可能恰好越过最后一页。
+                if (anchor != null && cardAnchor === anchor) {
+                    val last = textChapter.lastPage
+                    restoreAnchor(if (last == null) 0 else last.chapterPosition + last.charSize - 1)
                 }
                 if (upContent) callBack?.upContent(offset, !available && resetPageOffset)
                 curPageChanged()
@@ -1379,6 +1421,9 @@ object ReadBook : CoroutineScope by MainScope() {
      */
     fun register(cb: CallBack) {
         progressGuard.invalidate()
+        if (callBack != null && callBack !== cb && ReaderCardScope.active.clear()) {
+            invalidateReviewCardLayout()
+        }
         callBack?.notifyBookChanged()
         callBack = cb
     }
@@ -1386,10 +1431,12 @@ object ReadBook : CoroutineScope by MainScope() {
     /**
      * 取消注册回调
      */
-    fun unregister(cb: CallBack) {
+    fun unregister(cb: CallBack, changingConfigurations: Boolean = false) {
         if (callBack === cb) {
             progressGuard.invalidate()
             callBack = null
+            // 同书再次打开会复用已完成的章节，退出时不能留下临时隐藏的排版。
+            if (!changingConfigurations && ReaderCardScope.active.clear()) invalidateReviewCardLayout()
         }
         releaseAndCancel()
     }

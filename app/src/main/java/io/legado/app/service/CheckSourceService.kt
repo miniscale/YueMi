@@ -28,24 +28,24 @@ import io.legado.app.model.webBook.WebBook
 import io.legado.app.ui.book.source.manage.BookSourceActivity
 import io.legado.app.utils.activityPendingIntent
 import io.legado.app.utils.onEachParallel
-import io.legado.app.utils.postEvent
 import io.legado.app.utils.postEventOrderly
 import io.legado.app.utils.servicePendingIntent
 import io.legado.app.utils.toastOnUi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.htmlunit.corejs.javascript.WrappedException
-import splitties.init.appCtx
 import splitties.systemservices.notificationManager
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -53,27 +53,57 @@ import java.net.URI
 import java.util.concurrent.Executors
 import kotlin.math.min
 
-/**
- * 校验书源
- */
+/** 由服务主线程切换暂停门，通知和确认事件共用同一次状态变化。 */
+internal class CheckSourceControl {
+    private val gate = CheckSourcePauseGate()
+    var nextAction: String = IntentAction.pause
+        private set
+
+    /** 过期或重复的命令不改变任务，也不重复发送确认。 */
+    fun applyAction(action: String): String? {
+        if (action != nextAction) return null
+        return if (action == IntentAction.pause) {
+            gate.pause()
+            nextAction = IntentAction.resume
+            EventBus.CHECK_SOURCE_PAUSED
+        } else {
+            gate.resume()
+            nextAction = IntentAction.pause
+            EventBus.CHECK_SOURCE_RESUMED
+        }
+    }
+
+    suspend fun awaitIfPaused() = gate.awaitIfPaused()
+}
+
+/** 并发校验书源，进度和控制指令在主线程串行更新。 */
 class CheckSourceService : BaseService() {
     private var threadCount = AppConfig.threadCount
     private var searchCoroutine =
         Executors.newFixedThreadPool(min(threadCount, AppConst.MAX_THREAD)).asCoroutineDispatcher()
-    private var notificationMsg = appCtx.getString(R.string.service_starting)
     private var checkJob: Job? = null
     private var originSize = 0
     private var finishCount = 0
-    private val pauseGate = CheckSourcePauseGate()
+    private var lastSourceName = ""
+    private var pendingNotification: Job? = null
+    private var control = CheckSourceControl()
+    private val runningNotification by lazy { createNotificationBuilder(IntentAction.pause) }
+    private val pausedNotification by lazy { createNotificationBuilder(IntentAction.resume) }
 
-    private val notificationBuilder by lazy {
-        NotificationCompat.Builder(this, AppConst.channelIdReadAloud)
+    private fun createNotificationBuilder(action: String): NotificationCompat.Builder {
+        val resume = action == IntentAction.resume
+        return NotificationCompat.Builder(this, AppConst.channelIdReadAloud)
             .setSmallIcon(R.drawable.ic_network_check)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentTitle(getString(R.string.check_book_source))
             .setContentIntent(
                 activityPendingIntent<BookSourceActivity>("activity")
+            )
+            .addAction(
+                if (resume) R.drawable.ic_play_24dp else R.drawable.ic_pause_24dp,
+                getString(if (resume) R.string.resume else R.string.pause),
+                servicePendingIntent<CheckSourceService>(action)
             )
             .addAction(
                 R.drawable.ic_stop_black_24dp,
@@ -84,37 +114,39 @@ class CheckSourceService : BaseService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        when (val action = intent?.action.orEmpty()) {
             IntentAction.start -> IntentData.get<List<String>>("checkSourceSelectedIds")?.let {
                 check(it)
             }
 
-            IntentAction.pause -> {
-                if (checkJob?.isActive == true) {
-                    pauseGate.pause()
-                    postEventOrderly(EventBus.CHECK_SOURCE_PAUSED, 0)
-                    upNotification()
+            IntentAction.pause, IntentAction.resume -> {
+                if (checkJob?.isActive != true) {
+                    // 任务结束后才送达的通知操作不能留下空的前台服务。
+                    stopSelf(startId)
+                } else {
+                    control.applyAction(action)?.let { event ->
+                        postEventOrderly(event, 0)
+                        upNotification()
+                    }
                 }
             }
 
-            IntentAction.resume -> {
-                if (checkJob?.isActive == true) {
-                    pauseGate.resume()
-                    postEventOrderly(EventBus.CHECK_SOURCE_RESUMED, 0)
-                    upNotification()
-                }
+            IntentAction.stop -> {
+                pendingNotification?.cancel()
+                checkJob?.cancel()
+                stopSelf()
             }
-
-            IntentAction.stop -> stopSelf()
         }
         return super.onStartCommand(intent, flags, startId)
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        Debug.finishChecking()
+        if (checkJob != null) {
+            Debug.finishChecking()
+            postEventOrderly(EventBus.CHECK_SOURCE_DONE, 0)
+        }
         searchCoroutine.close()
-        postEventOrderly(EventBus.CHECK_SOURCE_DONE, 0)
         notificationManager.cancel(NotificationId.CheckSourceService)
     }
 
@@ -124,7 +156,12 @@ class CheckSourceService : BaseService() {
             return
         }
         // 与暂停命令同在服务主线程重置，避免后台启动较晚时覆盖已确认的暂停。
-        pauseGate.resume()
+        val session = CheckSourceControl()
+        control = session
+        originSize = ids.size
+        finishCount = 0
+        lastSourceName = ""
+        upNotification()
         checkJob = lifecycleScope.launch(searchCoroutine) {
             flow {
                 for (origin in ids) {
@@ -132,28 +169,32 @@ class CheckSourceService : BaseService() {
                         emit(it)
                     }
                 }
-            }.onStart {
-                originSize = ids.size
-                finishCount = 0
-                notificationMsg = getString(R.string.progress_show, "", 0, originSize)
-                upNotification()
             }.onEachParallel(threadCount) {
                 // 暂停只卡住尚未开始的书源，当前已进入 checkSource 的任务继续完成。
-                pauseGate.awaitIfPaused()
+                session.awaitIfPaused()
                 val result = checkSource(it)
                 postEventOrderly(EventBus.CHECK_SOURCE_RESULT, result)
             }.onEach {
-                finishCount++
-                notificationMsg = getString(
-                    R.string.progress_show,
-                    it.bookSourceName,
-                    finishCount,
-                    originSize
-                )
-                upNotification()
+                withContext(Dispatchers.Main.immediate) {
+                    finishCount++
+                    lastSourceName = it.bookSourceName
+                    if (finishCount == originSize) {
+                        upNotification()
+                    } else if (pendingNotification == null) {
+                        // 合并短时间内的进度更新，暂停后的最后一批在途结果也必须刷新。
+                        pendingNotification = lifecycleScope.launch {
+                            delay(300)
+                            pendingNotification = null
+                            if (checkJob?.isActive == true) upNotification()
+                        }
+                    }
+                }
                 appDb.bookSourceDao.update(it)
             }.onCompletion {
-                stopSelf()
+                // 显式停止已由命令处理，取消的旧任务不能再次停止新任务。
+                withContext(Dispatchers.Main.immediate) {
+                    if (session === control) stopSelf()
+                }
             }.collect()
         }
     }
@@ -348,21 +389,33 @@ class CheckSourceService : BaseService() {
         }
     }
 
-    private fun upNotification() {
-        notificationBuilder.setContentText(notificationMsg)
-        notificationBuilder.setProgress(originSize, finishCount, false)
-        postEvent(EventBus.CHECK_SOURCE, notificationMsg)
-        notificationManager.notify(NotificationId.CheckSourceService, notificationBuilder.build())
+    private fun progressMessage(): String {
+        val label = if (control.nextAction == IntentAction.resume) {
+            getString(R.string.source_check_paused)
+        } else {
+            lastSourceName
+        }
+        return getString(R.string.progress_show, label, finishCount, originSize)
     }
 
-    /**
-     * 更新通知
-     */
+    private fun buildNotification(message: String) =
+        (if (control.nextAction == IntentAction.resume) pausedNotification else runningNotification)
+            .setContentText(message)
+            .setProgress(originSize, finishCount, false)
+            .build()
+
+    private fun upNotification() {
+        pendingNotification?.cancel()
+        pendingNotification = null
+        val message = progressMessage()
+        postEventOrderly(EventBus.CHECK_SOURCE, message)
+        notificationManager.notify(NotificationId.CheckSourceService, buildNotification(message))
+    }
+
+    /** 通知权限稍后授予时也使用当前进度和操作。 */
     override fun startForegroundNotification() {
-        notificationBuilder.setContentText(notificationMsg)
-        notificationBuilder.setProgress(originSize, finishCount, false)
-        postEvent(EventBus.CHECK_SOURCE, notificationMsg)
-        startForeground(NotificationId.CheckSourceService, notificationBuilder.build())
+        val message = if (checkJob == null) getString(R.string.service_starting) else progressMessage()
+        startForeground(NotificationId.CheckSourceService, buildNotification(message))
     }
 
 }

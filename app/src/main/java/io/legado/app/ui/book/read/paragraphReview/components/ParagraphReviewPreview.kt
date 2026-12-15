@@ -1,6 +1,7 @@
 package io.legado.app.ui.book.read.paragraphReview.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.tooling.preview.Preview
 import io.legado.app.domain.model.ParagraphReviewBadge
 import io.legado.app.domain.model.ParagraphReviewItem
@@ -13,6 +14,7 @@ import io.legado.app.ui.theme.LegadoTheme
 private fun ParagraphReviewComponentsPreview() {
     LegadoTheme {
         ParagraphReviewList(
+            listState = rememberLazyListState(), localFilter = false,
             state = ParagraphReviewUiState(hasMore = false,
                 quote = "示例引用段落：阅读故事，也分享这一刻的想法。",
                 items = listOf(ParagraphReviewItem(id = "preview", userName = "示例读者的较长昵称",

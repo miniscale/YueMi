@@ -7,35 +7,50 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.MutableState
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.legado.app.R
+import io.legado.app.domain.model.ReviewFilter
 import io.legado.app.help.config.AppConfig
 import io.legado.app.ui.widget.components.image.AppImagePreviewDialog
 import io.legado.app.ui.book.read.paragraphReview.components.ParagraphReviewBadgeDialog
 import io.legado.app.ui.book.read.paragraphReview.components.ParagraphReviewFilters
 import io.legado.app.ui.book.read.paragraphReview.components.ParagraphReviewList
+import io.legado.app.ui.book.read.paragraphReview.components.ReviewQuickActions
+import io.legado.app.ui.book.read.paragraphReview.components.ReviewFocusBanner
+import io.legado.app.ui.book.read.paragraphReview.components.ReviewExpired
 import io.legado.app.ui.theme.AppDimens
 import io.legado.app.ui.theme.LegadoTheme
+import io.legado.app.ui.theme.composeActionShape
 import io.legado.app.ui.theme.composePanelShape
+
 /** 组织段评筛选、列表及预览浮层；右滑关闭仅在完整手势结束且达到阈值时触发。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,6 +61,7 @@ internal fun ParagraphReviewScreen(
     onAction: (ParagraphReviewAction) -> Unit,
     onAudioClick: (String) -> Unit,
     onAudioSeek: (Long) -> Unit,
+    onStopAudio: () -> Unit = {},
     settingsActions: @Composable () -> Unit = {},
 ) {
     val latestOnAction = rememberUpdatedState(onAction)
@@ -55,6 +71,21 @@ internal fun ParagraphReviewScreen(
         bottomStart = CornerSize(0.dp),
         bottomEnd = CornerSize(0.dp),
     )
+    // 每个分类只保存界面位置，评论和分页由 ViewModel 持有。切换身份时一并丢弃旧位置。
+    val tab = key(state.dataEpoch) { rememberTabPosition(state.filter) }
+    var focus by tab.focus
+    val rows = remember(state.items, focus) { focus.applyTo(state).items }
+    val visible = if (focus == ReviewFocus.ALL) state else state.copy(items = rows)
+    val activeList = if (focus == ReviewFocus.ALL) tab.original else tab.filtered
+    val changeFocus: (ReviewFocus) -> Unit = { next ->
+        if (next != focus) {
+            onStopAudio()
+            if (next != ReviewFocus.ALL) tab.filtered.requestScrollToItem(0)
+            focus = next
+        }
+    }
+    val invalid = state.error == ParagraphReviewError.CONTEXT_INVALID
+    // 段评面板统一不显示按压阴影，筛选通过常驻指示条反馈选中状态。
     CompositionLocalProvider(LocalRippleConfiguration provides null) {
         Surface(
             modifier = modifier.fillMaxSize().pointerInput(swipeDismiss) {
@@ -66,7 +97,9 @@ internal fun ParagraphReviewScreen(
                         swipeDismiss.drag(amount)
                     },
                     onDragEnd = {
-                        if (swipeDismiss.release()) latestOnAction.value(ParagraphReviewAction.Back)
+                        if (swipeDismiss.release()) {
+                            latestOnAction.value(ParagraphReviewAction.Dismiss(ParagraphReviewDismiss.RIGHT))
+                        }
                     },
                     onDragCancel = { swipeDismiss.reset() },
                 )
@@ -76,10 +109,11 @@ internal fun ParagraphReviewScreen(
             shadowElevation = if (AppConfig.isEInkMode) AppDimens.paragraphReviewSheetElevationEInk
                 else AppDimens.paragraphReviewCardShadowElevation,
         ) {
+            // 设置菜单负责前台身份校验，必须留在分类作用域外。
             Column(Modifier.fillMaxSize()) {
                 Row(
                     modifier = Modifier.fillMaxWidth().heightIn(min = AppDimens.paragraphReviewTouchTarget)
-                        .padding(horizontal = AppDimens.screenPadding),
+                        .padding(start = AppDimens.screenPadding, end = AppDimens.paragraphReviewContentSpacing),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ParagraphReviewFilters(
@@ -87,41 +121,82 @@ internal fun ParagraphReviewScreen(
                         state = state,
                         onFilter = { onAction(ParagraphReviewAction.Filter(it)) },
                     )
+                    if (!invalid && state.items.isNotEmpty()) {
+                        ReviewQuickActions(
+                            state = visible, focus = focus, listState = activeList,
+                            onFocus = changeFocus,
+                            onCollapse = {
+                                onStopAudio()
+                                onAction(ParagraphReviewAction.CollapseAll)
+                            },
+                        )
+                    }
                     settingsActions()
-                    if (state.supportsLegacyFallback) {
-                        TextButton(
-                            onClick = { onAction(ParagraphReviewAction.OpenLegacy) },
-                            modifier = Modifier.heightIn(min = AppDimens.paragraphReviewTouchTarget),
-                        ) {
-                            Text(stringResource(R.string.native_paragraph_review_legacy), maxLines = 1,
-                                overflow = TextOverflow.Ellipsis)
-                        }
+                    FilledTonalIconButton(
+                        onClick = { onAction(ParagraphReviewAction.Back) },
+                        shape = composeActionShape(),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.close))
                     }
                 }
-                key(state.filter) {
-                    ParagraphReviewList(
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        state = state,
-                        audioState = audioState,
-                        onAction = onAction,
-                        onAudioClick = onAudioClick,
-                        onAudioSeek = onAudioSeek,
+                if (invalid) {
+                    ReviewExpired { onAction(ParagraphReviewAction.Back) }
+                } else {
+                    if (focus != ReviewFocus.ALL) {
+                        ReviewFocusBanner(focus, rows.size, state.items.size) { changeFocus(ReviewFocus.ALL) }
+                    }
+                    key(state.dataEpoch, state.filter, focus) {
+                        ParagraphReviewList(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            listState = activeList,
+                            localFilter = focus != ReviewFocus.ALL,
+                            state = visible,
+                            audioState = audioState,
+                            onAction = onAction,
+                            onAudioClick = onAudioClick,
+                            onAudioSeek = onAudioSeek,
+                        )
+                    }
+                }
+                state.previewImage?.let { url ->
+                    val imageUrls = remember(rows, state.replies) { paragraphReviewGallery(visible) }
+                    AppImagePreviewDialog(
+                        imageUrl = url,
+                        imageUrls = imageUrls,
+                        onDismiss = { onAction(ParagraphReviewAction.DismissImage) },
                     )
                 }
             }
-        }
-        state.previewImage?.let { url ->
-            val imageUrls = remember(state.items, state.replies) { paragraphReviewGallery(state) }
-            AppImagePreviewDialog(
-                imageUrl = url,
-                imageUrls = imageUrls,
-                onDismiss = { onAction(ParagraphReviewAction.DismissImage) },
-            )
         }
         state.selectedBadge?.let { badge ->
             ParagraphReviewBadgeDialog(badge = badge, onDismiss = { onAction(ParagraphReviewAction.DismissBadge) })
         }
     }
+}
+
+private class ReviewTabPosition(
+    val focus: MutableState<ReviewFocus>,
+    val original: LazyListState,
+    val filtered: LazyListState,
+)
+
+@Composable
+private fun rememberTabPosition(selected: ReviewFilter): ReviewTabPosition {
+    var current: ReviewTabPosition? = null
+    for (filter in ReviewFilter.entries) {
+        val position = key(filter) {
+            val focus = rememberSaveable { mutableStateOf(ReviewFocus.ALL) }
+            val original = rememberLazyListState()
+            val filtered = rememberLazyListState()
+            remember { ReviewTabPosition(focus, original, filtered) }
+        }
+        if (filter == selected) current = position
+    }
+    return checkNotNull(current)
 }
 
 @Preview(showBackground = true)
