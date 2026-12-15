@@ -32,6 +32,8 @@ class ParagraphAudioStateTest {
         )
         assertTrue(buffering.loading)
         assertFalse(buffering.playing)
+        assertTrue(buffering.playWhenReady)
+        assertFalse(buffering.ended)
         assertEquals(0L, buffering.durationMs)
         assertFalse(buffering.seekable)
         assertEquals("audio", buffering.url)
@@ -44,8 +46,11 @@ class ParagraphAudioStateTest {
             positionMs = 3_500L,
             durationMs = 10_000L,
             seekable = true,
+            playWhenReady = true,
         )
         assertTrue(playing.playing)
+        assertTrue(playing.playWhenReady)
+        assertFalse(playing.ended)
         assertFalse(playing.loading)
         assertTrue(playing.seekable)
         assertEquals(3_500L, playing.positionMs)
@@ -61,5 +66,77 @@ class ParagraphAudioStateTest {
         )
         assertEquals(0L, negative.positionMs)
         assertEquals(10_000L, beyondDuration.positionMs)
+        assertFalse(negative.playWhenReady)
+    }
+
+    @Test fun `paused while buffering keeps loading but exposes resume action and semantics`() {
+        val pausedBuffering = ParagraphAudioState(url = "audio").withPlaybackSnapshot(
+            playing = false,
+            loading = true,
+            positionMs = 0L,
+            durationMs = C.TIME_UNSET,
+            seekable = false,
+            playWhenReady = false,
+        )
+        assertFalse(pausedBuffering.playing)
+        assertTrue(pausedBuffering.loading)
+        assertFalse(pausedBuffering.playWhenReady)
+        assertEquals(ParagraphAudioToggleAction.RESUME, paragraphAudioToggleAction(pausedBuffering))
+
+        val buffering = pausedBuffering.withPlaybackSnapshot(
+            playing = false,
+            loading = true,
+            positionMs = 0L,
+            durationMs = C.TIME_UNSET,
+            seekable = false,
+            playWhenReady = true,
+        )
+        assertEquals(ParagraphAudioToggleAction.PAUSE, paragraphAudioToggleAction(buffering))
+        assertEquals(
+            ParagraphAudioToggleAction.PAUSE,
+            paragraphAudioToggleAction(ParagraphAudioState(url = "audio", loading = true, playWhenReady = true)),
+        )
+        assertEquals(ParagraphAudioToggleAction.RESUME, paragraphAudioToggleAction(ParagraphAudioState()))
+    }
+
+    @Test fun `ended playback with retained playWhenReady exposes resume and restart clears end state`() {
+        val ended = ParagraphAudioState(url = "audio").withPlaybackSnapshot(
+            playing = false,
+            loading = false,
+            positionMs = 10_000L,
+            durationMs = 10_000L,
+            seekable = true,
+            playWhenReady = true,
+            ended = true,
+        )
+        assertFalse(ended.playing)
+        assertTrue(ended.playWhenReady)
+        assertTrue(ended.ended)
+        assertEquals(ParagraphAudioToggleAction.RESUME, paragraphAudioToggleAction(ended))
+
+        // 手动重播从 ENDED 切回播放期望后，主按钮恢复暂停语义；连续续播下一项也使用该新状态。
+        val restarted = ended.withPlaybackSnapshot(
+            playing = false,
+            loading = true,
+            positionMs = 0L,
+            durationMs = 10_000L,
+            seekable = true,
+            playWhenReady = true,
+            ended = false,
+        )
+        assertTrue(restarted.playWhenReady)
+        assertFalse(restarted.ended)
+        assertEquals(ParagraphAudioToggleAction.PAUSE, paragraphAudioToggleAction(restarted))
+
+        val endedAgain = ended.withPlaybackSnapshot(
+            playing = false,
+            loading = false,
+            positionMs = 10_000L,
+            durationMs = 10_000L,
+            seekable = true,
+            playWhenReady = false,
+            ended = true,
+        )
+        assertEquals(ParagraphAudioToggleAction.RESUME, paragraphAudioToggleAction(endedAgain))
     }
 }

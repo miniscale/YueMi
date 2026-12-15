@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="review_favorite_save">Save review</string>
+    <string name="review_favorite_save_item">Save review: %1$s</string>
+    <string name="review_favorite_saved">Saved</string>
+    <string name="review_favorite_hint">Saved reviews stay on this device as snapshots and can be viewed offline.</string>
+    <string name="review_favorite_saved_count">%1$d saved</string>
+    <string name="review_favorite_save_failed">Couldn’t save. Try again.</string>
+    <string name="review_favorite_limit_reached">Saved reviews reached the limit. Remove some and try again.</string>
+    <string name="review_favorite_remove_failed">Couldn’t remove. Try again.</string>
+    <string name="review_favorite_title">My saved reviews</string>
+    <string name="review_favorite_empty">No saved reviews yet</string>
+    <string name="review_favorite_empty_hint">Tap “Save review” on a review to keep it here for offline reading.</string>
+    <string name="review_favorite_remove">Remove from saved</string>
+    <string name="review_favorite_remove_item">Remove saved review: %1$s</string>
+    <string name="review_favorite_quote">Quoted passage</string>
+    <string name="review_favorite_book_chapter">%1$s · %2$s</string>
+    <string name="review_favorite_unknown_book">Unknown book</string>
+    <string name="review_favorite_unknown_chapter">Unknown chapter</string>
+    <string name="review_favorite_anonymous">Anonymous reader</string>
+    <string name="review_favorite_no_text">This review has no text.</string>
+</resources>

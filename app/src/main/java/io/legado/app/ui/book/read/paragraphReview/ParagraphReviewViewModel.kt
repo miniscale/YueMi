@@ -5,26 +5,48 @@ import androidx.lifecycle.viewModelScope
 import io.legado.app.data.repository.ReviewCardContextChangedException
 import io.legado.app.domain.gateway.ParagraphReviewGateway
 import io.legado.app.domain.model.ParagraphReviewItem
+import io.legado.app.domain.model.ParagraphReviewLocator
 import io.legado.app.domain.model.ReviewFilter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 独立段评状态机；gateway 由宿主注入，并负责保证 suspend 数据访问对主线程安全。 */
 internal class ParagraphReviewViewModel(
-    private val gateway: ParagraphReviewGateway,
+    private var gateway: ParagraphReviewGateway,
+    private val favoriteIo: CoroutineDispatcher = Dispatchers.IO,
+    private val favoriteNow: () -> Long = { System.currentTimeMillis() },
     private val logError: (String, Throwable) -> Unit,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(ParagraphReviewUiState(
         supportsLegacyFallback = gateway.supportsLegacyFallback,
     ))
     val uiState = mutableState.asStateFlow()
+    private var blockStore: ReviewBlockStore? = null
+    private val blockRules = MutableStateFlow<ReviewBlockRules?>(null)
+    private val saving = MutableStateFlow(false)
+    val savingBlocks = saving.asStateFlow()
+    private val favoriteMutable = MutableStateFlow(ReviewFavoriteUiState(busy = true))
+    val favoriteState = favoriteMutable.asStateFlow()
+    private var favoriteStore: ReviewFavoriteStore? = null
+    private var favoriteLocator: ParagraphReviewLocator? = null
+    private var favoriteLoadStarted = false
+    // 读到屏蔽规则前不展示原始评论。关键词匹配放在后台，避免长评论拖慢滚动和音频刷新。
+    val projection = combine(uiState, blockRules) { state, rules ->
+        rules?.project(state) ?: ReviewBlockProjection(ParagraphReviewUiState(loading = true))
+    }.flowOn(Dispatchers.Default)
+    val rules = blockRules.asStateFlow()
     // 返回和旧页面跳转不能因宿主短暂 STOPPED 丢失。
     private val eventChannel = Channel<ParagraphReviewEvent>(Channel.UNLIMITED)
     val events = eventChannel.receiveAsFlow()
@@ -38,6 +60,98 @@ internal class ParagraphReviewViewModel(
     private var dataIdentity: String? = null
 
     init { loadMore() }
+
+    /** 存储仅使用应用上下文，同一面板跨配置变更、切段和切分类复用。 */
+    fun prepareBlocks(open: () -> ReviewBlockStore) {
+        if (blockStore != null || saving.value) return
+        saving.value = true
+        viewModelScope.launch {
+            try {
+                val (store, loaded) = withContext(Dispatchers.IO) { open().let { it to it.load() } }
+                blockStore = store
+                blockRules.value = loaded
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                blockRules.value = ReviewBlockRules()
+                eventChannel.trySend(ParagraphReviewEvent.BlockError)
+            } finally {
+                saving.value = false
+            }
+        }
+    }
+
+    fun saveBlocks(value: ReviewBlockRules) {
+        if (saving.value) return
+        val store = blockStore ?: run {
+            eventChannel.trySend(ParagraphReviewEvent.BlockError)
+            return
+        }
+        saving.value = true
+        viewModelScope.launch {
+            try {
+                blockRules.value = withContext(Dispatchers.IO) { store.save(value); store.load() }
+                onAction(ParagraphReviewAction.DismissBlock)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                eventChannel.trySend(ParagraphReviewEvent.BlockError)
+            } finally {
+                saving.value = false
+            }
+        }
+    }
+
+    /** 收藏由 ViewModel 独占读写；Route 在定位变化时调用，首次调用会加载本机收藏。 */
+    fun prepareFavorites(locator: ParagraphReviewLocator?, open: () -> ReviewFavoriteStore) {
+        favoriteLocator = locator
+        val current = favoriteMutable.value
+        val keys = selectedFavoriteKeys(locator, current.favorites)
+        if (keys != current.favoriteKeys) favoriteMutable.value = current.copy(favoriteKeys = keys)
+        if (favoriteLoadStarted) return
+        favoriteLoadStarted = true
+        favoriteMutable.value = favoriteMutable.value.copy(busy = true, error = null)
+        viewModelScope.launch {
+            try {
+                val store = withContext(favoriteIo) { open() }
+                val loaded = withContext(favoriteIo) { store.load() }
+                favoriteStore = store
+                val latest = favoriteMutable.value
+                favoriteMutable.value = latest.copy(
+                    favorites = loaded,
+                    favoriteKeys = selectedFavoriteKeys(favoriteLocator, loaded),
+                    busy = false,
+                    error = null,
+                )
+            } catch (cancelled: CancellationException) {
+                favoriteMutable.value = favoriteMutable.value.copy(busy = false)
+                throw cancelled
+            } catch (error: Exception) {
+                logError("AppTag.ParagraphReviewViewModel loadFavorites", error)
+                favoriteMutable.value = favoriteMutable.value.copy(busy = false)
+            }
+        }
+    }
+
+    /** 同章切段只保留书章身份。首页失败允许原地重试，避免主动切段时自动关闭面板。 */
+    fun switchParagraph(next: ParagraphReviewGateway) {
+        cancelRequests()
+        inactiveFilters.clear()
+        pagination = FilterPagination()
+        favoriteLocator = null
+        favoriteMutable.value = favoriteMutable.value.copy(
+            favoriteKeys = emptyMap(),
+            showList = false,
+            error = null,
+        )
+        gateway = next
+        initialFallbackTriggered = true
+        mutableState.value = ParagraphReviewUiState(
+            dataEpoch = mutableState.value.dataEpoch + 1,
+            supportsLegacyFallback = next.supportsLegacyFallback,
+        )
+        loadMore()
+    }
 
     fun onAction(action: ParagraphReviewAction) {
         when (action) {
@@ -54,11 +168,22 @@ internal class ParagraphReviewViewModel(
             is ParagraphReviewAction.ShowBadge -> mutableState.value = mutableState.value.copy(
                 selectedBadge = action.badge, previewImage = null,
             )
+            is ParagraphReviewAction.BlockUser -> mutableState.value = mutableState.value.copy(
+                blockCandidate = action.item, showBlocks = true,
+            )
+            ParagraphReviewAction.DismissBlock -> mutableState.value = mutableState.value.copy(
+                blockCandidate = null, showBlocks = false,
+            )
             ParagraphReviewAction.DismissBadge -> mutableState.value = mutableState.value.copy(selectedBadge = null)
             is ParagraphReviewAction.ShowCloseDuration -> mutableState.value = mutableState.value.copy(
                 showCloseDuration = action.visible,
             )
             ParagraphReviewAction.ToggleQuote -> mutableState.value = mutableState.value.copy(quoteExpanded = !mutableState.value.quoteExpanded)
+            is ParagraphReviewAction.ToggleFavorite -> toggleFavorite(action.item, action.rootId)
+            ParagraphReviewAction.ShowFavorites -> showFavorites()
+            ParagraphReviewAction.DismissFavorites -> dismissFavorites()
+            is ParagraphReviewAction.RemoveFavorite -> removeFavorite(action.favorite)
+            ParagraphReviewAction.DismissFavoriteError -> clearFavoriteError()
             is ParagraphReviewAction.Dismiss -> eventChannel.trySend(ParagraphReviewEvent.Dismiss(action.direction))
             ParagraphReviewAction.Back -> eventChannel.trySend(ParagraphReviewEvent.Back)
             ParagraphReviewAction.OpenLegacy -> openLegacy()
@@ -70,6 +195,79 @@ internal class ParagraphReviewViewModel(
     }
 
     fun reportMediaError(context: String, error: Throwable) { logError(context, error) }
+
+    private fun toggleFavorite(item: ParagraphReviewItem, rootId: String?) {
+        val current = favoriteMutable.value
+        if (current.busy) return
+        val locator = favoriteLocator ?: return
+        val normalizedRootId = normalizeFavoriteRootId(rootId)
+        val existed = current.favorites.any { it.key == reviewFavoriteKey(locator, item.id, normalizedRootId) }
+        val updated = reviewFavoritesWithToggle(
+            favorites = current.favorites,
+            locator = locator,
+            quote = mutableState.value.quote,
+            item = item,
+            now = favoriteNow(),
+            rootId = normalizedRootId,
+        )
+        persistFavorites(updated, if (existed) ReviewFavoriteError.REMOVE_FAILED else ReviewFavoriteError.SAVE_FAILED)
+    }
+
+    private fun removeFavorite(favorite: ReviewFavorite) {
+        val current = favoriteMutable.value
+        if (current.busy) return
+        val updated = reviewFavoritesWithoutKey(current.favorites, favorite.key)
+        if (updated.size == current.favorites.size) return
+        persistFavorites(updated, ReviewFavoriteError.REMOVE_FAILED)
+    }
+
+    /** 先写盘成功再发布新快照；失败时列表与当前段选中标记都保持最后一次落盘状态。 */
+    private fun persistFavorites(next: List<ReviewFavorite>, failure: ReviewFavoriteError) {
+        val current = favoriteMutable.value
+        if (current.busy) return
+        val store = favoriteStore
+        if (store == null) {
+            favoriteMutable.value = current.copy(error = failure)
+            return
+        }
+        favoriteMutable.value = current.copy(busy = true, error = null)
+        viewModelScope.launch {
+            try {
+                withContext(favoriteIo) { store.save(next) }
+                val latest = favoriteMutable.value
+                favoriteMutable.value = latest.copy(
+                    favorites = next,
+                    favoriteKeys = selectedFavoriteKeys(favoriteLocator, next),
+                    busy = false,
+                    error = null,
+                )
+            } catch (cancelled: CancellationException) {
+                favoriteMutable.value = favoriteMutable.value.copy(busy = false)
+                throw cancelled
+            } catch (error: Exception) {
+                logError("AppTag.ParagraphReviewViewModel saveFavorites", error)
+                val resolved = if (error is ReviewFavoriteLimitException) {
+                    ReviewFavoriteError.SAVE_LIMIT_EXCEEDED
+                } else failure
+                favoriteMutable.value = favoriteMutable.value.copy(busy = false, error = resolved)
+            }
+        }
+    }
+
+    private fun showFavorites() {
+        val current = favoriteMutable.value
+        if (!current.showList) favoriteMutable.value = current.copy(showList = true)
+    }
+
+    private fun dismissFavorites() {
+        val current = favoriteMutable.value
+        if (!current.busy && current.showList) favoriteMutable.value = current.copy(showList = false)
+    }
+
+    private fun clearFavoriteError() {
+        val current = favoriteMutable.value
+        if (current.error != null) favoriteMutable.value = current.copy(error = null)
+    }
 
     /** 分类独立保留列表和去重进度，标签计数则始终使用最近一次请求确认的值。 */
     fun selectFilter(filter: ReviewFilter) {
@@ -277,6 +475,8 @@ internal class ParagraphReviewViewModel(
         },
         previewImage = null,
         selectedBadge = null,
+        blockCandidate = null,
+        showBlocks = false,
         showCloseDuration = false,
     )
 }

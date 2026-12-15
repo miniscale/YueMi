@@ -12,6 +12,9 @@ data class ParagraphReviewLocator(
     val context: ParagraphReviewContext? = null,
     val legacySrc: String = "",
     val legacyClick: String = "",
+    // 仅作离线收藏展示快照；定位校验、令牌和收藏主键都不依赖书名与章节名。
+    val bookName: String = "",
+    val chapterName: String = "",
 ) {
     /** 使用固定的操作标签；URL、登录状态与书源脚本绝不能进入日志上下文。 */
     fun diagnosticContext(operation: String): String =

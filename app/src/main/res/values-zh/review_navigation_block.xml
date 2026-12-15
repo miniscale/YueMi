@@ -1,0 +1,24 @@
+<resources>
+    <string name="chapter_review_hot">本章热门</string>
+    <string name="chapter_review_overview">本章总览</string>
+    <string name="chapter_review_previous">上一处段评</string>
+    <string name="chapter_review_next">下一处段评</string>
+    <string name="chapter_review_count">%1$d 条评论</string>
+    <string name="chapter_review_current">当前</string>
+    <string name="chapter_review_title">标题</string>
+    <string name="chapter_review_author">作家说</string>
+    <string name="chapter_review_chapter">本章说</string>
+    <string name="chapter_review_paragraph">第 %1$s 段</string>
+    <string name="chapter_review_switch_failed">暂时无法切换，请返回正文重新打开</string>
+    <string name="review_block_user">屏蔽该用户</string>
+    <string name="review_block_manage">屏蔽管理</string>
+    <string name="review_block_confirm">在当前书源的原生段评中隐藏 %1$s（ID %2$s）的评论和回复？可在屏蔽管理中恢复。</string>
+    <string name="review_block_keywords">所有书源的原生段评都会隐藏含关键词的评论和回复，不区分大小写。</string>
+    <string name="review_block_input">屏蔽关键词</string>
+    <string name="review_block_duplicate">该关键词已添加</string>
+    <string name="review_block_users">当前书源已屏蔽的用户</string>
+    <string name="review_block_hint">点按评论或回复的头像即可屏蔽用户</string>
+    <string name="review_block_remove">解除屏蔽 %1$s</string>
+    <string name="review_block_empty">已加载的评论均被屏蔽</string>
+    <string name="review_block_failed">无法读写屏蔽设置，请重试</string>
+</resources>

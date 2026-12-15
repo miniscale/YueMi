@@ -30,7 +30,7 @@ object ParagraphReviewNavigator {
     /** 校验显式标记或旧标题气泡的固定动作；原生开关仍由书源能力门禁决定。 */
     fun matchingClick(src: String, click: String? = null): String? = matchingAction(src, click)?.click
 
-    private fun matchingAction(src: String, click: String?) =
+    internal fun matchingAction(src: String, click: String?) =
         ParagraphReviewProtocol.readerAction(src, click)?.takeIf { action ->
             clickPattern.matchEntire(action.click)?.groupValues?.get(1) == action.paragraphId
         }
@@ -65,6 +65,7 @@ object ParagraphReviewNavigator {
             bookUrl = book.bookUrl, sourceUrl = book.origin, chapterUrl = chapter.url,
             chapterIndex = chapter.index, paragraphId = action.paragraphId,
             legacySrc = src, legacyClick = action.click,
+            bookName = book.name, chapterName = chapter.title,
         )
         if (!host.isParagraphReviewContextActive(locator)) return false
         val readerContext = ParagraphReviewReaderContext(source, book, chapter)
@@ -127,6 +128,48 @@ object ParagraphReviewNavigator {
 
     fun retain(token: String): ParagraphReviewLocator? = cache.retain(token)?.locator
 
+    /** 只读当前章节的稳定排版，不消费排版通道，也不为生成总览触发续载。 */
+    internal suspend fun chapterEntries(token: String): List<ChapterReviewEntry> {
+        val destination = cache.peek(token) ?: return emptyList()
+        val chapter = ReadBook.curTextChapter ?: return emptyList()
+        if (!destination.isActive() || !chapter.isCompleted || !chapter.isFullyLoaded()) return emptyList()
+        val entries = withContext(Dispatchers.Default) { ChapterReviewIndex.collect(chapter) }
+        return if (ReadBook.curTextChapter === chapter && destination.isActive()) entries else emptyList()
+    }
+
+    /** 复用原生能力门禁。检查期间仍展示原段，只有宿主与请求都有效时才切换令牌。 */
+    internal suspend fun switchParagraph(
+        token: String,
+        entry: ChapterReviewEntry,
+        canCommit: () -> Boolean,
+    ): Pair<ParagraphReviewLocator, ParagraphReviewGateway>? {
+        val destination = cache.peek(token) ?: return null
+        val before = destination.locator
+        val chapter = ReadBook.curTextChapter ?: return null
+        val book = ReadBook.book ?: return null
+        val source = ReadBook.bookSource ?: return null
+        if (!destination.isActive() || book.origin != before.sourceUrl || before.paragraphId == entry.id) return null
+        val reader = ParagraphReviewReaderContext(source, book, chapter.chapter)
+        var result: Pair<ParagraphReviewLocator, ParagraphReviewGateway>? = null
+        ParagraphReviewCapability.route(
+            paragraphId = entry.id,
+            evaluate = { reader.evaluateNativeCapability(entry.id) },
+            isActive = {
+                canCommit() && cache.peek(token) === destination && ReadBook.curTextChapter === chapter &&
+                    ReadBook.book === book && ReadBook.bookSource === source
+            },
+            openNative = {
+                val next = destination.moveTo(before, entry) ?: return@route false
+                result = next to repository(next, reader) {
+                    withContext(Dispatchers.Main.immediate) { destination.locator === next && destination.isActive() }
+                }
+                true
+            },
+            openLegacy = {},
+        )
+        return result
+    }
+
     /** 阅读页能力预检成功后，由 VM 通过此网关负责加载页面。 */
     fun gateway(token: String): ParagraphReviewGateway? =
         cache.peek(token)?.let { destination ->
@@ -148,16 +191,28 @@ object ParagraphReviewNavigator {
 
 /** 保留的令牌可跟随重建后的阅读页，同时不强引用任一 Activity。 */
 internal class ParagraphReviewDestination(
-    val locator: ParagraphReviewLocator,
+    locator: ParagraphReviewLocator,
     host: ParagraphReviewLegacyHost,
     initialContext: ParagraphReviewReaderContext? = null,
 ) {
+    var locator = locator
+        private set
     private var host = WeakReference(host)
     private val initialContext = java.util.concurrent.atomic.AtomicReference(initialContext)
 
     fun takeInitialContext(): ParagraphReviewReaderContext? = initialContext.getAndSet(null)
 
     fun isActive(): Boolean = host.get()?.isParagraphReviewContextActive(locator) == true
+
+    /** 原始动作和段落标识一起替换，保证从新段打开网页时不会跳回首次点击的段落。 */
+    fun moveTo(before: ParagraphReviewLocator, entry: ChapterReviewEntry): ParagraphReviewLocator? {
+        if (locator !== before || !isActive()) return null
+        val action = ParagraphReviewNavigator.matchingAction(entry.src, entry.click) ?: return null
+        if (action.paragraphId != entry.id) return null
+        initialContext.set(null)
+        locator = before.copy(paragraphId = entry.id, context = null, legacySrc = entry.src, legacyClick = action.click)
+        return locator
+    }
 
     fun rebind(candidate: ParagraphReviewLegacyHost): Boolean {
         if (!candidate.isParagraphReviewContextActive(locator)) return false

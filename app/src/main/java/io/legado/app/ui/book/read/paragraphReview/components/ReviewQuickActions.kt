@@ -40,12 +40,15 @@ internal val ReviewFocus.label: Int get() = when (this) {
     ReviewFocus.POPULAR -> R.string.review_focus_popular
 }
 
-/** 筛选仅作用于当前面板，查看原文时保留滚动位置与展开状态。 */
+/**
+ * 筛选仅作用于当前面板，查看原文时保留滚动位置与展开状态。
+ * [listState] 仅在列表可见时传入；为空时隐藏依赖列表位置的回到顶部与收起全部回复。
+ */
 @Composable
 internal fun ReviewQuickActions(
     state: ParagraphReviewUiState,
     focus: ReviewFocus,
-    listState: LazyListState,
+    listState: LazyListState?,
     onFocus: (ReviewFocus) -> Unit,
     onCollapse: () -> Unit,
 ) {
@@ -67,19 +70,21 @@ internal fun ReviewQuickActions(
                     quote = true
                 })
             }
-            if (listState.canScrollBackward) {
-                DropdownMenuItem(text = { Text(stringResource(R.string.review_jump_top)) }, onClick = {
-                    menu = false
-                    listState.requestScrollToItem(0)
-                })
-            }
-            if (state.replies.values.any { it.expanded }) {
-                DropdownMenuItem(text = { Text(stringResource(R.string.review_collapse_all)) }, onClick = {
-                    menu = false
-                    val anchor = state.collapsedAnchor(listState.firstVisibleItemIndex)
-                    onCollapse()
-                    if (anchor != null) listState.requestScrollToItem(anchor)
-                })
+            if (listState != null) {
+                if (listState.canScrollBackward) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.review_jump_top)) }, onClick = {
+                        menu = false
+                        listState.requestScrollToItem(0)
+                    })
+                }
+                if (state.replies.values.any { it.expanded }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.review_collapse_all)) }, onClick = {
+                        menu = false
+                        val anchor = state.collapsedAnchor(listState.firstVisibleItemIndex)
+                        onCollapse()
+                        if (anchor != null) listState.requestScrollToItem(anchor)
+                    })
+                }
             }
             HorizontalDivider()
             Text(stringResource(R.string.review_focus_hint),

@@ -58,6 +58,7 @@ import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewUiState
 import io.legado.app.ui.book.read.paragraphReview.paragraphReplyTarget
 import io.legado.app.ui.book.read.paragraphReview.paragraphReviewPrefetchEntries
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewListProjector
+import io.legado.app.ui.book.read.paragraphReview.reviewFavoriteIdentity
 import io.legado.app.ui.theme.AppDimens
 import io.legado.app.ui.theme.composeActionShape
 import io.legado.app.ui.widget.components.navigationBarBottomInset
@@ -73,11 +74,16 @@ internal fun ParagraphReviewList(
     modifier: Modifier = Modifier,
     listState: LazyListState,
     localFilter: Boolean,
+    blockedEmpty: Boolean = false,
+    manualReplies: Set<String> = emptySet(),
     state: ParagraphReviewUiState,
     audioState: ParagraphAudioState,
     onAction: (ParagraphReviewAction) -> Unit,
     onAudioClick: (String) -> Unit,
     onAudioSeek: (Long) -> Unit,
+    // 当前定位下条目 id -> 收藏主键；主键参与匹配，避免不同书章的同 id 评论误亮。
+    favoriteKeys: Map<String, String> = emptyMap(),
+    favoriteBusy: Boolean = false,
 ) {
     val rowGate = remember(listState) { Mutex() }
     val latestOnAction by rememberUpdatedState(onAction)
@@ -133,7 +139,7 @@ internal fun ParagraphReviewList(
             collapseRequest.value = null
         }
     }
-    ObserveReviewPagination(listState, localFilter, { latestEntries }, { latestOnAction(it) })
+    ObserveReviewPagination(listState, localFilter, manualReplies, { latestEntries }, { latestOnAction(it) })
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxWidth().pointerInput(pull) {
@@ -149,8 +155,9 @@ internal fun ParagraphReviewList(
         verticalArrangement = Arrangement.Top,
     ) {
         items(items = entries, key = { it.key }, contentType = { it.contentType }) { entry ->
-            ParagraphReviewRow(entry, listState, rowGate, localFilter, audioState.forItem(entry), latestOnAction,
-                onAudioClick, onAudioSeek, onToggleReplies)
+            val manual = if (entry is ParagraphReviewListEntry.ReplyFooter) entry.rootId in manualReplies else localFilter
+            ParagraphReviewRow(entry, listState, rowGate, manual, blockedEmpty, audioState.forItem(entry), latestOnAction,
+                onAudioClick, onAudioSeek, onToggleReplies, favoriteKeys, favoriteBusy)
         }
     }
 }
@@ -159,10 +166,11 @@ internal fun ParagraphReviewList(
 private fun ObserveReviewPagination(
     listState: LazyListState,
     localFilter: Boolean,
+    manualReplies: Set<String>,
     latestEntries: () -> List<ParagraphReviewListEntry>,
     onAction: (ParagraphReviewAction) -> Unit,
 ) {
-    LaunchedEffect(listState, localFilter) {
+    LaunchedEffect(listState, localFilter, manualReplies) {
         snapshotFlow {
             val rows = latestEntries()
             val layout = listState.layoutInfo
@@ -186,7 +194,8 @@ private fun ObserveReviewPagination(
                     is ParagraphReviewListEntry.Footer -> if (!localFilter && !entry.loading && entry.hasMore && !entry.failed) {
                         onAction(ParagraphReviewAction.LoadMore)
                     }
-                    is ParagraphReviewListEntry.ReplyFooter -> if (!entry.state.loading && entry.state.hasMore && entry.state.error == null) {
+                    is ParagraphReviewListEntry.ReplyFooter -> if (entry.rootId !in manualReplies &&
+                        !entry.state.loading && entry.state.hasMore && entry.state.error == null) {
                         onAction(ParagraphReviewAction.MoreReplies(entry.rootId))
                     }
                     else -> Unit
@@ -217,11 +226,14 @@ private fun ParagraphReviewRow(
     listState: LazyListState,
     rowGate: Mutex,
     localFilter: Boolean,
+    blockedEmpty: Boolean,
     audioState: ParagraphAudioState,
     onAction: (ParagraphReviewAction) -> Unit,
     onAudioClick: (String) -> Unit,
     onAudioSeek: (Long) -> Unit,
     onToggleReplies: (String) -> Unit,
+    favoriteKeys: Map<String, String>,
+    favoriteBusy: Boolean,
 ) {
     when (entry) {
         is ParagraphReviewListEntry.Root -> ReviewRowContent(listState, rowGate, entry.key) {
@@ -232,6 +244,8 @@ private fun ParagraphReviewRow(
                 onAudioClick = onAudioClick, onAudioSeek = onAudioSeek,
                 onToggleReplies = if (entry.hasToggle) ({ onToggleReplies(entry.item.id) }) else null,
                 repliesExpanded = entry.expanded, segment = entry.segment,
+                isFavorite = favoriteKeys[reviewFavoriteIdentity(entry.item.id, null)] != null,
+                favoriteBusy = favoriteBusy,
             )
         }
         is ParagraphReviewListEntry.Reply -> ReviewRowContent(listState, rowGate, entry.key) {
@@ -243,6 +257,9 @@ private fun ParagraphReviewRow(
                 onAudioSeek = onAudioSeek, segment = entry.segment, rootIsGod = entry.rootIsGod,
                 repliesExpanded = entry.expanded,
                 onToggleReplies = if (entry.hasToggle) ({ onToggleReplies(entry.rootId) }) else null,
+                isFavorite = favoriteKeys[reviewFavoriteIdentity(entry.item.id, entry.rootId)] != null,
+                favoriteBusy = favoriteBusy,
+                favoriteRootId = entry.rootId,
             )
         }
         is ParagraphReviewListEntry.Quote -> ParagraphReviewQuote(
@@ -261,10 +278,10 @@ private fun ParagraphReviewRow(
                 ParagraphReviewReplyToggle(entry.count, entry.rootIsGod) { onToggleReplies(entry.rootId) }
             }
         }
-        is ParagraphReviewListEntry.ReplyFooter -> ParagraphReviewReplyFooter(entry = entry, onAction = onAction)
+        is ParagraphReviewListEntry.ReplyFooter -> ParagraphReviewReplyFooter(entry, localFilter, onAction)
         is ParagraphReviewListEntry.Footer -> Box(Modifier.padding(top = AppDimens.paragraphReviewCardSpacing)) {
             if (localFilter && !entry.loading && !entry.failed) {
-                ReviewFocusFooter(entry) { onAction(ParagraphReviewAction.LoadMore) }
+                ReviewFocusFooter(entry, blockedEmpty) { onAction(ParagraphReviewAction.LoadMore) }
             } else if (entry.loading || entry.failed || entry.hasMore) {
                 ParagraphReviewLoadRow(loading = entry.loading, failed = entry.failed,
                     onLoad = { onAction(ParagraphReviewAction.Retry) })
@@ -331,6 +348,7 @@ private fun ParagraphReviewReplyToggle(count: Int, rootIsGod: Boolean, onAction:
 @Composable
 private fun ParagraphReviewReplyFooter(
     entry: ParagraphReviewListEntry.ReplyFooter,
+    manual: Boolean,
     onAction: (ParagraphReviewAction) -> Unit,
 ) {
     ParagraphReviewConversationSegment(
@@ -340,7 +358,10 @@ private fun ParagraphReviewReplyFooter(
     ) {
         Box(Modifier.padding(horizontal = AppDimens.paragraphReviewCardPadding,
             vertical = AppDimens.paragraphReviewContentSpacing)) {
-            if (entry.state.loading || entry.state.error != null || entry.state.hasMore) {
+            if (manual && entry.state.hasMore && !entry.state.loading && entry.state.error == null) {
+                TextButton(onClick = { onAction(ParagraphReviewAction.MoreReplies(entry.rootId)) },
+                    shape = composeActionShape()) { Text(stringResource(R.string.review_focus_load)) }
+            } else if (entry.state.loading || entry.state.error != null || entry.state.hasMore) {
                 ParagraphReviewLoadRow(loading = entry.state.loading, failed = entry.state.error != null,
                     onLoad = { onAction(ParagraphReviewAction.MoreReplies(entry.rootId)) })
             } else ParagraphReviewEndText(stringResource(if (entry.empty)

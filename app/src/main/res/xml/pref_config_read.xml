@@ -2,6 +2,29 @@
 <androidx.preference.PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
+    <io.legado.app.lib.prefs.SwitchPreference
+        android:key="hideReviewCardsForSession"
+        android:persistent="false"
+        android:summary="@string/reader_card_hide_session_summary"
+        android:title="@string/reader_card_hide_session"
+        app:iconSpaceReserved="false"
+        app:isBottomBackground="true" />
+
+    <io.legado.app.lib.prefs.Preference
+        android:key="bookReviewCardTypes"
+        android:persistent="false"
+        android:title="@string/reader_card_book_types"
+        app:iconSpaceReserved="false"
+        app:isBottomBackground="true" />
+
+    <io.legado.app.lib.prefs.Preference
+        android:key="reviewAndBubbleSettings"
+        android:persistent="false"
+        android:summary="@string/review_settings_summary"
+        android:title="@string/review_settings_title"
+        app:iconSpaceReserved="false"
+        app:isBottomBackground="true" />
+
     <io.legado.app.lib.prefs.NameListPreference
         android:defaultValue="0"
         android:entries="@array/screen_direction_title"

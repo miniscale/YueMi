@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.Schedule
@@ -50,18 +52,20 @@ internal fun ParagraphReviewSettingsMenu(
     supportsLegacyFallback: Boolean,
     onDataIdentity: (String?) -> Unit,
     onDisplaySettings: () -> Unit,
+    onBlockSettings: () -> Unit,
     onCloseDuration: () -> Unit,
     onLegacy: () -> Unit,
+    onFavorites: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val latestOnDataIdentity by rememberUpdatedState(onDataIdentity)
     var expanded by remember { mutableStateOf(false) }
-    var verified by remember(locator) { mutableStateOf<ReviewSettingsContext?>(null) }
     val identity = remember(locator) { locator?.let {
         ReviewSettingsIdentity(it.sourceUrl, it.bookUrl, it.chapterUrl, it.chapterIndex)
     } }
+    var verified by remember(identity) { mutableStateOf<ReviewSettingsContext?>(null) }
     LaunchedEffect(owner, identity) {
         owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             verified = null
@@ -105,6 +109,20 @@ internal fun ParagraphReviewSettingsMenu(
             ) {
                 expanded = false
                 onDisplaySettings()
+            }
+            ReviewMenuItem(
+                icon = Icons.Outlined.BookmarkBorder,
+                label = stringResource(R.string.review_favorite_title),
+            ) {
+                expanded = false
+                onFavorites()
+            }
+            ReviewMenuItem(
+                icon = Icons.Outlined.Block,
+                label = stringResource(R.string.review_block_manage),
+            ) {
+                expanded = false
+                onBlockSettings()
             }
             ReviewMenuItem(
                 icon = Icons.Outlined.Schedule,

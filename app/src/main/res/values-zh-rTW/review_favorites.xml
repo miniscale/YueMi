@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="review_favorite_save">收藏段評</string>
+    <string name="review_favorite_save_item">收藏段評：%1$s</string>
+    <string name="review_favorite_saved">已收藏</string>
+    <string name="review_favorite_hint">收藏僅儲存在本機，記錄的是評論快照，離線也可檢視。</string>
+    <string name="review_favorite_saved_count">已儲存 %1$d 則段評</string>
+    <string name="review_favorite_save_failed">儲存失敗，請重試</string>
+    <string name="review_favorite_limit_reached">收藏已達數量或容量上限，請先取消部分收藏</string>
+    <string name="review_favorite_remove_failed">取消收藏失敗，請重試</string>
+    <string name="review_favorite_title">我的段評收藏</string>
+    <string name="review_favorite_empty">尚未收藏任何段評</string>
+    <string name="review_favorite_empty_hint">在段評上點按「收藏段評」，即可在這裡離線查看。</string>
+    <string name="review_favorite_remove">取消收藏</string>
+    <string name="review_favorite_remove_item">取消收藏：%1$s</string>
+    <string name="review_favorite_quote">引用</string>
+    <string name="review_favorite_book_chapter">%1$s · %2$s</string>
+    <string name="review_favorite_unknown_book">未知書籍</string>
+    <string name="review_favorite_unknown_chapter">未知章節</string>
+    <string name="review_favorite_anonymous">匿名讀者</string>
+    <string name="review_favorite_no_text">此段評沒有文字內容</string>
+</resources>

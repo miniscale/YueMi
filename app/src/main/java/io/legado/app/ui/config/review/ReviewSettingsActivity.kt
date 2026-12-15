@@ -64,26 +64,27 @@ class ReviewSettingsActivity : BaseActivity<ActivityConfigBinding>() {
                 addLink(getString(R.string.review_nav_cards), getString(R.string.review_nav_cards_summary, snapshot.showTypes.size),
                     Intent(requireContext(), NativeReviewCardSettingsActivity::class.java).withReviewContext(entry))
                 if (current != null) {
-                    preferenceScreen.addPreference(PreferenceCategory(requireContext()).apply {
+                    val category = PreferenceCategory(requireContext()).apply {
                         title = getString(R.string.review_nav_source)
-                    }.also { category ->
-                        category.addPreference(Preference(requireContext()).apply {
-                            title = current.sourceName
-                            summary = getString(R.string.review_nav_source_summary, current.bookName, current.chapterName) +
-                                "\n" + listOf(getString(R.string.review_nav_god), getString(R.string.review_nav_author_review), getString(R.string.review_nav_author_say), getString(R.string.review_nav_chapter_say)).zip(current.providers).joinToString("\n") { (name, provider) ->
-                                    "$name · " + when (provider) {
-                                        "body" -> getString(R.string.review_nav_provider_body)
-                                        "rule" -> getString(R.string.review_nav_provider_rule)
-                                        else -> getString(R.string.review_nav_provider_invalid)
-                                    }
+                    }
+                    // 分组挂载后才有 PreferenceManager 为子项分配 ID。
+                    preferenceScreen.addPreference(category)
+                    category.addPreference(Preference(requireContext()).apply {
+                        title = current.sourceName
+                        summary = getString(R.string.review_nav_source_summary, current.bookName, current.chapterName) +
+                            "\n" + listOf(getString(R.string.review_nav_god), getString(R.string.review_nav_author_review), getString(R.string.review_nav_author_say), getString(R.string.review_nav_chapter_say)).zip(current.providers).joinToString("\n") { (name, provider) ->
+                                "$name · " + when (provider) {
+                                    "body" -> getString(R.string.review_nav_provider_body)
+                                    "rule" -> getString(R.string.review_nav_provider_rule)
+                                    else -> getString(R.string.review_nav_provider_invalid)
                                 }
-                            isSelectable = false
-                        })
-                        category.addPreference(Preference(requireContext()).apply {
-                            title = getString(R.string.review_nav_diagnostic)
-                            summary = current.diagnostic ?: getString(R.string.review_nav_no_diagnostic)
-                            isSelectable = false
-                        })
+                            }
+                        isSelectable = false
+                    })
+                    category.addPreference(Preference(requireContext()).apply {
+                        title = getString(R.string.review_nav_diagnostic)
+                        summary = current.diagnostic ?: getString(R.string.review_nav_no_diagnostic)
+                        isSelectable = false
                     })
                 }
             }

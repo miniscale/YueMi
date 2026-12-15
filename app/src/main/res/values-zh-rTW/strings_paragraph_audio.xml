@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paragraph_audio_continuous">連續播放</string>
+    <string name="paragraph_audio_pause">暫停目前配音</string>
+    <string name="paragraph_audio_resume">繼續播放目前配音</string>
+    <string name="paragraph_audio_stop">停止目前配音</string>
+</resources>

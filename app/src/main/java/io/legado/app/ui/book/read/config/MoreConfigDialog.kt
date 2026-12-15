@@ -1,18 +1,26 @@
 package io.legado.app.ui.book.read.config
 
 import android.annotation.SuppressLint
-import android.app.AlertDialog
 import android.content.DialogInterface
+import android.content.Intent
 import android.content.SharedPreferences
-import android.os.Bundle
+import android.graphics.Color
 import android.graphics.Point
+import android.os.Build
+import android.os.Bundle
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.LinearLayout
+import androidx.appcompat.app.AlertDialog
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
 import io.legado.app.R
@@ -23,6 +31,7 @@ import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.NativeReviewCardSettings
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.lib.prefs.SwitchPreference
+import io.legado.app.lib.prefs.applyPreferenceEInkStyle
 import io.legado.app.lib.prefs.fragment.PreferenceFragment
 import io.legado.app.lib.theme.bottomBackground
 import io.legado.app.lib.theme.primaryColor
@@ -31,7 +40,10 @@ import io.legado.app.model.ReaderCardScope
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.ui.book.read.TextMenuConfigDialog
 import io.legado.app.ui.book.read.page.provider.ChapterProvider
+import io.legado.app.ui.config.review.ReviewSettingsActivity
 import io.legado.app.ui.widget.number.NumberPickerDialog
+import io.legado.app.utils.ColorUtils
+import io.legado.app.utils.applyTint
 import io.legado.app.utils.canvasrecorder.CanvasRecorderFactory
 import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.postEvent
@@ -57,20 +69,32 @@ import kotlinx.coroutines.withContext
 class MoreConfigDialog : BasePrefDialogFragment() {
     private val readPreferTag = "readPreferenceFragment"
 
+    @Suppress("DEPRECATION")
     override fun onStart() {
         super.onStart()
         dialog?.window?.run {
             clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            setBackgroundDrawableResource(R.color.background)
+            setBackgroundDrawableResource(R.color.transparent)
             decorView.setPadding(0, 0, 0, 0)
             val attr = attributes
             attr.dimAmount = 0.0f
             attr.gravity = Gravity.BOTTOM
+            // 浮动窗口只放开底边，横屏仍避让侧边导航。列表已自行处理底部内边距。
+            WindowCompat.setDecorFitsSystemWindows(this, false)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                attr.setFitInsetsSides(WindowInsets.Side.LEFT or WindowInsets.Side.TOP or WindowInsets.Side.RIGHT)
+            }
+            addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+            navigationBarColor = Color.TRANSPARENT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                isNavigationBarContrastEnforced = false
+            }
             attributes = attr
             val size = Point()
             windowManager.defaultDisplay.getSize(size)
             val height = (size.y * 0.6).toInt()
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, height)
+            syncReaderNavigationBar()
         }
     }
 
@@ -124,50 +148,10 @@ class MoreConfigDialog : BasePrefDialogFragment() {
         @SuppressLint("RestrictedApi")
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             addPreferencesFromResource(R.xml.pref_config_read)
-            preferenceScreen.addPreference(SwitchPreference(requireContext()).apply {
-                key = "hideReviewCardsForSession"
-                order = -3
-                isPersistent = false
-                setTitle(R.string.reader_card_hide_session)
-                setSummary(R.string.reader_card_hide_session_summary)
-                setOnPreferenceChangeListener { _, value ->
+            findPreference<SwitchPreference>("hideReviewCardsForSession")
+                ?.setOnPreferenceChangeListener { _, value ->
                     ReadBook.hideReviewCardsForSession(value == true)
                 }
-            })
-            preferenceScreen.addPreference(Preference(requireContext()).apply {
-                key = "bookReviewCardTypes"
-                order = -2
-                isPersistent = false
-                setTitle(R.string.reader_card_book_types)
-                setOnPreferenceClickListener {
-                    showBookCardTypes()
-                    true
-                }
-            })
-            preferenceScreen.addPreference(Preference(requireContext()).apply {
-                key = "reviewAndBubbleSettings"
-                title = "评论与气泡"
-                summary = "四类卡片显示、各内容项字号与行距、段评气泡"
-                isPersistent = false
-                order = -1
-                setOnPreferenceClickListener {
-                    val target = android.content.Intent(requireContext(), io.legado.app.ui.config.review.ReviewSettingsActivity::class.java)
-                    val reader = io.legado.app.model.ReadBook
-                    val book = reader.book
-                    val chapter = reader.curTextChapter?.chapter
-                    if (book != null && !reader.isLocalBook) {
-                        target.putExtra("sourceUrl", book.origin)
-                        target.putExtra("bookUrl", book.bookUrl)
-                        target.putExtra("bookName", book.name)
-                        target.putExtra("chapterUrl", chapter?.url.orEmpty())
-                        target.putExtra("chapterName", chapter?.title.orEmpty())
-                        target.putExtra("chapterIndex", reader.durChapterIndex)
-                        target.putExtra("chapterCount", reader.chapterSize)
-                    }
-                    startActivity(target)
-                    true
-                }
-            })
             upPreferenceSummary(PreferKey.pageTouchSlop, slopSquare.toString())
             if (!CanvasRecorderFactory.isSupport) {
                 removePref(PreferKey.optimizeRender)
@@ -204,6 +188,22 @@ class MoreConfigDialog : BasePrefDialogFragment() {
             }
         }
 
+        private fun openReviewSettings() {
+            val target = Intent(requireContext(), ReviewSettingsActivity::class.java)
+            val book = ReadBook.book
+            val chapter = ReadBook.curTextChapter?.chapter
+            if (book != null && !ReadBook.isLocalBook) {
+                target.putExtra("sourceUrl", book.origin)
+                target.putExtra("bookUrl", book.bookUrl)
+                target.putExtra("bookName", book.name)
+                target.putExtra("chapterUrl", chapter?.url.orEmpty())
+                target.putExtra("chapterName", chapter?.title.orEmpty())
+                target.putExtra("chapterIndex", ReadBook.durChapterIndex)
+                target.putExtra("chapterCount", ReadBook.chapterSize)
+            }
+            startActivity(target)
+        }
+
         private fun showBookCardTypes() {
             val bookUrl = ReadBook.book?.bookUrl ?: return
             viewLifecycleOwner.lifecycleScope.launch {
@@ -229,6 +229,11 @@ class MoreConfigDialog : BasePrefDialogFragment() {
                     .setNeutralButton(R.string.reader_card_follow_global) { _, _ -> applyTypes(null) }
                     .setNegativeButton(android.R.string.cancel, null)
                     .show()
+                    .applyTint()
+                    .apply {
+                        window?.applyPreferenceEInkStyle()
+                        window?.syncReaderNavigationBar()
+                    }
             }
         }
 
@@ -263,6 +268,7 @@ class MoreConfigDialog : BasePrefDialogFragment() {
 
                 PreferKey.hideNavigationBar -> {
                     ReadBookConfig.hideNavigationBar = getPrefBoolean(PreferKey.hideNavigationBar)
+                    (parentFragment as? MoreConfigDialog)?.dialog?.window?.syncReaderNavigationBar()
                     postEvent(EventBus.UP_CONFIG, arrayListOf(0, 2))
                 }
 
@@ -333,6 +339,14 @@ class MoreConfigDialog : BasePrefDialogFragment() {
          */
         override fun onPreferenceTreeClick(preference: Preference): Boolean {
             when (preference.key) {
+                "bookReviewCardTypes" -> {
+                    showBookCardTypes()
+                    return true
+                }
+                "reviewAndBubbleSettings" -> {
+                    openReviewSettings()
+                    return true
+                }
                 "customPageKey" -> PageKeyDialog(requireContext()).show()
                 "clickRegionalConfig" -> {
                     (activity as? ReadBookActivity)?.showClickRegionalConfig()
@@ -400,6 +414,19 @@ class MoreConfigDialog : BasePrefDialogFragment() {
                     preference.summary =
                         getString(R.string.page_touch_slop_summary, value)
             }
+        }
+    }
+}
+
+// 多选框有自己的窗口，获得焦点时也要沿用阅读页的导航栏设置。
+private fun Window.syncReaderNavigationBar() {
+    WindowCompat.getInsetsController(this, decorView).apply {
+        isAppearanceLightNavigationBars = ColorUtils.isColorLight(context.bottomBackground)
+        if (ReadBookConfig.hideNavigationBar) {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.navigationBars())
+        } else {
+            show(WindowInsetsCompat.Type.navigationBars())
         }
     }
 }

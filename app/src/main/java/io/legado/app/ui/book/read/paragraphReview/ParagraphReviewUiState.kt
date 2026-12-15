@@ -32,9 +32,11 @@ internal data class ParagraphReviewUiState(
     val previewImage: String? = null,
     val quoteExpanded: Boolean = false,
     val selectedBadge: ParagraphReviewBadge? = null,
+    val blockCandidate: ParagraphReviewItem? = null,
+    val showBlocks: Boolean = false,
     val showCloseDuration: Boolean = false,
     val supportsLegacyFallback: Boolean = true,
-    // 仅在书源或账号等数据身份重置时变化，切换分类和普通重试不影响列表位置。
+    // 切换段落、书源或账号时变化，切换分类和普通重试不影响列表位置。
     val dataEpoch: Long = 0L,
 ) {
     // 空页也是首屏结果，紧接着预取下一页时 loading 可能已经重新变为 true。
@@ -53,9 +55,16 @@ internal sealed interface ParagraphReviewAction {
     data class PreviewImage(val url: String) : ParagraphReviewAction
     data object DismissImage : ParagraphReviewAction
     data class ShowBadge(val badge: ParagraphReviewBadge) : ParagraphReviewAction
+    data class BlockUser(val item: ParagraphReviewItem? = null) : ParagraphReviewAction
+    data object DismissBlock : ParagraphReviewAction
     data object DismissBadge : ParagraphReviewAction
     data class ShowCloseDuration(val visible: Boolean) : ParagraphReviewAction
     data object ToggleQuote : ParagraphReviewAction
+    data class ToggleFavorite(val item: ParagraphReviewItem, val rootId: String? = null) : ParagraphReviewAction
+    data object ShowFavorites : ParagraphReviewAction
+    data object DismissFavorites : ParagraphReviewAction
+    data class RemoveFavorite(val favorite: ReviewFavorite) : ParagraphReviewAction
+    data object DismissFavoriteError : ParagraphReviewAction
     data class Dismiss(val direction: ParagraphReviewDismiss) : ParagraphReviewAction
     data object Back : ParagraphReviewAction
     data object OpenLegacy : ParagraphReviewAction
@@ -65,4 +74,5 @@ internal sealed interface ParagraphReviewEvent {
     data class Dismiss(val direction: ParagraphReviewDismiss) : ParagraphReviewEvent
     data object Back : ParagraphReviewEvent
     data object OpenLegacy : ParagraphReviewEvent
+    data object BlockError : ParagraphReviewEvent
 }

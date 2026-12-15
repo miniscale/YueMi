@@ -10,9 +10,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -28,7 +36,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -46,6 +57,7 @@ import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewAction
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewCardSegment
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewDisplay
 import io.legado.app.ui.book.read.paragraphReview.paragraphMetadata
+import io.legado.app.ui.book.read.paragraphReview.reviewBlockUserId
 import io.legado.app.ui.theme.AppDimens
 import io.legado.app.ui.theme.composeActionShape
 
@@ -64,6 +76,9 @@ internal fun ParagraphReviewCard(
     replyTarget: String? = null,
     segment: ParagraphReviewCardSegment = ParagraphReviewCardSegment.SINGLE,
     rootIsGod: Boolean = reviewItem.isGod,
+    isFavorite: Boolean = false,
+    favoriteBusy: Boolean = false,
+    favoriteRootId: String? = null,
 ) {
     val toggle = onToggleReplies
     ParagraphReviewConversationSegment(
@@ -77,6 +92,8 @@ internal fun ParagraphReviewCard(
                     bottom = if (segment == ParagraphReviewCardSegment.LAST) AppDimens.paragraphReviewCardVerticalPadding else 0.dp),
                 reviewItem = reviewItem, audioState = audioState, onAction = onAction,
                 onAudioClick = onAudioClick, onAudioSeek = onAudioSeek, isReply = true, replyTarget = replyTarget,
+                isFavorite = isFavorite, favoriteBusy = favoriteBusy,
+                favoriteRootId = favoriteRootId,
             )
         } else {
         Box(Modifier.padding(start = AppDimens.paragraphReviewCardPadding, end = AppDimens.paragraphReviewCardPadding,
@@ -87,6 +104,8 @@ internal fun ParagraphReviewCard(
                     else Modifier,
                 reviewItem = reviewItem, audioState = audioState, onAction = onAction,
                 onAudioClick = onAudioClick, onAudioSeek = onAudioSeek, isReply = false, replyTarget = null,
+                isFavorite = isFavorite, favoriteBusy = favoriteBusy,
+                favoriteRootId = favoriteRootId,
             )
             if (reviewItem.isGod) {
                 Surface(modifier = Modifier.align(Alignment.TopEnd), shape = composeActionShape(),
@@ -112,6 +131,9 @@ private fun ParagraphReviewBody(
     onAudioSeek: (Long) -> Unit,
     isReply: Boolean,
     replyTarget: String?,
+    isFavorite: Boolean,
+    favoriteBusy: Boolean,
+    favoriteRootId: String?,
 ) {
     val display = LocalParagraphReviewDisplay.current
     // 快滑和停稳会更换选择容器，展开状态留在外层，避免展开的评论又自动收起。
@@ -129,7 +151,15 @@ private fun ParagraphReviewBody(
                 horizontalArrangement = Arrangement.spacedBy(AppDimens.paragraphReviewAvatarSpacing),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ParagraphReviewAvatar(reviewItem = reviewItem, isReply = isReply)
+                if (reviewBlockUserId(reviewItem.userId) != null) {
+                    val label = stringResource(R.string.review_block_user)
+                    DisableSelection {
+                        IconButton(
+                            modifier = Modifier.semantics { onClick(label = label, action = null) },
+                            onClick = { onAction(ParagraphReviewAction.BlockUser(reviewItem)) },
+                        ) { ParagraphReviewAvatar(reviewItem = reviewItem, isReply = isReply) }
+                    }
+                } else ParagraphReviewAvatar(reviewItem = reviewItem, isReply = isReply)
                 ParagraphReviewIdentity(modifier = Modifier.weight(1f), reviewItem = reviewItem,
                     onAction = onAction, isReply = isReply)
             }
@@ -190,7 +220,13 @@ private fun ParagraphReviewBody(
                             color = MaterialTheme.colorScheme.onTertiaryContainer)
                     }
                 }
-                ParagraphReviewFooter(reviewItem = reviewItem)
+                ParagraphReviewFooter(
+                    reviewItem = reviewItem,
+                    isFavorite = isFavorite,
+                    favoriteBusy = favoriteBusy,
+                    favoriteRootId = favoriteRootId,
+                    onAction = onAction,
+                )
             }
         }
     }
@@ -217,24 +253,91 @@ private fun ReviewSelection(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun ParagraphReviewFooter(reviewItem: ParagraphReviewItem) {
+private fun ParagraphReviewFooter(
+    reviewItem: ParagraphReviewItem,
+    isFavorite: Boolean,
+    favoriteBusy: Boolean,
+    favoriteRootId: String?,
+    onAction: (ParagraphReviewAction) -> Unit,
+) {
     val metadata = remember(reviewItem.createdAt, reviewItem.location) { paragraphMetadata(reviewItem) }
     val floor = reviewItem.floor?.let { stringResource(R.string.native_paragraph_review_floor, it) }
-    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AppDimens.manageActionSpacing)) {
-        Text((listOfNotNull(floor) + metadata).joinToString(" · "), Modifier.weight(1f),
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        // 书源协议仅提供点赞数，没有点赞操作接口，因此此处不绑定点击动作。
-        val likesDescription = stringResource(R.string.native_paragraph_review_likes, reviewItem.likes)
-        Row(Modifier.clearAndSetSemantics { contentDescription = likesDescription },
+    val author = reviewItem.userName.ifBlank { stringResource(R.string.review_favorite_anonymous) }
+    val noText = stringResource(R.string.review_favorite_no_text)
+    val favoriteContext = remember(author, reviewItem.content, floor, noText) {
+        favoriteCardContext(author, reviewItem.content, floor, noText)
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AppDimens.manageActionSpacing),
+    ) {
+        Row(
+            modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {},
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AppDimens.paragraphReviewFooterSpacing)) {
-            Image(painterResource(R.drawable.native_paragraph_review_like), null,
-                modifier = Modifier.size(AppDimens.shelfMetaIconSize),
-                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant))
-            Text(reviewItem.likes.toString(), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            horizontalArrangement = Arrangement.spacedBy(AppDimens.manageActionSpacing),
+        ) {
+            Text((listOfNotNull(floor) + metadata).joinToString(" · "), Modifier.weight(1f),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // 书源协议仅提供点赞数，没有点赞操作接口，因此此处不绑定点击动作。
+            val likesDescription = stringResource(R.string.native_paragraph_review_likes, reviewItem.likes)
+            Row(Modifier.clearAndSetSemantics { contentDescription = likesDescription },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AppDimens.paragraphReviewFooterSpacing)) {
+                Image(painterResource(R.drawable.native_paragraph_review_like), null,
+                    modifier = Modifier.size(AppDimens.shelfMetaIconSize),
+                    colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant))
+                Text(reviewItem.likes.toString(), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
+        // 收藏按钮独立于合并语义的点赞信息区，避免被读成点赞的一部分，也保留文本选择。
+        DisableSelection {
+            FavoriteButton(
+                isFavorite = isFavorite,
+                busy = favoriteBusy,
+                itemContext = favoriteContext,
+                onToggle = { onAction(ParagraphReviewAction.ToggleFavorite(reviewItem, favoriteRootId)) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun FavoriteButton(
+    isFavorite: Boolean,
+    busy: Boolean,
+    itemContext: String,
+    onToggle: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val action = stringResource(
+        if (isFavorite) R.string.review_favorite_remove_item else R.string.review_favorite_save_item,
+        itemContext,
+    )
+    val saved = stringResource(R.string.review_favorite_saved)
+    FilledTonalIconButton(
+        onClick = onToggle,
+        enabled = !busy,
+        modifier = Modifier
+            .sizeIn(
+                minWidth = AppDimens.paragraphReviewTouchTarget,
+                minHeight = AppDimens.paragraphReviewTouchTarget,
+            )
+            .semantics {
+                selected = isFavorite
+                if (isFavorite) stateDescription = saved
+                onClick(label = action, action = null)
+            },
+        colors = IconButtonDefaults.filledTonalIconButtonColors(
+            containerColor = if (isFavorite) colors.primary else colors.surfaceVariant,
+            contentColor = if (isFavorite) colors.onPrimary else colors.onSurfaceVariant,
+        ),
+    ) {
+        Icon(
+            imageVector = if (isFavorite) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+            contentDescription = action,
+        )
     }
 }

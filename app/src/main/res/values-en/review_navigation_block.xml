@@ -1,0 +1,24 @@
+<resources>
+    <string name="chapter_review_hot">Most discussed</string>
+    <string name="chapter_review_overview">Chapter overview</string>
+    <string name="chapter_review_previous">Previous discussion</string>
+    <string name="chapter_review_next">Next discussion</string>
+    <string name="chapter_review_count">Comments · %1$d</string>
+    <string name="chapter_review_current">Current</string>
+    <string name="chapter_review_title">Title</string>
+    <string name="chapter_review_author">Author note</string>
+    <string name="chapter_review_chapter">Chapter</string>
+    <string name="chapter_review_paragraph">Paragraph %1$s</string>
+    <string name="chapter_review_switch_failed">Cannot switch now. Reopen the discussion from the reader.</string>
+    <string name="review_block_user">Block user</string>
+    <string name="review_block_manage">Blocked words and users</string>
+    <string name="review_block_confirm">Hide comments and replies from %1$s (ID %2$s) in native discussions for this source? You can unblock them in settings.</string>
+    <string name="review_block_keywords">Hide comments and replies containing these words in native discussions across all sources. Matching ignores case.</string>
+    <string name="review_block_input">Keyword</string>
+    <string name="review_block_duplicate">Keyword already added</string>
+    <string name="review_block_users">Blocked users for this source</string>
+    <string name="review_block_hint">Tap a comment or reply avatar to block a user.</string>
+    <string name="review_block_remove">Unblock %1$s</string>
+    <string name="review_block_empty">All loaded comments are hidden</string>
+    <string name="review_block_failed">Could not access block settings. Try again.</string>
+</resources>

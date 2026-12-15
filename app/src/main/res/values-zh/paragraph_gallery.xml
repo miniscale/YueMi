@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paragraph_gallery_loading">正在加载配图…</string>
+    <string name="paragraph_gallery_loading_more">正在加载下一页配图…</string>
+    <string name="paragraph_gallery_empty">暂无配图</string>
+    <string name="paragraph_gallery_failed">配图加载失败，请重试</string>
+    <string name="paragraph_gallery_context_invalid">段评已失效，请返回后重试</string>
+    <string name="paragraph_gallery_retry">重试</string>
+    <string name="paragraph_gallery_load_more">加载下一页配图</string>
+    <string name="paragraph_gallery_end">已显示全部配图</string>
+    <string name="paragraph_gallery_item_description">查看第 %1$d 张配图，共 %2$d 张</string>
+    <string name="paragraph_gallery_open_image">查看大图</string>
+    <string name="paragraph_gallery_mode_list">列表</string>
+    <string name="paragraph_gallery_mode_grid">九宫格</string>
+    <string name="paragraph_gallery_back_to_top">回到顶部</string>
+</resources>

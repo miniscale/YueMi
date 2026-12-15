@@ -1,0 +1,24 @@
+<resources>
+    <string name="chapter_review_hot">本章熱門</string>
+    <string name="chapter_review_overview">本章總覽</string>
+    <string name="chapter_review_previous">上一處段評</string>
+    <string name="chapter_review_next">下一處段評</string>
+    <string name="chapter_review_count">%1$d 則評論</string>
+    <string name="chapter_review_current">目前</string>
+    <string name="chapter_review_title">標題</string>
+    <string name="chapter_review_author">作家說</string>
+    <string name="chapter_review_chapter">本章說</string>
+    <string name="chapter_review_paragraph">第 %1$s 段</string>
+    <string name="chapter_review_switch_failed">暫時無法切換，請返回正文重新開啟</string>
+    <string name="review_block_user">封鎖此使用者</string>
+    <string name="review_block_manage">封鎖管理</string>
+    <string name="review_block_confirm">在目前書源的原生段評中隱藏 %1$s（ID %2$s）的評論與回覆？可在封鎖管理中復原。</string>
+    <string name="review_block_keywords">所有書源的原生段評都會隱藏含關鍵字的評論與回覆，不區分大小寫。</string>
+    <string name="review_block_input">封鎖關鍵字</string>
+    <string name="review_block_duplicate">此關鍵字已新增</string>
+    <string name="review_block_users">目前書源已封鎖的使用者</string>
+    <string name="review_block_hint">點選評論或回覆的頭像即可封鎖使用者</string>
+    <string name="review_block_remove">解除封鎖 %1$s</string>
+    <string name="review_block_empty">已載入的評論均已封鎖</string>
+    <string name="review_block_failed">無法讀寫封鎖設定，請重試</string>
+</resources>

@@ -113,8 +113,46 @@ class ParagraphReviewResumeTest {
         assertFalse(vm.uiState.value.hasMore)
     }
 
+    @Test fun `切段后丢弃旧分类和迟到回复且只请求新段首页`() = runTest(main.dispatcher) {
+        val old = FakeGateway()
+        val next = FakeGateway().apply { pages = { n, filter -> page("new-$filter", n) } }
+        val vm = ParagraphReviewViewModel(old) { _, _ -> }
+        vm.revalidateDataIdentity("same-chapter"); runCurrent()
+        vm.selectFilter(ReviewFilter.IMAGE); runCurrent()
+        old.replies = {
+            try { awaitCancellation() } catch (_: CancellationException) { page("late", 0) }
+        }
+        vm.toggleReplies("root"); runCurrent()
+        vm.onAction(ParagraphReviewAction.PreviewImage("old-image"))
+        val epoch = vm.uiState.value.dataEpoch
+        vm.switchParagraph(next); runCurrent()
+        vm.revalidateDataIdentity("same-chapter"); runCurrent()
+        val state = vm.uiState.value
+        assertEquals(epoch + 1, state.dataEpoch)
+        assertEquals(listOf(0 to ReviewFilter.ALL), next.calls)
+        assertEquals("new-ALL", state.items.single().id)
+        assertNull(state.previewImage)
+        assertTrue(state.replies.isEmpty())
+        vm.selectFilter(ReviewFilter.IMAGE); runCurrent()
+        assertEquals("new-IMAGE", vm.uiState.value.items.single().id)
+    }
+
+    @Test fun `切段后网络失败留在面板可重试且不自动退回网页`() = runTest(main.dispatcher) {
+        val vm = ParagraphReviewViewModel(FakeGateway()) { _, _ -> }
+        runCurrent()
+        val next = FakeGateway().apply { pages = { _, _ -> error("offline") } }
+        vm.events.test {
+            vm.switchParagraph(next); runCurrent()
+            assertEquals(ParagraphReviewError.LOAD_FAILED, vm.uiState.value.error)
+            expectNoEvents()
+            next.pages = { n, _ -> page("recovered", n) }
+            vm.retry(); runCurrent()
+            assertEquals("recovered", vm.uiState.value.items.single().id)
+        }
+    }
+
     private class FakeGateway : ParagraphReviewGateway {
-        override val supportsLegacyFallback = false
+        override val supportsLegacyFallback = true
         val calls = mutableListOf<Pair<Int, ReviewFilter>>()
         var pages: suspend (Int, ReviewFilter) -> ParagraphReviewPage = { n, _ -> page(if (n == 0) "root" else "next", n) }
         var replies: suspend () -> ParagraphReviewPage = { page("reply", 0) }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paragraph_audio_continuous">Continuous play</string>
+    <string name="paragraph_audio_pause">Pause current audio</string>
+    <string name="paragraph_audio_resume">Resume current audio</string>
+    <string name="paragraph_audio_stop">Stop current audio</string>
+</resources>

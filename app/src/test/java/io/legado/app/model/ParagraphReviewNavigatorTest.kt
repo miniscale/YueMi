@@ -5,6 +5,32 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ParagraphReviewNavigatorTest {
+    @Test fun `switch validates marker and updates only the current chapter legacy destination`() {
+        val start = ParagraphReviewLocator("book", "source", "chapter", 1, "2")
+        var active = true
+        var opened: ParagraphReviewLocator? = null
+        val host = object : ParagraphReviewLegacyHost {
+            override fun isParagraphReviewContextActive(locator: ParagraphReviewLocator) = active
+            override fun openLegacyParagraphReview(locator: ParagraphReviewLocator): Boolean {
+                opened = locator
+                return true
+            }
+        }
+        val dest = ParagraphReviewDestination(start, host)
+        val entry = ChapterReviewEntry("8", """dp:9,{"nativeReview":"qidian-paragraph-v1","paragraphId":"8","click":"showBrowser(8)"}""", "showBrowser(8)", 9L, "")
+        assertNull(dest.moveTo(start, entry.copy(id = "9")))
+        assertNull(dest.moveTo(start, entry.copy(click = "showBrowser(9)")))
+        active = false
+        assertNull(dest.moveTo(start, entry))
+        assertSame(start, dest.locator)
+        active = true
+        val selected = dest.moveTo(start, entry)
+        assertEquals(start.copy(paragraphId = "8", legacyClick = entry.click, legacySrc = entry.src), selected)
+        assertNull(dest.moveTo(start, entry))
+        assertTrue(dest.openLegacy())
+        assertEquals(selected, opened)
+    }
+
     @Test fun `diagnostics identify a locator without exposing URLs or source payloads`() {
         val locator = ParagraphReviewLocator(
             bookUrl = "https://private.example/book?token=secret-book",

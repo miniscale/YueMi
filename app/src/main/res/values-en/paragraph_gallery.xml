@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paragraph_gallery_loading">Loading images…</string>
+    <string name="paragraph_gallery_loading_more">Loading more images…</string>
+    <string name="paragraph_gallery_empty">No images to show</string>
+    <string name="paragraph_gallery_failed">Could not load images. Please try again.</string>
+    <string name="paragraph_gallery_context_invalid">These comments are no longer available. Go back and try again.</string>
+    <string name="paragraph_gallery_retry">Retry</string>
+    <string name="paragraph_gallery_load_more">Load more images</string>
+    <string name="paragraph_gallery_end">All images shown</string>
+    <string name="paragraph_gallery_item_description">View image %1$d of %2$d</string>
+    <string name="paragraph_gallery_open_image">Open full image</string>
+    <string name="paragraph_gallery_mode_list">List</string>
+    <string name="paragraph_gallery_mode_grid">Grid</string>
+    <string name="paragraph_gallery_back_to_top">Back to top</string>
+</resources>

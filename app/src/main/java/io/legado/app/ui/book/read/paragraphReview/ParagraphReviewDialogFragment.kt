@@ -2,6 +2,7 @@ package io.legado.app.ui.book.read.paragraphReview
 
 import android.animation.ValueAnimator
 import android.app.Dialog
+import android.content.DialogInterface
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
@@ -33,8 +35,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
 import androidx.core.view.doOnPreDraw
 import androidx.fragment.app.viewModels
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import io.legado.app.R
@@ -43,10 +47,13 @@ import io.legado.app.constant.AppLog
 import io.legado.app.domain.gateway.ParagraphReviewGateway
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ParagraphReviewMotion
+import io.legado.app.model.ChapterReviewEntry
 import io.legado.app.model.ParagraphReviewNavigator
 import io.legado.app.model.ParagraphReviewLegacyHost
 import io.legado.app.ui.theme.AppDimens
 import io.legado.app.ui.theme.LegadoTheme
+import io.legado.app.ui.book.read.paragraphReview.components.ChapterReviewNavigation
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
@@ -60,11 +67,17 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
     private var retained = false
     private var gateway: ParagraphReviewGateway? = null
     private var diagnosticContext = ""
-    private var settingsLocator: io.legado.app.domain.model.ParagraphReviewLocator? = null
+    private var settingsLocator by mutableStateOf<io.legado.app.domain.model.ParagraphReviewLocator?>(null)
+    private var chapterEntries by mutableStateOf(emptyList<ChapterReviewEntry>())
+    private var switching by mutableStateOf(false)
     private var observedSheetContainer: View? = null
     private val displayState by lazy { ParagraphReviewDisplayState(requireContext()) }
     private var panelTop by mutableIntStateOf(0)
     private val scrim = ColorDrawable(Color.BLACK).apply { alpha = 0 }
+    private var scrimHost: View? = null
+    private val scrimLayoutListener = View.OnLayoutChangeListener { host, _, _, _, _, _, _, _, _ ->
+        scrim.setBounds(0, 0, host.width, host.height)
+    }
     private var transition: ValueAnimator? = null
     private var closing = false
     private var opened = false
@@ -107,7 +120,7 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
         object : BottomSheetDialog(requireContext(), theme) {
             override fun onAttachedToWindow() {
                 super.onAttachedToWindow()
-                // Material 挂载时会重设系统栏避让，整窗背景需要铺到透明状态栏下方。
+                // Material 挂载时会重设系统栏避让，保持状态栏透明以透出阅读页。
                 window?.let { window ->
                     WindowCompat.setDecorFitsSystemWindows(window, false)
                     window.statusBarColor = Color.TRANSPARENT
@@ -156,6 +169,14 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
                     viewModel = viewModel,
                     locator = settingsLocator,
+                    chapterNavigation = { ready ->
+                        ChapterReviewNavigation(
+                            entries = chapterEntries,
+                            currentId = settingsLocator?.paragraphId.orEmpty(),
+                            busy = switching || !ready,
+                            onSelect = ::switchParagraph,
+                        )
+                    },
                     onBack = { closePanel() },
                     onLegacy = { closePanel(openLegacy = true) },
                     onGestureDismiss = { closePanel(direction = it) },
@@ -163,6 +184,29 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
                     displayState = displayState,
                     onHeightChanged = { observedSheetContainer?.let { applySheetHeight(it.height) } },
                 )
+            }
+        }
+    }
+
+    private fun switchParagraph(entry: ChapterReviewEntry) {
+        val key = token ?: return
+        if (closing || switching || chapterEntries.none { it === entry }) return
+        val epoch = viewModel.uiState.value.dataEpoch
+        switching = true
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val next = ParagraphReviewNavigator.switchParagraph(key, entry) {
+                    !closing && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                        viewModel.uiState.value.dataEpoch == epoch && chapterEntries.any { it === entry }
+                }
+                if (next != null) {
+                    settingsLocator = next.first
+                    viewModel.switchParagraph(next.second)
+                } else if (!closing && isResumed) {
+                    Toast.makeText(requireContext(), R.string.chapter_review_switch_failed, Toast.LENGTH_SHORT).show()
+                }
+            } finally {
+                switching = false
             }
         }
     }
@@ -176,7 +220,7 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
         }
         val bottomDialog = dialog as? BottomSheetDialog ?: return
         bottomDialog.window?.apply {
-            setBackgroundDrawable(scrim)
+            setBackgroundDrawableResource(android.R.color.transparent)
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         }
@@ -185,7 +229,7 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
         val sheet = bottomDialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
             ?: return
         val container = sheet.parent as? View ?: return
-        // 外部点击层可能避让系统栏，仅用于接收点击，避免与整窗遮罩重复变暗。
+        // 弹窗只负责接收外部点击，遮罩由下方的阅读窗口绘制。
         bottomDialog.findViewById<View>(com.google.android.material.R.id.touch_outside)
             ?.setOnClickListener { closePanel() }
         bottomDialog.behavior.apply {
@@ -194,6 +238,7 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
             state = BottomSheetBehavior.STATE_EXPANDED
         }
         stopObservingWindow()
+        attachScrim()
         observedSheetContainer = container
         container.addOnLayoutChangeListener(windowLayoutListener)
         // 首次尚未布局时等待监听回调，不用物理屏幕高度代替弹窗的实际可用高度。
@@ -282,6 +327,23 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
         renderScrim(value)
     }
 
+    /** 部分设备会在状态栏下方裁切弹窗背景，直接覆盖阅读页的完整绘制区域。 */
+    private fun attachScrim() {
+        if (AppConfig.isEInkMode || scrimHost != null) return
+        val host = requireActivity().window.decorView
+        scrimHost = host
+        scrim.setBounds(0, 0, host.width, host.height)
+        host.overlay.add(scrim)
+        host.addOnLayoutChangeListener(scrimLayoutListener)
+    }
+
+    private fun detachScrim() {
+        val host = scrimHost ?: return
+        host.removeOnLayoutChangeListener(scrimLayoutListener)
+        host.overlay.remove(scrim)
+        scrimHost = null
+    }
+
     private fun renderScrim(value: Float) {
         progress = value
         scrim.alpha = if (AppConfig.isEInkMode) 0 else (255 * AppDimens.paragraphReviewSheetDimAmount * value).roundToInt()
@@ -322,7 +384,13 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
         super.onResume()
         // 配置重建保留 token，但旧 Activity 已销毁；只绑定仍展示同一章节的阅读宿主。
         val host = activity as? ParagraphReviewLegacyHost
-        if (host != null) token?.let { ParagraphReviewNavigator.rebind(it, host) }
+        if (host != null) token?.let { key ->
+            if (ParagraphReviewNavigator.rebind(key, host)) {
+                viewLifecycleOwner.lifecycleScope.launch {
+                    chapterEntries = ParagraphReviewNavigator.chapterEntries(key)
+                }
+            } else chapterEntries = emptyList()
+        }
         // 基类的墨水屏 ON_START 回调可能重设根背景和 padding；圆角统一交给 Compose。
         view?.apply {
             setBackgroundColor(Color.TRANSPARENT)
@@ -337,12 +405,20 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
 
     override fun onStop() {
         transition?.end()
+        detachScrim()
         stopObservingWindow()
         super.onStop()
     }
 
+    override fun onDismiss(dialog: DialogInterface) {
+        // 立即关闭时不能等到 Fragment 事务执行后才恢复阅读页亮度。
+        detachScrim()
+        super.onDismiss(dialog)
+    }
+
     override fun onDestroyView() {
         cancelTransition()
+        detachScrim()
         stopObservingWindow()
         super.onDestroyView()
     }

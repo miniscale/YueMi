@@ -34,9 +34,9 @@ internal fun ReviewFocusBanner(focus: ReviewFocus, count: Int, loaded: Int, onCl
 }
 
 @Composable
-internal fun ReviewFocusFooter(entry: ParagraphReviewListEntry.Footer, onMore: () -> Unit) {
+internal fun ReviewFocusFooter(entry: ParagraphReviewListEntry.Footer, blockedEmpty: Boolean, onMore: () -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (entry.empty) Text(stringResource(R.string.review_focus_empty))
+        if (entry.empty) Text(stringResource(if (blockedEmpty) R.string.review_block_empty else R.string.review_focus_empty))
         if (entry.hasMore) {
             TextButton(onClick = onMore) { Text(stringResource(R.string.review_focus_load)) }
         } else if (!entry.empty) Text(stringResource(R.string.review_focus_end))
