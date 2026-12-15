@@ -27,7 +27,7 @@ gson = "2.15.0"
 # Timber 日志库: https://github.com/JakeWharton/timber
 timber = "5.0.1"
 jsonPath = "2.10.0"
-jsoupxpath = "2.5.3"
+jsoupxpath = "2.5.5"
 coroutines = "1.11.0"
 turbine = "1.2.1"
 mockk = "1.14.13"
