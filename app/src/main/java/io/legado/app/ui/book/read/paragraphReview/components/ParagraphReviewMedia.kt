@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +66,7 @@ import io.legado.app.domain.model.ParagraphReviewItem
 import io.legado.app.help.config.AppConfig
 import io.legado.app.ui.book.read.paragraphReview.ParagraphAudioState
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewAction
+import io.legado.app.ui.book.read.paragraphReview.audioUrlState
 import io.legado.app.ui.book.read.paragraphReview.displayDurationMs
 import io.legado.app.ui.theme.AppDimens
 import io.legado.app.ui.theme.composeActionShape
@@ -75,7 +77,7 @@ import io.legado.app.ui.widget.components.image.paragraphImagePreviewHeight
 @Composable
 internal fun ParagraphReviewMedia(
     reviewItem: ParagraphReviewItem,
-    audioState: ParagraphAudioState,
+    audioState: State<ParagraphAudioState>,
     onAction: (ParagraphReviewAction) -> Unit,
     onAudioClick: (String) -> Unit,
     onAudioSeek: (Long) -> Unit,
@@ -141,15 +143,16 @@ private fun ParagraphReviewImage(url: String, reviewId: String, isReply: Boolean
 private fun ParagraphReviewAudio(
     url: String,
     seconds: Int,
-    audioState: ParagraphAudioState,
+    audioState: State<ParagraphAudioState>,
     onAudioClick: (String) -> Unit,
     onAudioSeek: (Long) -> Unit,
 ) {
-    val active = audioState.url == url
-    val playing = active && audioState.playing
-    val loading = active && audioState.loading
-    val failure = audioState.failedUrl == url
-    val durationMs = audioState.displayDurationMs(url, seconds)
+    val snapshot by remember(audioState, url) { audioState.audioUrlState(url) }
+    val active = snapshot.url == url
+    val playing = active && snapshot.playing
+    val loading = active && snapshot.loading
+    val failure = snapshot.failedUrl == url
+    val durationMs = snapshot.displayDurationMs(url, seconds)
     val hasDuration = durationMs > 0L
     val roundedDurationSeconds = durationMs / MILLIS_PER_SECOND +
         if (durationMs % MILLIS_PER_SECOND == 0L) 0L else 1L
@@ -167,10 +170,10 @@ private fun ParagraphReviewAudio(
     // Compose 的副作用上下文已提供系统动画缩放比例。
     val motionScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
     val animate = !AppConfig.isEInkMode && motionScale >= 0.5f
-    val positionMs = if (active) audioState.positionMs.coerceIn(0L, durationMs) else 0L
+    val positionMs = if (active) snapshot.positionMs.coerceIn(0L, durationMs) else 0L
     val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val latestOnAudioSeek by rememberUpdatedState(onAudioSeek)
-    val latestDurationMs by rememberUpdatedState(if (active && audioState.seekable) audioState.durationMs else 0L)
+    val latestDurationMs by rememberUpdatedState(if (active && snapshot.seekable) snapshot.durationMs else 0L)
     var surfaceSize by remember(url) { mutableStateOf(IntSize.Zero) }
     val latestSurfaceWidth by rememberUpdatedState(surfaceSize.width)
 
@@ -197,7 +200,7 @@ private fun ParagraphReviewAudio(
                     contentDescription = description
                     if (loading) stateDescription = loadingDescription
                     else if (failure) stateDescription = failureDescription
-                    if (audioState.seekable && active && audioState.durationMs > 0L) {
+                    if (snapshot.seekable && active && snapshot.durationMs > 0L) {
                         progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f)
                         setProgress { fraction ->
                             val duration = latestDurationMs

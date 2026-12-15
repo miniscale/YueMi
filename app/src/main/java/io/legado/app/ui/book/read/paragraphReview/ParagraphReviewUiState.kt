@@ -35,6 +35,7 @@ internal data class ParagraphReviewUiState(
     val blockCandidate: ParagraphReviewItem? = null,
     val showBlocks: Boolean = false,
     val showCloseDuration: Boolean = false,
+    val showChapterOverview: Boolean = false,
     val supportsLegacyFallback: Boolean = true,
     // 切换段落、书源或账号时变化，切换分类和普通重试不影响列表位置。
     val dataEpoch: Long = 0L,
@@ -59,6 +60,8 @@ internal sealed interface ParagraphReviewAction {
     data object DismissBlock : ParagraphReviewAction
     data object DismissBadge : ParagraphReviewAction
     data class ShowCloseDuration(val visible: Boolean) : ParagraphReviewAction
+    data object ShowChapterOverview : ParagraphReviewAction
+    data object DismissChapterOverview : ParagraphReviewAction
     data object ToggleQuote : ParagraphReviewAction
     data class ToggleFavorite(val item: ParagraphReviewItem, val rootId: String? = null) : ParagraphReviewAction
     data object ShowFavorites : ParagraphReviewAction

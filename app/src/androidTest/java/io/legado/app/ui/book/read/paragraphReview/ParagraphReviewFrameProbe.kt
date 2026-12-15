@@ -11,6 +11,7 @@ import android.view.MotionEvent
 import android.view.Window
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -52,7 +53,7 @@ class ParagraphReviewFrameProbe {
         val state = ParagraphReviewUiState(items = (1..200).map { index ->
             if (index % 2 == 0) row(index) else row(index).copy(replyCount = 5, replies = listOf(row(index + 200)))
         }, page = 0, hasMore = false, quote = "山前小路忽然出现一座石桥。")
-        val audio = ParagraphAudioState()
+        val audio = mutableStateOf(ParagraphAudioState())
         val intent = Intent(context, AboutActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         ActivityScenario.launch<AboutActivity>(intent).use { scenario ->
             val opens = mutableListOf<Long>()

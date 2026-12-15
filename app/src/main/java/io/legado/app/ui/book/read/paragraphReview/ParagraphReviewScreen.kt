@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -63,7 +64,7 @@ import io.legado.app.ui.theme.composePanelShape
 internal fun ParagraphReviewScreen(
     modifier: Modifier = Modifier,
     state: ParagraphReviewUiState,
-    audioState: ParagraphAudioState,
+    audioState: State<ParagraphAudioState>,
     onAction: (ParagraphReviewAction) -> Unit,
     onAudioClick: (String) -> Unit,
     onAudioSeek: (Long) -> Unit,
@@ -179,15 +180,14 @@ internal fun ParagraphReviewScreen(
                 if (invalid) {
                     ReviewExpired { onAction(ParagraphReviewAction.Back) }
                 } else {
-                    if (visibleAudioTracks.isNotEmpty() || audioState.url != null || continuousEnabled) {
-                        ParagraphAudioPlaybackBar(
-                            audioState = audioState,
-                            continuousEnabled = continuousEnabled,
-                            onContinuousChange = onContinuousChange,
-                            onAudioClick = onAudioClick,
-                            onStopAudio = onStopAudio,
-                        )
-                    }
+                    ParagraphAudioPlaybackBar(
+                        audioState = audioState,
+                        hasAudioTracks = visibleAudioTracks.isNotEmpty(),
+                        continuousEnabled = continuousEnabled,
+                        onContinuousChange = onContinuousChange,
+                        onAudioClick = onAudioClick,
+                        onStopAudio = onStopAudio,
+                    )
                     chapterNavigation()
                     if (focus != ReviewFocus.ALL) {
                         ReviewFocusBanner(focus, rows.size, state.items.size) { changeFocus(ReviewFocus.ALL) }
@@ -270,7 +270,7 @@ private fun ParagraphReviewScreenPreview() {
     LegadoTheme {
         ParagraphReviewScreen(
             state = ParagraphReviewUiState(hasMore = false),
-            audioState = ParagraphAudioState(),
+            audioState = remember { mutableStateOf(ParagraphAudioState()) },
             onAction = {},
             onAudioClick = {},
             onAudioSeek = {},

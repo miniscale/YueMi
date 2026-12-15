@@ -25,6 +25,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -66,7 +67,7 @@ import io.legado.app.ui.theme.composeActionShape
 internal fun ParagraphReviewCard(
     modifier: Modifier = Modifier,
     reviewItem: ParagraphReviewItem,
-    audioState: ParagraphAudioState,
+    audioState: State<ParagraphAudioState>,
     onAction: (ParagraphReviewAction) -> Unit,
     onAudioClick: (String) -> Unit,
     onAudioSeek: (Long) -> Unit,
@@ -125,7 +126,7 @@ internal fun ParagraphReviewCard(
 private fun ParagraphReviewBody(
     modifier: Modifier,
     reviewItem: ParagraphReviewItem,
-    audioState: ParagraphAudioState,
+    audioState: State<ParagraphAudioState>,
     onAction: (ParagraphReviewAction) -> Unit,
     onAudioClick: (String) -> Unit,
     onAudioSeek: (Long) -> Unit,

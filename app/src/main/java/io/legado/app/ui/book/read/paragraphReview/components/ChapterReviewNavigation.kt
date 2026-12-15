@@ -1,5 +1,6 @@
 package io.legado.app.ui.book.read.paragraphReview.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,11 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -51,11 +48,14 @@ internal fun ChapterReviewNavigation(
     entries: List<ChapterReviewEntry>,
     currentId: String,
     busy: Boolean,
+    showOverview: Boolean,
+    onShowOverview: () -> Unit,
+    onDismissOverview: () -> Unit,
     onSelect: (ChapterReviewEntry) -> Unit,
 ) {
-    if (entries.isEmpty() || entries.size == 1 && entries.first().id == currentId) return
     val state = remember(entries, currentId, busy) { ChapterReviewNavigationUiState(entries, currentId, busy) }
-    var showOverview by rememberSaveable(currentId) { mutableStateOf(false) }
+    val hasNavigation = entries.isNotEmpty() && (entries.size > 1 || entries.first().id != currentId)
+    if (!hasNavigation) return
     val title = stringResource(if (state.hasCounts) R.string.chapter_review_hot else R.string.chapter_review_overview)
     Row(Modifier.fillMaxWidth().padding(horizontal = AppDimens.screenPadding), verticalAlignment = Alignment.CenterVertically) {
         IconButton(enabled = state.previous != null, onClick = { state.previous?.let(onSelect) }) {
@@ -63,7 +63,7 @@ internal fun ChapterReviewNavigation(
         }
         TextButton(
             modifier = Modifier.weight(1f).heightIn(min = AppDimens.paragraphReviewTouchTarget),
-            enabled = state.canBrowse, shape = composeActionShape(), onClick = { showOverview = true },
+            enabled = state.canBrowse, shape = composeActionShape(), onClick = onShowOverview,
         ) {
             Text(if (busy) stringResource(R.string.loading) else "$title · ${paragraphLabel(currentId)}",
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -72,11 +72,13 @@ internal fun ChapterReviewNavigation(
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.chapter_review_next))
         }
     }
+    // 章节列表可能在宿主恢复时暂时为空，保留 VM 显隐状态以便列表恢复后重现总览。
     if (showOverview && state.canBrowse) {
+        BackHandler(onBack = onDismissOverview)
         AppAdaptiveDialog(
-            title = title, onDismiss = { showOverview = false },
+            title = title, onDismiss = onDismissOverview,
             buttons = {
-                TextButton(onClick = { showOverview = false }, shape = composeActionShape()) {
+                TextButton(onClick = onDismissOverview, shape = composeActionShape()) {
                     Text(stringResource(R.string.close))
                 }
             },
@@ -87,7 +89,7 @@ internal fun ChapterReviewNavigation(
                     Column(
                         Modifier.fillMaxWidth().heightIn(min = AppDimens.paragraphReviewTouchTarget)
                             .semantics { selected = current }.clickable {
-                                showOverview = false
+                                onDismissOverview()
                                 if (!current) onSelect(entry)
                             }.padding(vertical = AppDimens.paragraphReviewContentSpacing),
                     ) {

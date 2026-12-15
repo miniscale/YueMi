@@ -169,11 +169,14 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
                     viewModel = viewModel,
                     locator = settingsLocator,
-                    chapterNavigation = { ready ->
+                    chapterNavigation = { ready, showOverview ->
                         ChapterReviewNavigation(
                             entries = chapterEntries,
                             currentId = settingsLocator?.paragraphId.orEmpty(),
                             busy = switching || !ready,
+                            showOverview = showOverview,
+                            onShowOverview = { viewModel.onAction(ParagraphReviewAction.ShowChapterOverview) },
+                            onDismissOverview = { viewModel.onAction(ParagraphReviewAction.DismissChapterOverview) },
                             onSelect = ::switchParagraph,
                         )
                     },
@@ -189,6 +192,7 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
     }
 
     private fun switchParagraph(entry: ChapterReviewEntry) {
+        viewModel.onAction(ParagraphReviewAction.DismissChapterOverview)
         val key = token ?: return
         if (closing || switching || chapterEntries.none { it === entry }) return
         val epoch = viewModel.uiState.value.dataEpoch

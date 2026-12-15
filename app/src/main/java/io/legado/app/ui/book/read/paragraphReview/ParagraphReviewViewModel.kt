@@ -178,6 +178,15 @@ internal class ParagraphReviewViewModel(
             is ParagraphReviewAction.ShowCloseDuration -> mutableState.value = mutableState.value.copy(
                 showCloseDuration = action.visible,
             )
+            ParagraphReviewAction.ShowChapterOverview -> {
+                val current = mutableState.value
+                if (current.firstPageResolved && current.error != ParagraphReviewError.CONTEXT_INVALID) {
+                    mutableState.value = current.copy(showChapterOverview = true)
+                }
+            }
+            ParagraphReviewAction.DismissChapterOverview -> mutableState.value = mutableState.value.copy(
+                showChapterOverview = false,
+            )
             ParagraphReviewAction.ToggleQuote -> mutableState.value = mutableState.value.copy(quoteExpanded = !mutableState.value.quoteExpanded)
             is ParagraphReviewAction.ToggleFavorite -> toggleFavorite(action.item, action.rootId)
             ParagraphReviewAction.ShowFavorites -> showFavorites()
@@ -185,7 +194,11 @@ internal class ParagraphReviewViewModel(
             is ParagraphReviewAction.RemoveFavorite -> removeFavorite(action.favorite)
             ParagraphReviewAction.DismissFavoriteError -> clearFavoriteError()
             is ParagraphReviewAction.Dismiss -> eventChannel.trySend(ParagraphReviewEvent.Dismiss(action.direction))
-            ParagraphReviewAction.Back -> eventChannel.trySend(ParagraphReviewEvent.Back)
+            ParagraphReviewAction.Back -> {
+                if (mutableState.value.showChapterOverview) {
+                    mutableState.value = mutableState.value.copy(showChapterOverview = false)
+                } else eventChannel.trySend(ParagraphReviewEvent.Back)
+            }
             ParagraphReviewAction.OpenLegacy -> openLegacy()
         }
     }
@@ -274,7 +287,7 @@ internal class ParagraphReviewViewModel(
         val current = mutableState.value
         if (current.filter == filter) return
         if (current.error == ParagraphReviewError.CONTEXT_INVALID) {
-            mutableState.value = current.copy(filter = filter)
+            mutableState.value = current.copy(filter = filter, showChapterOverview = false)
             return
         }
         cancelRequests()
@@ -478,5 +491,6 @@ internal class ParagraphReviewViewModel(
         blockCandidate = null,
         showBlocks = false,
         showCloseDuration = false,
+        showChapterOverview = false,
     )
 }

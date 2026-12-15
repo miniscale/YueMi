@@ -16,6 +16,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -25,7 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import io.legado.app.R
 import io.legado.app.ui.book.read.paragraphReview.ParagraphAudioState
 import io.legado.app.ui.book.read.paragraphReview.ParagraphAudioToggleAction
-import io.legado.app.ui.book.read.paragraphReview.paragraphAudioToggleAction
+import io.legado.app.ui.book.read.paragraphReview.playbackBarState
 import io.legado.app.ui.theme.AppDimens
 
 /**
@@ -35,15 +38,18 @@ import io.legado.app.ui.theme.AppDimens
 @Composable
 internal fun ParagraphAudioPlaybackBar(
     modifier: Modifier = Modifier,
-    audioState: ParagraphAudioState,
+    audioState: State<ParagraphAudioState>,
+    hasAudioTracks: Boolean,
     continuousEnabled: Boolean,
     onContinuousChange: (Boolean) -> Unit,
     onAudioClick: (String) -> Unit,
     onStopAudio: () -> Unit,
 ) {
-    val activeUrl = audioState.url
+    val control by remember(audioState) { audioState.playbackBarState() }
+    if (!hasAudioTracks && control.url == null && !continuousEnabled) return
+    val activeUrl = control.url
     // 图标与读屏语义取真实 playWhenReady 与结束态：缓冲中暂停或自然结束后都显示“继续播放”。
-    val pausing = paragraphAudioToggleAction(audioState) == ParagraphAudioToggleAction.PAUSE
+    val pausing = control.toggleAction == ParagraphAudioToggleAction.PAUSE
     Row(
         modifier = modifier.fillMaxWidth().heightIn(min = AppDimens.paragraphReviewTouchTarget)
             .padding(start = AppDimens.screenPadding, end = AppDimens.paragraphReviewContentSpacing),

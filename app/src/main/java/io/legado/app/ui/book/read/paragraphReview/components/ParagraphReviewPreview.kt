@@ -1,6 +1,8 @@
 package io.legado.app.ui.book.read.paragraphReview.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.tooling.preview.Preview
 import io.legado.app.domain.model.ParagraphReviewBadge
@@ -24,7 +26,7 @@ private fun ParagraphReviewComponentsPreview() {
                         content = "示例回复内容", likes = 2)),
                 )),
             ),
-            audioState = ParagraphAudioState(), onAction = {}, onAudioClick = {}, onAudioSeek = {},
+            audioState = remember { mutableStateOf(ParagraphAudioState()) }, onAction = {}, onAudioClick = {}, onAudioSeek = {},
         )
     }
 }

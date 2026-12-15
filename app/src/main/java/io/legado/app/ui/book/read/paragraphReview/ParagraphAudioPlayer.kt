@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -96,8 +97,10 @@ internal class ParagraphAudioPlayer(
         }
     }
 
-    var state by mutableStateOf(ParagraphAudioState())
-        private set
+    private val mutableAudioState = mutableStateOf(ParagraphAudioState())
+    // 上层只传递这个稳定持有器，完整快照只由配音叶子读取。
+    val snapshots: State<ParagraphAudioState> = mutableAudioState
+    private var state by mutableAudioState
     /**
      * 用户连续播放开关，可由 Route 直接读取并展示；只在配音自然结束时读取。
      * 它是用户偏好而非播放会话状态，`release()` 不会擅自关闭，由调用方决定是否持久化。

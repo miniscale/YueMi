@@ -28,6 +28,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -77,7 +78,7 @@ internal fun ParagraphReviewList(
     blockedEmpty: Boolean = false,
     manualReplies: Set<String> = emptySet(),
     state: ParagraphReviewUiState,
-    audioState: ParagraphAudioState,
+    audioState: State<ParagraphAudioState>,
     onAction: (ParagraphReviewAction) -> Unit,
     onAudioClick: (String) -> Unit,
     onAudioSeek: (Long) -> Unit,
@@ -156,7 +157,7 @@ internal fun ParagraphReviewList(
     ) {
         items(items = entries, key = { it.key }, contentType = { it.contentType }) { entry ->
             val manual = if (entry is ParagraphReviewListEntry.ReplyFooter) entry.rootId in manualReplies else localFilter
-            ParagraphReviewRow(entry, listState, rowGate, manual, blockedEmpty, audioState.forItem(entry), latestOnAction,
+            ParagraphReviewRow(entry, listState, rowGate, manual, blockedEmpty, audioState, latestOnAction,
                 onAudioClick, onAudioSeek, onToggleReplies, favoriteKeys, favoriteBusy)
         }
     }
@@ -208,18 +209,6 @@ private fun ObserveReviewPagination(
 /** 首屏和滑动中的新行先排版文字，图片和选择区域在可见后分帧补齐。 */
 internal val LocalParagraphReviewDeferred = compositionLocalOf { false }
 
-private val idleAudio = ParagraphAudioState()
-
-/** 进度轮询只更新关联配音行。其他行沿用同一份空闲状态，避免整个视口跟着刷新。 */
-private fun ParagraphAudioState.forItem(entry: ParagraphReviewListEntry): ParagraphAudioState {
-    val audioUrl = when (entry) {
-        is ParagraphReviewListEntry.Root -> entry.item.audioUrl
-        is ParagraphReviewListEntry.Reply -> entry.item.audioUrl
-        else -> null
-    }
-    return if (audioUrl != null && (audioUrl == url || audioUrl == failedUrl)) this else idleAudio
-}
-
 @Composable
 private fun ParagraphReviewRow(
     entry: ParagraphReviewListEntry,
@@ -227,7 +216,7 @@ private fun ParagraphReviewRow(
     rowGate: Mutex,
     localFilter: Boolean,
     blockedEmpty: Boolean,
-    audioState: ParagraphAudioState,
+    audioState: State<ParagraphAudioState>,
     onAction: (ParagraphReviewAction) -> Unit,
     onAudioClick: (String) -> Unit,
     onAudioSeek: (Long) -> Unit,

@@ -47,6 +47,88 @@ class ParagraphReviewViewModelTest {
         }
     }
 
+    @Test fun `章节总览显隐即时进入UiState并可关闭`() = runTest(main.dispatcher) {
+        val gateway = FakeGateway().apply { pages = { _, _ -> page(emptyList(), more = false) } }
+        val vm = ParagraphReviewViewModel(gateway) { _, _ -> }
+        runCurrent()
+
+        vm.events.test {
+            vm.onAction(ParagraphReviewAction.ShowChapterOverview)
+            assertTrue(vm.uiState.value.showChapterOverview)
+            vm.onAction(ParagraphReviewAction.DismissChapterOverview)
+            assertFalse(vm.uiState.value.showChapterOverview)
+            assertEquals(listOf(0), gateway.calls)
+            expectNoEvents()
+        }
+    }
+
+    @Test fun `总览打开时返回只关闭总览再返回才关闭段评`() = runTest(main.dispatcher) {
+        val gateway = FakeGateway()
+        val vm = ParagraphReviewViewModel(gateway) { _, _ -> }
+        runCurrent()
+        vm.onAction(ParagraphReviewAction.ShowChapterOverview)
+
+        vm.events.test {
+            vm.onAction(ParagraphReviewAction.Back)
+            assertFalse(vm.uiState.value.showChapterOverview)
+            expectNoEvents()
+            vm.onAction(ParagraphReviewAction.Back)
+            assertEquals(ParagraphReviewEvent.Back, awaitItem())
+            assertEquals(listOf(0), gateway.calls)
+        }
+    }
+
+    @Test fun `切换分类并恢复缓存不会复活已关闭总览`() = runTest(main.dispatcher) {
+        val gateway = FakeGateway().apply { pages = { _, filter -> page(listOf(review(filter.wireValue)), more = false) } }
+        val vm = ParagraphReviewViewModel(gateway) { _, _ -> }
+        runCurrent()
+        vm.onAction(ParagraphReviewAction.ShowChapterOverview)
+        vm.selectFilter(ReviewFilter.IMAGE)
+        assertFalse(vm.uiState.value.showChapterOverview)
+        runCurrent()
+        vm.selectFilter(ReviewFilter.ALL)
+        assertFalse(vm.uiState.value.showChapterOverview)
+        vm.onAction(ParagraphReviewAction.ShowChapterOverview)
+        vm.onAction(ParagraphReviewAction.DismissChapterOverview)
+        vm.selectFilter(ReviewFilter.IMAGE)
+        vm.selectFilter(ReviewFilter.ALL)
+        assertFalse(vm.uiState.value.showChapterOverview)
+        assertEquals(listOf(0, 0), gateway.calls)
+    }
+
+    @Test fun `身份改变或失效清除总览且失效后不能重开`() = runTest(main.dispatcher) {
+        val vm = ParagraphReviewViewModel(FakeGateway()) { _, _ -> }
+        vm.revalidateDataIdentity("original")
+        runCurrent()
+        vm.onAction(ParagraphReviewAction.ShowChapterOverview)
+        assertTrue(vm.uiState.value.showChapterOverview)
+        vm.revalidateDataIdentity("new-identity")
+        assertFalse(vm.uiState.value.showChapterOverview)
+        runCurrent()
+        vm.onAction(ParagraphReviewAction.ShowChapterOverview)
+        assertTrue(vm.uiState.value.showChapterOverview)
+        vm.revalidateDataIdentity(null)
+        vm.onAction(ParagraphReviewAction.ShowChapterOverview)
+        assertFalse(vm.uiState.value.showChapterOverview)
+    }
+
+    @Test fun `切段立即清除总览且首屏未就绪不能打开`() = runTest(main.dispatcher) {
+        val vm = ParagraphReviewViewModel(FakeGateway()) { _, _ -> }
+        vm.onAction(ParagraphReviewAction.ShowChapterOverview)
+        assertFalse(vm.uiState.value.showChapterOverview)
+        runCurrent()
+        vm.onAction(ParagraphReviewAction.ShowChapterOverview)
+        assertTrue(vm.uiState.value.showChapterOverview)
+
+        val pending = CompletableDeferred<ParagraphReviewPage>()
+        vm.switchParagraph(FakeGateway().apply { pages = { _, _ -> pending.await() } })
+        assertFalse(vm.uiState.value.showChapterOverview)
+        vm.onAction(ParagraphReviewAction.ShowChapterOverview)
+        assertFalse(vm.uiState.value.showChapterOverview)
+        pending.complete(page(emptyList(), more = false))
+        runCurrent()
+    }
+
     @Test fun `切换筛选取消旧请求并只展示新筛选`() = runTest(main.dispatcher) {
         var cancelled = false
         val gateway = FakeGateway()

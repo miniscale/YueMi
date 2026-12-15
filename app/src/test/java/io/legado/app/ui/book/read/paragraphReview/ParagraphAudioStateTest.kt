@@ -69,6 +69,24 @@ class ParagraphAudioStateTest {
         assertFalse(negative.playWhenReady)
     }
 
+    @Test fun `position-only snapshots keep playback bar projection equal`() {
+        val first = ParagraphAudioState(url = "audio", positionMs = 1_000L, durationMs = 8_000L,
+            playing = true, playWhenReady = true)
+        val next = first.copy(positionMs = 1_250L)
+
+        assertEquals(first.playbackBarProjection(), next.playbackBarProjection())
+    }
+
+    @Test fun `audio row projection is active only for its own url or failure`() {
+        val active = ParagraphAudioState(url = "active", positionMs = 2_000L, playing = true)
+        val failed = ParagraphAudioState(failedUrl = "failed")
+
+        assertEquals(active, active.forAudioUrl("active"))
+        assertEquals(ParagraphAudioState(), active.forAudioUrl("other"))
+        assertEquals(failed, failed.forAudioUrl("failed"))
+        assertEquals(ParagraphAudioState(), failed.forAudioUrl("other"))
+    }
+
     @Test fun `paused while buffering keeps loading but exposes resume action and semantics`() {
         val pausedBuffering = ParagraphAudioState(url = "audio").withPlaybackSnapshot(
             playing = false,
