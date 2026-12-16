@@ -22,6 +22,8 @@ internal class ParagraphReviewDisplayState(context: Context) {
             lineDelta = context.getPrefInt(LINE),
             letterDelta = context.getPrefInt(LETTER),
             collapseLines = context.getPrefInt(COLLAPSE),
+            showContinuousNavigation = preferences.getBoolean(SHOW_CONTINUOUS_NAVIGATION, true),
+            showChapterOverview = preferences.getBoolean(SHOW_CHAPTER_OVERVIEW, true),
         ).normalized()
     )
         private set
@@ -35,6 +37,8 @@ internal class ParagraphReviewDisplayState(context: Context) {
             putInt(LINE, display.lineDelta)
             putInt(LETTER, display.letterDelta)
             putInt(COLLAPSE, display.collapseLines)
+            putBoolean(SHOW_CONTINUOUS_NAVIGATION, display.showContinuousNavigation)
+            putBoolean(SHOW_CHAPTER_OVERVIEW, display.showChapterOverview)
         }
     }
 
@@ -44,5 +48,7 @@ internal class ParagraphReviewDisplayState(context: Context) {
         const val LINE = "paragraphReviewLineDelta"
         const val LETTER = "paragraphReviewLetterDelta"
         const val COLLAPSE = "paragraphReviewCollapseLines"
+        const val SHOW_CONTINUOUS_NAVIGATION = "paragraphReviewShowContinuousNavigation"
+        const val SHOW_CHAPTER_OVERVIEW = "paragraphReviewShowChapterOverview"
     }
 }

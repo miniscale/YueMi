@@ -77,10 +77,9 @@ val WindowManager.windowSize: DisplayMetrics
 @Suppress("DEPRECATION")
 fun Activity.fullScreen() {
     val immNav = AppConfig.immNavigationBar
+    val immStatus = AppConfig.isTransparentStatusBar
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        // 沉浸式导航栏：使用 edge-to-edge 模式，让 decorView 背景延伸到导航栏下方，
-        // 否则 setDecorFitsSystemWindows(true) 会让系统在导航栏区域绘制不透明背景色，
-        // 导致纯色主题下透明导航栏实际显示的是系统背景色而非应用背景色。
+        // 导航栏继续沿用独立设置；状态栏铺展由下方 LAYOUT_FULLSCREEN 控制。
         window.setDecorFitsSystemWindows(!immNav)
     }
     var flag = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
@@ -88,10 +87,10 @@ fun Activity.fullScreen() {
         flag = flag or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
     }
     window.decorView.systemUiVisibility = flag
-    if (immNav && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        // 禁用系统对比度强制，防止系统在透明导航栏上叠加半透明遮罩
-        window.isNavigationBarContrastEnforced = false
-        window.isStatusBarContrastEnforced = false
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        // 各自跟随对应系统栏的透明状态，重复配置时也能正确恢复默认对比度行为。
+        window.isNavigationBarContrastEnforced = !immNav
+        window.isStatusBarContrastEnforced = !immStatus
     }
     window.clearFlags(
         WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS

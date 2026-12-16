@@ -62,4 +62,30 @@ class ChapterReviewNavigationTest {
             assertNull(state.next)
         }
     }
+
+    @Test
+    fun `连续浏览与热门总览可以独立隐藏`() = runTest {
+        val entries = listOf(entry("1", 2), entry("2", 1), entry("3", 0))
+        val hideContinuous = ChapterReviewNavigationUiState(
+            entries, "2", busy = false, showContinuousNavigation = false,
+        )
+        assertFalse(hideContinuous.showPrevious)
+        assertFalse(hideContinuous.showNext)
+        assertTrue(hideContinuous.showOverview)
+        assertTrue(hideContinuous.hasNavigation)
+
+        val hideOverview = ChapterReviewNavigationUiState(
+            entries, "2", busy = false, showChapterOverview = false,
+        )
+        assertTrue(hideOverview.showPrevious)
+        assertTrue(hideOverview.showNext)
+        assertFalse(hideOverview.showOverview)
+        assertTrue(hideOverview.hasNavigation)
+
+        val hideBoth = ChapterReviewNavigationUiState(
+            entries, "2", busy = false,
+            showContinuousNavigation = false, showChapterOverview = false,
+        )
+        assertFalse(hideBoth.hasNavigation)
+    }
 }

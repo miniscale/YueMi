@@ -13,6 +13,8 @@ class ParagraphReviewDisplayTest {
         assertEquals(0, display.fontDelta)
         assertEquals(0, display.lineDelta)
         assertEquals(0, display.letterDelta)
+        assertTrue(display.showContinuousNavigation)
+        assertTrue(display.showChapterOverview)
         assertEquals(Int.MAX_VALUE, display.maxLines(expanded = false))
         assertFalse(display.needsToggle(lineCount = 20, overflow = true))
     }
@@ -27,8 +29,19 @@ class ParagraphReviewDisplayTest {
 
     @Test
     fun invalidStoredOptionsFallBackIndividually() {
-        val saved = ParagraphReviewDisplay(101, Int.MAX_VALUE, 4, -99, -1)
-        assertEquals(ParagraphReviewDisplay(lineDelta = 4), saved.normalized())
+        val saved = ParagraphReviewDisplay(
+            heightPercent = 101,
+            fontDelta = Int.MAX_VALUE,
+            lineDelta = 4,
+            letterDelta = -99,
+            collapseLines = -1,
+            showContinuousNavigation = false,
+            showChapterOverview = false,
+        )
+        assertEquals(
+            ParagraphReviewDisplay(lineDelta = 4, showContinuousNavigation = false, showChapterOverview = false),
+            saved.normalized(),
+        )
         val valid = ParagraphReviewDisplay(95, -2, 6, 1, 5)
         assertEquals(valid, valid.normalized())
     }

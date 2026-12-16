@@ -3,6 +3,8 @@
     <string name="paragraph_display_title">段評顯示設定</string>
     <string name="paragraph_display_preview">這是一則段評預覽。\n排版調整也會套用到回覆。</string>
     <string name="paragraph_display_height">面板高度</string>
+    <string name="paragraph_display_continuous_navigation">頂部連續瀏覽段評</string>
+    <string name="paragraph_display_chapter_overview">本章熱門總覽</string>
     <string name="paragraph_display_default">預設</string>
     <string name="paragraph_display_line_spacing">行距</string>
     <string name="paragraph_display_letter_spacing">字距</string>

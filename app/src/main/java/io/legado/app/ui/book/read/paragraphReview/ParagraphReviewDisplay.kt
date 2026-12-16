@@ -12,6 +12,8 @@ internal data class ParagraphReviewDisplay(
     val lineDelta: Int = 0,
     val letterDelta: Int = 0,
     val collapseLines: Int = 0,
+    val showContinuousNavigation: Boolean = true,
+    val showChapterOverview: Boolean = true,
 ) {
     /** 备份中某一项不再支持时，其余设置仍然保留。 */
     fun normalized() = ParagraphReviewDisplay(
@@ -20,6 +22,8 @@ internal data class ParagraphReviewDisplay(
         lineDelta = lineDelta.takeIf { it in lines } ?: 0,
         letterDelta = letterDelta.takeIf { it in letters } ?: 0,
         collapseLines = collapseLines.takeIf { it in collapseOptions } ?: 0,
+        showContinuousNavigation = showContinuousNavigation,
+        showChapterOverview = showChapterOverview,
     )
 
     fun panelHeight(availableHeight: Int) = (availableHeight * (heightPercent / 100f)).roundToInt()

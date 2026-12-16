@@ -3,6 +3,8 @@
     <string name="paragraph_display_title">Comment display</string>
     <string name="paragraph_display_preview">Sample comment.\nReplies use these settings too.</string>
     <string name="paragraph_display_height">Panel height</string>
+    <string name="paragraph_display_continuous_navigation">Browse paragraph reviews at the top</string>
+    <string name="paragraph_display_chapter_overview">Chapter highlights overview</string>
     <string name="paragraph_display_default">Default</string>
     <string name="paragraph_display_line_spacing">Line spacing</string>
     <string name="paragraph_display_letter_spacing">Letter spacing</string>

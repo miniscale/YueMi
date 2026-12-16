@@ -3,6 +3,8 @@
     <string name="paragraph_display_title">段评显示设置</string>
     <string name="paragraph_display_preview">这是一条段评预览。\n排版调整也会应用到回复。</string>
     <string name="paragraph_display_height">面板高度</string>
+    <string name="paragraph_display_continuous_navigation">顶部连续浏览段评</string>
+    <string name="paragraph_display_chapter_overview">本章热门总览</string>
     <string name="paragraph_display_percent" translatable="false">%1$d%%</string>
     <string name="paragraph_display_default">默认</string>
     <string name="paragraph_display_offset" translatable="false">%1$+d sp</string>

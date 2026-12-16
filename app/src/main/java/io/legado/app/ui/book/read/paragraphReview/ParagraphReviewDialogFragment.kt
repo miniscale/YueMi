@@ -169,12 +169,14 @@ class ParagraphReviewDialogFragment : BaseDialogFragment(R.layout.dialog_recycle
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
                     viewModel = viewModel,
                     locator = settingsLocator,
-                    chapterNavigation = { ready, showOverview ->
+                    chapterNavigation = { ready, showOverview, showContinuousNavigation, showChapterOverview ->
                         ChapterReviewNavigation(
                             entries = chapterEntries,
                             currentId = settingsLocator?.paragraphId.orEmpty(),
                             busy = switching || !ready,
                             showOverview = showOverview,
+                            showContinuousNavigation = showContinuousNavigation,
+                            showChapterOverview = showChapterOverview,
                             onShowOverview = { viewModel.onAction(ParagraphReviewAction.ShowChapterOverview) },
                             onDismissOverview = { viewModel.onAction(ParagraphReviewAction.DismissChapterOverview) },
                             onSelect = ::switchParagraph,

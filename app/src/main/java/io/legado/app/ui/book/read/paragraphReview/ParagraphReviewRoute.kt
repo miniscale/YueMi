@@ -43,7 +43,7 @@ internal fun ParagraphReviewRoute(
     onBack: () -> Unit,
     onLegacy: () -> Unit,
     locator: io.legado.app.domain.model.ParagraphReviewLocator? = null,
-    chapterNavigation: @Composable (Boolean, Boolean) -> Unit = { _, _ -> },
+    chapterNavigation: @Composable (Boolean, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
     onGestureDismiss: (ParagraphReviewDismiss) -> Unit = { onBack() },
     onFirstPageResolved: () -> Unit = {},
     displayState: ParagraphReviewDisplayState? = null,
@@ -143,7 +143,14 @@ internal fun ParagraphReviewRoute(
             hiddenRoots = projection.hiddenRoots,
             manualReplies = projection.manualReplies,
             // 总览显隐直接跟随同步状态，不能被后台屏蔽投影的旧快照重新打开。
-            chapterNavigation = { chapterNavigation(currentPage.firstPageResolved, currentPage.showChapterOverview) },
+            chapterNavigation = {
+                chapterNavigation(
+                    currentPage.firstPageResolved,
+                    currentPage.showChapterOverview,
+                    display.showContinuousNavigation,
+                    display.showChapterOverview,
+                )
+            },
             audioState = audio.snapshots,
             onAction = viewModel::onAction,
             onAudioClick = audio::toggle,

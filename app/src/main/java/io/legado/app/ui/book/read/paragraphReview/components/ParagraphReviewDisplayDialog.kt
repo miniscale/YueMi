@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -14,12 +15,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import io.legado.app.R
@@ -60,6 +63,14 @@ internal fun ParagraphReviewDisplayDialog(
                 overflow = TextOverflow.Ellipsis,
             )
             HorizontalDivider()
+            DisplayToggle(
+                label = stringResource(R.string.paragraph_display_continuous_navigation),
+                checked = display.showContinuousNavigation,
+            ) { onChange(display.copy(showContinuousNavigation = it)) }
+            DisplayToggle(
+                label = stringResource(R.string.paragraph_display_chapter_overview),
+                checked = display.showChapterOverview,
+            ) { onChange(display.copy(showChapterOverview = it)) }
             if (showHeight) {
                 DisplayOption(
                     label = stringResource(R.string.paragraph_display_height),
@@ -92,6 +103,22 @@ internal fun ParagraphReviewDisplayDialog(
                     else stringResource(R.string.paragraph_display_lines, display.collapseLines),
             ) { onChange(display.copy(collapseLines = it)) }
         }
+    }
+}
+
+@Composable
+private fun DisplayToggle(
+    label: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = AppDimens.paragraphReviewTouchTarget)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
