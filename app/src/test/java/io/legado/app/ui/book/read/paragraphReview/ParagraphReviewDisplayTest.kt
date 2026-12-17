@@ -11,6 +11,7 @@ class ParagraphReviewDisplayTest {
         val display = ParagraphReviewDisplay()
         assertEquals(800, display.panelHeight(1000))
         assertEquals(0, display.fontDelta)
+        assertEquals(null, display.fontSizeSp)
         assertEquals(0, display.lineDelta)
         assertEquals(0, display.letterDelta)
         assertTrue(display.showContinuousNavigation)
@@ -42,8 +43,36 @@ class ParagraphReviewDisplayTest {
             ParagraphReviewDisplay(lineDelta = 4, showContinuousNavigation = false, showChapterOverview = false),
             saved.normalized(),
         )
-        val valid = ParagraphReviewDisplay(95, -2, 6, 1, 5)
+        val valid = ParagraphReviewDisplay(95, -2, 5, 1, 5, cardSpacingDp = 7, fontSizeSp = 28)
         assertEquals(valid, valid.normalized())
+    }
+
+    @Test
+    fun manuallyEnteredValuesCanBeAnyValueWithinTheirRanges() {
+        val manuallyEntered = ParagraphReviewDisplay(
+            heightPercent = 81,
+            fontDelta = 3,
+            lineDelta = 3,
+            letterDelta = 2,
+            collapseLines = 7,
+            cardSpacingDp = 7,
+            fontSizeSp = 36,
+        )
+        assertEquals(manuallyEntered, manuallyEntered.normalized())
+    }
+
+    @Test
+    fun customSpacingAndValuesOutsideEditableRangesFallBackIndividually() {
+        val invalid = ParagraphReviewDisplay(
+            heightPercent = 49,
+            fontDelta = 25,
+            lineDelta = -3,
+            letterDelta = 5,
+            collapseLines = 11,
+            cardSpacingDp = 33,
+            fontSizeSp = 41,
+        ).normalized()
+        assertEquals(ParagraphReviewDisplay(), invalid)
     }
 
     @Test

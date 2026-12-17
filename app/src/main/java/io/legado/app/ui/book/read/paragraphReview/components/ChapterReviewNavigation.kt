@@ -92,6 +92,8 @@ internal fun ChapterReviewNavigation(
         BackHandler(onBack = onDismissOverview)
         AppAdaptiveDialog(
             title = title, onDismiss = onDismissOverview,
+            contentButtonSpacing = AppDimens.paragraphReviewDialogContentButtonSpacing,
+            bottomPadding = AppDimens.paragraphReviewDialogBottomPadding,
             buttons = {
                 TextButton(onClick = onDismissOverview, shape = composeActionShape()) {
                     Text(stringResource(R.string.close))

@@ -69,8 +69,6 @@ internal fun ParagraphReviewScreen(
     onAudioClick: (String) -> Unit,
     onAudioSeek: (Long) -> Unit,
     onStopAudio: () -> Unit = {},
-    continuousEnabled: Boolean = false,
-    onContinuousChange: (Boolean) -> Unit = {},
     onVisibleStateChange: (ParagraphReviewUiState) -> Unit = {},
     hiddenRoots: Boolean = false,
     manualReplies: Set<String> = emptySet(),
@@ -93,7 +91,6 @@ internal fun ParagraphReviewScreen(
     val rows = remember(state.items, focus) { focus.applyTo(state).items }
     val visible = if (focus == ReviewFocus.ALL) state else state.copy(items = rows)
     val activeList = if (focus == ReviewFocus.ALL) tab.original else tab.filtered
-    val visibleAudioTracks = remember(visible.items, visible.replies) { paragraphAudioTracks(visible) }
     val latestOnVisibleStateChange by rememberUpdatedState(onVisibleStateChange)
     // 列表焦点筛选与屏蔽投影共同决定实际可见项，队列只在变化时随之重算。
     LaunchedEffect(visible.items, visible.replies, visible.dataEpoch, visible.filter, focus) {
@@ -182,9 +179,6 @@ internal fun ParagraphReviewScreen(
                 } else {
                     ParagraphAudioPlaybackBar(
                         audioState = audioState,
-                        hasAudioTracks = visibleAudioTracks.isNotEmpty(),
-                        continuousEnabled = continuousEnabled,
-                        onContinuousChange = onContinuousChange,
                         onAudioClick = onAudioClick,
                         onStopAudio = onStopAudio,
                     )

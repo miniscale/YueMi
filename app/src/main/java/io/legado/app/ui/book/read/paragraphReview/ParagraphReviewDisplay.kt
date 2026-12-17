@@ -14,16 +14,22 @@ internal data class ParagraphReviewDisplay(
     val collapseLines: Int = 0,
     val showContinuousNavigation: Boolean = true,
     val showChapterOverview: Boolean = true,
+    val cardSpacingDp: Int = DEFAULT_CARD_SPACING_DP,
+    /** 用户直接输入的主评字号；空值时沿用主题字号与旧的相对偏移。 */
+    val fontSizeSp: Int? = null,
 ) {
     /** 备份中某一项不再支持时，其余设置仍然保留。 */
     fun normalized() = ParagraphReviewDisplay(
-        heightPercent = heightPercent.takeIf { it in heights } ?: DEFAULT_HEIGHT,
-        fontDelta = fontDelta.takeIf { it in fonts } ?: 0,
-        lineDelta = lineDelta.takeIf { it in lines } ?: 0,
-        letterDelta = letterDelta.takeIf { it in letters } ?: 0,
-        collapseLines = collapseLines.takeIf { it in collapseOptions } ?: 0,
+        heightPercent = heightPercent.takeIf { it in MIN_HEIGHT..MAX_HEIGHT } ?: DEFAULT_HEIGHT,
+        fontDelta = fontDelta.takeIf { it in MIN_FONT_DELTA..MAX_FONT_DELTA } ?: 0,
+        lineDelta = lineDelta.takeIf { it in MIN_LINE_DELTA..MAX_LINE_DELTA } ?: 0,
+        letterDelta = letterDelta.takeIf { it in MIN_LETTER_DELTA..MAX_LETTER_DELTA } ?: 0,
+        collapseLines = collapseLines.takeIf { it in MIN_COLLAPSE_LINES..MAX_COLLAPSE_LINES } ?: 0,
         showContinuousNavigation = showContinuousNavigation,
         showChapterOverview = showChapterOverview,
+        cardSpacingDp = cardSpacingDp.takeIf { it in MIN_CARD_SPACING_DP..MAX_CARD_SPACING_DP }
+            ?: DEFAULT_CARD_SPACING_DP,
+        fontSizeSp = fontSizeSp?.takeIf { it in MIN_FONT_SIZE_SP..MAX_FONT_SIZE_SP },
     )
 
     fun panelHeight(availableHeight: Int) = (availableHeight * (heightPercent / 100f)).roundToInt()
@@ -36,10 +42,26 @@ internal data class ParagraphReviewDisplay(
 
     companion object {
         const val DEFAULT_HEIGHT = 80
+        const val DEFAULT_CARD_SPACING_DP = 12
+        const val MIN_HEIGHT = 50
+        const val MAX_HEIGHT = 100
+        const val MIN_FONT_DELTA = -6
+        const val MAX_FONT_DELTA = 24
+        const val MIN_FONT_SIZE_SP = 10
+        const val MAX_FONT_SIZE_SP = 40
+        const val MIN_LINE_DELTA = -2
+        const val MAX_LINE_DELTA = 10
+        const val MIN_LETTER_DELTA = -1
+        const val MAX_LETTER_DELTA = 4
+        const val MIN_COLLAPSE_LINES = 0
+        const val MAX_COLLAPSE_LINES = 10
+        const val MIN_CARD_SPACING_DP = 0
+        const val MAX_CARD_SPACING_DP = 32
         val heights = listOf(50, 65, DEFAULT_HEIGHT, 95, 100)
-        val fonts = (-2..10).toList()
+        val fonts = (-6..24).toList()
         val lines = (-2..10 step 2).toList()
         val letters = (-1..4).toList()
+        val cardSpacings = (0..32 step 4).toList()
         val collapseOptions = listOf(0, 3, 5, 8, 10)
     }
 }

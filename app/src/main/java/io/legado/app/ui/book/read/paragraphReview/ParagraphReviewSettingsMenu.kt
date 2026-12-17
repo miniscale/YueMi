@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -21,6 +22,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -56,6 +58,8 @@ internal fun ParagraphReviewSettingsMenu(
     onCloseDuration: () -> Unit,
     onLegacy: () -> Unit,
     onFavorites: () -> Unit = {},
+    continuousEnabled: Boolean,
+    onContinuousChange: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
@@ -103,6 +107,20 @@ internal fun ParagraphReviewSettingsMenu(
             shadowElevation = if (AppConfig.isEInkMode) AppDimens.paragraphReviewSheetElevationEInk
                 else AppDimens.paragraphReviewCardShadowElevation,
         ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.paragraph_audio_continuous), style = MaterialTheme.typography.bodyMedium) },
+                leadingIcon = {
+                    Image(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(AppDimens.panelRowIconSize),
+                        colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant),
+                    )
+                },
+                trailingIcon = { Switch(checked = continuousEnabled, onCheckedChange = null) },
+                onClick = { onContinuousChange(!continuousEnabled) },
+            )
+            HorizontalDivider(Modifier.padding(horizontal = AppDimens.panelRowHorizontalPadding))
             ReviewMenuItem(
                 icon = Icons.Outlined.FormatSize,
                 label = stringResource(R.string.paragraph_display_title),

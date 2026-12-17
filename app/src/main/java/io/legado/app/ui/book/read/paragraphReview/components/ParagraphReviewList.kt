@@ -54,6 +54,7 @@ import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewCardSegment
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewCollapseScrollRequest
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewDismiss
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewListEntry
+import io.legado.app.ui.book.read.paragraphReview.LocalParagraphReviewDisplay
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewPullDismiss
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewUiState
 import io.legado.app.ui.book.read.paragraphReview.paragraphReplyTarget
@@ -86,6 +87,7 @@ internal fun ParagraphReviewList(
     favoriteKeys: Map<String, String> = emptyMap(),
     favoriteBusy: Boolean = false,
 ) {
+    val cardSpacing = LocalParagraphReviewDisplay.current.cardSpacingDp.dp
     val rowGate = remember(listState) { Mutex() }
     val latestOnAction by rememberUpdatedState(onAction)
     val threshold = with(LocalDensity.current) { AppDimens.paragraphReviewPullDismissDistance.toPx() }
@@ -157,7 +159,7 @@ internal fun ParagraphReviewList(
     ) {
         items(items = entries, key = { it.key }, contentType = { it.contentType }) { entry ->
             val manual = if (entry is ParagraphReviewListEntry.ReplyFooter) entry.rootId in manualReplies else localFilter
-            ParagraphReviewRow(entry, listState, rowGate, manual, blockedEmpty, audioState, latestOnAction,
+            ParagraphReviewRow(entry, listState, rowGate, manual, blockedEmpty, cardSpacing, audioState, latestOnAction,
                 onAudioClick, onAudioSeek, onToggleReplies, favoriteKeys, favoriteBusy)
         }
     }
@@ -216,6 +218,7 @@ private fun ParagraphReviewRow(
     rowGate: Mutex,
     localFilter: Boolean,
     blockedEmpty: Boolean,
+    cardSpacing: androidx.compose.ui.unit.Dp,
     audioState: State<ParagraphAudioState>,
     onAction: (ParagraphReviewAction) -> Unit,
     onAudioClick: (String) -> Unit,
@@ -228,7 +231,7 @@ private fun ParagraphReviewRow(
         is ParagraphReviewListEntry.Root -> ReviewRowContent(listState, rowGate, entry.key) {
             ParagraphReviewCard(
                 modifier = Modifier.padding(bottom = if (entry.segment == ParagraphReviewCardSegment.SINGLE)
-                    AppDimens.paragraphReviewCardSpacing else 0.dp),
+                    cardSpacing else 0.dp),
                 reviewItem = entry.item, audioState = audioState, onAction = onAction,
                 onAudioClick = onAudioClick, onAudioSeek = onAudioSeek,
                 onToggleReplies = if (entry.hasToggle) ({ onToggleReplies(entry.item.id) }) else null,
@@ -240,7 +243,7 @@ private fun ParagraphReviewRow(
         is ParagraphReviewListEntry.Reply -> ReviewRowContent(listState, rowGate, entry.key) {
             ParagraphReviewCard(
                 modifier = Modifier.padding(bottom = if (entry.segment == ParagraphReviewCardSegment.LAST)
-                    AppDimens.paragraphReviewCardSpacing else 0.dp),
+                    cardSpacing else 0.dp),
                 reviewItem = entry.item, isReply = true, replyTarget = paragraphReplyTarget(entry.item),
                 audioState = audioState, onAction = onAction, onAudioClick = onAudioClick,
                 onAudioSeek = onAudioSeek, segment = entry.segment, rootIsGod = entry.rootIsGod,
@@ -252,12 +255,12 @@ private fun ParagraphReviewRow(
             )
         }
         is ParagraphReviewListEntry.Quote -> ParagraphReviewQuote(
-            modifier = Modifier.padding(bottom = AppDimens.paragraphReviewCardSpacing),
+            modifier = Modifier.padding(bottom = cardSpacing),
             quote = entry.text, expanded = entry.expanded,
             onToggle = { onAction(ParagraphReviewAction.ToggleQuote) },
         )
         is ParagraphReviewListEntry.ReplyToggle -> ParagraphReviewConversationSegment(
-            modifier = Modifier.padding(bottom = AppDimens.paragraphReviewCardSpacing),
+            modifier = Modifier.padding(bottom = cardSpacing),
             segment = ParagraphReviewCardSegment.LAST, isGod = entry.rootIsGod,
             expanded = false, onToggleReplies = null,
         ) {
@@ -267,8 +270,8 @@ private fun ParagraphReviewRow(
                 ParagraphReviewReplyToggle(entry.count, entry.rootIsGod) { onToggleReplies(entry.rootId) }
             }
         }
-        is ParagraphReviewListEntry.ReplyFooter -> ParagraphReviewReplyFooter(entry, localFilter, onAction)
-        is ParagraphReviewListEntry.Footer -> Box(Modifier.padding(top = AppDimens.paragraphReviewCardSpacing)) {
+        is ParagraphReviewListEntry.ReplyFooter -> ParagraphReviewReplyFooter(entry, localFilter, cardSpacing, onAction)
+        is ParagraphReviewListEntry.Footer -> Box(Modifier.padding(top = cardSpacing)) {
             if (localFilter && !entry.loading && !entry.failed) {
                 ReviewFocusFooter(entry, blockedEmpty) { onAction(ParagraphReviewAction.LoadMore) }
             } else if (entry.loading || entry.failed || entry.hasMore) {
@@ -338,10 +341,11 @@ private fun ParagraphReviewReplyToggle(count: Int, rootIsGod: Boolean, onAction:
 private fun ParagraphReviewReplyFooter(
     entry: ParagraphReviewListEntry.ReplyFooter,
     manual: Boolean,
+    cardSpacing: androidx.compose.ui.unit.Dp,
     onAction: (ParagraphReviewAction) -> Unit,
 ) {
     ParagraphReviewConversationSegment(
-        modifier = Modifier.fillMaxWidth().padding(bottom = AppDimens.paragraphReviewCardSpacing),
+        modifier = Modifier.fillMaxWidth().padding(bottom = cardSpacing),
         segment = ParagraphReviewCardSegment.LAST, isGod = entry.rootIsGod,
         expanded = true, onToggleReplies = null,
     ) {

@@ -11,6 +11,7 @@ import io.legado.app.help.storage.BackupItemCatalog
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.LocalConfig
 import io.legado.app.help.storage.BackupExportSecurity
+import io.legado.app.help.storage.BackupCredentialPolicy
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import io.legado.app.help.storage.BackupAES
@@ -210,7 +211,7 @@ object BackupController {
                 // 导出SharedPreferences配置
                 appCtx.getSharedPreferences(webBackupPath, "config")?.let { sp ->
                     val edit = sp.edit()
-                    appCtx.defaultSharedPreferences.all.forEach { (key, value) ->
+                    BackupCredentialPolicy.filterMigratable(appCtx.defaultSharedPreferences.all).forEach { (key, value) ->
                         when (key) {
                             PreferKey.webDavPassword -> {
                                 edit.putString(

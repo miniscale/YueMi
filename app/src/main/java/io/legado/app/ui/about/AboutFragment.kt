@@ -183,10 +183,9 @@ class AboutFragment : PreferenceFragmentCompat() {
         doc.find("logs.zip")?.delete()
 
         zipFile.inputStream().use { input ->
-            doc.createFileIfNotExist("logs.zip").openOutputStream().getOrNull()
-                ?.use {
-                    input.copyTo(it)
-                }
+            doc.createFileIfNotExist("logs.zip").openOutputStream().getOrThrow().use {
+                input.copyTo(it)
+            }
         }
         zipFile.delete()
     }
@@ -196,11 +195,10 @@ class AboutFragment : PreferenceFragmentCompat() {
             ?.firstOrNull() ?: return false
         doc.find("heapDump")?.delete()
         val heapDumpDoc = doc.createFolderIfNotExist("heapDump")
-        heapFile.openInputStream().getOrNull()?.use { input ->
-            heapDumpDoc.createFileIfNotExist(heapFile.name).openOutputStream().getOrNull()
-                ?.use {
-                    input.copyTo(it)
-                }
+        heapFile.openInputStream().getOrThrow().use { input ->
+            heapDumpDoc.createFileIfNotExist(heapFile.name).openOutputStream().getOrThrow().use {
+                input.copyTo(it)
+            }
         }
         return true
     }

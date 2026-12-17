@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.SeekBar
+import androidx.core.view.ViewCompat
 import io.legado.app.R
 import io.legado.app.base.BaseDialogFragment
 import io.legado.app.constant.EventBus
@@ -54,6 +55,7 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud),
             attr.gravity = Gravity.BOTTOM
             attributes = attr
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            configureReaderPanelWindow(activity?.window)
         }
     }
 
@@ -72,6 +74,8 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud),
         val isLight = ColorUtils.isColorLight(bg)
         val textColor = requireContext().getPrimaryTextColor(isLight)
         binding.run {
+            rootView.applyNavigationBarPadding(withInitialPadding = true)
+            ViewCompat.requestApplyInsets(rootView)
             rootView.setBackgroundColor(bg)
             tvPre.setTextColor(textColor)
             tvNext.setTextColor(textColor)

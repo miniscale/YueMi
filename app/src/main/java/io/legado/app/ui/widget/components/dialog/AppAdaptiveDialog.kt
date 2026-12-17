@@ -49,6 +49,8 @@ fun AppAdaptiveDialog(
     minWidth: Dp = 280.dp,
     maxWidth: Dp = 560.dp,
     maxHeightFraction: Float = 0.9f,
+    contentButtonSpacing: Dp = 24.dp,
+    bottomPadding: Dp = 24.dp,
     buttons: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -64,6 +66,8 @@ fun AppAdaptiveDialog(
             minWidth = minWidth,
             maxWidth = maxWidth,
             maxHeightFraction = maxHeightFraction,
+            contentButtonSpacing = contentButtonSpacing,
+            bottomPadding = bottomPadding,
             buttons = buttons,
             content = content,
         )
@@ -81,6 +85,8 @@ private fun AppAdaptiveDialogPanel(
     minWidth: Dp = 280.dp,
     maxWidth: Dp = 560.dp,
     maxHeightFraction: Float = 0.9f,
+    contentButtonSpacing: Dp = 24.dp,
+    bottomPadding: Dp = 24.dp,
     buttons: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -97,7 +103,7 @@ private fun AppAdaptiveDialogPanel(
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
-            Column(modifier = Modifier.padding(24.dp)) {
+            Column(modifier = Modifier.padding(start = 24.dp, top = 24.dp, end = 24.dp, bottom = bottomPadding)) {
                 Text(
                     text = title,
                     modifier = Modifier.padding(bottom = 16.dp),
@@ -116,7 +122,7 @@ private fun AppAdaptiveDialogPanel(
                 Column(
                     modifier = Modifier
                         .weight(1f, fill = false)
-                        .padding(bottom = 24.dp),
+                        .padding(bottom = contentButtonSpacing),
                 ) {
                     content()
                 }

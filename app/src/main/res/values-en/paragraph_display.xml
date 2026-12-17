@@ -1,5 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="paragraph_display_font_offset">Font adjustment</string>
+    <string name="paragraph_display_custom_font_size">Main review font size (sp)</string>
+    <string name="paragraph_display_custom_font_size_hint">Enter a size and press Done or leave the field to apply; replies keep their relative size</string>
+    <string name="paragraph_display_custom_font_size_range">Font size range: 10–40 sp</string>
+    <string name="paragraph_display_review_spacing">Review spacing</string>
+    <string name="paragraph_display_value_range">Enter a value from %1$d to %2$d</string>
+    <string name="paragraph_display_dp" translatable="false">%1$d dp</string>
+    <string name="paragraph_display_unit_dp" translatable="false">dp</string>
+    <string name="paragraph_display_unit_sp" translatable="false">sp</string>
+    <string name="paragraph_display_unit_percent" translatable="false">%</string>
     <string name="paragraph_display_title">Comment display</string>
     <string name="paragraph_display_preview">Sample comment.\nReplies use these settings too.</string>
     <string name="paragraph_display_height">Panel height</string>

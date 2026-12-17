@@ -380,6 +380,50 @@ interface ReadRecordDao {
         query: String, dateFilter: String?, limit: Int, offset: Int
     ): List<ReadRecordDetail>
 
+    /** 同日同阅读时长以完整主键稳定排序，删除或新增前页不会造成 offset 翻页漂移。 */
+    @Query(
+        "SELECT * FROM readRecordDetail " +
+            "WHERE (:query = '' OR bookName LIKE '%' || :query || '%' OR bookAuthor LIKE '%' || :query || '%') " +
+            "AND (:dateFilter IS NULL OR date = :dateFilter) " +
+            "AND (:beforeDate IS NULL OR date < :beforeDate " +
+            "OR (date = :beforeDate AND readTime < :beforeReadTime) " +
+            "OR (date = :beforeDate AND readTime = :beforeReadTime AND deviceId < :beforeDevice) " +
+            "OR (date = :beforeDate AND readTime = :beforeReadTime AND deviceId = :beforeDevice AND bookName < :beforeName) " +
+            "OR (date = :beforeDate AND readTime = :beforeReadTime AND deviceId = :beforeDevice AND bookName = :beforeName AND bookAuthor < :beforeAuthor)) " +
+            "ORDER BY date DESC, readTime DESC, deviceId DESC, bookName DESC, bookAuthor DESC LIMIT :limit"
+    )
+    suspend fun getFilteredDetailsBefore(
+        query: String, dateFilter: String?, limit: Int, beforeDate: String?,
+        beforeReadTime: Long?, beforeDevice: String?, beforeName: String?, beforeAuthor: String?,
+    ): List<ReadRecordDetail>
+
+    /** 只返回本页涉及日期的完整筛选统计，行数不受详情页大小影响。 */
+    @Query(
+        "SELECT date, COUNT(*) as readCount, SUM(readTime) as totalReadTime FROM readRecordDetail " +
+            "WHERE date IN (:dates) " +
+            "AND (:query = '' OR bookName LIKE '%' || :query || '%' OR bookAuthor LIKE '%' || :query || '%') GROUP BY date"
+    )
+    suspend fun getFilteredDetailDayTotals(query: String, dates: List<String>): List<DailyReadStat>
+
+    /** 页内容和日期头来自同一事务快照。 */
+    @Transaction
+    suspend fun getDetailPageWithTotals(
+        query: String, dateFilter: String?, limit: Int, cursor: io.legado.app.domain.model.ReadDetailCursor?,
+    ): DetailPageWithTotals {
+        val rows = getFilteredDetailsBefore(query, dateFilter, limit, cursor?.date,
+            cursor?.readTime, cursor?.deviceId, cursor?.bookName, cursor?.bookAuthor)
+        val totals = if (rows.isEmpty()) emptyList() else getFilteredDetailDayTotals(query, rows.map { it.date }.distinct())
+        return DetailPageWithTotals(rows, totals)
+    }
+
+    /** 只有显式全选时读取全部匹配主键，保持分页前全选的完整范围。 */
+    @Query(
+        "SELECT deviceId as device, bookName as name, bookAuthor as author, date FROM readRecordDetail " +
+            "WHERE (:query = '' OR bookName LIKE '%' || :query || '%' OR bookAuthor LIKE '%' || :query || '%') " +
+            "AND (:dateFilter IS NULL OR date = :dateFilter)"
+    )
+    suspend fun getFilteredDetailSelection(query: String, dateFilter: String?): List<RecordSelection.Day>
+
     /**
      * 分页查询过滤后的会话记录（搜索 + 日期筛选下推到 SQL）。
      * 配合 [sessionsCountFlow] 作为触发器使用，避免 CursorWindow 溢出。
@@ -478,6 +522,8 @@ data class DailyReadStat(
     val readCount: Int,
     val totalReadTime: Long
 )
+
+data class DetailPageWithTotals(val rows: List<ReadRecordDetail>, val totals: List<DailyReadStat>)
 
 /**
  * 会话表中按 (设备, 书名, 作者) 去重后的书籍标识（DISTINCT 查询 POJO）。

@@ -48,6 +48,8 @@ internal fun ReviewFavoritesDialog(
     AppAdaptiveDialog(
         title = stringResource(R.string.review_favorite_title),
         description = stringResource(R.string.review_favorite_hint),
+        contentButtonSpacing = AppDimens.paragraphReviewDialogContentButtonSpacing,
+        bottomPadding = AppDimens.paragraphReviewDialogBottomPadding,
         onDismiss = { if (!busy) onDismiss() },
         buttons = {
             TextButton(

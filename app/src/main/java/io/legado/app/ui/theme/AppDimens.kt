@@ -576,6 +576,11 @@ object AppDimens {
     /** 段评正文与元信息的垂直间距 */
     val paragraphReviewContentSpacing: Dp = 8.dp
 
+    /** 段评专用弹窗在正文与操作按钮、面板底边预留的留白。 */
+    val paragraphReviewDialogContentButtonSpacing: Dp = 8.dp
+    val paragraphReviewDialogBottomPadding: Dp = 12.dp
+    val paragraphReviewDisplayInputWidth: Dp = 76.dp
+
     /** 元信息与操作行之间的垂直间距 */
     val paragraphReviewFooterSpacing: Dp = 6.dp
 

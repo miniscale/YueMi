@@ -654,7 +654,7 @@ object Backup {
                 appCtx.getSharedPreferences(backupPath, "config")?.let { sp ->
                     val edit = sp.edit()
                     edit.clear()
-                    appCtx.defaultSharedPreferences.all.forEach { (key, value) ->
+                    BackupCredentialPolicy.filterMigratable(appCtx.defaultSharedPreferences.all).forEach { (key, value) ->
                         if (BackupConfig.keyIsNotIgnore(key)) {
                             when (key) {
                                 // WebDav密码需要加密存储

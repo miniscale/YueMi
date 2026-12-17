@@ -52,6 +52,8 @@ internal fun ReviewBlockDialog(
     val quick = candidate != null && id != null
     AppAdaptiveDialog(
         title = stringResource(if (quick) R.string.review_block_user else R.string.review_block_manage),
+        contentButtonSpacing = AppDimens.paragraphReviewDialogContentButtonSpacing,
+        bottomPadding = AppDimens.paragraphReviewDialogBottomPadding,
         onDismiss = { if (!saving) onDismiss() },
         buttons = {
             TextButton(enabled = !saving, onClick = onDismiss, shape = composeActionShape()) {

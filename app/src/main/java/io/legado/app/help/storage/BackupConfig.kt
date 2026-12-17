@@ -96,7 +96,6 @@ object BackupConfig {
         PreferKey.webServiceWakeLock,
         PreferKey.readAloudWakeLock,
         PreferKey.audioPlayWakeLock,
-        PreferKey.backupPassword,
     )
 
     /**
@@ -177,6 +176,7 @@ object BackupConfig {
      * @return true表示应该备份/恢复，false表示应该忽略
      */
     fun keyIsNotIgnore(key: String, allowHighlightKeys: Boolean = false): Boolean {
+        if (!BackupCredentialPolicy.shouldMigrate(key)) return false
         // 高亮规则键：默认忽略（由 highlightRule.json 独立处理），
         // 仅在恢复旧备份（无 highlightRule.json）时允许通过 config.xml 恢复
         if (!allowHighlightKeys && highlightRulePrefKeys.contains(key)) return false

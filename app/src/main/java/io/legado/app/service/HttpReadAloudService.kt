@@ -423,29 +423,23 @@ class HttpReadAloudService : BaseReadAloudService(),
                 MD5Utils.md5Encode16("${ReadAloud.httpTTS?.url}-|-$speechRate-|-$content")
     }
 
-    private fun createSilentSound(fileName: String) {
-        val file = createSpeakFile(fileName)
-        file.writeBytes(resources.openRawResource(R.raw.silent_sound).readBytes())
+    private suspend fun createSilentSound(fileName: String) {
+        HttpReadAloudFileCache.writeAtomically(
+            getSpeakFileAsMd5(fileName),
+            resources.openRawResource(R.raw.silent_sound)
+        )
     }
 
     private fun hasSpeakFile(name: String): Boolean {
-        return FileUtils.exist("${ttsFolderPath}$name.mp3")
+        return HttpReadAloudFileCache.isReusable(getSpeakFileAsMd5(name))
     }
 
     private fun getSpeakFileAsMd5(name: String): File {
         return File("${ttsFolderPath}$name.mp3")
     }
 
-    private fun createSpeakFile(name: String): File {
-        return FileUtils.createFileIfNotExist("${ttsFolderPath}$name.mp3")
-    }
-
-    private fun createSpeakFile(name: String, inputStream: InputStream) {
-        FileUtils.createFileIfNotExist("${ttsFolderPath}$name.mp3").outputStream().use { out ->
-            inputStream.use {
-                it.copyTo(out)
-            }
-        }
+    private suspend fun createSpeakFile(name: String, inputStream: InputStream) {
+        HttpReadAloudFileCache.writeAtomically(getSpeakFileAsMd5(name), inputStream)
     }
 
     /**

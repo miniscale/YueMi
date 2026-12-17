@@ -10,6 +10,10 @@ import io.legado.app.data.entities.readRecord.ReadRecordSessionDisplay
 import io.legado.app.data.entities.readRecord.ReadRecordTimelineDay
 import io.legado.app.constant.AppConst
 import io.legado.app.domain.model.ReadTimelineRecord
+import io.legado.app.domain.model.ReadDetailCursor
+import io.legado.app.domain.model.ReadDetailPage
+import io.legado.app.domain.model.ReadDetailRow
+import io.legado.app.domain.model.RecordSelection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -106,6 +110,24 @@ class ReadRecordRepository(
      * 使用 detailsCountFlow 作为触发器 + 分页加载，避免 CursorWindow 溢出。
      */
     fun getFilteredDetails(query: String, dateFilter: String?): Flow<List<ReadRecordDetail>> = dao.detailsCountFlow().map { loadFilteredDetailsPaginated(query, dateFilter) }
+
+    /** 不按行数去重：同数量更新也必须清除聚合页快照。 */
+    fun observeDetailChanges(): Flow<Unit> = dao.detailsCountFlow().map { Unit }
+
+    /** 加载有界详情页和完整日统计，保留搜索及日期过滤的 SQL 语义。 */
+    suspend fun loadDetailsPage(query: String, dateFilter: String?, cursor: ReadDetailCursor?, limit: Int): ReadDetailPage {
+        require(limit in 1..500)
+        val page = dao.getDetailPageWithTotals(query, dateFilter, limit, cursor)
+        return ReadDetailPage(
+            page.rows.map { ReadDetailRow(it.deviceId, it.bookName, it.bookAuthor, it.date,
+                it.readTime, it.readWords, it.firstReadTime, it.lastReadTime) },
+            page.totals.associate { it.date to it.totalReadTime },
+        )
+    }
+
+    /** 显式全选读取全部匹配身份，不受已加载页的限制。 */
+    suspend fun getDetailSelection(query: String, dateFilter: String?): Set<RecordSelection> =
+        dao.getFilteredDetailSelection(query, dateFilter).toSet()
 
     private suspend fun loadFilteredDetailsPaginated(query: String, dateFilter: String?): List<ReadRecordDetail> {
         val pageSize = 500

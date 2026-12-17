@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -52,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.legado.app.R
 import io.legado.app.domain.model.ParagraphReviewItem
+import io.legado.app.help.config.AppConfig
 import io.legado.app.ui.book.read.paragraphReview.LocalParagraphReviewDisplay
 import io.legado.app.ui.book.read.paragraphReview.ParagraphAudioState
 import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewAction
@@ -93,6 +93,7 @@ internal fun ParagraphReviewCard(
                     bottom = if (segment == ParagraphReviewCardSegment.LAST) AppDimens.paragraphReviewCardVerticalPadding else 0.dp),
                 reviewItem = reviewItem, audioState = audioState, onAction = onAction,
                 onAudioClick = onAudioClick, onAudioSeek = onAudioSeek, isReply = true, replyTarget = replyTarget,
+                rootIsGod = rootIsGod,
                 isFavorite = isFavorite, favoriteBusy = favoriteBusy,
                 favoriteRootId = favoriteRootId,
             )
@@ -105,6 +106,7 @@ internal fun ParagraphReviewCard(
                     else Modifier,
                 reviewItem = reviewItem, audioState = audioState, onAction = onAction,
                 onAudioClick = onAudioClick, onAudioSeek = onAudioSeek, isReply = false, replyTarget = null,
+                rootIsGod = reviewItem.isGod,
                 isFavorite = isFavorite, favoriteBusy = favoriteBusy,
                 favoriteRootId = favoriteRootId,
             )
@@ -132,6 +134,7 @@ private fun ParagraphReviewBody(
     onAudioSeek: (Long) -> Unit,
     isReply: Boolean,
     replyTarget: String?,
+    rootIsGod: Boolean,
     isFavorite: Boolean,
     favoriteBusy: Boolean,
     favoriteRootId: String?,
@@ -226,6 +229,7 @@ private fun ParagraphReviewBody(
                     isFavorite = isFavorite,
                     favoriteBusy = favoriteBusy,
                     favoriteRootId = favoriteRootId,
+                    rootIsGod = rootIsGod,
                     onAction = onAction,
                 )
             }
@@ -237,11 +241,15 @@ private fun ParagraphReviewBody(
 @Composable
 internal fun ParagraphReviewDisplay.bodyStyle(isReply: Boolean): TextStyle {
     val base = if (isReply) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge
-    if (fontDelta == 0 && lineDelta == 0 && letterDelta == 0) return base
-    return remember(base, fontDelta, lineDelta, letterDelta) {
+    val customFontSize = fontSizeSp?.let {
+        if (isReply) maxOf(it - 2, ParagraphReviewDisplay.MIN_FONT_SIZE_SP) else it
+    }
+    if (fontDelta == 0 && customFontSize == null && lineDelta == 0 && letterDelta == 0) return base
+    return remember(base, fontDelta, customFontSize, lineDelta, letterDelta) {
+        val fontSize = customFontSize?.toFloat() ?: (base.fontSize.value + fontDelta)
         base.copy(
-            fontSize = (base.fontSize.value + fontDelta).sp,
-            lineHeight = (base.lineHeight.value + fontDelta + lineDelta).sp,
+            fontSize = fontSize.sp,
+            lineHeight = (base.lineHeight.value + fontSize - base.fontSize.value + lineDelta).sp,
             letterSpacing = (base.letterSpacing.value + letterDelta).sp,
         )
     }
@@ -259,6 +267,7 @@ private fun ParagraphReviewFooter(
     isFavorite: Boolean,
     favoriteBusy: Boolean,
     favoriteRootId: String?,
+    rootIsGod: Boolean,
     onAction: (ParagraphReviewAction) -> Unit,
 ) {
     val metadata = remember(reviewItem.createdAt, reviewItem.location) { paragraphMetadata(reviewItem) }
@@ -270,7 +279,7 @@ private fun ParagraphReviewFooter(
     }
     Row(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(AppDimens.manageActionSpacing),
     ) {
         Row(
@@ -299,6 +308,7 @@ private fun ParagraphReviewFooter(
                 isFavorite = isFavorite,
                 busy = favoriteBusy,
                 itemContext = favoriteContext,
+                rootIsGod = rootIsGod,
                 onToggle = { onAction(ParagraphReviewAction.ToggleFavorite(reviewItem, favoriteRootId)) },
             )
         }
@@ -310,6 +320,7 @@ private fun FavoriteButton(
     isFavorite: Boolean,
     busy: Boolean,
     itemContext: String,
+    rootIsGod: Boolean,
     onToggle: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -318,22 +329,31 @@ private fun FavoriteButton(
         itemContext,
     )
     val saved = stringResource(R.string.review_favorite_saved)
+    val useGodColor = rootIsGod && !AppConfig.isEInkMode
+    val containerColor = when {
+        useGodColor && isFavorite -> colors.tertiary
+        useGodColor -> colors.tertiaryContainer
+        isFavorite -> colors.primary
+        else -> colors.surfaceVariant
+    }
+    val contentColor = when {
+        useGodColor && isFavorite -> colors.onTertiary
+        useGodColor -> colors.onTertiaryContainer
+        isFavorite -> colors.onPrimary
+        else -> colors.onSurfaceVariant
+    }
     FilledTonalIconButton(
         onClick = onToggle,
         enabled = !busy,
         modifier = Modifier
-            .sizeIn(
-                minWidth = AppDimens.paragraphReviewTouchTarget,
-                minHeight = AppDimens.paragraphReviewTouchTarget,
-            )
             .semantics {
                 selected = isFavorite
                 if (isFavorite) stateDescription = saved
                 onClick(label = action, action = null)
             },
         colors = IconButtonDefaults.filledTonalIconButtonColors(
-            containerColor = if (isFavorite) colors.primary else colors.surfaceVariant,
-            contentColor = if (isFavorite) colors.onPrimary else colors.onSurfaceVariant,
+            containerColor = containerColor,
+            contentColor = contentColor,
         ),
     ) {
         Icon(

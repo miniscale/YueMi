@@ -828,7 +828,7 @@ object Restore {
                 val replacePrefs = plan.shouldReplace("config.xml")
                 val edit = appCtx.defaultSharedPreferences.edit()
                 if (replacePrefs) themeRestorePrefKeys.forEach { edit.remove(it) }
-                map.forEach { (key, value) ->
+                BackupCredentialPolicy.filterMigratable(map).forEach { (key, value) ->
                     // 专用快照不能作为孤立 SharedPreferences 键写入。
                     if (key == NativeReviewCardSettings.BACKUP_KEY) return@forEach
                     if (BackupConfig.keyIsNotIgnore(key, allowHighlightKeys) || key in themeRestorePrefKeys) {

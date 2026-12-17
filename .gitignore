@@ -82,3 +82,4 @@ node_modules/
 # Local ACL recovery data and skill optimization backups.
 /.acl-recovery/
 /.skillopt-sleep/
+/.shared/

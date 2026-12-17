@@ -156,12 +156,6 @@ internal fun ParagraphReviewRoute(
             onAudioClick = audio::toggle,
             onAudioSeek = audio::seekTo,
             onStopAudio = stopAudio,
-            continuousEnabled = audio.continuousEnabled,
-            onContinuousChange = { enabled ->
-                audioPreferenceGate.markUserSelection()
-                audio.setContinuous(enabled)
-                audioPreferences.edit().putBoolean(CONTINUOUS_PLAYBACK_KEY, enabled).apply()
-            },
             onVisibleStateChange = showVisibleState,
             favoriteKeys = favoriteState.favoriteKeys,
             favoriteBusy = favoriteState.busy,
@@ -175,6 +169,12 @@ internal fun ParagraphReviewRoute(
                     onCloseDuration = { viewModel.onAction(ParagraphReviewAction.ShowCloseDuration(true)) },
                     onLegacy = { viewModel.onAction(ParagraphReviewAction.OpenLegacy) },
                     onFavorites = { viewModel.onAction(ParagraphReviewAction.ShowFavorites) },
+                    continuousEnabled = audio.continuousEnabled,
+                    onContinuousChange = { enabled ->
+                        audioPreferenceGate.markUserSelection()
+                        audio.setContinuous(enabled)
+                        audioPreferences.edit().putBoolean(CONTINUOUS_PLAYBACK_KEY, enabled).apply()
+                    },
                 )
             },
         )
