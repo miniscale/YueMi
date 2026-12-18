@@ -6,6 +6,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
 import java.util.UUID
+import java.nio.file.Files
 
 /** 在目标目录内暂存并校验完整副本，发布失败时保留可恢复的旧归档。 */
 internal object BackupPublication {
@@ -15,6 +16,8 @@ internal object BackupPublication {
         fun read(node: T): InputStream
         fun write(node: T): OutputStream
         fun rename(node: T, name: String): T
+        /** 发布到最终名称时不得覆盖并发创建的目标。 */
+        fun renameNoReplace(node: T, name: String): T = rename(node, name)
         fun delete(node: T)
     }
 
@@ -28,6 +31,12 @@ internal object BackupPublication {
         override fun write(node: File) = node.outputStream()
         override fun rename(node: File, name: String): File = File(directory, name).also {
             check(node.renameTo(it)) { "无法发布备份文件" }
+        }
+        override fun renameNoReplace(node: File, name: String): File = File(directory, name).also {
+            // 同目录硬链接创建是“目标已存在即失败”的原子占位，随后删除暂存名。
+            // 不能退回到 renameTo，否则并发创建的目标可能被静默覆盖。
+            Files.createLink(it.toPath(), node.toPath())
+            Files.delete(node.toPath())
         }
         override fun delete(node: File) { check(node.delete()) { "无法清理备份暂存文件" } }
     }
@@ -57,7 +66,7 @@ internal object BackupPublication {
                 previous = store.rename(old, previousName)
                 oldMoved = true
             }
-            store.rename(staged, name)
+            store.renameNoReplace(staged, name)
             staged = null
             published = true
             if (oldMoved) {
@@ -69,6 +78,11 @@ internal object BackupPublication {
                 }
             }
         } catch (failure: Exception) {
+            if (!published && !oldMoved) {
+                // 某些 SAF provider 可能已经完成重命名后才返回失败，按恢复名重新探测副作用。
+                previous = previous ?: store.find(previousName)
+                oldMoved = previous != null
+            }
             if (oldMoved && !published) {
                 try {
                     // 不覆盖意外出现的新目标；旧备份保留为可见的 recovery 文件。

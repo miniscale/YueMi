@@ -34,9 +34,9 @@ class BackupPublicationFailureTest {
     @Test fun publishRenameFailureRestoresOldName() {
         withStore { source, target, store ->
             val failing = object : BackupPublication.Store<File> by store {
-                override fun rename(node: File, name: String): File {
+                override fun renameNoReplace(node: File, name: String): File {
                     if (node.name.endsWith(".part")) throw IOException("provider rename failed")
-                    return store.rename(node, name)
+                    return store.renameNoReplace(node, name)
                 }
             }
             assertThrows(IOException::class.java) { BackupPublication.publish(source, target.name, failing) }
@@ -55,18 +55,36 @@ class BackupPublicationFailureTest {
     @Test fun concurrentTargetSurvivesFailedPublishAndOldArchiveRemainsRecoverable() {
         withStore { source, target, store ->
             val failing = object : BackupPublication.Store<File> by store {
-                override fun rename(node: File, name: String): File {
+                override fun renameNoReplace(node: File, name: String): File {
                     if (node.name.endsWith(".part")) {
                         target.writeText("concurrent archive")
                         throw IOException("publish collision")
                     }
-                    return store.rename(node, name)
+                    return store.renameNoReplace(node, name)
                 }
             }
             assertThrows(IOException::class.java) { BackupPublication.publish(source, target.name, failing) }
             assertEquals("concurrent archive", target.readText())
             val recovery = target.parentFile!!.listFiles()!!.single { it.name.contains(".recovery-") }
             assertTrue(recovery.name.endsWith(".zip"))
+            assertEquals("old valid archive", recovery.readText())
+            assertFalse(target.parentFile!!.listFiles()!!.any { it.name.endsWith(".part") })
+        }
+    }
+
+    @Test fun fileStoreDoesNotReplaceTargetCreatedAfterOldArchiveMoved() {
+        withStore { source, target, store ->
+            val racing = object : BackupPublication.Store<File> by store {
+                override fun renameNoReplace(node: File, name: String): File {
+                    if (node.name.endsWith(".part")) target.writeText("concurrent archive")
+                    return store.renameNoReplace(node, name)
+                }
+            }
+            assertThrows(IOException::class.java) {
+                BackupPublication.publish(source, target.name, racing)
+            }
+            assertEquals("concurrent archive", target.readText())
+            val recovery = target.parentFile!!.listFiles()!!.single { it.name.contains(".recovery-") }
             assertEquals("old valid archive", recovery.readText())
             assertFalse(target.parentFile!!.listFiles()!!.any { it.name.endsWith(".part") })
         }

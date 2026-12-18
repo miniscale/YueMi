@@ -670,6 +670,7 @@ object Backup {
                                     is Long -> edit.putLong(key, value)
                                     is Float -> edit.putFloat(key, value)
                                     is String -> edit.putString(key, value)
+                                    is Set<*> -> edit.putStringSet(key, value.filterIsInstance<String>().toSet())
                                 }
                             }
                         }
@@ -699,6 +700,7 @@ object Backup {
                                 is Long -> putLong(key, value)
                                 is Float -> putFloat(key, value)
                                 is String -> putString(key, value)
+                                is Set<*> -> putStringSet(key, value.filterIsInstance<String>().toSet())
                             }
                         }
                     }
@@ -925,6 +927,10 @@ object Backup {
             override fun rename(node: DocumentFile, name: String): DocumentFile {
                 if (!node.renameTo(name)) throw IOException("SAF 重命名备份文件失败: $name")
                 return node
+            }
+            override fun renameNoReplace(node: DocumentFile, name: String): DocumentFile {
+                if (find(name) != null) throw IOException("SAF 备份文件目标已存在: $name")
+                return rename(node, name)
             }
             override fun delete(node: DocumentFile) {
                 if (!node.delete()) throw IOException("SAF 删除备份文件失败: ${node.name}")

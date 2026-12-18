@@ -78,6 +78,21 @@ class BackupCredentialPolicyTest {
     }
 
     @Test
+    fun filteringPreservesStringSetTypesIncludingEmptySets() {
+        val source = mapOf<String, Any?>(
+            "selected_tags" to setOf("fiction", "science"),
+            "empty_tags" to emptySet<String>(),
+        )
+
+        val filtered = BackupCredentialPolicy.filterMigratable(source)
+
+        assertEquals(setOf("fiction", "science"), filtered["selected_tags"])
+        assertEquals(emptySet<String>(), filtered["empty_tags"])
+        assertTrue(filtered["selected_tags"] is Set<*>)
+        assertTrue(filtered["empty_tags"] is Set<*>)
+    }
+
+    @Test
     fun filteringAllowsExistingWebDavEncryptionRoundTrip() {
         val aes = BackupAES("sentinel-backup-key")
         val plainWebDavPassword = "sentinel-webdav-password"

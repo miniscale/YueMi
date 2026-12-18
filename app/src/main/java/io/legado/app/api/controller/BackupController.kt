@@ -227,6 +227,7 @@ object BackupController {
                                 is Long -> edit.putLong(key, value)
                                 is Float -> edit.putFloat(key, value)
                                 is String -> edit.putString(key, value)
+                                is Set<*> -> edit.putStringSet(key, value.filterIsInstance<String>().toSet())
                             }
                         }
                     }
@@ -243,6 +244,7 @@ object BackupController {
                                 is Long -> putLong(key, value)
                                 is Float -> putFloat(key, value)
                                 is String -> putString(key, value)
+                                is Set<*> -> putStringSet(key, value.filterIsInstance<String>().toSet())
                             }
                         }
                     }

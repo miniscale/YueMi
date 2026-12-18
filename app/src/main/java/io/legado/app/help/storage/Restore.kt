@@ -843,6 +843,7 @@ object Restore {
                                 is Long -> edit.putLong(key, value)
                                 is Float -> edit.putFloat(key, value)
                                 is String -> edit.putString(key, value)
+                                is Set<*> -> edit.putStringSet(key, value.filterIsInstance<String>().toSet())
                             }
                         }
                     }
@@ -885,6 +886,7 @@ object Restore {
                         is Long -> edit.putLong(key, value)
                         is Float -> edit.putFloat(key, value)
                         is String -> edit.putString(key, value)
+                        is Set<*> -> edit.putStringSet(key, value.filterIsInstance<String>().toSet())
                     }
                 }
                 check(edit.commit()) { "视频配置写入失败" }
@@ -1129,6 +1131,25 @@ object Restore {
                                     ?.let { map[name] = it }
                                 "boolean" -> parser.getAttributeValue(null, "value")?.toBooleanStrictOrNull()
                                     ?.let { map[name] = it }
+                                "set" -> {
+                                    val values = linkedSetOf<String>()
+                                    val setDepth = parser.depth
+                                    while (true) {
+                                        event = parser.next()
+                                        if (event == org.xmlpull.v1.XmlPullParser.END_TAG &&
+                                            parser.depth == setDepth && parser.name == "set"
+                                        ) {
+                                            break
+                                        }
+                                        if (event == org.xmlpull.v1.XmlPullParser.START_TAG && parser.name == "string") {
+                                            values += parser.nextText()
+                                        }
+                                        if (event == org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                                            error("SharedPreferences set 未闭合: $name")
+                                        }
+                                    }
+                                    map[name] = values
+                                }
                             }
                         }
                     }
