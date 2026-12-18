@@ -416,14 +416,6 @@ interface ReadRecordDao {
         return DetailPageWithTotals(rows, totals)
     }
 
-    /** 只有显式全选时读取全部匹配主键，保持分页前全选的完整范围。 */
-    @Query(
-        "SELECT deviceId as device, bookName as name, bookAuthor as author, date FROM readRecordDetail " +
-            "WHERE (:query = '' OR bookName LIKE '%' || :query || '%' OR bookAuthor LIKE '%' || :query || '%') " +
-            "AND (:dateFilter IS NULL OR date = :dateFilter)"
-    )
-    suspend fun getFilteredDetailSelection(query: String, dateFilter: String?): List<RecordSelection.Day>
-
     /**
      * 分页查询过滤后的会话记录（搜索 + 日期筛选下推到 SQL）。
      * 配合 [sessionsCountFlow] 作为触发器使用，避免 CursorWindow 溢出。

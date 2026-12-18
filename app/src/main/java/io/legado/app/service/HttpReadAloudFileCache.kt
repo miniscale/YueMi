@@ -2,6 +2,7 @@ package io.legado.app.service
 
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import io.legado.app.constant.AppLog
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -22,6 +23,10 @@ internal object HttpReadAloudFileCache {
     suspend fun writeAtomically(
         target: File,
         inputStream: InputStream,
+        deleteTemporary: (File) -> Boolean = File::delete,
+        onCleanupFailure: (File) -> Unit = { file ->
+            AppLog.put("无法清理朗读音频暂存文件: ${file.path}")
+        },
         publish: (temporary: File, target: File) -> Boolean = { temporary, destination ->
             Files.move(temporary.toPath(), destination.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
             true
@@ -66,7 +71,10 @@ internal object HttpReadAloudFileCache {
             }
             return target
         } finally {
-            temporary?.delete()
+            temporary?.let { file ->
+                // 原子发布后暂存路径已不存在，不应把正常移动误报为清理失败。
+                if (file.exists() && !deleteTemporary(file)) onCleanupFailure(file)
+            }
         }
     }
 }

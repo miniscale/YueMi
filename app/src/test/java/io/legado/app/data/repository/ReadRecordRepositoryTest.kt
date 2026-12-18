@@ -7,10 +7,13 @@ import io.legado.app.data.dao.SessionIdentity
 import io.legado.app.data.entities.readRecord.ReadRecord
 import io.legado.app.data.entities.readRecord.ReadRecordDetail
 import io.legado.app.data.entities.readRecord.ReadRecordSession
+import io.legado.app.domain.model.ReadDetailRow
+import io.legado.app.domain.model.RecordSelection
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
@@ -566,9 +569,132 @@ class ReadRecordRepositoryTest {
         )), page)
     }
 
+    @Test
+    fun detailPagesUseFullKeysetAndCompleteDayTotals() = runTest {
+        val dao = FakeReadRecordDao()
+        val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        val records = listOf(
+            ReadRecordDetail("a", "Book", "Author", "2026-05-03", 200L, 7L, 10L, 20L),
+            ReadRecordDetail("z", "Book Z", "Author Z", "2026-05-03", 100L),
+            ReadRecordDetail("a", "Book Z", "Author Z", "2026-05-03", 100L),
+            ReadRecordDetail("a", "Book A", "Author Z", "2026-05-03", 100L),
+            ReadRecordDetail("a", "Book A", "Author A", "2026-05-03", 100L),
+            ReadRecordDetail("z", "Book Y", "Author Z", "2026-05-03", 50L),
+            ReadRecordDetail("z", "Book Z", "Author Z", "2026-05-02", 900L),
+        )
+        dao.insertAllDetails(records.reversed())
+
+        val loaded = mutableListOf<ReadDetailRow>()
+        records.forEach { record ->
+            val page = repository.loadDetailsPage("", null, loaded.lastOrNull()?.cursor, 1)
+            assertEquals(listOf(ReadDetailRow(
+                record.deviceId, record.bookName, record.bookAuthor, record.date,
+                record.readTime, record.readWords, record.firstReadTime, record.lastReadTime,
+            )), page.rows)
+            assertEquals(mapOf(record.date to if (record.date == "2026-05-03") 650L else 900L), page.dayTotals)
+            loaded += page.rows
+        }
+        val end = repository.loadDetailsPage("", null, loaded.last().cursor, 1)
+        assertEquals(emptyList<ReadDetailRow>(), end.rows)
+        assertEquals(emptyMap<String, Long>(), end.dayTotals)
+    }
+
+    @Test
+    fun detailSelectionAndTotalsIncludeUnloadedFilteredRows() = runTest {
+        val dao = FakeReadRecordDao()
+        val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        val first = ReadRecordDetail("current", "Book", "Author", "2026-05-03", 30L)
+        val second = first.copy(deviceId = "remote", readTime = 20L)
+        val authorMatch = first.copy(bookName = "Other", bookAuthor = "Book writer", readTime = 10L)
+        val otherDay = first.copy(date = "2026-05-02", readTime = 40L)
+        dao.insertAllDetails(listOf(first, second, authorMatch, otherDay,
+            first.copy(bookName = "Unrelated", readTime = 1_000L)))
+
+        val page = repository.loadDetailsPage("book", "2026-05-03", null, 1)
+        assertEquals(listOf(RecordSelection.Day("current", "Book", "Author", "2026-05-03")),
+            page.rows.map { it.selection })
+        assertEquals(mapOf("2026-05-03" to 60L), page.dayTotals)
+        assertEquals(listOf(DailyReadStat("2026-05-03", 3, 60L)),
+            dao.getFilteredDetailDayTotals("book", listOf("2026-05-03", "2026-05-03", "missing")))
+        val selected = setOf(
+            RecordSelection.Day("current", "Book", "Author", "2026-05-03"),
+            RecordSelection.Day("remote", "Book", "Author", "2026-05-03"),
+            RecordSelection.Day("current", "Other", "Book writer", "2026-05-03"),
+        )
+        assertEquals(selected, repository.getDetailSelection("book", "2026-05-03"))
+        assertEquals(selected + RecordSelection.Day("current", "Book", "Author", "2026-05-02"),
+            repository.getDetailSelection("book", null))
+
+        // 删除游标之前的行后，下一页仍从原主键继续，不能因 offset 移动跳过记录。
+        dao.deleteDetail(first)
+        val next = repository.loadDetailsPage("book", "2026-05-03", page.rows.single().cursor, 1)
+        assertEquals(listOf(RecordSelection.Day("remote", "Book", "Author", "2026-05-03")),
+            next.rows.map { it.selection })
+        assertEquals(mapOf("2026-05-03" to 30L), next.dayTotals)
+        assertEquals(emptySet<RecordSelection>(), repository.getDetailSelection("missing", null))
+        assertEquals(emptyList<DailyReadStat>(), dao.getFilteredDetailDayTotals("book", emptyList()))
+    }
+
+    @Test
+    fun detailFiltersUseSqlLikeWildcardsAndLiteralRegexCharacters() = runTest {
+        val dao = FakeReadRecordDao()
+        val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        dao.insertAllDetails(listOf(
+            ReadRecordDetail("a", "Book [1]", "Author", "2026-05-03", 10L),
+            ReadRecordDetail("a", "Other", "BOOK writer", "2026-05-03", 20L),
+            ReadRecordDetail("a", "Bk", "Author", "2026-05-03", 30L),
+            ReadRecordDetail("a", "Ä", "Author", "2026-05-03", 40L),
+        ))
+
+        assertEquals(2, repository.getDetailSelection("BO_K%", null).size)
+        assertEquals(mapOf("2026-05-03" to 30L),
+            repository.loadDetailsPage("BO_K%", null, null, 1).dayTotals)
+        assertEquals(setOf(RecordSelection.Day("a", "Book [1]", "Author", "2026-05-03")),
+            repository.getDetailSelection("[1]", null))
+        assertEquals(emptySet<RecordSelection>(), repository.getDetailSelection("ä", null))
+    }
+
+    @Test
+    fun detailSelectionLoadsAllRowsWithBoundedKeysetPages() = runTest {
+        val dao = FakeReadRecordDao()
+        val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        dao.insertAllDetails((0 until 1_001).map { index ->
+            ReadRecordDetail("device", "Book $index", "Author", "2026-05-03", index.toLong())
+        })
+
+        val selected = repository.getDetailSelection("", null)
+
+        assertEquals(1_001, selected.size)
+        assertEquals(3, dao.filteredDetailPageCalls)
+    }
+
+    @Test
+    fun detailSelectionPropagatesLaterPageFailureWithoutReturningPartialSelection() = runTest {
+        val dao = FakeReadRecordDao()
+        val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        dao.insertAllDetails((0 until 501).map { index ->
+            ReadRecordDetail("device", "Book $index", "Author", "2026-05-03", index.toLong())
+        })
+        dao.failFilteredDetailPageAt = 2
+
+        val failure = try {
+            repository.getDetailSelection("", null)
+            null
+        } catch (error: IllegalStateException) {
+            error
+        }
+
+        assertEquals("injected page failure", failure?.message)
+        assertNotNull(failure)
+        assertEquals(2, dao.filteredDetailPageCalls)
+    }
+
     private class FakeReadRecordDao : ReadRecordDao {
         var exactDeleteCalls = 0
             private set
+        var filteredDetailPageCalls = 0
+            private set
+        var failFilteredDetailPageAt: Int? = null
 
         // 仅执行接口默认算法；此 Fake 不提供 Room 事务或回滚保证。
         override suspend fun deleteSessionsAndRebuild(memberIds: List<Long>) {
@@ -909,15 +1035,70 @@ class ReadRecordRepositoryTest {
             dateFilter: String?,
             limit: Int,
             offset: Int,
-        ): List<ReadRecordDetail> = details
-            .filter { d ->
-                (query.isEmpty() || d.bookName.contains(query) || d.bookAuthor.contains(query)) &&
-                    (dateFilter == null || d.date == dateFilter)
-            }
+        ): List<ReadRecordDetail> = filteredDetails(query, dateFilter)
             .sortedWith(compareByDescending<ReadRecordDetail> { it.date }.thenByDescending { it.readTime })
             .drop(offset)
             .take(limit)
             .map { it.copy() }
+
+        override suspend fun getFilteredDetailsBefore(
+            query: String,
+            dateFilter: String?,
+            limit: Int,
+            beforeDate: String?,
+            beforeReadTime: Long?,
+            beforeDevice: String?,
+            beforeName: String?,
+            beforeAuthor: String?,
+        ): List<ReadRecordDetail> {
+            filteredDetailPageCalls++
+            if (filteredDetailPageCalls == failFilteredDetailPageAt) {
+                throw IllegalStateException("injected page failure")
+            }
+            return filteredDetails(query, dateFilter)
+                .filter { row ->
+                beforeDate == null || row.date < beforeDate ||
+                    (row.date == beforeDate && beforeReadTime != null && (
+                        row.readTime < beforeReadTime ||
+                            (row.readTime == beforeReadTime && beforeDevice != null && (
+                                row.deviceId < beforeDevice ||
+                                    (row.deviceId == beforeDevice && beforeName != null && (
+                                        row.bookName < beforeName ||
+                                            (row.bookName == beforeName && beforeAuthor != null && row.bookAuthor < beforeAuthor)
+                                        ))
+                                ))
+                        ))
+            }
+            .sortedWith(compareByDescending<ReadRecordDetail> { it.date }
+                .thenByDescending { it.readTime }
+                .thenByDescending { it.deviceId }
+                .thenByDescending { it.bookName }
+                .thenByDescending { it.bookAuthor })
+            .let { if (limit < 0) it else it.take(limit) }
+                    .map { it.copy() }
+        }
+
+        override suspend fun getFilteredDetailDayTotals(query: String, dates: List<String>): List<DailyReadStat> =
+            filteredDetails(query, null)
+                .filter { it.date in dates }
+                .groupBy { it.date }
+                .map { (date, rows) -> DailyReadStat(date, rows.size, rows.sumOf { it.readTime }) }
+
+        private fun filteredDetails(query: String, dateFilter: String?): List<ReadRecordDetail> {
+            // SQLite 默认 LIKE 仅折叠 ASCII 大小写，且 %、_ 在查询中仍是通配符。
+            fun foldAscii(value: String) = value.map { if (it in 'A'..'Z') it.lowercaseChar() else it }.joinToString("")
+            val pattern = Regex(".*" + foldAscii(query).map {
+                when (it) {
+                    '%' -> ".*"
+                    '_' -> "."
+                    else -> Regex.escape(it.toString())
+                }
+            }.joinToString("") + ".*", RegexOption.DOT_MATCHES_ALL)
+            return details.filter {
+                (dateFilter == null || it.date == dateFilter) &&
+                    (pattern.matches(foldAscii(it.bookName)) || pattern.matches(foldAscii(it.bookAuthor)))
+            }
+        }
 
         override suspend fun getFilteredSessionsPage(
             query: String,

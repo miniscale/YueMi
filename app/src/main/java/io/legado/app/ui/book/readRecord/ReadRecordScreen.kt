@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.legado.app.R
 import io.legado.app.data.entities.readRecord.ReadRecord
-import io.legado.app.data.entities.readRecord.ReadRecordDetail
+import io.legado.app.domain.model.ReadDetailRow
 import io.legado.app.domain.model.ReadTimelineSession
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.glide.ImageLoader
@@ -75,7 +75,7 @@ fun ReadRecordScreen(
 
     LifecycleResumeEffect(viewModel) {
         viewModel.onResume()
-        onPauseOrDispose { }
+        onPauseOrDispose { viewModel.onPause() }
     }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val displayMode by viewModel.displayMode.collectAsStateWithLifecycle()
@@ -390,6 +390,19 @@ fun ReadRecordScreen(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
+            } else if (displayMode == DisplayMode.AGGREGATE && state.aggregateError != null && state.aggregateRows.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Default.ErrorOutline, contentDescription = stringResource(R.string.error), tint = MaterialTheme.colorScheme.error)
+                        Spacer(Modifier.height(12.dp))
+                        Text(state.aggregateError.orEmpty(), color = MaterialTheme.colorScheme.error)
+                        TextButton(onClick = viewModel::retryAggregateDetails) { Text(stringResource(R.string.retry)) }
+                    }
+                }
+            } else if (displayMode == DisplayMode.AGGREGATE && state.aggregateLoading && state.aggregateRows.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                }
             } else if (displayMode == DisplayMode.TIMELINE && state.timelineError != null && state.timelineRecords.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -415,7 +428,7 @@ fun ReadRecordScreen(
                     }
                 }
             } else if (
-                (displayMode == DisplayMode.AGGREGATE && state.groupedRecords.isEmpty()) ||
+                (displayMode == DisplayMode.AGGREGATE && state.aggregateRows.isEmpty()) ||
                 (displayMode == DisplayMode.TIMELINE && state.timelineRecords.isEmpty()) ||
                 (displayMode == DisplayMode.LATEST && state.latestRecords.isEmpty()) ||
                 (displayMode == DisplayMode.READ_TIME && state.readTimeRecords.isEmpty())
@@ -513,19 +526,30 @@ fun ReadRecordScreen(
                 }
             }
 
-            // Timeline 模式：滚动接近底部时自动加载更多
-            val shouldLoadMore by remember {
+            // 按需加载更多分页内容；分页器负责合并快速重复触发。
+            val shouldLoadMore by remember(
+                displayMode,
+                state.timelineHasMore,
+                state.timelineLoadingMore,
+                state.timelineError,
+                state.aggregateHasMore,
+                state.aggregateLoading,
+                state.aggregateError,
+                listState,
+            ) {
                 derivedStateOf {
-                    displayMode == DisplayMode.TIMELINE &&
-                        state.timelineHasMore &&
-                        !state.timelineLoadingMore &&
+                    ((displayMode == DisplayMode.TIMELINE && state.timelineHasMore && !state.timelineLoadingMore && state.timelineError == null) ||
+                        (displayMode == DisplayMode.AGGREGATE && state.aggregateHasMore && !state.aggregateLoading && state.aggregateError == null)) &&
                         listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { last ->
                             last >= listState.layoutInfo.totalItemsCount - 5
                         } == true
                 }
             }
-            LaunchedEffect(shouldLoadMore) {
-                if (shouldLoadMore) viewModel.loadMoreTimelineSessions()
+            LaunchedEffect(displayMode, shouldLoadMore) {
+                if (shouldLoadMore) {
+                    if (displayMode == DisplayMode.TIMELINE) viewModel.loadMoreTimelineSessions()
+                    else if (displayMode == DisplayMode.AGGREGATE) viewModel.loadMoreAggregateDetails()
+                }
             }
         }
     }
@@ -646,11 +670,11 @@ private fun LazyListScope.RecordListContent(
 ) {
     when (displayMode) {
         DisplayMode.AGGREGATE -> {
-            state.groupedRecords.toSortedMap(compareByDescending { it }).forEach { (date, details) ->
+            state.aggregateRowsByDate.forEach { (date, details) ->
                 item(key = "header_$date") {
-                    DateHeader(date = date, totalDuration = details.sumOf { it.readTime })
+                    DateHeader(date = date, totalDuration = state.aggregateDayTotals[date] ?: 0L)
                 }
-                items(items = details.sortedByDescending { it.readTime }, key = { detailRecordKey(date, it) }) { detail ->
+                items(items = details, key = { detailRecordKey(date, it) }) { detail ->
                     RecordDetailItem(
                         detail = detail,
                         viewModel = viewModel,
@@ -670,6 +694,23 @@ private fun LazyListScope.RecordListContent(
                         },
                         onDelete = { onConfirmDelete { viewModel.deleteDetail(detail) } },
                     )
+                }
+            }
+            if (state.aggregateLoading) {
+                item(key = "aggregate_loading_more") {
+                    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                    }
+                }
+            }
+            if (state.aggregateError != null) {
+                item(key = "aggregate_error") {
+                    Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(12.dp)) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(state.aggregateError, Modifier.weight(1f), color = MaterialTheme.colorScheme.onErrorContainer)
+                            TextButton(onClick = viewModel::retryAggregateDetails) { Text(stringResource(R.string.retry)) }
+                        }
+                    }
                 }
             }
         }
@@ -776,7 +817,7 @@ private fun LazyListScope.RecordListContent(
     }
 }
 
-private fun detailRecordKey(date: String, detail: ReadRecordDetail): String = "agg_item_$date|${detail.deviceId}|${detail.bookName}|${detail.bookAuthor}"
+private fun detailRecordKey(date: String, detail: ReadDetailRow): String = "agg_item_$date|${detail.deviceId}|${detail.bookName}|${detail.bookAuthor}"
 
 private fun latestRecordKey(record: ReadRecord): String = "latest_${record.deviceId}|${record.bookName}|${record.bookAuthor}"
 
@@ -1071,7 +1112,7 @@ private fun TimelineSessionView(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RecordDetailItem(
-    detail: ReadRecordDetail,
+    detail: ReadDetailRow,
     viewModel: ReadRecordViewModel,
     isSelectionMode: Boolean,
     isSelected: Boolean,

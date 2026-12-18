@@ -47,6 +47,9 @@
 
 ## 历史专项计划
 
+- [上游同步检查点（2026-12-18）](./上游同步检查点-20261218.md)
+- [上游同步 Spec 复核（2026-12-18）](./上游同步-Spec-20261218.md)
+- [上游同步界面复核（2026-12-18）](./上游同步-界面复核-20261218.md)
 - [调试日志优化](./superpowers/plans/2026-05-21-debug-log-optimization.md)
 - [下载管理增强](./superpowers/plans/2026-05-21-download-manager-enhancements.md)
 - [实体展示分区](./superpowers/plans/2026-05-21-entity-display-section.md)

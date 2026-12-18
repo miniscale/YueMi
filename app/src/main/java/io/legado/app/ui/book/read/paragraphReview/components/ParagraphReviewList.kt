@@ -154,7 +154,7 @@ internal fun ParagraphReviewList(
             }
         }.nestedScroll(dismissScroll),
         contentPadding = PaddingValues(start = AppDimens.screenPadding, end = AppDimens.screenPadding,
-            top = 0.dp, bottom = AppDimens.screenPadding + navigationBarBottomInset),
+            top = 0.dp, bottom = maxOf(AppDimens.screenPadding, navigationBarBottomInset)),
         verticalArrangement = Arrangement.Top,
     ) {
         items(items = entries, key = { it.key }, contentType = { it.contentType }) { entry ->

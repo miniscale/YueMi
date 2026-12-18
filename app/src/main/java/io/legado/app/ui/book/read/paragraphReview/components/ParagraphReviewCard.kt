@@ -359,6 +359,7 @@ private fun FavoriteButton(
         Icon(
             imageVector = if (isFavorite) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
             contentDescription = action,
+            modifier = Modifier.size(AppDimens.paragraphReviewBadgeIconSize),
         )
     }
 }

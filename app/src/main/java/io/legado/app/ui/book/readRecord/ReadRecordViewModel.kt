@@ -14,6 +14,9 @@ import io.legado.app.data.entities.readRecord.ReadRecordSession
 import io.legado.app.data.repository.BookRepository
 import io.legado.app.data.repository.ReadRecordRepository
 import io.legado.app.domain.gateway.ReadRecordMetadataGateway
+import io.legado.app.domain.model.ReadDetailPager
+import io.legado.app.domain.model.ReadDetailQuery
+import io.legado.app.domain.model.ReadDetailRow
 import io.legado.app.domain.model.ReadTimelinePager
 import io.legado.app.domain.model.ReadTimelineRecord
 import io.legado.app.domain.model.ReadTimelineQuery
@@ -25,6 +28,7 @@ import io.legado.app.utils.putPrefInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -36,12 +40,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -71,7 +75,12 @@ data class ReadRecordUiState(
     val currentStreak: Int = 0,
     val longestStreak: Int = 0,
     val todayBookCount: Int = 0,
-    val groupedRecords: Map<String, List<ReadRecordDetail>> = emptyMap(),
+    val aggregateRows: List<ReadDetailRow> = emptyList(),
+    val aggregateRowsByDate: Map<String, List<ReadDetailRow>> = emptyMap(),
+    val aggregateDayTotals: Map<String, Long> = emptyMap(),
+    val aggregateLoading: Boolean = false,
+    val aggregateHasMore: Boolean = false,
+    val aggregateError: String? = null,
     val timelineRecords: Map<String, List<ReadTimelineSession>> = emptyMap(),
     val latestRecords: List<ReadRecord> = emptyList(),
     val readTimeRecords: List<ReadRecord> = emptyList(),
@@ -93,16 +102,6 @@ enum class DisplayMode {
     READ_TIME,
 }
 
-/**
- * 按显示模式加载的额外数据。
- * - AGGREGATE 模式加载 details
- * - TIMELINE 模式不再使用此结构（改用 _timelineSessions 分页加载）
- * - LATEST / READ_TIME 模式不需要额外数据（使用 recordsFlow）
- */
-private data class ModeData(
-    val details: List<ReadRecordDetail>? = null,
-)
-
 /** 轻量级统计数据（SQL 聚合，始终加载）。 */
 private data class StatsData(
     val today: LocalDate,
@@ -119,16 +118,17 @@ private data class FilterState(
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class ReadRecordViewModel : ViewModel() {
-
-    private val repository = ReadRecordRepository(appDb.readRecordDao)
-    private val bookRepository: ReadRecordMetadataGateway = BookRepository()
+class ReadRecordViewModel(
+    private val repository: ReadRecordRepository = ReadRecordRepository(appDb.readRecordDao),
+    private val bookRepository: ReadRecordMetadataGateway = BookRepository(),
+    initialDisplayMode: DisplayMode? = null,
+) : ViewModel() {
 
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).apply {
         timeZone = TimeZone.getDefault()
     }
 
-    private val _displayMode = MutableStateFlow(loadDisplayMode())
+    private val _displayMode = MutableStateFlow(initialDisplayMode ?: loadDisplayMode())
     val displayMode = _displayMode.asStateFlow()
     private val _enableReadRecord = MutableStateFlow(AppConfig.enableReadRecord)
     val enableReadRecord = _enableReadRecord.asStateFlow()
@@ -167,7 +167,7 @@ class ReadRecordViewModel : ViewModel() {
      * 轻量级统计数据 Flow —— SQL 聚合，始终加载。
      */
     private val resumeTick = MutableStateFlow(0L)
-    fun onResume() { resumeTick.value++ }
+    private var isResumed = false
 
     private val statsFlow = resumeTick.flatMapLatest { recordDays() }.flatMapLatest { day ->
         combine(
@@ -188,22 +188,6 @@ class ReadRecordViewModel : ViewModel() {
             repository.getRecordsByDate(filter.query, filter.dateStr)
         }
     }
-
-    /**
-     * 按显示模式加载的额外数据 Flow。
-     * TIMELINE 模式不再使用此 Flow（改用 _timelineSessions 分页加载）。
-     */
-    private val modeDataFlow: StateFlow<ModeData> = _displayMode
-        .flatMapLatest { mode ->
-            when (mode) {
-                DisplayMode.AGGREGATE -> filterState.flatMapLatest { filter ->
-                    repository.getFilteredDetails(filter.query, filter.dateStr)
-                        .map { ModeData(details = it) }
-                }
-                DisplayMode.TIMELINE, DisplayMode.LATEST, DisplayMode.READ_TIME -> flowOf(ModeData())
-            }
-        }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, ModeData())
 
     /** 选择模式状态 */
     private val selectionState = combine(_isSelectionMode, _selectedRecords) { isSel, selRecs ->
@@ -231,24 +215,124 @@ class ReadRecordViewModel : ViewModel() {
         onPage = { sessions, isCurrent -> prefetchMetadata(sessions, isCurrent) },
     )
 
+    private val aggregatePager = ReadDetailPager(
+        scope = viewModelScope,
+        pageSize = 50,
+        loadPage = { query, cursor, limit ->
+            withContext(Dispatchers.IO) {
+                repository.loadDetailsPage(query.query, query.date, cursor, limit)
+            }
+        },
+        onError = { AppLog.put("$TAG: 聚合阅读记录加载失败", it) },
+    )
+
+    private data class AggregateSelectionRetry(
+        val query: ReadDetailQuery,
+        val selectionGeneration: Long,
+    )
+
+    private var currentAggregateQuery: ReadDetailQuery? = null
+    private val aggregateObserverError = MutableStateFlow<String?>(null)
+    private val aggregateSelectionError = MutableStateFlow<String?>(null)
+    private var pendingAggregateSelectionRetry: AggregateSelectionRetry? = null
+    private var aggregateSelectionJob: Job? = null
+    private var aggregateSelectionRequest: AggregateSelectionRetry? = null
+    private var detailChangesJob: Job? = null
+    private var selectionGeneration = 0L
+
     private var sessionChangesJob: Job? = null
     private val sessionChangesError = MutableStateFlow<String?>(null)
 
-    init {
-        ensureSessionChangesObserver()
+    /** 页面进入 RESUMED 时启动详情/会话监听；重复调用不会重复刷新或重复订阅。 */
+    fun onResume() {
+        if (isResumed) return
+        isResumed = true
+        resumeTick.value++
         refreshTimeline()
+        refreshAggregate()
+        if (sessionChangesError.value == null) ensureSessionChangesObserver(skipInitialRefresh = true)
+        if (aggregateObserverError.value == null) ensureDetailChangesObserver(skipInitialRefresh = true)
+    }
+
+    /** 页面离开 RESUMED 即取消页面专属 Room 监听，恢复时重新订阅。 */
+    fun onPause() {
+        if (!isResumed) return
+        isResumed = false
+        detailChangesJob?.cancel()
+        detailChangesJob = null
+        sessionChangesJob?.cancel()
+        sessionChangesJob = null
+        aggregateSelectionJob?.cancel()
+        aggregateSelectionJob = null
+        aggregateSelectionRequest = null
+        pendingAggregateSelectionRetry = null
+        selectionGeneration++
+    }
+
+    private fun ensureDetailChangesObserver(skipInitialRefresh: Boolean = false) {
+        if (detailChangesJob?.isActive == true) return
+        if (!isResumed) return
+        detailChangesJob = viewModelScope.launch {
+            var isFirstEmission = true
+            try {
+                repository.observeDetailChanges().collect {
+                    aggregateObserverError.value = null
+                    if (skipInitialRefresh && isFirstEmission) {
+                        isFirstEmission = false
+                        return@collect
+                    }
+                    isFirstEmission = false
+                    if (_displayMode.value == DisplayMode.AGGREGATE) refreshAggregate()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                AppLog.put("$TAG: 聚合阅读记录更新监听失败", error)
+                aggregateObserverError.value = error.localizedMessage ?: "阅读记录更新监听失败"
+            }
+        }
+    }
+
+    /** 筛选入口同步作废旧页，避免 Flow 尚未派发时旧查询短暂发布。 */
+    private fun refreshAggregate(invalidateSelection: Boolean = true) {
+        if (invalidateSelection) invalidateAggregateSelectionRequest()
+        currentAggregateQuery = if (_displayMode.value == DisplayMode.AGGREGATE) {
+            ReadDetailQuery(_searchKey.value, _selectedDate.value?.format(DateTimeFormatter.ISO_LOCAL_DATE))
+        } else null
+        aggregatePager.refresh(currentAggregateQuery)
+    }
+
+    /** 筛选或数据刷新时使全选请求失效，避免旧查询继续占用 IO。 */
+    private fun invalidateAggregateSelectionRequest() {
+        selectionGeneration++
+        pendingAggregateSelectionRetry = null
+        aggregateSelectionError.value = null
+        aggregateSelectionJob?.cancel()
+        aggregateSelectionJob = null
+        aggregateSelectionRequest = null
+        if (_displayMode.value == DisplayMode.AGGREGATE) {
+            _selectedRecords.value = emptySet()
+            _isSelectionMode.value = false
+        }
     }
 
     /** 监听失败后保留错误，只有用户重试才重订阅，避免数据库故障时无限重试。 */
-    private fun ensureSessionChangesObserver() {
+    private fun ensureSessionChangesObserver(skipInitialRefresh: Boolean = false) {
         if (sessionChangesJob?.isActive == true) return
+        if (!isResumed) return
         sessionChangesJob = viewModelScope.launch {
+            var isFirstEmission = true
             try {
                 repository.observeSessionChanges().collect {
                     // 不对行数去重：更新章节、等量替换和合并同样必须失效。
-                    bookRepository.invalidateReadRecordMetadata()
+                    if (isFirstEmission && skipInitialRefresh) {
+                        isFirstEmission = false
+                        return@collect
+                    }
+                    isFirstEmission = false
                     sessionChangesError.value = null
-                    refreshTimeline()
+                    bookRepository.invalidateReadRecordMetadata()
+                    if (_displayMode.value == DisplayMode.TIMELINE) refreshTimeline()
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -268,9 +352,71 @@ class ReadRecordViewModel : ViewModel() {
 
     fun loadMoreTimelineSessions() = timelinePager.loadMore()
 
+    fun loadMoreAggregateDetails() = aggregatePager.loadMore()
+
+    fun retryAggregateDetails() {
+        if (_displayMode.value != DisplayMode.AGGREGATE) return
+        val pendingSelection = pendingAggregateSelectionRetry
+        val canRetrySelection = pendingSelection != null &&
+            pendingSelection.query == currentAggregateQuery &&
+            pendingSelection.selectionGeneration == selectionGeneration
+        if (!canRetrySelection) pendingAggregateSelectionRetry = null
+
+        if (aggregateObserverError.value != null) {
+            aggregateObserverError.value = null
+            ensureDetailChangesObserver(skipInitialRefresh = true)
+            refreshAggregate(invalidateSelection = !canRetrySelection)
+        } else {
+            aggregatePager.retry()
+        }
+
+        if (canRetrySelection && pendingSelection != null) {
+            pendingAggregateSelectionRetry = null
+            aggregateSelectionError.value = null
+            loadAggregateSelection(pendingSelection.query, pendingSelection.selectionGeneration)
+        }
+    }
+
+    private fun loadAggregateSelection(query: ReadDetailQuery, generation: Long) {
+        val request = AggregateSelectionRetry(query, generation)
+        val activeJob = aggregateSelectionJob
+        if (activeJob?.isActive == true) {
+            if (aggregateSelectionRequest == request) return
+            activeJob.cancel()
+        }
+
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val selected = withContext(Dispatchers.IO) {
+                    repository.getDetailSelection(query.query, query.date)
+                }
+                if (currentAggregateQuery == query && selectionGeneration == generation) {
+                    setSelection(selected, publishFromSelectAll = true)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                AppLog.put("$TAG: 全选聚合阅读记录失败", error)
+                if (currentAggregateQuery == query && selectionGeneration == generation) {
+                    pendingAggregateSelectionRetry = AggregateSelectionRetry(query, generation)
+                    aggregateSelectionError.value = error.localizedMessage ?: "全选阅读记录失败"
+                }
+            } finally {
+                if (aggregateSelectionJob === coroutineContext[Job]) {
+                    aggregateSelectionJob = null
+                    aggregateSelectionRequest = null
+                }
+            }
+        }
+        aggregateSelectionRequest = request
+        aggregateSelectionJob = job
+        job.start()
+    }
+
     fun retryTimeline() {
         if (_displayMode.value == DisplayMode.TIMELINE) {
-            ensureSessionChangesObserver()
+            sessionChangesError.value = null
+            ensureSessionChangesObserver(skipInitialRefresh = true)
             refreshTimeline()
         }
     }
@@ -299,13 +445,52 @@ class ReadRecordViewModel : ViewModel() {
         val timelineHasMore: Boolean,
         val timelineLoadingMore: Boolean,
         val timelineError: String?,
+        val aggregateRows: List<ReadDetailRow>,
+        val aggregateRowsByDate: Map<String, List<ReadDetailRow>>,
+        val aggregateDayTotals: Map<String, Long>,
+        val aggregateLoading: Boolean,
+        val aggregateHasMore: Boolean,
+        val aggregateError: String?,
         val isSelectionMode: Boolean,
         val selectedRecords: Set<RecordSelection>,
     )
 
-    private val extraState = combine(timelinePager.state, selectionState, sessionChangesError) { page, selection, observerError ->
+    private val aggregateError = combine(
+        aggregateObserverError,
+        aggregateSelectionError,
+    ) { observerError, selectionError -> selectionError ?: observerError }
+
+    // 仅在分页内容变化时重建 O(n) 派生结构，选择状态和加载标记变化不重复 groupBy。
+    // 页数据与其派生映射在同一个 state emission 中形成快照，避免并行合流短暂混用新旧页。
+    private val timelineData = timelinePager.state.map { page ->
+        page to buildTimelineMap(page.sessions)
+    }
+    private val aggregateData = aggregatePager.state.map { page ->
+        page to page.rows.groupBy { it.date }
+    }
+
+    private val extraState = combine(
+        timelineData,
+        aggregateData,
+        selectionState,
+        sessionChangesError,
+        aggregateError,
+    ) { (page, timelineRecords), (aggregate, aggregateRowsByDate), selection, observerError, aggregateError ->
         val (isSel, selRecs) = selection
-        ExtraState(buildTimelineMap(page.sessions), page.hasMore, page.loading, observerError ?: page.error, isSel, selRecs)
+        ExtraState(
+            timelineRecords = timelineRecords,
+            timelineHasMore = page.hasMore,
+            timelineLoadingMore = page.loading,
+            timelineError = observerError ?: page.error,
+            aggregateRows = aggregate.rows,
+            aggregateRowsByDate = aggregateRowsByDate,
+            aggregateDayTotals = aggregate.dayTotals,
+            aggregateLoading = aggregate.loading,
+            aggregateHasMore = aggregate.hasMore,
+            aggregateError = aggregateError ?: aggregate.error,
+            isSelectionMode = isSel,
+            selectedRecords = selRecs,
+        )
     }
 
     /**
@@ -314,16 +499,10 @@ class ReadRecordViewModel : ViewModel() {
     val uiState: StateFlow<ReadRecordUiState> = combine(
         statsFlow,
         recordsFlow,
-        modeDataFlow,
         filterState,
         extraState,
-    ) { stats, records, modeData, filter, extra ->
+    ) { stats, records, filter, extra ->
         val selectedDate = filter.dateStr?.let { LocalDate.parse(it, DateTimeFormatter.ISO_LOCAL_DATE) }
-
-        // AGGREGATE 模式：details 按 date 分组
-        val groupedRecords = modeData.details
-            ?.groupBy { it.date }
-            ?: emptyMap()
 
         // daily stats 转 Map
         val dailyReadCounts = stats.dailyStats.associate {
@@ -357,7 +536,12 @@ class ReadRecordViewModel : ViewModel() {
             currentStreak = currentStreak,
             longestStreak = longestStreak,
             todayBookCount = stats.todayBookCount,
-            groupedRecords = groupedRecords,
+            aggregateRows = extra.aggregateRows,
+            aggregateRowsByDate = extra.aggregateRowsByDate,
+            aggregateDayTotals = extra.aggregateDayTotals,
+            aggregateLoading = extra.aggregateLoading,
+            aggregateHasMore = extra.aggregateHasMore,
+            aggregateError = extra.aggregateError,
             timelineRecords = extra.timelineRecords,
             latestRecords = records,
             readTimeRecords = records.sortedByDescending { it.readTime },
@@ -390,12 +574,14 @@ class ReadRecordViewModel : ViewModel() {
         if (_searchKey.value != query) exitSelectionMode()
         _searchKey.value = query
         refreshTimeline()
+        refreshAggregate()
     }
 
     fun setDisplayMode(mode: DisplayMode) {
         if (_displayMode.value != mode) exitSelectionMode()
         _displayMode.value = mode
         refreshTimeline()
+        refreshAggregate()
         appCtx.putPrefInt(PreferKey.readRecordDisplayMode, mode.ordinal)
     }
 
@@ -408,11 +594,19 @@ class ReadRecordViewModel : ViewModel() {
         if (_selectedDate.value != date) exitSelectionMode()
         _selectedDate.value = date
         refreshTimeline()
+        refreshAggregate()
     }
 
     fun deleteDetail(detail: ReadRecordDetail) {
         viewModelScope.launch { repository.deleteDetail(detail) }
     }
+
+    fun deleteDetail(detail: ReadDetailRow) = deleteDetail(
+        ReadRecordDetail(
+            detail.deviceId, detail.bookName, detail.bookAuthor, detail.date,
+            detail.readTime, detail.readWords, detail.firstReadTime, detail.lastReadTime,
+        ),
+    )
 
     fun deleteSession(session: ReadTimelineSession) {
         viewModelScope.launch { repository.deleteTimelineSessions(session.members) }
@@ -463,7 +657,15 @@ class ReadRecordViewModel : ViewModel() {
     private fun key(row: ReadRecordDetail) = RecordSelection.Day(row.deviceId, row.bookName, row.bookAuthor, row.date)
     private fun key(row: ReadTimelineSession) = RecordSelection.Sessions(row.members.map { it.id })
 
-    private fun setSelection(rows: Set<RecordSelection>) {
+    private fun setSelection(rows: Set<RecordSelection>, publishFromSelectAll: Boolean = false) {
+        // 用户改变选择时立即取消在途全选查询；全选成功发布不得取消自己。
+        if (!publishFromSelectAll) {
+            aggregateSelectionJob?.cancel()
+            aggregateSelectionRequest = null
+        }
+        selectionGeneration++
+        pendingAggregateSelectionRetry = null
+        aggregateSelectionError.value = null
         _selectedRecords.value = rows
         _isSelectionMode.value = rows.isNotEmpty()
     }
@@ -482,18 +684,25 @@ class ReadRecordViewModel : ViewModel() {
     fun toggleRecordSelection(row: ReadRecordDetail) = toggle(key(row))
     fun isSelected(row: ReadRecordDetail) = key(row) in _selectedRecords.value
 
+    fun enterSelectionMode(row: ReadDetailRow) = setSelection(setOf(row.selection))
+    fun toggleRecordSelection(row: ReadDetailRow) = toggle(row.selection)
+    fun isSelected(row: ReadDetailRow) = row.selection in _selectedRecords.value
+
     fun enterSelectionMode(row: ReadTimelineSession) = setSelection(setOf(key(row)))
     fun toggleRecordSelection(row: ReadTimelineSession) = toggle(key(row))
     fun isSelected(row: ReadTimelineSession) = key(row) in _selectedRecords.value
 
     fun selectAllRecords(displayMode: DisplayMode) {
         val state = uiState.value
-        setSelection(when (displayMode) {
-            DisplayMode.LATEST -> state.latestRecords.map { key(it) }
-            DisplayMode.READ_TIME -> state.readTimeRecords.map { key(it) }
-            DisplayMode.AGGREGATE -> state.groupedRecords.values.flatten().map { key(it) }
-            DisplayMode.TIMELINE -> state.timelineRecords.values.flatten().map { key(it) }
-        }.toSet())
+        when (displayMode) {
+            DisplayMode.AGGREGATE -> {
+                val query = currentAggregateQuery ?: return
+                loadAggregateSelection(query, selectionGeneration)
+            }
+            DisplayMode.LATEST -> setSelection(state.latestRecords.map { key(it) }.toSet())
+            DisplayMode.READ_TIME -> setSelection(state.readTimeRecords.map { key(it) }.toSet())
+            DisplayMode.TIMELINE -> setSelection(state.timelineRecords.values.flatten().map { key(it) }.toSet())
+        }
     }
 
     fun deleteSelectedRecords(rows: Set<RecordSelection>) {

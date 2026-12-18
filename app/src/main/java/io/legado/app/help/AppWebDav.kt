@@ -36,6 +36,10 @@ import kotlinx.coroutines.withContext
 import splitties.init.appCtx
 import java.io.File
 
+/** 备份列表只接收归档包；同名 .zip.manifest.json 仅供去重校验，不可恢复。 */
+internal fun isBackupArchiveName(name: String): Boolean =
+    name.startsWith("backup") && name.endsWith(".zip")
+
 /** 云端备份结果；只有上传或已存在才表示云端内容得到确认。 */
 enum class WebDavBackupOutcome { Uploaded, AlreadyPresent, Offline, Unauthorized, Failed }
 
@@ -199,7 +203,7 @@ object AppWebDav {
     /**
      * 获取云端备份文件名列表
      * 
-     * @return 名称以 backup 开头的条目，按自然名称倒序排列；也可能包含配套清单
+     * @return 名称以 backup 开头且以 .zip 结尾的备份归档，按自然名称倒序排列
      * @throws Exception WebDav未配置或网络错误时抛出异常
      */
     @Throws(Exception::class)
@@ -213,7 +217,7 @@ object AppWebDav {
             }.reversed()
             files.forEach { webDav ->
                 val name = webDav.displayName
-                if (name.startsWith("backup")) {
+                if (isBackupArchiveName(name)) {
                     names.add(name)
                 }
             }
@@ -254,7 +258,7 @@ object AppWebDav {
             config.authorization?.let {
                 var lastBackupFile: WebDavFile? = null
                 WebDav(config.rootUrl, it).listFiles().reversed().forEach { webDavFile ->
-                    if (webDavFile.displayName.startsWith("backup")) {
+                    if (isBackupArchiveName(webDavFile.displayName)) {
                         if (lastBackupFile == null
                             || webDavFile.lastModify > lastBackupFile.lastModify
                         ) {

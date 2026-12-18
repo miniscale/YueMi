@@ -125,9 +125,32 @@ class ReadRecordRepository(
         )
     }
 
-    /** 显式全选读取全部匹配身份，不受已加载页的限制。 */
-    suspend fun getDetailSelection(query: String, dateFilter: String?): Set<RecordSelection> =
-        dao.getFilteredDetailSelection(query, dateFilter).toSet()
+    /** 显式全选按固定大小 keyset 分页读取全部匹配身份，不创建无界 SQL 结果集。 */
+    suspend fun getDetailSelection(query: String, dateFilter: String?): Set<RecordSelection> {
+        val pageSize = 500
+        val selected = LinkedHashSet<RecordSelection>()
+        var before: ReadDetailCursor? = null
+        while (true) {
+            val page = dao.getFilteredDetailsBefore(
+                query = query,
+                dateFilter = dateFilter,
+                limit = pageSize,
+                beforeDate = before?.date,
+                beforeReadTime = before?.readTime,
+                beforeDevice = before?.deviceId,
+                beforeName = before?.bookName,
+                beforeAuthor = before?.bookAuthor,
+            )
+            if (page.isEmpty()) break
+            page.forEach { detail ->
+                selected += RecordSelection.Day(detail.deviceId, detail.bookName, detail.bookAuthor, detail.date)
+            }
+            if (page.size < pageSize) break
+            val last = page.last()
+            before = ReadDetailCursor(last.date, last.readTime, last.deviceId, last.bookName, last.bookAuthor)
+        }
+        return selected
+    }
 
     private suspend fun loadFilteredDetailsPaginated(query: String, dateFilter: String?): List<ReadRecordDetail> {
         val pageSize = 500

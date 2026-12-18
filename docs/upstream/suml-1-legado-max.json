@@ -1,12 +1,13 @@
 {
   "schemaVersion": 1,
   "summary": {
-    "reviewedCommits": 65,
+    "reviewedCommits": 69,
     "decisions": {
       "adopted": 27,
       "skip_conflict": 1,
-      "skip_local": 28,
-      "skip_log": 9
+      "skip_local": 30,
+      "skip_log": 10,
+      "selected_pending_commit": 1
     }
   },
   "upstream": {
@@ -15,13 +16,13 @@
     "branch": "main"
   },
   "review": {
-    "date": "2026-12-13",
+    "date": "2026-12-18",
     "mergeBase": "c2c19cc54d778cd76e2c1b69d1f53a2a837fd688",
-    "reviewedThrough": "8d511ab8c023a92c016ce8b94c4832ed335104bb",
-    "localHead": "072babb0dc5a0bd46ff59a48647fab5b1657a445",
+    "reviewedThrough": "584ce810d5f6111f367ccf6966fd29a6161169fe",
+    "localHead": "ff6b873385035ab3434efdc4430d5cfc65590cd4",
     "scope": "first_parent_linear_increment",
-    "report": "../archive/上游选择性同步审查-20261213.md",
-    "note": "六个线性新增提交均已核对，五项选择适配已核验本地落地提交，一项本地已满足；旧七项已核实提交。git fetch main --no-tags与ls-remote成功，main仍为固定tip 8d511ab8c023a92c016ce8b94c4832ed335104bb；检查游标不是全量合并祖先。"
+    "report": "../archive/上游同步检查点-20261218.md",
+    "note": "2026-12-18轮：游标8d511ab8c后新增4提交，两个merge树与边界提交完全一致（a276e790e树=8d511ab8c树=519038318780bf90e99c681cdbe0b4015a675c4c；584ce810d树=28fb1ecef树=7449ed7d408c293ddaa2255a3a426c17c5e13b32），净生产差异仅ec4cd2ff0的AppWebDav两处ZIP过滤，已按本地原子快照结构适配为selected_pending_commit；ls-remote确认tip未漂移。12-13历史结论与报告见../archive/上游选择性同步审查-20261213.md，其65条记录与4个localIntegrationCommit经核验仍为HEAD祖先。检查游标不是全量合并祖先；本字段localHead已更新为当前仓库HEAD ff6b873385035ab3434efdc4430d5cfc65590cd4；round20261218.scope中的6bf4bedd9是2026-12-18审查时的历史快照，不代表当前HEAD。"
   },
   "validation": {
     "scope": "2026-12-13漫画缓存与主题清理最终冻结源码；完整单测与全范围Lint终验，按用户要求不再构建安装包",
@@ -160,7 +161,28 @@
       "git -c core.whitespace=cr-at-eol diff --check",
       "ledger commit/path/snapshot/history audit"
     ],
-    "executionNote": "用户首次禁止安装包后没有APK/AAB构建或安装；Debug记录仅为要求前旧源码历史，不作为最终源码打包验证。旧1936项阶段单测漏两个最后新增重试用例，已由最终1942项替代；第一轮Lint因审查修复主动中止，最终单测后重跑完整Lint。"
+    "executionNote": "用户首次禁止安装包后没有APK/AAB构建或安装；Debug记录仅为要求前旧源码历史，不作为最终源码打包验证。旧1936项阶段单测漏两个最后新增重试用例，已由最终1942项替代；第一轮Lint因审查修复主动中止，最终单测后重跑完整Lint。",
+    "round20261218": {
+      "scope": "游标8d511ab8c后新增4提交；本地HEAD 6bf4bedd9含启动前dirty，未执行分支合并",
+      "specReview": "../archive/上游同步-Spec-20261218.md",
+      "uiReview": "../archive/上游同步-界面复核-20261218.md",
+      "checkpoint": "../archive/上游同步检查点-20261218.md",
+      "unitCommand": "gradlew.bat :app:testAppMaxDebugUnitTest :modules:book:testDebugUnitTest :modules:rhino:testDebugUnitTest --console=plain --max-workers=2",
+      "unitLog": "Temp/upstream-20261218-unit.log",
+      "unitResult": {
+        "app": {"tests": 2111, "failures": 0, "errors": 0, "skipped": 0, "suites": 352},
+        "modules/book": {"tests": 6, "failures": 0, "errors": 0, "suites": 1, "note": "UP-TO-DATE未重新执行"},
+        "modules/rhino": {"tests": 34, "failures": 0, "errors": 0, "suites": 7, "note": "UP-TO-DATE未重新执行"}
+      },
+      "lintCommand": "gradlew.bat :app:lintAppMaxDebug :modules:book:lintDebug :modules:rhino:lintDebug -PlintFull --console=plain --max-workers=2",
+      "lintLog": "Temp/upstream-20261218-lint.log",
+      "lintResult": {
+        "app": {"errors": 0, "warnings": 568},
+        "modules/book": {"errors": 0, "warnings": 9},
+        "modules/rhino": {"errors": 0, "warnings": 2}
+      },
+      "pendingVerification": "后续新增的WebDavBackupNameTest两消费者测试、ReadRecord时间线错误门禁与全选取消修复由Temp/upstream-20261218-unit-final.log覆盖；上述Lint对应其前源码，最终源码的Lint复核状态见该轮检查点"
+    }
   },
   "records": [
     {
@@ -1663,6 +1685,55 @@
         "app/src/test/java/io/legado/app/help/config/ThemeAssetLifecycleTest.kt"
       ],
       "localIntegrationCommit": "072babb0dc5a0bd46ff59a48647fab5b1657a445"
+    },
+    {
+      "commit": "a276e790e68dca32f3b7eb1c9e11f0a09675bbff",
+      "subject": "Merge pull request #1 from Suml-1/main",
+      "decision": "skip_local",
+      "feature": "恢复列表manifest过滤（合并提交）",
+      "reason": "合并提交树与已检查边界 8d511ab8c 完全一致（519038318780bf90e99c681cdbe0b4015a675c4c），无净差异；实际功能由 ec4cd2ff0 记录。",
+      "upstreamPaths": [],
+      "localEvidencePaths": [],
+      "localIntegrationCommit": null
+    },
+    {
+      "commit": "ec4cd2ff0632bd92df7726a39b3ff43e2684a20a",
+      "subject": "fix: 恢复列表排除 manifest 清单文件",
+      "decision": "selected_pending_commit",
+      "feature": "WebDAV恢复列表manifest过滤",
+      "reason": "上游 getBackupNames/lastBackUp 只认 .zip 备份包；本地以 isBackupArchiveName 谓词适配原子 ConnectionConfig 快照实现，两个消费者均接入并修正 KDoc，补齐清单/非ZIP/非backup排除、自然倒序与按修改时间选最新备份的消费者回归。按本地结构重写未保留上游行内注释形态；工作区未提交，落地提交后转 adopted。",
+      "upstreamPaths": [
+        "app/src/main/java/io/legado/app/help/AppWebDav.kt"
+      ],
+      "localEvidencePaths": [
+        "app/src/main/java/io/legado/app/help/AppWebDav.kt",
+        "app/src/test/java/io/legado/app/help/WebDavBackupNameTest.kt"
+      ],
+      "localIntegrationCommit": null
+    },
+    {
+      "commit": "28fb1ecefd75cf7862add496d2546b3014267c9b",
+      "subject": "docs: 更新日志补充 WebDAV 恢复列表修复",
+      "decision": "skip_log",
+      "feature": "更新日志",
+      "reason": "按 update-log-rules 以本地实际行为维护日志：2026/12/18 已新增本修复的用户条目，不照搬上游日志文本。",
+      "upstreamPaths": [
+        "app/src/main/assets/web/help/md/updateLog.md"
+      ],
+      "localEvidencePaths": [
+        "app/src/main/assets/web/help/md/updateLog.md"
+      ],
+      "localIntegrationCommit": null
+    },
+    {
+      "commit": "584ce810d5f6111f367ccf6966fd29a6161169fe",
+      "subject": "Merge pull request #424 from xingzheyousan/fix/restore-manifest-list",
+      "decision": "skip_local",
+      "feature": "恢复列表manifest过滤（合并提交）",
+      "reason": "合并提交树与 28fb1ecef 完全一致（7449ed7d408c293ddaa2255a3a426c17c5e13b32），无净差异。",
+      "upstreamPaths": [],
+      "localEvidencePaths": [],
+      "localIntegrationCommit": null
     }
   ],
   "localEvidenceSnapshots": {

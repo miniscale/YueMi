@@ -227,6 +227,33 @@ class HttpReadAloudFileCacheTest {
     }
 
     @Test
+    fun `staging cleanup failure is reported without masking copy failure`() = runTest {
+        val target = File(temporaryFolder.root, "speech.mp3")
+        val input = ByteArrayInputStream(byteArrayOf(1, 2, 3))
+        var retainedTemporary: File? = null
+        val reported = mutableListOf<File>()
+
+        val failure = runCatching {
+            HttpReadAloudFileCache.writeAtomically(
+                target = target,
+                inputStream = input,
+                deleteTemporary = { file ->
+                    retainedTemporary = file
+                    false
+                },
+                onCleanupFailure = reported::add,
+                publish = { _, _ -> throw IOException("copy publish failure") },
+            )
+        }.exceptionOrNull()
+
+        assertTrue(failure is IOException)
+        assertEquals("copy publish failure", failure?.message)
+        assertEquals(listOf(retainedTemporary), reported)
+        assertTrue(retainedTemporary?.exists() == true)
+        assertFalse(target.exists())
+    }
+
+    @Test
     fun `cancelled job at end of copy prevents publication`() = runTest {
         val target = File(temporaryFolder.root, "speech.mp3")
         val job = Job()
