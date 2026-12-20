@@ -75,7 +75,7 @@ htmlunitCoreJs = "5.3.0-legado.4-android21.1"
 #noinspection GradleDependency,NewerVersionAvailable
 media3 = "1.11.1"
 #noinspection GradleDependency
-gsyvideoplayer = "11.3.0"
+gsyvideoplayer = "15.0.0"
 
 #noinspection GradleDependency
 webkit = "1.17.1"
