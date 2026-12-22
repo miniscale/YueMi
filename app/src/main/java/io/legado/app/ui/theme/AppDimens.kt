@@ -576,6 +576,9 @@ object AppDimens {
     /** 段评正文与元信息的垂直间距 */
     val paragraphReviewContentSpacing: Dp = 8.dp
 
+    /** 身份行与正文的紧凑间距。 */
+    val paragraphReviewHeaderContentSpacing: Dp = 4.dp
+
     /** 段评专用弹窗在正文与操作按钮、面板底边预留的留白。 */
     val paragraphReviewDialogContentButtonSpacing: Dp = 8.dp
     val paragraphReviewDialogBottomPadding: Dp = 12.dp
@@ -583,6 +586,11 @@ object AppDimens {
 
     /** 元信息与操作行之间的垂直间距 */
     val paragraphReviewFooterSpacing: Dp = 6.dp
+
+    /** 收藏视觉层独立于外层 48dp 触控区域。 */
+    val paragraphReviewFavoriteButtonSize: Dp = 36.dp
+    val paragraphReviewFavoriteIconSize: Dp = 18.dp
+    val paragraphReviewFooterMinHeight: Dp = 48.dp
 
     /** 引用卡片的左右内边距 */
     val paragraphReviewQuotePaddingHorizontal: Dp = 14.dp

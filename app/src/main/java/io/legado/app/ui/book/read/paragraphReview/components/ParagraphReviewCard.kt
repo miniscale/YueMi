@@ -2,7 +2,6 @@ package io.legado.app.ui.book.read.paragraphReview.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +15,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -91,8 +89,7 @@ internal fun ParagraphReviewCard(
         if (isReply) {
             ParagraphReviewBody(
                 modifier = Modifier.padding(start = AppDimens.paragraphReviewCardPadding + AppDimens.paragraphReviewReplyIndent,
-                    end = AppDimens.paragraphReviewCardPadding, top = AppDimens.paragraphReviewContentSpacing,
-                    bottom = if (segment == ParagraphReviewCardSegment.LAST) AppDimens.paragraphReviewContentSpacing else 0.dp),
+                    end = AppDimens.paragraphReviewCardPadding, top = AppDimens.paragraphReviewContentSpacing),
                 reviewItem = reviewItem, audioState = audioState, onAction = onAction,
                 onAudioClick = onAudioClick, onAudioSeek = onAudioSeek, isReply = true, replyTarget = replyTarget,
                 rootIsGod = rootIsGod,
@@ -101,8 +98,7 @@ internal fun ParagraphReviewCard(
             )
         } else {
         Box(Modifier.padding(start = AppDimens.paragraphReviewCardPadding, end = AppDimens.paragraphReviewCardPadding,
-            top = AppDimens.paragraphReviewCardVerticalPadding,
-            bottom = if (segment == ParagraphReviewCardSegment.FIRST) 0.dp else AppDimens.paragraphReviewContentSpacing)) {
+            top = AppDimens.paragraphReviewCardVerticalPadding)) {
             ParagraphReviewBody(
                 modifier = if (reviewItem.isGod) Modifier.padding(top = AppDimens.paragraphReviewGodHeaderInset)
                     else Modifier,
@@ -150,7 +146,7 @@ private fun ParagraphReviewBody(
     val canToggle = if (folding) remember(reviewItem.content, display.collapseLines) { mutableStateOf(false) } else null
     ReviewSelection {
         Column(modifier.fillMaxWidth().semantics { isTraversalGroup = true },
-            verticalArrangement = Arrangement.spacedBy(AppDimens.paragraphReviewContentSpacing)) {
+            verticalArrangement = Arrangement.spacedBy(AppDimens.paragraphReviewHeaderContentSpacing)) {
             Row(
                 modifier = if (reviewItem.isGod && !isReply)
                     Modifier.padding(end = AppDimens.paragraphReviewTouchTarget) else Modifier,
@@ -169,56 +165,57 @@ private fun ParagraphReviewBody(
                 ParagraphReviewIdentity(modifier = Modifier.weight(1f), reviewItem = reviewItem,
                     onAction = onAction, isReply = isReply)
             }
-            Column(modifier = if (isReply) Modifier else Modifier.padding(start = AppDimens.paragraphReviewReplyIndent),
-                verticalArrangement = Arrangement.spacedBy(AppDimens.paragraphReviewContentSpacing)) {
-                if (reviewItem.content.isNotEmpty() || !replyTarget.isNullOrBlank()) {
-                    val prefix = replyTarget?.let { stringResource(R.string.native_paragraph_review_reply_to, it) }
-                    val style = display.bodyStyle(isReply)
-                    val maxLines = display.maxLines(expanded?.value == true)
-                    val overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis
-                    val onLayout: ((TextLayoutResult) -> Unit)? = if (canToggle == null) null else { result ->
-                        canToggle.value = display.needsToggle(result.lineCount, result.didOverflowHeight)
-                    }
-                    if (prefix == null) {
-                        Text(reviewItem.content, style = style, maxLines = maxLines, overflow = overflow,
-                            onTextLayout = onLayout)
-                    } else {
-                        val accent = MaterialTheme.colorScheme.primary
-                        val text = remember(prefix, accent, reviewItem.content) {
-                            buildAnnotatedString {
-                                withStyle(SpanStyle(color = accent, fontWeight = FontWeight.SemiBold)) { append(prefix) }
-                                append(reviewItem.content)
+            Column(modifier = if (isReply) Modifier else Modifier.padding(start = AppDimens.paragraphReviewReplyIndent)) {
+                Column(verticalArrangement = Arrangement.spacedBy(AppDimens.paragraphReviewContentSpacing)) {
+                    if (reviewItem.content.isNotEmpty() || !replyTarget.isNullOrBlank()) {
+                        val prefix = replyTarget?.let { stringResource(R.string.native_paragraph_review_reply_to, it) }
+                        val style = display.bodyStyle(isReply)
+                        val maxLines = display.maxLines(expanded?.value == true)
+                        val overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis
+                        val onLayout: ((TextLayoutResult) -> Unit)? = if (canToggle == null) null else { result ->
+                            canToggle.value = display.needsToggle(result.lineCount, result.didOverflowHeight)
+                        }
+                        if (prefix == null) {
+                            Text(reviewItem.content, style = style, maxLines = maxLines, overflow = overflow,
+                                onTextLayout = onLayout)
+                        } else {
+                            val accent = MaterialTheme.colorScheme.primary
+                            val text = remember(prefix, accent, reviewItem.content) {
+                                buildAnnotatedString {
+                                    withStyle(SpanStyle(color = accent, fontWeight = FontWeight.SemiBold)) { append(prefix) }
+                                    append(reviewItem.content)
+                                }
+                            }
+                            Text(text, style = style, maxLines = maxLines, overflow = overflow,
+                                onTextLayout = onLayout ?: {})
+                        }
+                        if (expanded != null && canToggle?.value == true) {
+                            DisableSelection {
+                                TextButton(
+                                    modifier = Modifier.heightIn(min = AppDimens.paragraphReviewTouchTarget),
+                                    shape = composeActionShape(),
+                                    onClick = { expanded.value = !expanded.value },
+                                ) {
+                                    Text(stringResource(if (expanded.value) R.string.paragraph_display_show_less
+                                        else R.string.paragraph_display_show_more))
+                                }
                             }
                         }
-                        Text(text, style = style, maxLines = maxLines, overflow = overflow,
-                            onTextLayout = onLayout ?: {})
                     }
-                    if (expanded != null && canToggle?.value == true) {
-                        DisableSelection {
-                            TextButton(
-                                modifier = Modifier.heightIn(min = AppDimens.paragraphReviewTouchTarget),
-                                shape = composeActionShape(),
-                                onClick = { expanded.value = !expanded.value },
-                            ) {
-                                Text(stringResource(if (expanded.value) R.string.paragraph_display_show_less
-                                    else R.string.paragraph_display_show_more))
-                            }
+                    ParagraphReviewMedia(reviewItem = reviewItem, audioState = audioState,
+                        onAction = onAction, onAudioClick = onAudioClick, onAudioSeek = onAudioSeek, isReply = isReply)
+                    if (reviewItem.authorLiked) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(AppDimens.paragraphReviewIdentitySpacing)) {
+                            Image(painterResource(R.drawable.native_paragraph_review_like), null,
+                                modifier = Modifier.size(AppDimens.paragraphReviewBadgeIconSize),
+                                colorFilter = ColorFilter.tint(ParagraphReviewAuthorLikeStyle.content))
+                            Text(if (reviewItem.authorName.isBlank()) stringResource(R.string.native_paragraph_review_author_liked)
+                                else stringResource(R.string.native_paragraph_review_author_named_like, reviewItem.authorName),
+                                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                                color = ParagraphReviewAuthorLikeStyle.content)
                         }
-                    }
-                }
-                ParagraphReviewMedia(reviewItem = reviewItem, audioState = audioState,
-                    onAction = onAction, onAudioClick = onAudioClick, onAudioSeek = onAudioSeek, isReply = isReply)
-                if (reviewItem.authorLiked) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(AppDimens.paragraphReviewIdentitySpacing)) {
-                        Image(painterResource(R.drawable.native_paragraph_review_like), null,
-                            modifier = Modifier.size(AppDimens.paragraphReviewBadgeIconSize),
-                            colorFilter = ColorFilter.tint(ParagraphReviewAuthorLikeStyle.content))
-                        Text(if (reviewItem.authorName.isBlank()) stringResource(R.string.native_paragraph_review_author_liked)
-                            else stringResource(R.string.native_paragraph_review_author_named_like, reviewItem.authorName),
-                            style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                            color = ParagraphReviewAuthorLikeStyle.content)
                     }
                 }
                 ParagraphReviewFooter(
@@ -275,7 +272,7 @@ private fun ParagraphReviewFooter(
         favoriteCardContext(author, reviewItem.content, floor, noText)
     }
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().heightIn(min = AppDimens.paragraphReviewFooterMinHeight),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AppDimens.manageActionSpacing),
     ) {
@@ -340,28 +337,39 @@ private fun FavoriteButton(
         else -> colors.onSurfaceVariant
     }
     val buttonShape = composeActionShape()
-    FilledTonalIconButton(
+    val buttonColors = IconButtonDefaults.filledTonalIconButtonColors(
+        containerColor = containerColor,
+        contentColor = contentColor,
+    )
+    // 视觉层缩小，外层仍占据完整触控空间，不依赖越界命中扩展。
+    IconButton(
         onClick = onToggle,
         enabled = !busy,
-        shape = buttonShape,
         modifier = Modifier
-            .then(if (useGodColor) Modifier.border(
-                BorderStroke(AppDimens.dividerThickness, colors.outlineVariant), buttonShape,
-            ) else Modifier)
+            .size(AppDimens.paragraphReviewTouchTarget)
             .semantics {
                 selected = isFavorite
                 if (isFavorite) stateDescription = saved
                 onClick(label = action, action = null)
             },
-        colors = IconButtonDefaults.filledTonalIconButtonColors(
-            containerColor = containerColor,
+        colors = IconButtonDefaults.iconButtonColors(
             contentColor = contentColor,
         ),
     ) {
-        Icon(
-            imageVector = if (isFavorite) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-            contentDescription = action,
-            modifier = Modifier.size(AppDimens.paragraphReviewBadgeIconSize),
-        )
+        Surface(
+            modifier = Modifier.size(AppDimens.paragraphReviewFavoriteButtonSize),
+            shape = buttonShape,
+            color = if (busy) buttonColors.disabledContainerColor else buttonColors.containerColor,
+            contentColor = if (busy) buttonColors.disabledContentColor else buttonColors.contentColor,
+            border = if (useGodColor) BorderStroke(AppDimens.dividerThickness, colors.outlineVariant) else null,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = if (isFavorite) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                    contentDescription = action,
+                    modifier = Modifier.size(AppDimens.paragraphReviewFavoriteIconSize),
+                )
+            }
+        }
     }
 }
