@@ -2,6 +2,8 @@ package io.legado.app.ui.book.read.paragraphReview.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +20,6 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,10 +33,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -341,20 +342,17 @@ private fun FavoriteButton(
         containerColor = containerColor,
         contentColor = contentColor,
     )
-    // 视觉层缩小，外层仍占据完整触控空间，不依赖越界命中扩展。
-    IconButton(
-        onClick = onToggle,
-        enabled = !busy,
+    // 按段评紧凑布局要求，收藏命中区与页脚同步收紧；视觉层仍保持独立尺寸。
+    Box(
         modifier = Modifier
-            .size(AppDimens.paragraphReviewTouchTarget)
+            .size(AppDimens.paragraphReviewFavoriteTouchTarget)
+            .clip(buttonShape)
+            .clickable(enabled = !busy, role = Role.Button, onClickLabel = action, onClick = onToggle)
             .semantics {
                 selected = isFavorite
                 if (isFavorite) stateDescription = saved
-                onClick(label = action, action = null)
             },
-        colors = IconButtonDefaults.iconButtonColors(
-            contentColor = contentColor,
-        ),
+        contentAlignment = Alignment.Center,
     ) {
         Surface(
             modifier = Modifier.size(AppDimens.paragraphReviewFavoriteButtonSize),
@@ -363,13 +361,11 @@ private fun FavoriteButton(
             contentColor = if (busy) buttonColors.disabledContentColor else buttonColors.contentColor,
             border = if (useGodColor) BorderStroke(AppDimens.dividerThickness, colors.outlineVariant) else null,
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = if (isFavorite) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                    contentDescription = action,
-                    modifier = Modifier.size(AppDimens.paragraphReviewFavoriteIconSize),
-                )
-            }
+            Icon(
+                imageVector = if (isFavorite) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                contentDescription = action,
+                modifier = Modifier.size(AppDimens.paragraphReviewFavoriteIconSize),
+            )
         }
     }
 }

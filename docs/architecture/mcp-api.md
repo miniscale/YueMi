@@ -8,7 +8,7 @@
 - 传输：独立 NanoHTTPD，`POST /mcp`（也接受 `/`）；未开启服务时返回 404。不支持 GET/SSE 流式。
 - JSON-RPC 方法：`initialize`、`ping`、`tools/list`、`tools/call`、`resources/list`、`resources/templates/list`、`resources/read`、`prompts/list`（空）；支持批量请求；无 `id` 的通知返回 HTTP 202。
 - 开关：Debug / Release 均默认关闭，需在「精准管理 → MCP 服务管理」打开开关。HTTP 入口先检查现有 Web 服务令牌；客户端配置携带 `Authorization: Bearer <token>`，再解析有界请求体。
-- 统一结果信封：`{ok, upstream_endpoint, normalized_data, raw_upstream, warnings, session_id}`，外层再包 `{content:[{type:text,text}], structuredContent, isError}`。
+- 统一结果信封：`{ok, upstream_endpoint, normalized_data, raw_upstream, warnings, session_id}`，外层再包 `{content:[{type:text,text}], structuredContent?, isError}`；`structuredContent` 在文本超限时省略，见下文。
 - 资源：`legado://api/mcp`、`legado://schema/book-source`、`legado://schema/bookshelf`、`legado://schema/settings`、`legado://schema/discovery-subscription`。
 - 模块开关：任一模块可在管理页关闭；关闭后该模块工具从 `tools/list` 消失，`tools/call` 返回 `MCP tool module is disabled: <id>`。
 
@@ -37,7 +37,7 @@
 | `book_source_debug`             | 调试书源，返回收集到的调试日志。                                                                                       |
 | `book_source_delete`            | 按 bookSourceUrl 删除书源（可批量）。                                                                                  |
 | `book_source_explore_kinds_get` | 在应用内运行 `BookSource.exploreKinds()`，返回解析出的发现分类；`render_role` 与发现页使用的渲染角色一致。             |
-| `book_source_get`               | 按 bookSourceUrl 读取单个书源。                                                                                        |
+| `book_source_get`               | 按 bookSourceUrl 读取单个书源；超长字段默认省略，可用字段窗口续读。                                                    |
 | `book_source_list`              | 列出书源，仅含身份字段；默认分页，避免单次结果过大。                                                                   |
 | `book_source_save`              | 保存（覆盖）单个书源。                                                                                                 |
 | `book_source_set_enabled`       | 按 bookSourceUrl 启用或停用书源。                                                                                      |
@@ -178,6 +178,14 @@
 | `network_log_list`  | 以精简摘要列出最近的运行时网络请求；本构建不记录响应体。 |
 
 ## 语义约定（重要）
+
+### 书源大字段读取
+
+- `book_source_get` 默认在 `normalized_data` 中返回 `source` 与 `large_fields`。超过 32,768 个 UTF-16 代码单元的顶层字符串字段会从 `source` 中省略，并在 `large_fields` 的字段名到 UTF-16 长度映射中列出；短字段和非字符串字段保持内联。
+- 续读时传 `field`（顶层字段名）、`offset`（默认 0）及 `max_chars`（默认 20,000，整数范围 1..100,000）。窗口结果位于 `normalized_data`，包含 `field`、`content`、实际 `offset`、`next_offset`、`total_chars` 和完整字段文本按 UTF-8 编码后的 SHA-256。字符串直接读取，非字符串字段先序列化为 JSON 文本。偏移与长度以 UTF-16 代码单元计；边界会避免拆开代理对，必要时一个代码点可占两个单元。按 `next_offset` 继续，直至为 `null`，并可用总长度与摘要核对完整性。
+- 所有工具的结果 JSON 序列化后，若文本长度超过 131,072 个 UTF-16 代码单元（128 Ki），响应保留完整的 `content` 文本及 `isError`，省略重复的 `structuredContent`；等于阈值时仍保留。
+
+### 通用语义
 
 - 分页统一 `offset`/`limit`（1..200），返回 `total`/`has_more`/`next_offset`；章节类工具另有 `start`/`end` 的逻辑区间与续读游标。
 - 带超时的工具（发现/订阅抓取、调试）用 `timeout_seconds`（1..120，默认 30）。

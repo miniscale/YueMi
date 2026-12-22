@@ -587,10 +587,12 @@ object AppDimens {
     /** 元信息与操作行之间的垂直间距 */
     val paragraphReviewFooterSpacing: Dp = 6.dp
 
-    /** 收藏视觉层独立于外层 48dp 触控区域。 */
-    val paragraphReviewFavoriteButtonSize: Dp = 36.dp
+    /** 收藏图标四周各留 8dp，独立控制视觉尺寸。 */
+    val paragraphReviewFavoriteButtonSize: Dp = 34.dp
     val paragraphReviewFavoriteIconSize: Dp = 18.dp
-    val paragraphReviewFooterMinHeight: Dp = 48.dp
+    /** 按紧凑段评布局需求，将收藏触控区和页脚同步收至 36dp。 */
+    val paragraphReviewFavoriteTouchTarget: Dp = 36.dp
+    val paragraphReviewFooterMinHeight: Dp = 36.dp
 
     /** 引用卡片的左右内边距 */
     val paragraphReviewQuotePaddingHorizontal: Dp = 14.dp

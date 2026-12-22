@@ -1,6 +1,8 @@
 package io.legado.app.web.mcp
 
+import com.google.gson.Gson
 import com.google.gson.JsonObject
+import java.security.MessageDigest
 
 /** 发现和订阅工具共用严格参数校验；标识符不自动裁剪。 */
 internal object McpModuleSupport {
@@ -17,6 +19,12 @@ internal object McpModuleSupport {
     val paging = mapOf("offset" to field("integer", "Local result offset, default 0"),
         "limit" to field("integer", "Local result limit, 1..200, default 50"))
     val timeout = mapOf("timeout_seconds" to field("integer", "Timeout, 1..120 seconds, default 30"))
+    val bookSourceGetMaxChars = mapOf(
+        "type" to "integer",
+        "default" to McpSourceFieldWindow.DEFAULT_FIELD_WINDOW_CHARS,
+        "minimum" to 1,
+        "maximum" to McpSourceFieldWindow.MAX_FIELD_WINDOW_CHARS
+    )
     val urls = mapOf("urls" to mapOf("type" to "array", "minItems" to 1, "maxItems" to 200,
         "items" to field("string", "Exact source identifier")))
 
@@ -26,7 +34,8 @@ internal object McpModuleSupport {
         require(args.keySet().all { it in properties }) { "Unknown argument for $name" }
         (schema["required"] as List<*>).forEach { require(args.has(it as String)) { "$it is required" } }
         args.entrySet().forEach { (key, value) ->
-            val type = (properties[key] as Map<*, *>)["type"]
+            val property = properties[key] as Map<*, *>
+            val type = property["type"]
             val valid = when (type) {
                 "object" -> value.isJsonObject
                 "array" -> value.isJsonArray
@@ -39,6 +48,14 @@ internal object McpModuleSupport {
                 else -> false
             }
             require(valid) { "$key must be $type" }
+            if (type == "integer") {
+                val minimum = (property["minimum"] as? Number)?.toInt() ?: Int.MIN_VALUE
+                val maximum = (property["maximum"] as? Number)?.toInt() ?: Int.MAX_VALUE
+                val number = runCatching { value.asBigDecimal.longValueExact() }.getOrNull()
+                require(number != null && number in minimum.toLong()..maximum.toLong()) {
+                    "$key must be an integer in $minimum..$maximum"
+                }
+            }
         }
         if (args.has("offset")) args.int("offset", 0)
         if (args.has("limit")) {
@@ -123,4 +140,64 @@ internal fun mcpTextWindow(body: String, offset: Int, maxChars: Int): Map<String
     }
     return mapOf("content" to body.substring(start, end), "total_chars" to body.length,
         "offset" to start, "next_offset" to end.takeIf { it < body.length })
+}
+
+/**
+ * 书源大字段（如 jsLib）的分片读取契约，保持纯 JVM 可测。
+ * 默认响应只列出超长顶层字符串的长度，全文通过 field + offset/max_chars 拉取，
+ * 并用 sha256、total_chars 与 next_offset=null 校验是否完整读取。
+ */
+internal object McpSourceFieldWindow {
+
+    private val plainGson = Gson()
+
+    /** 超过该 UTF-16 字符数的顶层字符串不再放入默认响应。 */
+    const val INLINE_FIELD_CHAR_LIMIT = 32_768
+
+    /** 字段窗口的默认值和单次读取上限。 */
+    const val DEFAULT_FIELD_WINDOW_CHARS = 20_000
+    const val MAX_FIELD_WINDOW_CHARS = 100_000
+
+    /** 返回超过内联阈值的顶层字符串字段及其 UTF-16 字符数。 */
+    fun largeStringFields(
+        source: JsonObject,
+        minChars: Int = INLINE_FIELD_CHAR_LIMIT
+    ): Map<String, Int> = source.entrySet().mapNotNull { (name, element) ->
+        if (element.isJsonPrimitive && element.asJsonPrimitive.isString) {
+            element.asString.length.takeIf { it > minChars }?.let { name to it }
+        } else {
+            null
+        }
+    }.toMap()
+
+    /**
+     * 读取一个字段的 UTF-16 窗口；不存在的字段返回 null。
+     * 非字符串字段按 JSON 文本序列化，作为规则对象等字段的兜底读取方式。
+     */
+    fun readField(
+        source: JsonObject,
+        field: String,
+        offset: Int,
+        maxChars: Int
+    ): Map<String, Any?>? {
+        val element = source.get(field) ?: return null
+        val text = if (element.isJsonPrimitive && element.asJsonPrimitive.isString) {
+            element.asString
+        } else {
+            plainGson.toJson(element)
+        }
+        val window = mcpTextWindow(text, offset.coerceAtLeast(0), maxChars)
+        return mapOf(
+            "field" to field,
+            "content" to window["content"],
+            "offset" to window["offset"],
+            "next_offset" to window["next_offset"],
+            "total_chars" to window["total_chars"],
+            "sha256" to mcpSha256Hex(text)
+        )
+    }
+
+    fun mcpSha256Hex(text: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(text.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
 }

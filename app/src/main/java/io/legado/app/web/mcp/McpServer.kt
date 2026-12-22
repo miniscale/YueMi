@@ -270,8 +270,13 @@ object McpServer {
         ),
         tool(
             name = "book_source_get",
-            description = "Get one Legado book source by bookSourceUrl.",
-            properties = mapOf("url" to stringSchema("BookSource.bookSourceUrl")),
+            description = "Get one Legado book source by bookSourceUrl. String fields larger than 32k chars are listed in large_fields and can be read with field, offset, and max_chars.",
+            properties = mapOf(
+                "url" to stringSchema("BookSource.bookSourceUrl"),
+                "field" to stringSchema("Read one top-level field only, paged with offset/max_chars"),
+                "offset" to mapOf("type" to "number", "default" to 0),
+                "max_chars" to McpModuleSupport.bookSourceGetMaxChars
+            ),
             required = listOf("url")
         ),
         tool(
@@ -545,10 +550,7 @@ object McpServer {
             )
             "book_source_list" -> listBookSources(arguments)
             "book_source_stats_get" -> getBookSourceStats()
-            "book_source_get" -> normalizeReturnData(
-                "/getBookSource",
-                BookSourceController.getSource(mapOf("url" to listOf(arguments.asRequiredString("url"))))
-            )
+            "book_source_get" -> getBookSource(arguments)
             "book_source_explore_kinds_get" -> getBookSourceExploreKinds(arguments)
             "book_source_save" -> normalizeReturnData(
                 "/saveBookSource",
@@ -570,16 +572,7 @@ object McpServer {
                 ?: throw IllegalArgumentException("Unknown tool: $name")
         }
         val text = GSON.toJson(result)
-        return mapOf(
-            "content" to listOf(
-                mapOf(
-                    "type" to "text",
-                    "text" to text
-                )
-            ),
-            "structuredContent" to result,
-            "isError" to (result["ok"] != true)
-        )
+        return mcpToolEnvelope(result, text)
     }
 
     /** 各模块复用结果信封；返回 null 表示该模块不处理此工具，业务失败返回 ok=false。 */
@@ -709,6 +702,75 @@ object McpServer {
                 "has_more" to (offset + sources.size < filtered.size)
             ),
             warnings = if (filtered.isEmpty()) listOf("书源列表为空或没有匹配结果") else emptyList()
+        )
+    }
+
+    /**
+     * 书源全量读取默认省略超长顶层字符串，避免规则正文在 text 与 structuredContent 中重复。
+     * 调用方可用 field + offset/max_chars 分片读取，并以 sha256/total_chars 校验完整性。
+     */
+    private fun getBookSource(arguments: JsonObject): Map<String, Any?> {
+        val url = arguments.asRequiredString("url")
+        val source = appDb.bookSourceDao.getBookSource(url)
+            ?: return toolResult(
+                ok = false,
+                upstreamEndpoint = "native://bookSourceGet",
+                normalizedData = null,
+                warnings = listOf("未找到源，请检查书源地址")
+            )
+        val sourceJson = GSON.toJsonTree(source).asJsonObject
+        val field = arguments.asStringOrNull("field")?.trim()?.takeIf { it.isNotEmpty() }
+        if (field != null) {
+            val maxChars = with(McpModuleSupport) {
+                arguments.int(
+                    key = "max_chars",
+                    default = McpSourceFieldWindow.DEFAULT_FIELD_WINDOW_CHARS,
+                    min = 1,
+                    max = McpSourceFieldWindow.MAX_FIELD_WINDOW_CHARS
+                )
+            }
+            val window = McpSourceFieldWindow.readField(
+                source = sourceJson,
+                field = field,
+                offset = with(McpModuleSupport) { arguments.int("offset", 0) },
+                maxChars = maxChars
+            ) ?: return toolResult(
+                ok = false,
+                upstreamEndpoint = "native://bookSourceField",
+                normalizedData = null,
+                warnings = listOf("书源没有字段 $field")
+            )
+            return toolResult(
+                ok = true,
+                upstreamEndpoint = "native://bookSourceField",
+                normalizedData = window
+            )
+        }
+        val largeFields = McpSourceFieldWindow.largeStringFields(sourceJson)
+        val inline = if (largeFields.isEmpty()) {
+            sourceJson
+        } else {
+            com.google.gson.JsonObject().apply {
+                sourceJson.entrySet().forEach { (name, element) ->
+                    if (name !in largeFields) add(name, element)
+                }
+            }
+        }
+        return toolResult(
+            ok = true,
+            upstreamEndpoint = "native://bookSourceGet",
+            normalizedData = mapOf(
+                "source" to inline,
+                "large_fields" to largeFields,
+                "field_read_hint" to if (largeFields.isEmpty()) {
+                    null
+                } else {
+                    "book_source_get(url=..., field=<large_fields 键名>, offset=<next_offset>, max_chars=<窗口长度>)"
+                }
+            ),
+            warnings = largeFields.map { (name, chars) ->
+                "字段 $name 共 $chars 字符，为避免客户端截断未随默认响应内联；用 field=\"$name\" 分页拉取全文"
+            }
         )
     }
 
