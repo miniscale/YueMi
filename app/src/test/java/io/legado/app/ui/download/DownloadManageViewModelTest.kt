@@ -184,6 +184,26 @@ class DownloadManageViewModelTest {
             viewModel.clearCompletedTasks()
 
             assertEquals(listOf(2L, 3L), taskSource.removed)
+            assertEquals(
+                listOf(listOf(task(2L, DownloadStatus.SUCCESSFUL), task(3L, DownloadStatus.FAILED))),
+                commander.clearedCompleted
+            )
+        }
+    }
+
+    @Test
+    fun `没有已完成任务时不请求服务清理`() = runTest(mainDispatcherRule.dispatcher) {
+        taskSource.tasks = listOf(
+            task(1L, DownloadStatus.RUNNING),
+            task(2L, DownloadStatus.PAUSED)
+        )
+        withViewModel { viewModel ->
+            runCurrent()
+
+            viewModel.clearCompletedTasks()
+
+            assertTrue(commander.clearedCompleted.isEmpty())
+            assertTrue(taskSource.removed.isEmpty())
         }
     }
 
@@ -273,6 +293,7 @@ private class FakeDownloadCommander : DownloadCommander {
 
     val cancelled = mutableListOf<Long>()
     val retried = mutableListOf<Long>()
+    val clearedCompleted = mutableListOf<List<DownloadTask>>()
     var clearAllCalled = false
 
     override fun cancelDownload(id: Long) {
@@ -281,6 +302,10 @@ private class FakeDownloadCommander : DownloadCommander {
 
     override fun retryDownload(id: Long) {
         retried += id
+    }
+
+    override fun clearCompletedTasks(tasks: List<DownloadTask>) {
+        clearedCompleted += tasks
     }
 
     override fun clearAllTasks() {

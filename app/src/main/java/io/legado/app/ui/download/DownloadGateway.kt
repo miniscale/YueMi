@@ -40,6 +40,8 @@ interface DownloadCommander {
 
     fun retryDownload(id: Long)
 
+    fun clearCompletedTasks(tasks: List<DownloadTask>)
+
     fun clearAllTasks()
 
     companion object Default : DownloadCommander {
@@ -47,6 +49,9 @@ interface DownloadCommander {
         override fun cancelDownload(id: Long) = DownloadService.cancelDownload(id)
 
         override fun retryDownload(id: Long) = DownloadService.retryDownload(appCtx, id)
+
+        override fun clearCompletedTasks(tasks: List<DownloadTask>) =
+            DownloadService.clearCompletedTasks(tasks)
 
         override fun clearAllTasks() = DownloadService.clearAllTasks()
     }

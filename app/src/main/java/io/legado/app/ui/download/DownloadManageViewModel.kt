@@ -151,10 +151,12 @@ class DownloadManageViewModel(
      * 包括成功和失败的任务
      */
     fun clearCompletedTasks() {
-        val ids = _tasks.value.filter {
+        val completed = _tasks.value.filter {
             it.status == DownloadStatus.SUCCESSFUL || it.status == DownloadStatus.FAILED
-        }.map { it.id }
-        taskSource.removeTasks(ids)
+        }
+        if (completed.isEmpty()) return
+        taskSource.removeTasks(completed.map { it.id })
+        commander.clearCompletedTasks(completed)
     }
 
     /**

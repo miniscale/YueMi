@@ -74,6 +74,16 @@ class DownloadService : BaseService() {
             Download.start(context, task.url, task.fileName, task.sourceUrl.ifEmpty { null })
         }
 
+        /** 清除已完成任务的通知与服务内存状态，但保留下载文件。 */
+        fun clearCompletedTasks(tasks: List<DownloadTask>) {
+            val service = activeService.get()
+            if (service != null) {
+                service.removeCompletedTasks(tasks)
+            } else {
+                tasks.forEach { notificationManager.cancel(it.notificationId) }
+            }
+        }
+
         fun clearAllTasks() = DownloadState.clear()
     }
 
@@ -191,6 +201,28 @@ class DownloadService : BaseService() {
         completeDownloads.remove(downloadId)
         failedDownloads.remove(downloadId)
         info?.let { notificationManager.cancel(it.notificationId) }
+        if (downloads.isEmpty()) {
+            upStateJob?.cancel()
+            upStateJob = null
+            stopSelf()
+        } else if (!hasNonTerminalDownloads()) {
+            upStateJob?.cancel()
+            upStateJob = null
+        }
+    }
+
+    /**
+     * 从服务追踪集合移除已完成项，避免轮询再次发布通知；不调用 DownloadManager.remove，
+     * 因为成功任务对应的文件仍由用户保留。
+     */
+    @Synchronized
+    private fun removeCompletedTasks(tasks: List<DownloadTask>) {
+        tasks.forEach { task ->
+            downloads.remove(task.id)
+            completeDownloads.remove(task.id)
+            failedDownloads.remove(task.id)
+            notificationManager.cancel(task.notificationId)
+        }
         if (downloads.isEmpty()) {
             upStateJob?.cancel()
             upStateJob = null

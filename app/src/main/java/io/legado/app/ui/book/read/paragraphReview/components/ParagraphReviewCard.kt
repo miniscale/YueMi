@@ -2,6 +2,7 @@ package io.legado.app.ui.book.read.paragraphReview.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,6 +61,7 @@ import io.legado.app.ui.book.read.paragraphReview.ParagraphReviewDisplay
 import io.legado.app.ui.book.read.paragraphReview.paragraphMetadata
 import io.legado.app.ui.book.read.paragraphReview.reviewBlockUserId
 import io.legado.app.ui.theme.AppDimens
+import io.legado.app.ui.theme.ParagraphReviewAuthorLikeStyle
 import io.legado.app.ui.theme.composeActionShape
 
 /** 主评论与各回复分别作为惰性列表项展示，相邻分段在视觉上共享同一会话外框。 */
@@ -90,7 +92,7 @@ internal fun ParagraphReviewCard(
             ParagraphReviewBody(
                 modifier = Modifier.padding(start = AppDimens.paragraphReviewCardPadding + AppDimens.paragraphReviewReplyIndent,
                     end = AppDimens.paragraphReviewCardPadding, top = AppDimens.paragraphReviewContentSpacing,
-                    bottom = if (segment == ParagraphReviewCardSegment.LAST) AppDimens.paragraphReviewCardVerticalPadding else 0.dp),
+                    bottom = if (segment == ParagraphReviewCardSegment.LAST) AppDimens.paragraphReviewContentSpacing else 0.dp),
                 reviewItem = reviewItem, audioState = audioState, onAction = onAction,
                 onAudioClick = onAudioClick, onAudioSeek = onAudioSeek, isReply = true, replyTarget = replyTarget,
                 rootIsGod = rootIsGod,
@@ -100,7 +102,7 @@ internal fun ParagraphReviewCard(
         } else {
         Box(Modifier.padding(start = AppDimens.paragraphReviewCardPadding, end = AppDimens.paragraphReviewCardPadding,
             top = AppDimens.paragraphReviewCardVerticalPadding,
-            bottom = if (segment == ParagraphReviewCardSegment.FIRST) 0.dp else AppDimens.paragraphReviewCardVerticalPadding)) {
+            bottom = if (segment == ParagraphReviewCardSegment.FIRST) 0.dp else AppDimens.paragraphReviewContentSpacing)) {
             ParagraphReviewBody(
                 modifier = if (reviewItem.isGod) Modifier.padding(top = AppDimens.paragraphReviewGodHeaderInset)
                     else Modifier,
@@ -206,22 +208,17 @@ private fun ParagraphReviewBody(
                 }
                 ParagraphReviewMedia(reviewItem = reviewItem, audioState = audioState,
                     onAction = onAction, onAudioClick = onAudioClick, onAudioSeek = onAudioSeek, isReply = isReply)
-                if (reviewItem.authorLiked) Surface(
-                    shape = composeActionShape(),
-                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                    border = BorderStroke(AppDimens.manageCardBorderWidth, MaterialTheme.colorScheme.tertiary),
-                ) {
-                    Row(Modifier.padding(horizontal = AppDimens.paragraphReviewReplyActionPadding,
-                        vertical = AppDimens.paragraphReviewFooterSpacing),
+                if (reviewItem.authorLiked) {
+                    Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(AppDimens.paragraphReviewIdentitySpacing)) {
                         Image(painterResource(R.drawable.native_paragraph_review_like), null,
                             modifier = Modifier.size(AppDimens.paragraphReviewBadgeIconSize),
-                            colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onTertiaryContainer))
+                            colorFilter = ColorFilter.tint(ParagraphReviewAuthorLikeStyle.content))
                         Text(if (reviewItem.authorName.isBlank()) stringResource(R.string.native_paragraph_review_author_liked)
                             else stringResource(R.string.native_paragraph_review_author_named_like, reviewItem.authorName),
                             style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer)
+                            color = ParagraphReviewAuthorLikeStyle.content)
                     }
                 }
                 ParagraphReviewFooter(
@@ -279,7 +276,7 @@ private fun ParagraphReviewFooter(
     }
     Row(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AppDimens.manageActionSpacing),
     ) {
         Row(
@@ -332,20 +329,25 @@ private fun FavoriteButton(
     val useGodColor = rootIsGod && !AppConfig.isEInkMode
     val containerColor = when {
         useGodColor && isFavorite -> colors.tertiary
-        useGodColor -> colors.tertiaryContainer
+        useGodColor -> colors.surface
         isFavorite -> colors.primary
         else -> colors.surfaceVariant
     }
     val contentColor = when {
         useGodColor && isFavorite -> colors.onTertiary
-        useGodColor -> colors.onTertiaryContainer
+        useGodColor -> colors.onSurfaceVariant
         isFavorite -> colors.onPrimary
         else -> colors.onSurfaceVariant
     }
+    val buttonShape = composeActionShape()
     FilledTonalIconButton(
         onClick = onToggle,
         enabled = !busy,
+        shape = buttonShape,
         modifier = Modifier
+            .then(if (useGodColor) Modifier.border(
+                BorderStroke(AppDimens.dividerThickness, colors.outlineVariant), buttonShape,
+            ) else Modifier)
             .semantics {
                 selected = isFavorite
                 if (isFavorite) stateDescription = saved
