@@ -7,7 +7,7 @@ pluginManagement {
                 includeGroupByRegex("com\\.google\\.devtools\\.ksp")
             }
         }
-        //镜像仓库,无法连接源仓库自行启用镜像仓库,不要提交修改
+        //原仓库
         maven { url "https://maven-central-asia.storage-download.googleapis.com/maven2/" }
         maven { url 'https://maven.aliyun.com/repository/google' }
         maven { url 'https://maven.aliyun.com/repository/public' }
@@ -20,7 +20,6 @@ pluginManagement {
                 includeGroupByRegex("androidx.*")
             }
         }
-        //原仓库
         gradlePluginPortal()
         mavenCentral()
         //镜像仓库,无法连接源仓库自行启用镜像仓库,不要提交修改

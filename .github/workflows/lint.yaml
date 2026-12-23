@@ -13,6 +13,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -22,6 +25,7 @@ jobs:
         with:
           # 0 = 拉全量历史：spotless ratchetFrom 与 commitlint --from 需要比较基线
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up JDK 25 for Gradle and Lint
         uses: actions/setup-java@v5
@@ -31,17 +35,20 @@ jobs:
 
       - name: Cache Gradle Dependencies
         uses: actions/cache@v4
+        if: github.event_name != 'pull_request'
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
             app/build/caches
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          key: gradle-lint-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}-${{ runner.os }}
           restore-keys: |
             gradle-${{ runner.os }}-
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-disabled: true
 
       - name: Setup Node (commitlint)
         uses: actions/setup-node@v5
@@ -83,3 +90,20 @@ jobs:
         # 校验 docs/help-doc-sync/map.json 的映射仍有效（本地 pre-commit 的 CI 兜底）
         run: |
           node scripts/help-doc-sync.mjs --verify
+
+  cleanup-gradle-cache:
+    needs: check
+    if: ${{ always() && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Delete Gradle Actions caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/cleanup-gradle-caches.sh "gradle-lint-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}-${{ runner.os }}"

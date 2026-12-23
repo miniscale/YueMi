@@ -3,10 +3,16 @@ name: Release Build 双包打包
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   prepare:
     runs-on: ubuntu-latest
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       version: ${{ steps.set-ver.outputs.version }}
       gitee: ${{ steps.check.outputs.gitee }}
@@ -55,6 +61,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Set up Node for checked uploads
         uses: actions/setup-node@v5
@@ -77,12 +85,13 @@ jobs:
 
       - name: Cache Gradle Dependencies
         uses: actions/cache@v4
+        if: github.event_name != 'pull_request'
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
             app/build/caches
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          key: gradle-release-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}-${{ runner.os }}-${{ matrix.product }}
           restore-keys: |
             gradle-${{ runner.os }}-
 
@@ -93,7 +102,7 @@ jobs:
       - name: 配置 Gradle
         uses: gradle/actions/setup-gradle@v5
         with:
-          cache-read-only: false
+          cache-disabled: true
 
       - name: 开始打包
         # 直接绑定到消费 step，避免口令经 GITHUB_ENV 文件转义或跨 step 丢失。
@@ -118,9 +127,33 @@ jobs:
           path: app/build/outputs/apk/${{ env.product }}/release/*.apk
           retention-days: 1
 
+  cleanup-gradle-cache:
+    needs: build
+    if: ${{ always() && needs.build.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Delete Gradle Actions caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cache_key_prefix="gradle-release-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}-${{ runner.os }}-"
+          bash .github/scripts/cleanup-gradle-caches.sh \
+            "${cache_key_prefix}appS" \
+            "${cache_key_prefix}appMax" \
+            "${cache_key_prefix}appLegacy"
+
   release:
     needs: [prepare, build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: 下载所有 APK
         uses: actions/download-artifact@v7

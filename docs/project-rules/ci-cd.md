@@ -61,12 +61,12 @@ CI 里用到的检查工具分散在各 workflow 中，这里集中登记，方�
 配套说明：
 
 - CI 中 commitlint 与 help-doc-sync 依赖 Node 环境：lint.yaml 先 `npm ci --ignore-scripts` 安装（`package-lock.json` 已入库，勿忽略）。
-- Gradle 相关 job 通过 `actions/cache` 缓存 `~/.gradle`，加速重复构建。
+- Gradle 构建 job 使用 `actions/cache`：主 key 以 workflow 标识、`run_id`、`run_attempt`、runner OS 和（矩阵 job 的）变体隔离本次 attempt；`restore-keys` 保留旧 `gradle-${{ runner.os }}-` 前缀，只读恢复历史共享缓存。成功 job 在 cache post-save 后由独立 cleanup 按完整主 key 与当前 ref 删除本次 attempt 写入的对象，不删恢复的旧缓存；新主 key 不跨 run 复用。PR 不创建/清理缓存；`test.yml` 的 PR `prepare` 被跳过，其 build 矩阵也随之 skipped。清理 job 单独获得 `actions: write`，其余 job 不授该权限；Gradle build 与 cleanup 的 checkout 关闭凭据持久化，失败清理不覆盖 build 结论。`gradle/actions/setup-gradle` 内置缓存关闭，避免第二套无法归属的缓存。
 - 六个 Java 构建工作流（test、release、build-onlyDebug、unit-test、lint、cronet）的 setup-java 统一安装 JDK 25（temurin）；app、book、rhino 的编译工具链及 JVM 目标也统一为 25。`gradle/gradle-daemon-jvm.properties` 当前被 Git 忽略，不能把本地 Daemon criteria 当作 CI 的配置来源。六个入口在执行构建任务前输出 `java -version` 与 `./gradlew --version`，核对启动器和 Daemon 的实际 JVM；三个 Android 模块的 Lint toolchain 显式绑定 25。工作流改动必须随构建脚本一起提交；旧作业若仍显示 `Set up JDK 17`，应先核对该作业使用的提交，再在包含修正的提交上发起构建。完整说明及升级验收要求见 [build-commands.md](./build-commands.md)。
 
 ## 构建失败与 APK 产物检查
 
-- `test.yml` 的构建矩阵按根项目、app 和各模块的 Gradle 脚本、`gradle.properties`、版本目录与 Wrapper 配置生成依赖缓存键，避免无关临时文件影响缓存复用。
+- `test.yml` 的缓存主 key 由 workflow、run、attempt、runner OS 和 matrix type 生成；历史共享缓存通过旧 `gradle-${{ runner.os }}-` restore prefix 恢复，不依赖构建中可能改写的工作区文件来重建清理 key。
 - `test.yml` 的 `Build With Gradle` 仅在本次失败日志出现 Maven Central 的 GET / HEAD 请求返回 HTTP 429 时重试，依次等待 30–45 秒、60–75 秒。其他错误或第三次失败立即返回失败码，不使用 `continue-on-error`。构建失败时仍通过 `always()` 收集和上传 R8 的 `missing_rules.txt`。
 - APK 产物检查使用 Bash `nullglob` 数组计数，兼容零个、一个及多个 ABI 包；禁止使用 `[ ! -e legado_*.apk ]`，多个匹配会触发 `[: too many arguments` 并使校验失效。APK 上传使用 `if-no-files-found: error`。
 - KSP 插件解析优先使用仅匹配 `com.google.devtools.ksp` 的 Maven Central 仓库；插件标记与实现均从该官方仓库获取，不修改版本目录中的 KSP 版本。遇到解析失败时先看 `Build With Gradle` 的首个错误，不要把“找不到 APK”当作编译根因。

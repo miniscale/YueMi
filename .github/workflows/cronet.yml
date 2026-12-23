@@ -6,12 +6,17 @@ on:
     - cron: 0 1 * * 1
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     if: ${{ github.repository == 'Luoyacheng/legado' }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Check Cronet Updates
         run: source .github/scripts/cronet.sh
@@ -23,8 +28,22 @@ jobs:
           distribution: 'temurin'
           java-version: 25
 
+      - name: Cache Gradle Dependencies
+        uses: actions/cache@v4
+        if: ${{ env.cronet == 'ok' }}
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            app/build/caches
+          key: gradle-cronet-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}-${{ runner.os }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
       - uses: gradle/actions/setup-gradle@v5
         if: ${{ env.cronet == 'ok' }}
+        with:
+          cache-disabled: true
 
       - name: Download Cronet
         if: ${{ env.cronet == 'ok' }}
@@ -54,3 +73,20 @@ jobs:
             *updateLog.md
             *gradle.properties
             *cronet-proguard-rules.pro
+
+  cleanup-gradle-cache:
+    needs: build
+    if: ${{ always() && needs.build.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Delete Gradle Actions caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/cleanup-gradle-caches.sh "gradle-cronet-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}-${{ runner.os }}"
