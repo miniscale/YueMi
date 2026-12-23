@@ -16,15 +16,35 @@ import androidx.compose.ui.unit.dp
 object AppDimens {
 
     // ── 调试悬浮球 ──
+
+    /** 悬浮球整体尺寸（直径）。 */
     val debugBallSize: Dp = 56.dp
+
+    /** 悬浮球距屏幕右边缘的默认外边距。 */
     val debugBallEndMargin: Dp = 16.dp
+
+    /** 悬浮球距屏幕底边缘的默认外边距（避开底部导航栏）。 */
     val debugBallBottomMargin: Dp = 100.dp
+
+    /** 悬浮球初始贴边时的内缩量。 */
     val debugBallInitialInset: Dp = 8.dp
+
+    /** 松手后判定吸附到左右边缘的阈值（超过此距离则吸边）。 */
     val debugBallSnapThreshold: Dp = 84.dp
+
+    /** 悬浮球的高度（Z 轴 elevation）。 */
     val debugBallElevation: Dp = 12.dp
+
+    /** 悬浮球描边宽度。 */
     val debugBallBorderWidth: Dp = 1.5.dp
+
+    /** 悬浮球内发光/高亮区域的尺寸。 */
     val debugBallGlowSize: Dp = 42.dp
+
+    /** 悬浮球内部图标尺寸。 */
     val debugBallIconSize: Dp = 28.dp
+
+    /** 悬浮球角标相对于球边缘的内缩量。 */
     val debugBallBadgeInset: Dp = 4.dp
 
     // ── 通用整页列表 ──
@@ -84,9 +104,13 @@ object AppDimens {
     /** 缓存卡片内各行的纵向间距 */
     val manageRowSpacing: Dp = 6.dp
 
-    /** 卡片操作按钮的高度与最小宽度（48dp 同时满足无障碍最小命中区） */
+    /** 卡片操作按钮的视觉高度（触摸区由 [manageTouchTarget] 保证）。 */
     val manageActionHeight: Dp = 34.dp
+
+    /** 卡片操作按钮的最小宽度（48dp 满足无障碍最小命中区要求）。 */
     val manageActionMinWidth: Dp = 48.dp
+
+    /** 卡片操作按钮的触摸目标尺寸（48dp 无障碍最小命中区）。 */
     val manageTouchTarget: Dp = 48.dp
 
     /** 卡片操作按钮之间的间距 */
@@ -116,8 +140,10 @@ object AppDimens {
     /** 卡片描边粗细（沿用 XML 侧 0.5dp 的细描边观感） */
     val manageCardBorderWidth: Dp = 0.5.dp
 
-    /** 卡片上胶囊标签的内边距 */
+    /** 卡片上胶囊标签的水平内边距 */
     val manageBadgePaddingHorizontal: Dp = 8.dp
+
+    /** 卡片上胶囊标签的垂直内边距 */
     val manageBadgePaddingVertical: Dp = 1.dp
 
     /** 配置列表条目左侧预览图的容器尺寸（气泡包等） */
@@ -125,7 +151,7 @@ object AppDimens {
 
     // ── 书籍封面（AppBookCover）──
 
-    /** 封面圆角，对齐 View 版 CoverImageView 的 12px 描边圆角 */
+    /** 封面圆角（对齐 View 版 CoverImageView 的 12px 描边圆角，按 480dpi 换算约 4dp） */
     val bookCoverCornerRadius: Dp = 4.dp
 
     // ── 书架条目（列表 / 网格，尺寸对齐原 item_bookshelf_* 布局）──
@@ -364,7 +390,7 @@ object AppDimens {
     /** useweb 内容加载中的占位高度（对齐原 120dp 的 loading 高度） */
     val exploreWebLoadingHeight: Dp = 120.dp
 
-    /** 标题行背景填充透明度（对齐 bg_find_book_group 的 transparent10 = 6%） */
+    /** 标题行背景填充透明度（对齐 bg_find_book_group 的 transparent10 = #10000000，即 6.3%） */
     const val EXPLORE_TITLE_BG_ALPHA = 0.063f
 
     // ── 订阅页（RSS 源网格）──
@@ -393,8 +419,10 @@ object AppDimens {
     /** 书架状态角标尺寸（对齐 iv_in_bookshelf 的 18dp） */
     val exploreShowShelfBadgeSize: Dp = 18.dp
 
-    /** 书架状态角标到封面的间距与内边距（对齐 margin/padding 4dp/2dp） */
+    /** 书架状态角标到封面的间距（对齐 margin 4dp） */
     val exploreShowShelfBadgeMargin: Dp = 4.dp
+
+    /** 书架状态角标的内边距（对齐 padding 2dp） */
     val exploreShowShelfBadgePadding: Dp = 2.dp
 
     /** 书架状态角标背景圆角（对齐 bg_shelf_icon 的 4dp） */
@@ -403,56 +431,76 @@ object AppDimens {
     /** 网格/瀑布流小绿点与书名的间距（对齐 marginEnd 3dp） */
     val exploreShowShelfDotSpacing: Dp = 3.dp
 
-    /** 分类标签胶囊：内边距 / 圆角 / 间距（对齐 LabelsBar 的 3px padding、2px 圆角与 margin） */
+    /** 分类标签胶囊的水平内边距（对齐 LabelsBar 的 3px padding） */
     val exploreShowLabelPaddingHorizontal: Dp = 3.dp
+
+    /** 分类标签胶囊的圆角（对齐 LabelsBar 的 2px 圆角） */
     val exploreShowLabelCornerRadius: Dp = 2.dp
+
+    /** 分类标签胶囊之间的间距（对齐 LabelsBar 的 margin） */
     val exploreShowLabelSpacing: Dp = 2.dp
 
     /** 左右滑动手势切换分类的最小水平距离 */
     val exploreShowMinSwipeDistance: Dp = 100.dp
 
-    /** 屏蔽进度悬浮芯片的圆角与阴影（对齐原 Compose 芯片 16dp/4dp） */
+    /** 屏蔽进度悬浮芯片的圆角（对齐原 Compose 芯片 16dp） */
     val exploreShowBlockChipCornerRadius: Dp = 16.dp
+
+    /** 屏蔽进度悬浮芯片的阴影高度（对齐原 Compose 芯片 4dp） */
     val exploreShowBlockChipShadowElevation: Dp = 4.dp
 
-    /** 分类网格选择弹窗：每行列数与容器透明度（对齐参考分支 tag picker 的 3 列磨砂观感） */
+    /** 分类网格选择弹窗的每行列数（对齐参考分支 tag picker 的 3 列磨砂观感） */
     const val TAG_DIALOG_COLUMNS = 3
+
+    /** 分类网格选择弹窗容器的不透明度（对齐参考分支 tag picker 的磨砂观感） */
     const val TAG_DIALOG_CONTAINER_ALPHA = 0.92f
 
     /** 顶栏高度：新版发现/订阅头部行自占的高度（对齐旧版 TitleBar 的 toolbar 56dp） */
     val topBarHeight: Dp = 56.dp
 
-    /** 书架状态小绿点尺寸（列表 8dp、网格/瀑布流 6dp，对齐 CircleImageView） */
+    /** 书架状态小绿点尺寸（列表 8dp，对齐 CircleImageView） */
     val exploreShowShelfDotSizeList: Dp = 8.dp
+
+    /** 书架状态小绿点尺寸（网格/瀑布流 6dp，对齐 CircleImageView） */
     val exploreShowShelfDotSizeSmall: Dp = 6.dp
 
     /** 列表条目内各行的纵向间距（对齐 name container 与文字列的 3dp 间距） */
     val exploreShowRowSpacing: Dp = 3.dp
 
-    /** 分类 Tab 容器内边距（对齐 tabs_container 的 8/4dp） */
+    /** 分类 Tab 容器的水平内边距（对齐 tabs_container 的 8dp） */
     val exploreShowTabsHorizontalPadding: Dp = 8.dp
+
+    /** 分类 Tab 容器的垂直内边距（对齐 tabs_container 的 4dp） */
     val exploreShowTabsVerticalPadding: Dp = 4.dp
 
     /** 分类 Tab 行之间的间距（对齐行 bottomMargin 2dp） */
     val exploreShowTabRowSpacing: Dp = 2.dp
 
-    /** 分类 Tab 内边距（对齐 createTabView 的 12/6dp） */
+    /** 分类 Tab 的水平内边距（对齐 createTabView 的 12dp） */
     val exploreShowTabHorizontalPadding: Dp = 12.dp
+
+    /** 分类 Tab 的垂直内边距（对齐 createTabView 的 6dp） */
     val exploreShowTabVerticalPadding: Dp = 6.dp
 
     /** 分类 Tab 之间的间距（对齐 marginEnd 6dp） */
     val exploreShowTabSpacing: Dp = 6.dp
 
-    /** 分类 Tab 圆角与描边粗细（对齐 createTabBackground 的 16dp/1dp） */
+    /** 分类 Tab 的圆角（对齐 createTabBackground 的 16dp） */
     val exploreShowTabCornerRadius: Dp = 16.dp
+
+    /** 分类 Tab 的描边粗细（对齐 createTabBackground 的 1dp） */
     val exploreShowTabBorderWidth: Dp = 1.dp
 
     /** 选中 Tab 自动滚入视野时的边缘留白（对齐 ensureTabVisible 的 12dp） */
     val exploreShowTabVisiblePadding: Dp = 12.dp
 
-    /** 网格/瀑布流的列间距 = clamp(列宽 * 5%, 2dp..80dp)，换算后按半份作条目边距 */
+    /** 网格/瀑布流的列间距比例：clamp(列宽 * 5%, 2dp..80dp) */
     const val EXPLORE_SHOW_COLUMN_SPACING_RATIO = 0.05f
+
+    /** 网格/瀑布流列间距的下限 */
     val exploreShowMinColumnSpacing: Dp = 2.dp
+
+    /** 网格/瀑布流列间距的上限 */
     val exploreShowMaxColumnSpacing: Dp = 80.dp
 
     /** 网格书名与封面的间距（对齐 item_explore_show_grid 的 4dp） */
@@ -470,16 +518,28 @@ object AppDimens {
     /** 瀑布流卡片边框透明度（对齐 card_border_water #39 的 22%） */
     const val EXPLORE_SHOW_WATERFALL_BORDER_ALPHA = 0.22f
 
-    /** 加载更多 footer 的 spinner 尺寸与上下留白（对齐 view_load_more 的 36dp/6dp） */
+    /** 加载更多 footer 的 spinner 尺寸（对齐 view_load_more 的 36dp） */
     val exploreShowLoadMoreSize: Dp = 36.dp
+
+    /** 加载更多 footer 的 spinner 上下留白（对齐 view_load_more 的 6dp） */
     val exploreShowLoadMoreSpacing: Dp = 6.dp
+
+    /** 加载更多 footer 的整体内边距（对齐 view_load_more 的 10dp） */
     val exploreShowLoadMorePadding: Dp = 10.dp
+
+    /** 加载更多 footer 的 spinner 线宽 */
     val exploreShowLoadMoreStrokeWidth: Dp = 2.dp
 
-    /** 屏蔽进度悬浮芯片的内边距与外边距（对齐原 Compose 芯片 16/8dp） */
+    /** 屏蔽进度悬浮芯片的水平内边距（对齐原 Compose 芯片 16dp） */
     val exploreShowBlockChipPaddingHorizontal: Dp = 16.dp
+
+    /** 屏蔽进度悬浮芯片的垂直内边距（对齐原 Compose 芯片 8dp） */
     val exploreShowBlockChipPaddingVertical: Dp = 8.dp
+
+    /** 屏蔽进度悬浮芯片的水平外边距（对齐原 Compose 芯片 16dp） */
     val exploreShowBlockChipOuterHorizontal: Dp = 16.dp
+
+    /** 屏蔽进度悬浮芯片的上外边距（对齐原 Compose 芯片 8dp） */
     val exploreShowBlockChipOuterTop: Dp = 8.dp
 
     /** 新版发现分类区的最大高度（超高时内部滚动，保证内容列表可见） */
@@ -529,24 +589,34 @@ object AppDimens {
     /** 拖柄上下内缩：拖柄不会贴到列表首尾 */
     val scrollbarVerticalPadding: Dp = 8.dp
 
-    /** 拖柄投阴影高度（墨水屏用 0） */
+    /** 拖柄投阴影高度（常规） */
     val scrollbarHandleShadowElevation: Dp = 2.dp
+
+    /** 拖柄投阴影高度（墨水屏用 0） */
     val scrollbarHandleShadowElevationEInk: Dp = 0.dp
 
-    /** 拖柄底色掺入主题主色的比例（日间 / 夜间），让拖柄比纯容器色更"活"一点 */
+    /** 拖柄底色掺入主题主色的比例（日间），让拖柄比纯容器色更"活"一点 */
     const val SCROLLBAR_HANDLE_BLEND_LIGHT = 0.06f
+
+    /** 拖柄底色掺入主题主色的比例（夜间） */
     const val SCROLLBAR_HANDLE_BLEND_DARK = 0.12f
 
-    /** 拖柄整体透明度（日间 / 夜间；墨水屏不透明） */
+    /** 拖柄整体透明度（日间） */
     const val SCROLLBAR_HANDLE_ALPHA_LIGHT = 0.90f
+
+    /** 拖柄整体透明度（夜间） */
     const val SCROLLBAR_HANDLE_ALPHA_DARK = 0.94f
 
-    /** 拖柄描边色透明度（常规 / 墨水屏） */
+    /** 拖柄描边色透明度（常规） */
     const val SCROLLBAR_HANDLE_BORDER_ALPHA = 0.14f
+
+    /** 拖柄描边色透明度（墨水屏，需更明显以补偿无阴影） */
     const val SCROLLBAR_HANDLE_BORDER_ALPHA_EINK = 0.42f
 
-    /** 拖柄阴影色透明度（日间 / 夜间） */
+    /** 拖柄阴影色透明度（日间） */
     const val SCROLLBAR_HANDLE_SHADOW_ALPHA_LIGHT = 0.12f
+
+    /** 拖柄阴影色透明度（夜间） */
     const val SCROLLBAR_HANDLE_SHADOW_ALPHA_DARK = 0.28f
 
     /** 拖柄内箭头颜色相对主色的透明度 */
@@ -554,30 +624,40 @@ object AppDimens {
 
     // ── 原生段评（native paragraph review）──
 
-    /** 半屏宿主尺寸与遮罩；共享给 Dialog 与 Screen，墨水屏不投阴影。 */
+    /** 段评底部弹窗宿主占屏幕高度的比例（0.8 = 80% 屏高）；共享给 Dialog 与 Screen。 */
     const val paragraphReviewSheetHeightFraction = 0.8f
+
+    /** 段评弹窗背景遮罩的不透明度（0.16 = 16% 黑色遮罩）；共享给 Dialog 与 Screen。 */
     const val paragraphReviewSheetDimAmount = 0.16f
+
+    /** 段评弹窗在墨水屏下的阴影高度（墨水屏不投阴影，故为 0）。 */
     val paragraphReviewSheetElevationEInk: Dp = 0.dp
 
     /** 段评根卡片之间的外层间距；回复共享根卡片，不另画卡片。 */
     val paragraphReviewCardSpacing: Dp = 12.dp
 
-    /** 段评卡片内容内边距 */
+    /** 段评卡片内容的水平内边距 */
     val paragraphReviewCardPadding: Dp = 10.dp
+
+    /** 段评卡片内容的垂直内边距 */
     val paragraphReviewCardVerticalPadding: Dp = 12.dp
+
+    /** 段评"神评"头部相对卡片内容的额外内缩 */
     val paragraphReviewGodHeaderInset: Dp = 8.dp
 
-    /** 段评卡片柔和阴影高度 */
+    /** 段评卡片柔和阴影高度（常规） */
     val paragraphReviewCardShadowElevation: Dp = 2.dp
+
+    /** 段评卡片柔和阴影高度（墨水屏，不投阴影） */
     val paragraphReviewCardShadowElevationEInk: Dp = 0.dp
 
     /** 段评头像视觉尺寸；外层命中区由父布局保证 */
     val paragraphReviewAvatarSize: Dp = 36.dp
 
-    /** 装饰框只适度超出头像布局，避免侵入相邻昵称。 */
+    /** 装饰框相对头像的线性放大比例（1.3225 = 1.15²，即面积比） */
     const val PARAGRAPH_REVIEW_AVATAR_FRAME_RATIO = 1.3225f
 
-    /** 已测金色框的头像直径按画布一半适配透明开口。 */
+    /** 金色装饰框的透明开口直径按画布一半适配（0.5 = 50% 画布边长） */
     const val PARAGRAPH_REVIEW_GOLD_FRAME_OPENING_RATIO = 0.5f
 
     /** 头像与正文列的间距 */
@@ -589,19 +669,28 @@ object AppDimens {
     /** 身份行与正文的紧凑间距。 */
     val paragraphReviewHeaderContentSpacing: Dp = 4.dp
 
-    /** 段评专用弹窗在正文与操作按钮、面板底边预留的留白。 */
+    /** 段评专用弹窗中正文与操作按钮之间的留白。 */
     val paragraphReviewDialogContentButtonSpacing: Dp = 8.dp
+
+    /** 段评专用弹窗面板底边预留的留白。 */
     val paragraphReviewDialogBottomPadding: Dp = 12.dp
+
+    /** 段评展示输入框的宽度。 */
     val paragraphReviewDisplayInputWidth: Dp = 76.dp
 
     /** 元信息与操作行之间的垂直间距 */
     val paragraphReviewFooterSpacing: Dp = 6.dp
 
-    /** 收藏图标四周各留 8dp，独立控制视觉尺寸。 */
-    val paragraphReviewFavoriteButtonSize: Dp = 20.dp
-    val paragraphReviewFavoriteIconSize: Dp = 18.dp
-    /** 按紧凑段评布局需求，将收藏触控区和页脚同步收至 36dp。 */
-    val paragraphReviewFavoriteTouchTarget: Dp = 30.dp
+    /** 收藏图标的视觉尺寸（四周各留 8dp 空间独立控制视觉）。 */
+    val paragraphReviewFavoriteButtonSize: Dp = 24.dp
+
+    /** 收藏图标内部的图形尺寸（比按钮小一圈）。 */
+    val paragraphReviewFavoriteIconSize: Dp = 16.dp
+
+    /** 收藏按钮的触摸区尺寸（紧凑布局下压缩至 30dp，小于无障碍 48dp 的通用要求）。 */
+    val paragraphReviewFavoriteTouchTarget: Dp = 32.dp
+
+    /** 页脚的最小高度（36dp，容纳收藏等操作控件）。 */
     val paragraphReviewFooterMinHeight: Dp = 36.dp
 
     /** 引用卡片的左右内边距 */
@@ -622,44 +711,103 @@ object AppDimens {
     /** 回复展开按钮与卡片内容、底边之间的留白 */
     val paragraphReviewReplyToggleSpacing: Dp = 4.dp
 
-    /** 回复头像比根评更紧凑。 */
+    /** 回复头像比根评更紧凑（28dp，根评为 [paragraphReviewAvatarSize]）。 */
     val paragraphReviewReplyAvatarSize: Dp = 28.dp
+
+    /** 段评通用触摸目标尺寸（48dp 满足无障碍最小命中区）。 */
     val paragraphReviewTouchTarget: Dp = 48.dp
+
+    /** 徽章的水平内边距 */
     val paragraphReviewBadgePaddingHorizontal: Dp = 6.dp
+
+    /** 徽章的垂直内边距 */
     val paragraphReviewBadgePaddingVertical: Dp = 2.dp
+
+    /** 身份行内头像、昵称、徽章之间的间距。 */
     val paragraphReviewIdentitySpacing: Dp = 4.dp
+
+    /** 多个徽章之间的间距 */
     val paragraphReviewBadgeSpacing: Dp = 2.dp
+
+    /** 昵称列的最小宽度，避免过短昵称导致布局抖动。 */
     val paragraphReviewNameMinWidth: Dp = 64.dp
+
+    /** 图片徽章的高度 */
     val paragraphReviewBadgeHeight: Dp = 22.dp
+
+    /** 回复中图片徽章的高度（比根评更紧凑） */
     val paragraphReviewReplyBadgeHeight: Dp = 18.dp
-    /** 文本徽章独立于带装饰的图片徽章，保持昵称旁的紧凑比例。 */
+
+    /** 文本徽章的高度（独立于带装饰的图片徽章，保持昵称旁的紧凑比例）。 */
     val paragraphReviewTextBadgeHeight: Dp = 16.dp
+
+    /** 回复中文本徽章的高度（比根评更紧凑） */
     val paragraphReviewReplyTextBadgeHeight: Dp = 14.dp
+
+    /** 徽章的最小宽度 */
     val paragraphReviewBadgeMinWidth: Dp = 24.dp
+
+    /** 徽章的最大宽度 */
     val paragraphReviewBadgeMaxWidth: Dp = 88.dp
+
+    /** 图片徽章占位符的宽高比（宽 / 高）。 */
     const val PARAGRAPH_REVIEW_BADGE_PLACEHOLDER_RATIO = 2.5f
+
+    /** 筛选栏各筛选项之间的间距 */
     val paragraphReviewFilterSpacing: Dp = 8.dp
+
+    /** 筛选栏选中指示下划线的宽度 */
     val paragraphReviewFilterUnderlineWidth: Dp = 32.dp
+
+    /** 筛选栏选中指示下划线的高度 */
     val paragraphReviewFilterUnderlineHeight: Dp = 3.dp
+
+    /** 筛选标签与下划线之间的间距 */
     val paragraphReviewFilterLabelBottomSpacing: Dp = 2.dp
+
+    /** 图片加载前的占位高度 */
     val paragraphReviewMediaPlaceholderHeight: Dp = 70.dp
+
+    /** 图片显示的最小高度 */
     val paragraphReviewMediaMinHeight: Dp = 48.dp
+
+    /** 徽章描述弹窗内容的最大高度（超出后滚动） */
     val paragraphReviewBadgeDescriptionMaxHeight: Dp = 320.dp
+
+    /** 引用卡片折叠时显示的行数 */
     const val PARAGRAPH_REVIEW_QUOTE_COLLAPSED_LINES = 1
+
+    /** 下拉关闭弹窗的触发距离 */
     val paragraphReviewPullDismissDistance: Dp = 80.dp
+
+    /** 左右滑动关闭弹窗的触发距离 */
     val paragraphReviewSwipeDismissDistance: Dp = 96.dp
+
+    /** 徽章详情弹窗中图片的高度 */
     val paragraphReviewBadgeDetailImageHeight: Dp = 96.dp
 
-    /** 图片初始占位宽高比（真实资源加载后由 paragraphMediaRatio 更新） */
+    /** 图片初始占位宽高比（真实资源加载后由 paragraphMediaRatio 更新）。 */
     const val PARAGRAPH_REVIEW_MEDIA_PLACEHOLDER_RATIO = 1.6f
+
+    /** 图片宽高比的下限（防止极端窄图撑坏布局） */
     const val PARAGRAPH_REVIEW_MEDIA_MIN_RATIO = 0.5f
+
+    /** 图片宽高比的上限（防止极端宽图撑坏布局） */
     const val PARAGRAPH_REVIEW_MEDIA_MAX_RATIO = 2.5f
 
     /** 段评图片显示的最大高度，避免超长图撑满列表 */
     val paragraphReviewMediaMaxHeight: Dp = 500.dp
+
+    /** 回复中媒体（图片）的最大边长 */
     val paragraphReviewReplyMediaMaxSize: Dp = 160.dp
+
+    /** 音频播放图标的尺寸 */
     val paragraphReviewAudioIconSize: Dp = 24.dp
+
+    /** 音频胶囊的水平内边距 */
     val paragraphReviewAudioHorizontalPadding: Dp = 12.dp
+
+    /** 音频图标周围的内边距 */
     val paragraphReviewAudioIconPadding: Dp = 2.dp
 
     /** 段评音频装饰波形高度 */
@@ -668,7 +816,7 @@ object AppDimens {
     /** 段评音频装饰波形宽度 */
     val paragraphReviewAudioWaveWidth: Dp = 74.dp
 
-    /** 段评音频胶囊最小命中高度 */
+    /** 段评音频胶囊最小命中高度（48dp 无障碍） */
     val paragraphReviewAudioMinHeight: Dp = 48.dp
 
     /** 徽章内图标尺寸 */
@@ -680,15 +828,26 @@ object AppDimens {
     /** 音频装饰波形柱间距 */
     val paragraphReviewAudioWaveBarSpacing: Dp = 3.dp
 
-    /** 静态配音装饰波形柱高 */
+    /** 静态配音装饰波形柱高（7 根柱子的高度列表） */
     val paragraphReviewAudioWaveBars: List<Dp> = listOf(6.dp, 12.dp, 17.dp, 10.dp, 15.dp, 8.dp, 13.dp)
 
     // ── 段评全屏图片浮动操作 ──
+
+    /** 浮动操作按钮尺寸 */
     val paragraphPreviewButtonSize: Dp = 36.dp
+
+    /** 浮动操作按钮的触摸区尺寸（48dp 无障碍） */
     val paragraphPreviewTouchSize: Dp = 48.dp
+
+    /** 浮动操作按钮的图标尺寸 */
     val paragraphPreviewIconSize: Dp = 20.dp
+
+    /** 浮动操作控件之间的间距（无间距，靠触摸区自然分离） */
     val paragraphPreviewControlSpacing: Dp = 0.dp
+
+    /** 浮动操作控件的内边距 */
     val paragraphPreviewControlPadding: Dp = 12.dp
+
     /** 留出阅读一张图片的时间；不是界面过渡动画时长。 */
     const val paragraphPreviewSlideIntervalMillis = 3_000L
 }
