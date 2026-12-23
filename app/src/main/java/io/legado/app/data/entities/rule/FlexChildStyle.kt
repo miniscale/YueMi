@@ -10,7 +10,20 @@ data class FlexChildStyle(
     val layout_flexBasisPercent: Float = -1F,
     val layout_wrapBefore: Boolean = false,
     /** 自定义的内部水平对齐属性 **/
-    val layout_justifySelf: String = "auto"
+    val layout_justifySelf: String = "auto",
+    /**
+     * 一行放几项（对齐 huajideshutiao/legado 新增的 `cols` 参数）。
+     *
+     * 优先级高于 [layout_flexBasisPercent]：声明后按 `1/cols` 权重装箱，
+     * cols=1 为整行、cols=5 为一行五个。为 null 时回退到百分比与默认档。
+     */
+    val cols: Int? = null,
+    /**
+     * 占据的行数（对齐 huajideshutiao/legado 的 `rows` 参数，默认 1）。
+     *
+     * 大于 1 时该项纵向跨多行，后续项会绕开它占用的格子（二维占格，见 ExploreKindLayout）。
+     */
+    val rows: Int = 1,
 ) {
 
     fun alignSelf(): Int {

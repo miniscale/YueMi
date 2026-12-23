@@ -31,10 +31,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.legado.app.R
 import io.legado.app.service.DownloadStatus
+import io.legado.app.service.isInProgress
 import io.legado.app.ui.download.components.DownloadTaskCard
 import io.legado.app.ui.theme.AppDimens
 import io.legado.app.ui.theme.pageTopBarBackground
@@ -56,10 +58,11 @@ fun DownloadManageScreen(
     val allTasks by viewModel.tasks.collectAsStateWithLifecycle()
     val filteredTasks by viewModel.filteredTasks.collectAsStateWithLifecycle()
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
+    val downloadsDirPath by viewModel.downloadsDirPath.collectAsStateWithLifecycle()
 
     val topBarColors = pageTopBarColors()
 
-    val activeCount = allTasks.count { it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.PENDING }
+    val activeCount = allTasks.count { it.status.isInProgress }
     val completedCount = allTasks.count { it.status == DownloadStatus.SUCCESSFUL }
     val failedCount = allTasks.count { it.status == DownloadStatus.FAILED }
 
@@ -94,7 +97,9 @@ fun DownloadManageScreen(
                     tabs.forEach { tab ->
                         val count = when (tab) {
                             DownloadTab.ALL -> allTasks.size
-                            DownloadTab.DOWNLOADING -> activeCount
+                            DownloadTab.DOWNLOADING -> allTasks.count {
+                                it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.PENDING
+                            }
                             DownloadTab.PAUSED -> allTasks.count { it.status == DownloadStatus.PAUSED }
                             DownloadTab.COMPLETED -> completedCount
                             DownloadTab.FAILED -> failedCount
@@ -104,7 +109,13 @@ fun DownloadManageScreen(
                             onClick = { viewModel.selectTab(tab) },
                             text = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(text = stringResource(tab.labelRes), style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        text = stringResource(tab.labelRes),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
                                     if (count > 0) {
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Badge(containerColor = MaterialTheme.colorScheme.primary) {
@@ -152,6 +163,12 @@ fun DownloadManageScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                         )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "${stringResource(R.string.download_path)}: $downloadsDirPath",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                        )
                     }
                 }
             } else {
@@ -180,5 +197,3 @@ fun DownloadManageScreen(
         }
     }
 }
-
-

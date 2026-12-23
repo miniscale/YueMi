@@ -2,6 +2,7 @@ package io.legado.app.ui.config
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.icu.text.ListFormatter
 import android.os.Bundle
 import android.text.InputType
 import android.view.Menu
@@ -181,6 +182,7 @@ class BackupConfigFragment : PreferenceFragment(),
         upPreferenceSummary(PreferKey.webDavDir, AppConfig.webDavDir)
         upPreferenceSummary(PreferKey.webDavDeviceName, AppConfig.webDavDeviceName)
         upPreferenceSummary(PreferKey.backupPath, getPrefString(PreferKey.backupPath))
+        upAutoBackupTargetsSummary()
         findPreference<io.legado.app.lib.prefs.Preference>("web_dav_backup")
             ?.onLongClick {
                 appCtx.toastOnUi(R.string.backup_local_only)
@@ -239,6 +241,9 @@ class BackupConfigFragment : PreferenceFragment(),
             }
 
             PreferKey.webDavDeviceName -> upPreferenceSummary(key, getPrefString(key))
+            PreferKey.autoBackup,
+            PreferKey.autoBackupLocal,
+            PreferKey.autoBackupCloud -> upAutoBackupTargetsSummary()
         }
     }
 
@@ -294,6 +299,10 @@ class BackupConfigFragment : PreferenceFragment(),
         when (preference.key) {
             PreferKey.backupPath -> selectBackupPath.launch()
             PreferKey.restoreIgnore -> backupIgnore()
+            PreferKey.autoBackupTargets -> {
+                showAutoBackupTargetsDialog()
+                return true
+            }
             "backup_selector" -> showBackupSelector()
             "book_cache_selector" -> showBookCacheSelector()
             "web_dav_backup" -> backup()
@@ -303,6 +312,37 @@ class BackupConfigFragment : PreferenceFragment(),
             "viewRestoreInfo" -> showRestoreInfo()
         }
         return super.onPreferenceTreeClick(preference)
+    }
+
+    /** 两个自动备份目标可独立勾选；关闭总开关不清除已保存的选择。 */
+    private fun showAutoBackupTargetsDialog() {
+        val titles = arrayOf(
+            getString(R.string.backup_scope_local),
+            getString(R.string.backup_scope_webdav)
+        )
+        val checked = booleanArrayOf(AppConfig.autoBackupLocal, AppConfig.autoBackupCloud)
+        alert(R.string.auto_backup_targets_title) {
+            multiChoiceItems(titles, checked) { _, which, isChecked ->
+                when (which) {
+                    0 -> AppConfig.autoBackupLocal = isChecked
+                    1 -> AppConfig.autoBackupCloud = isChecked
+                }
+            }
+            okButton()
+        }
+    }
+
+    private fun upAutoBackupTargetsSummary() {
+        val preference = findPreference<Preference>(PreferKey.autoBackupTargets) ?: return
+        val targets = buildList {
+            if (AppConfig.autoBackupLocal) add(getString(R.string.backup_scope_local))
+            if (AppConfig.autoBackupCloud) add(getString(R.string.backup_scope_webdav))
+        }
+        preference.summary = when {
+            !AppConfig.autoBackup -> getString(R.string.auto_backup_targets_master_off)
+            targets.isEmpty() -> getString(R.string.auto_backup_targets_none)
+            else -> ListFormatter.getInstance(resources.configuration.locales[0]).format(targets)
+        }
     }
 
     /**

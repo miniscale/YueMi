@@ -34,11 +34,13 @@ internal fun ExploreKindTextField(
     kind: ExploreKind,
     sourceUrl: String,
     controller: ExploreKindsController,
+    display: ExploreKindDisplay? = null,
     onFormChanged: (() -> Unit)? = null,
 ) {
     val style = kind.style()
     val alignment = style.horizontalAlignment(Alignment.Start)
-    val hint by rememberKindName(sourceUrl, kind, controller)
+    val resolved = display ?: rememberExploreKindDisplay(sourceUrl, kind, controller)
+    val hint = resolved.name
     val infoMap = remember(sourceUrl, controller) { controller.infoMap(sourceUrl) }
     val infoMapVersion = controller.infoMapVersion(sourceUrl)
     val text = remember(kind, infoMap, infoMapVersion) { infoMap[kind.title].orEmpty() }

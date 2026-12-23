@@ -1023,6 +1023,16 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
         get() = appCtx.getPrefBoolean(PreferKey.autoBackup, true)
         set(value) = appCtx.putPrefBoolean(PreferKey.autoBackup, value)
 
+    /** 本地自动备份子开关；旧配置中缺少此键时，保持本地自动备份开启。 */
+    var autoBackupLocal: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.autoBackupLocal, true)
+        set(value) = appCtx.putPrefBoolean(PreferKey.autoBackupLocal, value)
+
+    /** 云端自动备份子开关；旧配置中缺少此键时，保持已配置的 WebDAV 参与自动备份。 */
+    var autoBackupCloud: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.autoBackupCloud, true)
+        set(value) = appCtx.putPrefBoolean(PreferKey.autoBackupCloud, value)
+
     val autoCheckNewBackup get() = appCtx.getPrefBoolean(PreferKey.autoCheckNewBackup, true)
 
     /** 恢复前自动生成快照，默认开启。 */

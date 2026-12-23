@@ -51,7 +51,6 @@ import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 import androidx.core.content.edit
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.Cache
@@ -438,53 +437,101 @@ object Backup {
         }.normalizeFileName()
     }
 
-    /**
-     * 判断是否需要执行自动备份
-     * 距离上次备份超过24小时才执行
-     * 
-     * @return true表示需要备份，false表示不需要
-     */
-    private fun shouldBackup(): Boolean {
-        if (!AppConfig.autoBackup) {
-            // 用户关闭了自动备份开关，跳过。不清时间戳，避免下次打开时立即触发。
-            return false
-        }
+    /** 本地自动备份是否到期：距上次本地备份成功超过 24 小时。 */
+    private fun shouldLocalBackup(now: Long): Boolean =
+        BackupSchedule.isLocalDue(LocalConfig.lastLocalBackupSuccess, now)
+
+    /** 云端自动备份是否到期：WebDAV 可用、云端超过 24 小时未成功且退避期已过。 */
+    private fun shouldCloudBackup(now: Long): Boolean =
+        AppWebDav.isOk && BackupSchedule.isCloudDue(
+            lastSuccess = LocalConfig.lastCloudBackupSuccess,
+            lastAttempt = LocalConfig.lastBackupAttempt,
+            retryCount = LocalConfig.backupRetryCount,
+            now = now
+        )
+
+    private fun autoBackupTarget(): BackupSchedule.Target {
         val now = System.currentTimeMillis()
-        val day = TimeUnit.DAYS.toMillis(1)
-        // 本地：24 小时内成功过就跳过
-        if (LocalConfig.lastLocalBackupSuccess + day < now) {
-            return true
-        }
-        // 云端：配置了 WebDAV 且 24 小时没有成功备份时重试，失败按 1h/6h/24h 退避
-        if (AppWebDav.isOk && LocalConfig.lastCloudBackupSuccess + day < now) {
-            val wait = when (LocalConfig.backupRetryCount) {
-                0 -> 0L
-                1 -> TimeUnit.HOURS.toMillis(1)
-                2 -> TimeUnit.HOURS.toMillis(6)
-                else -> day
-            }
-            return LocalConfig.lastBackupAttempt + wait < now
-        }
-        return false
+        return BackupSchedule.target(
+            enabled = AppConfig.autoBackup,
+            localEnabled = AppConfig.autoBackupLocal,
+            cloudEnabled = AppConfig.autoBackupCloud,
+            isLocalDue = { shouldLocalBackup(now) },
+            isCloudDue = { shouldCloudBackup(now) }
+        )
     }
 
     /**
      * 自动备份入口。
      *
-     * 频率由「本地/云端上次成功时间」控制（见 [shouldBackup]）；
-     * 失败时按 1h/6h/24h 退避重试，不再因为一次上传失败就静默 24 小时。
+     * 总开关关闭时完全跳过；本地和云端按各自子开关、成功时间独立判断。
+     * 云端失败按 1h/6h/24h 退避重试。
      */
     fun autoBack(context: Context) {
-        if (shouldBackup()) {
-            Coroutine.async {
-                workMutex.withLock {
-                    if (shouldBackup()) {
-                        runBackup(context, AppConfig.backupPath, localOnly = false, onProgress = null, onCloudOutcome = null)
+        if (autoBackupTarget() == BackupSchedule.Target.None) return
+
+        Coroutine.async {
+            workMutex.withLock {
+                // 等锁期间总开关、目标设置与上次成功时间都可能变化，须重新判断。
+                when (autoBackupTarget()) {
+                    BackupSchedule.Target.None -> Unit
+                    BackupSchedule.Target.Both -> {
+                        val cloudAttemptBefore = LocalConfig.lastBackupAttempt
+                        val cloudSuccessBefore = LocalConfig.lastCloudBackupSuccess
+                        var cloudOutcomeRecorded = false
+                        try {
+                            runBackup(
+                                context = context,
+                                path = AppConfig.backupPath,
+                                localOnly = false,
+                                onProgress = null,
+                                onCloudOutcome = { cloudOutcomeRecorded = true }
+                            )
+                        } catch (e: Exception) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e
+                            // 上传异常已在 backup 内消费并计数；这里只覆盖导出/压缩阶段的云端失败。
+                            if (BackupSchedule.shouldRecordCloudPackagingFailure(
+                                    attemptBefore = cloudAttemptBefore,
+                                    attemptAfter = LocalConfig.lastBackupAttempt,
+                                    successBefore = cloudSuccessBefore,
+                                    successAfter = LocalConfig.lastCloudBackupSuccess,
+                                    cloudOutcomeRecorded = cloudOutcomeRecorded,
+                                )
+                            ) {
+                                LocalConfig.backupRetryCount += 1
+                            }
+                            throw e
+                        }
                     }
+
+                    BackupSchedule.Target.Local -> backup(
+                        context = context,
+                        path = AppConfig.backupPath,
+                        localOnly = true,
+                        scope = BackupSelectorConfig.Scope.Local
+                    )
+
+                    BackupSchedule.Target.Cloud -> backupCloudOnly(context)
                 }
-            }.onError {
-                AppLog.put("自动备份失败\n${it.localizedMessage}")
             }
+        }.onError {
+            AppLog.put("自动备份失败\n${it.localizedMessage}")
+        }
+    }
+
+    /** 云端单独到期时不发布本地包，且打包失败也进入云端退避。 */
+    private suspend fun backupCloudOnly(context: Context) {
+        try {
+            backup(
+                context = context,
+                path = null,
+                scope = BackupSelectorConfig.Scope.WebDav,
+                copyToLocal = false
+            )
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            LocalConfig.backupRetryCount += 1
+            throw e
         }
     }
 
@@ -601,7 +648,7 @@ object Backup {
         LogUtils.d(TAG, "开始备份 path:$path")
         val now = System.currentTimeMillis()
         LocalConfig.lastBackup = now
-        LocalConfig.lastBackupAttempt = now
+        if (!localOnly) LocalConfig.lastBackupAttempt = now
         val selectedFiles = BackupSelectorConfig.getSelectedFileNames(scope)
         val password = LocalConfig.password
         val encryptWhole = AppConfig.backupEncrypt

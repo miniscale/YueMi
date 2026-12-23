@@ -3,9 +3,7 @@
 package io.legado.app.utils
 
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -14,10 +12,11 @@ import splitties.init.appCtx
 import java.io.File
 
 /**
- * 获取自定义路径的SharedPreferences, 用反射生成 SharedPreferences
+ * 在独立上下文中打开备份暂存目录的 SharedPreferences。
+ * 不能修改应用上下文的目录：即使事后还原，并发首次访问的视频设置仍可能缓存错误路径。
  * @param dir 目录路径
  * @param fileName 文件名,不需要 '.xml' 后缀
- * @return SharedPreferences
+ * @return 平台不支持目录重定向时返回 null，不回退到应用配置目录。
  */
 @SuppressLint("DiscouragedPrivateApi")
 fun Context.getSharedPreferences(
@@ -25,20 +24,17 @@ fun Context.getSharedPreferences(
     fileName: String
 ): SharedPreferences? {
     try {
-        // 获取 ContextWrapper对象中的mBase变量。该变量保存了 ContextImpl 对象
-        val fieldMBase = ContextWrapper::class.java.getDeclaredField("mBase")
-        fieldMBase.isAccessible = true
-        // 获取 mBase变量
-        val objMBase = fieldMBase.get(this)
-        // 获取 ContextImpl。mPreferencesDir变量，该变量保存了数据文件的保存路径
-        val fieldMPreferencesDir = objMBase.javaClass.getDeclaredField("mPreferencesDir")
-        fieldMPreferencesDir.isAccessible = true
-        // 创建自定义路径
-        val file = File(dir)
-        // 修改mPreferencesDir变量的值
-        fieldMPreferencesDir.set(objMBase, file)
-        // 返回修改路径以后的 SharedPreferences :%FILE_PATH%/%fileName%.xml
-        return getSharedPreferences(fileName, Activity.MODE_PRIVATE)
+        val isolated = createConfigurationContext(resources.configuration)
+        if (isolated === this) return null
+        val directory = isolated.javaClass.getDeclaredField("mPreferencesDir")
+        directory.isAccessible = true
+        val original = directory.get(isolated)
+        directory.set(isolated, File(dir))
+        try {
+            return isolated.getSharedPreferences(fileName, Context.MODE_PRIVATE)
+        } finally {
+            directory.set(isolated, original)
+        }
     } catch (e: NoSuchFieldException) {
         e.printOnDebug()
     } catch (e: IllegalArgumentException) {

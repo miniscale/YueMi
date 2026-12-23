@@ -83,3 +83,4 @@ node_modules/
 /.acl-recovery/
 /.skillopt-sleep/
 /.shared/
+/.gradle-agent/

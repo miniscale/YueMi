@@ -17,7 +17,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,26 +46,14 @@ internal fun ExploreKindSelectField(
     sourceUrl: String,
     controller: ExploreKindsController,
     onSelected: ((String) -> Unit)? = null,
+    display: ExploreKindDisplay? = null,
 ) {
-    val name by rememberKindName(sourceUrl, kind, controller)
+    val resolved = display ?: rememberExploreKindDisplay(sourceUrl, kind, controller)
     // 候选项按 chars 记忆：书源切换"模式"后"平台"的候选列表会整体换掉（其余字段可能一样），
     // 以候选自身为 key 才能保证下拉里拿到的是最新一版；同时省掉每次重组重新过滤
     val chars = remember(kind.chars) { kind.charsOrDefault() }
-    val infoMap = remember(sourceUrl, controller) { controller.infoMap(sourceUrl) }
-    val infoMapVersion = controller.infoMapVersion(sourceUrl)
-    val selected = remember(infoMap, kind.title, kind.default, chars, infoMapVersion) {
-        // 已存值优先，显示越界时回退首项；脚本改写后按版本重新读取。
-        val saved = infoMap[kind.title].takeUnless { it.isNullOrEmpty() }
-        (saved ?: (kind.default ?: chars[0])).takeIf { it in chars } ?: chars[0]
-    }
+    val selected = resolved.value
     var expanded by remember(kind) { mutableStateOf(false) }
-    // 只在 infoMap 还没有值时才落默认值：原实现同样不改写已有值，
-    // 这样切到别的模式再切回来，用户上次选的项还在（越界值只影响显示，不污染规则读取）
-    LaunchedEffect(kind.title, chars) {
-        if (infoMap[kind.title].isNullOrEmpty()) {
-            infoMap[kind.title] = kind.default ?: chars[0]
-        }
-    }
 
     Box(modifier = modifier) {
         Row(
@@ -82,7 +69,7 @@ internal fun ExploreKindSelectField(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = name,
+                text = resolved.name,
                 color = MaterialTheme.colorScheme.primary,
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,

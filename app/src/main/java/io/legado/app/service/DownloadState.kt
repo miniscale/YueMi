@@ -52,6 +52,12 @@ enum class DownloadStatus {
     FAILED
 }
 
+/** 统一「进行中」统计口径；暂停任务未完成，但仍保留独立筛选入口。 */
+val DownloadStatus.isInProgress: Boolean
+    get() = this == DownloadStatus.PENDING ||
+        this == DownloadStatus.RUNNING ||
+        this == DownloadStatus.PAUSED
+
 /**
  * 应用级下载状态入口。
  * 历史独立于服务与通知生命周期保存，只有用户明确移除记录时才删除。

@@ -224,6 +224,33 @@ infoMap.save();
 ]
 ```
 
+- 发现分类的每行个数与纵跨行数（`cols` / `rows`）
+
+> 发现页分类网格支持在 `style` 里用 `cols` 指定每行放几个分类（取值 1~12），`rows` 指定该项纵向跨几行（默认 1，取值 1~12）\
+> `cols` 优先级高于 `layout_flexBasisPercent`；未填 `cols` 时按旧字段换算：每行个数 = `floor(1 / layout_flexBasisPercent)`（如 0.25 或 0.24 每行 4 个、0.2 每行 5 个、1/6 每行 6 个）\
+> `cols` 与 `layout_flexBasisPercent` 都未填时按分类实际内容（文字/输入框/下拉内容）宽度自动排版，每行放几个由内容决定、行尾留白。没有声明 `layout_flexGrow`（或为 0）时一律保持声明宽度/内容宽度不拉伸，例如 `flexBasisPercent: 0.29` 一行三个就保持 29% 宽、右侧留白；`layout_flexGrow > 0` 才会把行内剩余空间按比例分给这些项\
+> `rows > 1` 的项纵向占住多行并拉伸填满，后面的分类会绕开它占用的格子；被纵跨项占用的行右侧可能留白
+
+```
+[
+  {
+    "title": "玄幻小说",
+    "url": "xxx",
+    "style": { "cols": 5 }
+  },
+  {
+    "title": "热门推荐",
+    "url": "xxx",
+    "style": { "cols": 2, "rows": 2 }
+  },
+  {
+    "title": "男生",
+    "url": "",
+    "style": { "cols": 1 }
+  }
+]
+```
+
 - 请求头,支持http代理,socks4 socks5代理设置
 
 > 注意请求头的key是区分大小写的\

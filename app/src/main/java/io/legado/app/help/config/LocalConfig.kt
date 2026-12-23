@@ -49,7 +49,7 @@ by appCtx.getSharedPreferences("local_plus", Context.MODE_PRIVATE) {
         }
 
     /**
-     * 最后一次备份开始的时间戳。
+     * 最后一次包含云端目标的备份开始时间；仅供云端自动备份退避使用。
      */
     var lastBackupAttempt: Long
         get() = getLong("lastBackupAttempt", 0)

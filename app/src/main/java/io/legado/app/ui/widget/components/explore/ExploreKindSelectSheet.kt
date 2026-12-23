@@ -4,8 +4,9 @@
  * 作用：发现分类选择底部弹窗组件。
  *
  * 视觉规范对标 MD3-main 分支：
- * - 布局：6 列加权网格，读取 ExploreKind.style.layout_flexBasisPercent
- *   （flexBasisPercent >= 1 时占满整行，wrapBefore 时换行）
+ * - 布局：二维占格网格（见 ExploreKindLayout，浮点权重 = 声明行宽占比），读取 ExploreKind.style
+ *   的 layout_flexBasisPercent / cols（一行几项）/ rows（纵跨行数），wrapBefore 时换行；
+ *   两者都未声明时按分类标题内容宽度自动排版（flexGrow 只吸收行内余量）
  * - 选中反馈：背景色从 surfaceVariant 过渡到 primaryContainer（无 Checkbox）
  * - 动效：animateColorAsState 200ms FastOutSlowInEasing
  * - 主题：通过 MaterialTheme.colorScheme 自动适配深色/浅色
@@ -17,23 +18,23 @@
  * - labelMedium 居中显示，padding(vertical = 8.dp)
  * - ModalBottomSheet 搭配 skipPartiallyExpanded = true
  * - 多选确认按钮置于标题栏右侧
- * - calculateExploreKindRows 完全对标 MD3-main 逻辑（含 flexBasisPercent / wrapBefore / tailFill）
+ * - 行布局与发现页分类区共用 packExploreKindCells（对齐 huajideshutiao/legado 的占格思路，
+ *   浮点列宽表达任意每行个数，补上 MD3 6 列整数网格表达不了 5 个每行的问题）
  */
 package io.legado.app.ui.widget.components.explore
 
 import io.legado.app.lib.theme.eInkGrayscale
+import io.legado.app.ui.theme.AppDimens
 import io.legado.app.ui.widget.components.DisableModalBottomSheetNavigationBarContrast
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -60,6 +61,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,6 +75,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import io.legado.app.R
 import io.legado.app.data.entities.rule.ExploreKind
@@ -121,12 +124,6 @@ fun ExploreKindSelectSheet(
                     (kind.url?.contains(query, ignoreCase = true) == true)
             }
         }
-    }
-
-    // 6 列加权网格行计算（对标 MD3-main calculateExploreKindRows，含 flexBasisPercent / wrapBefore / tailFill）
-    // 行计算还消费 kind.style()，而 ExploreKind 的判等已覆盖 style，按 filteredKinds 记忆是安全的
-    val kindRows = remember(filteredKinds) {
-        calculateExploreKindRows(filteredKinds, maxSpan = 6)
     }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -224,42 +221,82 @@ fun ExploreKindSelectSheet(
                     .padding(bottom = 8.dp),
             )
 
-            // ---- 分类网格列表（对标 MD3-main 6 列加权网格） ----
-            LazyColumn(
-                contentPadding = PaddingValues(vertical = 8.dp),
-            ) {
-                items(kindRows) { rowItems ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        rowItems.forEach { (kind, span) ->
-                            val key = kindUrl(kind)
-                            val isSelected = key in selectedUrls
-                            KindChip(
-                                text = kind.title,
-                                isSelected = isSelected,
-                                spanWeight = span.toFloat(),
-                                onClick = {
-                                    if (multiple) {
-                                        selectedUrls = if (isSelected) {
-                                            selectedUrls - key
-                                        } else {
-                                            selectedUrls + key
-                                        }
-                                    } else {
-                                        onSelected(listOf(kind))
-                                        onDismissRequest()
-                                    }
-                                },
-                            )
+            // ---- 分类网格（二维占格，见 ExploreKindLayout；未声明样式的项按标题内容定宽） ----
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val textMeasurer = rememberTextMeasurer()
+                val chipStyle = MaterialTheme.typography.labelMedium
+                val densityNow = LocalDensity.current
+                val maxPadPx = with(densityNow) { AppDimens.exploreKindHorizontalPadding.toPx() }
+                val textWidths = remember(filteredKinds, densityNow, chipStyle) {
+                    filteredKinds.map { kind ->
+                        if (kind.title.isEmpty()) 0f else {
+                            textMeasurer.measure(kind.title, chipStyle).size.width.toFloat()
                         }
-                        // 填充剩余列（对齐效果）
-                        val totalSpan = rowItems.sumOf { it.second }
-                        if (totalSpan < 6) {
-                            Spacer(modifier = Modifier.weight((6 - totalSpan).toFloat()))
+                    }
+                }
+                val naturalWidths = remember(textWidths, maxPadPx) {
+                    textWidths.map { it + maxPadPx * 2 }
+                }
+                val rowWidthPx = constraints.maxWidth
+                val gapPxFloat = with(densityNow) { AppDimens.exploreKindGridSpacing.toPx() }
+                val gapPx = gapPxFloat.roundToInt()
+                val cells = remember(filteredKinds, naturalWidths, rowWidthPx, gapPxFloat) {
+                    packExploreKindCells(
+                        kinds = filteredKinds,
+                        autoWeightAt = { index, _ ->
+                            if (rowWidthPx <= 0) 1f else (naturalWidths[index] + gapPxFloat) / rowWidthPx
+                        },
+                    )
+                }
+                val chipPaddings = remember(textWidths, cells, rowWidthPx, gapPx, maxPadPx) {
+                    filteredKinds.indices.map { index ->
+                        val cell = cells.getOrNull(index)
+                        if (cell == null) AppDimens.exploreKindHorizontalPadding else {
+                            val drawn = exploreCellWidthPx(cell, rowWidthPx, gapPx).toFloat()
+                            val padPx = ((drawn - textWidths[index]) / 2f).coerceIn(0f, maxPadPx)
+                            with(densityNow) { padPx.toDp() }
+                        }
+                    }
+                }
+                // 普通行独立懒组合；只有跨行相连的项才共用一个布局，不能切断 rows 占位。
+                val blocks = remember(cells) { groupExploreKindCells(cells) }
+                LazyColumn(
+                    contentPadding = PaddingValues(vertical = AppDimens.exploreKindGridSpacing),
+                    verticalArrangement = Arrangement.spacedBy(AppDimens.exploreKindGridSpacing),
+                ) {
+                    items(blocks, key = { it.first().index }) { block ->
+                        ExploreKindGridLayout(
+                            cells = block.map { it.value },
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalSpacing = AppDimens.exploreKindGridSpacing,
+                            verticalSpacing = AppDimens.exploreKindGridSpacing,
+                        ) {
+                            block.forEach { indexedCell ->
+                                val index = indexedCell.index
+                                val kind = filteredKinds[index]
+                                val key = kindUrl(kind)
+                                val isSelected = key in selectedUrls
+                                CompositionLocalProvider(
+                                    LocalExploreKindChipPadding provides chipPaddings[index],
+                                ) {
+                                    KindChip(
+                                        text = kind.title,
+                                        isSelected = isSelected,
+                                        onClick = {
+                                            if (multiple) {
+                                                selectedUrls = if (isSelected) {
+                                                    selectedUrls - key
+                                                } else {
+                                                    selectedUrls + key
+                                                }
+                                            } else {
+                                                onSelected(listOf(kind))
+                                                onDismissRequest()
+                                            }
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -280,10 +317,9 @@ fun ExploreKindSelectSheet(
  * - 无 Checkbox，纯背景色变化表示选中状态
  */
 @Composable
-private fun RowScope.KindChip(
+private fun KindChip(
     text: String,
     isSelected: Boolean,
-    spanWeight: Float,
     onClick: () -> Unit,
 ) {
     val backgroundColor by animateColorAsState(
@@ -310,7 +346,7 @@ private fun RowScope.KindChip(
         cornerRadius = 12.dp,
         containerColor = backgroundColor,
         contentColor = contentColor,
-        modifier = Modifier.weight(spanWeight),
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Box(
             modifier = Modifier
@@ -325,95 +361,13 @@ private fun RowScope.KindChip(
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 4.dp),
+                modifier = Modifier.padding(horizontal = LocalExploreKindChipPadding.current),
             )
         }
     }
 }
 
 // ---- 辅助函数 ----
-
-/**
- * 计算分类在网格中的行布局
- *
- * 对标 MD3-main ExploreKindLayout.calculateExploreKindRows 完整算法：
- * - 读取 ExploreKind.style().layout_flexBasisPercent 决定 span
- *   - flexBasisPercent >= 1.0f → 占满整行 (span = maxSpan)
- *   - flexBasisPercent > 0 → 按比例分配 span
- *   - flexGrow > 0 → 默认 3 列
- *   - 其他 → 默认 2 列
- * - layout_wrapBefore → 强制换行
- * - 尾部填充（tailFill）：均匀或尾部扩展以填满 maxSpan
- *
- * @param kinds 分类列表（含样式）
- * @param maxSpan 每行最大列数
- * @return 行列表，每行由 (分类, span) 组成
- */
-private fun calculateExploreKindRows(
-    kinds: List<ExploreKind>,
-    maxSpan: Int,
-): List<List<Pair<ExploreKind, Int>>> {
-    val rows = mutableListOf<MutableList<Pair<ExploreKind, Int>>>()
-    var currentRow = mutableListOf<Pair<ExploreKind, Int>>()
-    var currentSpan = 0
-
-    // 尾部填充：均匀扩展或尾部扩展以填满 maxSpan
-    fun fillCurrentRowTail() {
-        if (currentRow.isEmpty()) return
-        val remain = maxSpan - currentSpan
-        if (remain <= 0) return
-        val allSameSpan = currentRow.map { it.second }.distinct().size == 1
-        if (allSameSpan && currentRow.size > 1) {
-            // 均匀分配剩余空间
-            val addEach = remain / currentRow.size
-            var extra = remain % currentRow.size
-            currentRow.indices.forEach { index ->
-                val (kind, span) = currentRow[index]
-                val add = addEach + if (extra > 0) {
-                    extra -= 1
-                    1
-                } else {
-                    0
-                }
-                currentRow[index] = kind to (span + add)
-            }
-        } else {
-            // 尾部扩展
-            val (lastKind, lastSpan) = currentRow.last()
-            currentRow[currentRow.lastIndex] = lastKind to (lastSpan + remain)
-        }
-        currentSpan += remain
-    }
-
-    kinds.forEach { kind ->
-        val style = kind.style()
-        val span = when {
-            style.layout_wrapBefore || style.layout_flexBasisPercent >= 1.0f -> maxSpan
-            style.layout_flexBasisPercent > 0 -> (maxSpan * style.layout_flexBasisPercent).roundToInt()
-                .coerceIn(1, maxSpan)
-            style.layout_flexGrow > 0f -> 3
-            else -> 2
-        }
-        if ((style.layout_wrapBefore && currentRow.isNotEmpty()) || (currentSpan + span > maxSpan)) {
-            fillCurrentRowTail()
-            rows.add(currentRow)
-            currentRow = mutableListOf()
-            currentSpan = 0
-        }
-        currentRow.add(kind to span)
-        currentSpan += span
-        if (currentSpan >= maxSpan) {
-            rows.add(currentRow)
-            currentRow = mutableListOf()
-            currentSpan = 0
-        }
-    }
-    if (currentRow.isNotEmpty()) {
-        fillCurrentRowTail()
-        rows.add(currentRow)
-    }
-    return rows
-}
 
 /**
  * 获取分类的唯一标识符（URL 优先，回退到标题）

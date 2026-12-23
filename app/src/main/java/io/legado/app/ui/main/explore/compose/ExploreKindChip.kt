@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -17,11 +15,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import io.legado.app.data.entities.rule.ExploreKind
 import io.legado.app.ui.theme.AppDimens
 import io.legado.app.ui.theme.composeActionShape
+import io.legado.app.ui.widget.components.explore.LocalExploreKindChipPadding
 
 /**
  * 发现页分类胶囊（url / button / toggle 三类共用的外观）。
  *
- * 观感对齐原 `item_fillet_text.xml`：圆角胶囊 + 次要容器色填充 + 14sp 主文本，
+ * 文字左右内边距由 [LocalExploreKindChipPadding] 提供（默认 8dp）：分类区按格子可用宽度
+ * 自适应收窄，保证内容定宽的行有舒服的 8dp 留白、5/6 列窄槽又不会因 padding 挤占文字而截断。
+ * 字号维持 bodyMedium(14sp) 不随 MD3 降档（MD3 是 labelMedium 12sp）。
  * 圆角走 [composeActionShape]（与 XML 侧 `ui_action_radius` 同源）。
  */
 @Composable
@@ -37,7 +38,7 @@ internal fun ExploreKindChip(
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .clickable(onClick = onClick)
             .padding(
-                horizontal = AppDimens.exploreKindHorizontalPadding,
+                horizontal = LocalExploreKindChipPadding.current,
                 vertical = AppDimens.exploreKindVerticalPadding,
             ),
         contentAlignment = horizontalAlignment.toBoxAlignment(),
@@ -64,12 +65,13 @@ internal fun ExploreKindActionChip(
     kind: ExploreKind,
     sourceUrl: String,
     controller: ExploreKindsController,
+    display: ExploreKindDisplay? = null,
     onClick: () -> Unit,
 ) {
-    val name by rememberKindName(sourceUrl, kind, controller)
+    val resolved = display ?: rememberExploreKindDisplay(sourceUrl, kind, controller)
     ExploreKindChip(
         modifier = modifier,
-        text = name,
+        text = resolved.chipText,
         horizontalAlignment = kind.style().horizontalAlignment(Alignment.CenterHorizontally),
         onClick = onClick,
     )
@@ -86,27 +88,16 @@ internal fun ExploreKindToggleChip(
     sourceUrl: String,
     controller: ExploreKindsController,
     onFormChanged: (() -> Unit)? = null,
+    display: ExploreKindDisplay? = null,
 ) {
     val style = kind.style()
-    val name by rememberKindName(sourceUrl, kind, controller)
+    val resolved = display ?: rememberExploreKindDisplay(sourceUrl, kind, controller)
     // 同 [ExploreKindSelectField]：候选项按 chars 记忆
     val chars = remember(kind.chars) { kind.charsOrDefault() }
-    val infoMap = remember(sourceUrl, controller) { controller.infoMap(sourceUrl) }
-    // 脚本可以重置同一份 infoMap，版本变化时重新读取，避免显示仍停在旧选项。
-    val infoMapVersion = controller.infoMapVersion(sourceUrl)
-    val char = remember(kind, infoMap, chars, infoMapVersion) {
-        infoMap[kind.title].takeUnless { it.isNullOrEmpty() } ?: (kind.default ?: chars[0])
-    }
-    // 同 [ExploreKindSelectField]：只在 infoMap 没值时落默认值，已有值保持不动
-    LaunchedEffect(kind.title, chars) {
-        if (infoMap[kind.title].isNullOrEmpty()) {
-            infoMap[kind.title] = kind.default ?: chars[0]
-        }
-    }
-    val prefix = style.layout_justifySelf != "right"
+    val char = resolved.value
     ExploreKindChip(
         modifier = modifier,
-        text = if (prefix) char + name else name + char,
+        text = resolved.chipText,
         horizontalAlignment = style.horizontalAlignment(Alignment.CenterHorizontally),
         onClick = {
             val nextIndex = (chars.indexOf(char) + 1).mod(chars.size)

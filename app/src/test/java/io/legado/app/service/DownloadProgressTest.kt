@@ -6,6 +6,15 @@ import org.junit.Test
 class DownloadProgressTest {
 
     @Test
+    fun `进度统计将等待下载中和暂停任务视为未完成`() {
+        assertEquals(true, DownloadStatus.PENDING.isInProgress)
+        assertEquals(true, DownloadStatus.RUNNING.isInProgress)
+        assertEquals(true, DownloadStatus.PAUSED.isInProgress)
+        assertEquals(false, DownloadStatus.SUCCESSFUL.isInProgress)
+        assertEquals(false, DownloadStatus.FAILED.isInProgress)
+    }
+
+    @Test
     fun `calculates large download progress without integer multiplication overflow`() {
         assertEquals(30, DownloadProgress.calculate(30_000_000, 100_000_000))
     }

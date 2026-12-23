@@ -71,6 +71,10 @@ class DownloadManageViewModel(
     private val _selectedTab = MutableStateFlow(DownloadTab.ALL)
     val selectedTab: StateFlow<DownloadTab> = _selectedTab.asStateFlow()
 
+    /** 下载目录路径供空状态展示；仍由调用方注入，便于 JVM 单测验证。 */
+    private val _downloadsDirPath = MutableStateFlow(downloadsDir())
+    val downloadsDirPath: StateFlow<String> = _downloadsDirPath.asStateFlow()
+
     // 过滤后的任务列表
     val filteredTasks: StateFlow<List<DownloadTask>> = combine(
         _tasks, _selectedTab
