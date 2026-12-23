@@ -682,7 +682,7 @@ object AppDimens {
     val paragraphReviewFooterSpacing: Dp = 6.dp
 
     /** 收藏图标的视觉尺寸（四周各留 8dp 空间独立控制视觉）。 */
-    val paragraphReviewFavoriteButtonSize: Dp = 24.dp
+    val paragraphReviewFavoriteButtonSize: Dp = 16.dp
 
     /** 收藏图标内部的图形尺寸（比按钮小一圈）。 */
     val paragraphReviewFavoriteIconSize: Dp = 16.dp
