@@ -685,7 +685,7 @@ object AppDimens {
     val paragraphReviewFavoriteButtonSize: Dp = 26.dp
 
     /** 收藏图标内部的图形尺寸（比按钮小一圈）。 */
-    val paragraphReviewFavoriteIconSize: Dp = 14.dp
+    val paragraphReviewFavoriteIconSize: Dp = 16.dp
 
     /** 收藏按钮的触摸区尺寸（紧凑布局下压缩至 30dp，小于无障碍 48dp 的通用要求）。 */
     val paragraphReviewFavoriteTouchTarget: Dp = 32.dp

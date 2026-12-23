@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -91,36 +92,63 @@ internal fun ParagraphReviewCard(
     ) {
         if (isReply) {
             ParagraphReviewBody(
-                modifier = Modifier.padding(start = AppDimens.paragraphReviewCardPadding + AppDimens.paragraphReviewReplyIndent,
-                    end = AppDimens.paragraphReviewCardPadding, top = AppDimens.paragraphReviewContentSpacing),
-                reviewItem = reviewItem, audioState = audioState, onAction = onAction,
-                onAudioClick = onAudioClick, onAudioSeek = onAudioSeek, isReply = true, replyTarget = replyTarget,
+                modifier = Modifier.padding(
+                    start = AppDimens.paragraphReviewCardPadding + AppDimens.paragraphReviewReplyIndent,
+                    end = AppDimens.paragraphReviewCardPadding,
+                    top = AppDimens.paragraphReviewContentSpacing
+                ),
+                reviewItem = reviewItem,
+                audioState = audioState,
+                onAction = onAction,
+                onAudioClick = onAudioClick,
+                onAudioSeek = onAudioSeek,
+                isReply = true,
+                replyTarget = replyTarget,
                 rootIsGod = rootIsGod,
-                isFavorite = isFavorite, favoriteBusy = favoriteBusy,
+                isFavorite = isFavorite,
+                favoriteBusy = favoriteBusy,
                 favoriteRootId = favoriteRootId,
             )
         } else {
-        Box(Modifier.padding(start = AppDimens.paragraphReviewCardPadding, end = AppDimens.paragraphReviewCardPadding,
-            top = AppDimens.paragraphReviewCardVerticalPadding)) {
-            ParagraphReviewBody(
-                modifier = if (reviewItem.isGod) Modifier.padding(top = AppDimens.paragraphReviewGodHeaderInset)
+            Box(
+                Modifier.padding(
+                    start = AppDimens.paragraphReviewCardPadding,
+                    end = AppDimens.paragraphReviewCardPadding,
+                    top = AppDimens.paragraphReviewCardVerticalPadding
+                )
+            ) {
+                ParagraphReviewBody(
+                    modifier = if (reviewItem.isGod) Modifier.padding(top = AppDimens.paragraphReviewGodHeaderInset)
                     else Modifier,
-                reviewItem = reviewItem, audioState = audioState, onAction = onAction,
-                onAudioClick = onAudioClick, onAudioSeek = onAudioSeek, isReply = false, replyTarget = null,
-                rootIsGod = reviewItem.isGod,
-                isFavorite = isFavorite, favoriteBusy = favoriteBusy,
-                favoriteRootId = favoriteRootId,
-            )
-            if (reviewItem.isGod) {
-                Surface(modifier = Modifier.align(Alignment.TopEnd), shape = composeActionShape(),
-                    color = MaterialTheme.colorScheme.tertiary) {
-                    Text(stringResource(R.string.native_paragraph_review_god_label),
-                        modifier = Modifier.padding(horizontal = AppDimens.paragraphReviewBadgePaddingHorizontal,
-                            vertical = AppDimens.paragraphReviewBadgePaddingVertical),
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onTertiary)
+                    reviewItem = reviewItem,
+                    audioState = audioState,
+                    onAction = onAction,
+                    onAudioClick = onAudioClick,
+                    onAudioSeek = onAudioSeek,
+                    isReply = false,
+                    replyTarget = null,
+                    rootIsGod = reviewItem.isGod,
+                    isFavorite = isFavorite,
+                    favoriteBusy = favoriteBusy,
+                    favoriteRootId = favoriteRootId,
+                )
+                if (reviewItem.isGod) {
+                    Surface(
+                        modifier = Modifier.align(Alignment.TopEnd), shape = composeActionShape(),
+                        color = MaterialTheme.colorScheme.tertiary
+                    ) {
+                        Text(
+                            stringResource(R.string.native_paragraph_review_god_label),
+                            modifier = Modifier.padding(
+                                horizontal = AppDimens.paragraphReviewBadgePaddingHorizontal,
+                                vertical = AppDimens.paragraphReviewBadgePaddingVertical
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onTertiary
+                        )
+                    }
                 }
             }
-        }
         }
     }
 }
@@ -142,14 +170,23 @@ private fun ParagraphReviewBody(
 ) {
     val display = LocalParagraphReviewDisplay.current
     // 快滑和停稳会更换选择容器，展开状态留在外层，避免展开的评论又自动收起。
-    val folding = display.collapseLines > 0 && (reviewItem.content.isNotEmpty() || !replyTarget.isNullOrBlank())
-    val expanded = if (folding) rememberSaveable(reviewItem.id, reviewItem.content, display.collapseLines) {
-        mutableStateOf(false)
-    } else null
-    val canToggle = if (folding) remember(reviewItem.content, display.collapseLines) { mutableStateOf(false) } else null
+    val folding =
+        display.collapseLines > 0 && (reviewItem.content.isNotEmpty() || !replyTarget.isNullOrBlank())
+    val expanded =
+        if (folding) rememberSaveable(reviewItem.id, reviewItem.content, display.collapseLines) {
+            mutableStateOf(false)
+        } else null
+    val canToggle = if (folding) remember(
+        reviewItem.content,
+        display.collapseLines
+    ) { mutableStateOf(false) } else null
     ReviewSelection {
-        Column(modifier.fillMaxWidth().semantics { isTraversalGroup = true },
-            verticalArrangement = Arrangement.spacedBy(AppDimens.paragraphReviewHeaderContentSpacing)) {
+        Column(
+            modifier
+                .fillMaxWidth()
+                .semantics { isTraversalGroup = true },
+            verticalArrangement = Arrangement.spacedBy(AppDimens.paragraphReviewHeaderContentSpacing)
+        ) {
             Row(
                 modifier = if (reviewItem.isGod && !isReply)
                     Modifier.padding(end = AppDimens.paragraphReviewTouchTarget) else Modifier,
@@ -165,31 +202,52 @@ private fun ParagraphReviewBody(
                         ) { ParagraphReviewAvatar(reviewItem = reviewItem, isReply = isReply) }
                     }
                 } else ParagraphReviewAvatar(reviewItem = reviewItem, isReply = isReply)
-                ParagraphReviewIdentity(modifier = Modifier.weight(1f), reviewItem = reviewItem,
-                    onAction = onAction, isReply = isReply)
+                ParagraphReviewIdentity(
+                    modifier = Modifier.weight(1f), reviewItem = reviewItem,
+                    onAction = onAction, isReply = isReply
+                )
             }
             Column(modifier = if (isReply) Modifier else Modifier.padding(start = AppDimens.paragraphReviewReplyIndent)) {
                 Column(verticalArrangement = Arrangement.spacedBy(AppDimens.paragraphReviewContentSpacing)) {
                     if (reviewItem.content.isNotEmpty() || !replyTarget.isNullOrBlank()) {
-                        val prefix = replyTarget?.let { stringResource(R.string.native_paragraph_review_reply_to, it) }
+                        val prefix = replyTarget?.let {
+                            stringResource(
+                                R.string.native_paragraph_review_reply_to,
+                                it
+                            )
+                        }
                         val style = display.bodyStyle(isReply)
                         val maxLines = display.maxLines(expanded?.value == true)
-                        val overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis
-                        val onLayout: ((TextLayoutResult) -> Unit)? = if (canToggle == null) null else { result ->
-                            canToggle.value = display.needsToggle(result.lineCount, result.didOverflowHeight)
-                        }
+                        val overflow =
+                            if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis
+                        val onLayout: ((TextLayoutResult) -> Unit)? =
+                            if (canToggle == null) null else { result ->
+                                canToggle.value =
+                                    display.needsToggle(result.lineCount, result.didOverflowHeight)
+                            }
                         if (prefix == null) {
-                            Text(reviewItem.content, style = style, maxLines = maxLines, overflow = overflow,
-                                onTextLayout = onLayout)
+                            Text(
+                                reviewItem.content,
+                                style = style,
+                                maxLines = maxLines,
+                                overflow = overflow,
+                                onTextLayout = onLayout
+                            )
                         } else {
                             val accent = MaterialTheme.colorScheme.primary
                             val text = remember(prefix, accent, reviewItem.content) {
                                 buildAnnotatedString {
-                                    withStyle(SpanStyle(color = accent, fontWeight = FontWeight.SemiBold)) { append(prefix) }
+                                    withStyle(
+                                        SpanStyle(
+                                            color = accent,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    ) { append(prefix) }
                                     append(reviewItem.content)
                                 }
                             }
-                            Text(text, style = style, maxLines = maxLines, overflow = overflow,
+                            Text(
+                                text, style = style, maxLines = maxLines, overflow = overflow,
                                 onTextLayout = onLayout ?: {})
                         }
                         if (expanded != null && canToggle?.value == true) {
@@ -199,25 +257,44 @@ private fun ParagraphReviewBody(
                                     shape = composeActionShape(),
                                     onClick = { expanded.value = !expanded.value },
                                 ) {
-                                    Text(stringResource(if (expanded.value) R.string.paragraph_display_show_less
-                                        else R.string.paragraph_display_show_more))
+                                    Text(
+                                        stringResource(
+                                            if (expanded.value) R.string.paragraph_display_show_less
+                                            else R.string.paragraph_display_show_more
+                                        )
+                                    )
                                 }
                             }
                         }
                     }
-                    ParagraphReviewMedia(reviewItem = reviewItem, audioState = audioState,
-                        onAction = onAction, onAudioClick = onAudioClick, onAudioSeek = onAudioSeek, isReply = isReply)
+                    ParagraphReviewMedia(
+                        reviewItem = reviewItem,
+                        audioState = audioState,
+                        onAction = onAction,
+                        onAudioClick = onAudioClick,
+                        onAudioSeek = onAudioSeek,
+                        isReply = isReply
+                    )
                     if (reviewItem.authorLiked) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(AppDimens.paragraphReviewIdentitySpacing)) {
-                            Image(painterResource(R.drawable.native_paragraph_review_like), null,
+                            horizontalArrangement = Arrangement.spacedBy(AppDimens.paragraphReviewIdentitySpacing)
+                        ) {
+                            Image(
+                                painterResource(R.drawable.native_paragraph_review_like), null,
                                 modifier = Modifier.size(AppDimens.paragraphReviewBadgeIconSize),
-                                colorFilter = ColorFilter.tint(ParagraphReviewAuthorLikeStyle.content))
-                            Text(if (reviewItem.authorName.isBlank()) stringResource(R.string.native_paragraph_review_author_liked)
-                                else stringResource(R.string.native_paragraph_review_author_named_like, reviewItem.authorName),
-                                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                                color = ParagraphReviewAuthorLikeStyle.content)
+                                colorFilter = ColorFilter.tint(ParagraphReviewAuthorLikeStyle.content)
+                            )
+                            Text(
+                                if (reviewItem.authorName.isBlank()) stringResource(R.string.native_paragraph_review_author_liked)
+                                else stringResource(
+                                    R.string.native_paragraph_review_author_named_like,
+                                    reviewItem.authorName
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ParagraphReviewAuthorLikeStyle.content
+                            )
                         }
                     }
                 }
@@ -237,7 +314,8 @@ private fun ParagraphReviewBody(
 /** 字号变化时同步增加行高，让额外行距独立生效，默认时完整沿用现有主题。 */
 @Composable
 internal fun ParagraphReviewDisplay.bodyStyle(isReply: Boolean): TextStyle {
-    val base = if (isReply) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge
+    val base =
+        if (isReply) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge
     val customFontSize = fontSizeSp?.let {
         if (isReply) maxOf(it - 2, ParagraphReviewDisplay.MIN_FONT_SIZE_SP) else it
     }
@@ -267,7 +345,8 @@ private fun ParagraphReviewFooter(
     rootIsGod: Boolean,
     onAction: (ParagraphReviewAction) -> Unit,
 ) {
-    val metadata = remember(reviewItem.createdAt, reviewItem.location) { paragraphMetadata(reviewItem) }
+    val metadata =
+        remember(reviewItem.createdAt, reviewItem.location) { paragraphMetadata(reviewItem) }
     val floor = reviewItem.floor?.let { stringResource(R.string.native_paragraph_review_floor, it) }
     val author = reviewItem.userName.ifBlank { stringResource(R.string.review_favorite_anonymous) }
     val noText = stringResource(R.string.review_favorite_no_text)
@@ -275,28 +354,44 @@ private fun ParagraphReviewFooter(
         favoriteCardContext(author, reviewItem.content, floor, noText)
     }
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = AppDimens.paragraphReviewFooterMinHeight),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = AppDimens.paragraphReviewFooterMinHeight),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AppDimens.manageActionSpacing),
     ) {
         Row(
-            modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {},
+            modifier = Modifier
+                .weight(1f)
+                .semantics(mergeDescendants = true) {},
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AppDimens.manageActionSpacing),
         ) {
-            Text((listOfNotNull(floor) + metadata).joinToString(" · "), Modifier.weight(1f),
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                (listOfNotNull(floor) + metadata).joinToString(" · "),
+                Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             // 书源协议仅提供点赞数，没有点赞操作接口，因此此处不绑定点击动作。
-            val likesDescription = stringResource(R.string.native_paragraph_review_likes, reviewItem.likes)
-            Row(Modifier.clearAndSetSemantics { contentDescription = likesDescription },
+            val likesDescription =
+                stringResource(R.string.native_paragraph_review_likes, reviewItem.likes)
+            Row(
+                Modifier.clearAndSetSemantics { contentDescription = likesDescription },
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AppDimens.paragraphReviewFooterSpacing)) {
-                Image(painterResource(R.drawable.native_paragraph_review_like), null,
+                horizontalArrangement = Arrangement.spacedBy(AppDimens.paragraphReviewFooterSpacing)
+            ) {
+                Image(
+                    painterResource(R.drawable.native_paragraph_review_like), null,
                     modifier = Modifier.size(AppDimens.shelfMetaIconSize),
-                    colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant))
-                Text(reviewItem.likes.toString(), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant)
+                )
+                Text(
+                    reviewItem.likes.toString(), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
         // 收藏按钮独立于合并语义的点赞信息区，避免被读成点赞的一部分，也保留文本选择。
@@ -306,7 +401,14 @@ private fun ParagraphReviewFooter(
                 busy = favoriteBusy,
                 itemContext = favoriteContext,
                 rootIsGod = rootIsGod,
-                onToggle = { onAction(ParagraphReviewAction.ToggleFavorite(reviewItem, favoriteRootId)) },
+                onToggle = {
+                    onAction(
+                        ParagraphReviewAction.ToggleFavorite(
+                            reviewItem,
+                            favoriteRootId
+                        )
+                    )
+                },
             )
         }
     }
@@ -349,7 +451,12 @@ private fun FavoriteButton(
         modifier = Modifier
             .size(AppDimens.paragraphReviewFavoriteTouchTarget)
             .clip(buttonShape)
-            .clickable(enabled = !busy, role = Role.Button, onClickLabel = action, onClick = onToggle)
+            .clickable(
+                enabled = !busy,
+                role = Role.Button,
+                onClickLabel = action,
+                onClick = onToggle
+            )
             .semantics {
                 selected = isFavorite
                 if (isFavorite) stateDescription = saved
@@ -361,13 +468,21 @@ private fun FavoriteButton(
             shape = buttonShape,
             color = if (busy) buttonColors.disabledContainerColor else buttonColors.containerColor,
             contentColor = if (busy) buttonColors.disabledContentColor else buttonColors.contentColor,
-            border = if (useGodColor) BorderStroke(AppDimens.dividerThickness, colors.outlineVariant) else null,
+            border = if (useGodColor) BorderStroke(
+                AppDimens.dividerThickness,
+                colors.outlineVariant
+            ) else null,
         ) {
-            Icon(
-                imageVector = if (isFavorite) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                contentDescription = action,
-                modifier = Modifier.size(AppDimens.paragraphReviewFavoriteIconSize),
-            )
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (isFavorite) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                    contentDescription = action,
+                    modifier = Modifier.size(AppDimens.paragraphReviewFavoriteIconSize),
+                )
+            }
         }
     }
 }
