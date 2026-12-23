@@ -156,7 +156,7 @@ jobs:
       contents: write
     steps:
       - name: 下载所有 APK
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           pattern: '*_apk'
           path: all_apks
@@ -195,7 +195,7 @@ jobs:
         with:
           node-version: 20
       - name: 下载所有 APK
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           pattern: '*_apk'
           path: all_apks
