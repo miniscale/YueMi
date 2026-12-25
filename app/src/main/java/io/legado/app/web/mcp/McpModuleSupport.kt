@@ -43,16 +43,15 @@ internal object McpModuleSupport {
                 "boolean" -> value.isJsonPrimitive && value.asJsonPrimitive.isBoolean
                 "number" -> value.isJsonPrimitive && value.asJsonPrimitive.isNumber &&
                     runCatching { value.asDouble.isFinite() }.getOrDefault(false)
-                "integer" -> value.isJsonPrimitive && value.asJsonPrimitive.isNumber &&
-                    runCatching { value.asBigDecimal.longValueExact() }.isSuccess
+                "integer" -> value.isJsonPrimitive && value.asJsonPrimitive.isNumber
                 else -> false
             }
             require(valid) { "$key must be $type" }
             if (type == "integer") {
-                val minimum = (property["minimum"] as? Number)?.toInt() ?: Int.MIN_VALUE
-                val maximum = (property["maximum"] as? Number)?.toInt() ?: Int.MAX_VALUE
                 val number = runCatching { value.asBigDecimal.longValueExact() }.getOrNull()
-                require(number != null && number in minimum.toLong()..maximum.toLong()) {
+                val minimum = (property["minimum"] as? Number)?.toLong() ?: Int.MIN_VALUE.toLong()
+                val maximum = (property["maximum"] as? Number)?.toLong() ?: Int.MAX_VALUE.toLong()
+                require(number != null && number in minimum..maximum) {
                     "$key must be an integer in $minimum..$maximum"
                 }
             }

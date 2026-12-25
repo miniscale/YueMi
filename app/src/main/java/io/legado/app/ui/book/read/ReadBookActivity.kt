@@ -2340,7 +2340,6 @@ class ReadBookActivity :
         observeEvent<ArrayList<Int>>(EventBus.UP_CONFIG) {
             it.forEach { value ->
                 when (value) {
-                    0 -> upSystemUiVisibility()
                     1 -> readView.upBg()
                     2 -> readView.upStyle()
                     3 -> readView.upBgAlpha()
@@ -2355,6 +2354,8 @@ class ReadBookActivity :
                     13 -> upPageAnim()
                 }
             }
+            // 同一批配置可能同时更新系统栏和背景，等 upBg 写入新均色后只刷新一次。
+            if (0 in it || 1 in it) upSystemUiVisibility()
             // 字重原本只更新共享画笔；测量画笔隔离后需要新排版，已有事件5时不重复请求。
             if (io.legado.app.ui.book.read.page.provider.layoutStyleNeedsReload(it, isInitFinish)) {
                 ReadBook.loadContent(resetPageOffset = false, forceReload = true)

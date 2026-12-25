@@ -33,6 +33,33 @@ class ImageUtilsTest {
         verify(exactly = 2) { source.evalJS("decode", any()) }
     }
 
+    @Test fun firstPlainInlineImageCallbackCanBeTriggeredByContentCachePath() {
+        val source = source(png)
+        val src = "data:image/png;base64,x"
+        assertSame(png, ImageUtils.decode(src, png, false, source))
+        ImageUtils.runDecodeRuleForSideEffect(src, source, null)
+        verify(exactly = 1) { source.evalJS("decode", any()) }
+    }
+
+    @Test fun encryptedInlineImageDoesNotRequireSideEffectFallbackAfterDecode() {
+        val source = source(png)
+        val src = "data:image/png;base64,x"
+        assertSame(png, ImageUtils.decode(src, encrypted, false, source))
+        verify(exactly = 1) { source.evalJS("decode", any()) }
+    }
+
+    @Test fun cachedInlineImageRunsRuleForSideEffect() {
+        val source = source(png)
+        ImageUtils.runDecodeRuleForSideEffect("data:image/png;base64,x", source, null)
+        verify(exactly = 1) { source.evalJS("decode", any()) }
+    }
+
+    @Test fun sideEffectRuleIgnoresNonInlineImage() {
+        val source = source(png)
+        ImageUtils.runDecodeRuleForSideEffect("https://example.com/a", source, null)
+        verify(exactly = 0) { source.evalJS(any(), any()) }
+    }
+
     @Test fun invalidDecodeFallsBackToOriginalImage() {
         val source = source(encrypted)
         assertSame(png, ImageUtils.decode("https://example.com/a", png, false, source))

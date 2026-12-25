@@ -240,10 +240,14 @@ java.connect(urlStr, header = null, callTimeout: Long? = null): StrResponse
 //返回的StrResponse对象具有的方法 body() code() message() headers() raw() toString() callTime()
 
 java.post(url: String, body: String, headerMap: Map<String, String>, timeout: Int? = null): Connection.Response
+java.post(url: String, body: String, headerJson: String?): Connection.Response
 
 java.get(url: String, headerMap: Map<String, String>, timeout: Int? = null): Connection.Response
+java.get(url: String, headerJson: String?): Connection.Response
 
 java.head(url: String, headerMap: Map<String, String>, timeout: Int? = null): Connection.Response
+java.head(url: String, headerJson: String?): Connection.Response
+// 书源规则可传 JSON.stringify(headers)，空白或解析失败时不附加请求头；指定超时请用 Map 版。
 // get/head/post 默认验证 HTTPS 证书；证书不可信时请求失败并向脚本报告异常。
 // 仅在设置中显式开启“跳过SSL验证”时沿用不安全连接兼容模式，关闭后不自动降级。
 

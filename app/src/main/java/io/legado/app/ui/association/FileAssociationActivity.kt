@@ -1,8 +1,10 @@
 package io.legado.app.ui.association
 
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.viewModels
+import androidx.core.content.IntentCompat
 import androidx.core.os.postDelayed
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
@@ -41,7 +43,8 @@ class FileAssociationActivity :
     VMBaseActivity<ActivityTranslucenceBinding, FileAssociationViewModel>() {
 
     private val localBookTreeSelect = registerForActivityResult(HandleFileContract()) {
-        intent.data?.let { uri ->
+        // SEND 的文件来自 EXTRA_STREAM，不能依赖仅 VIEW 提供的 data。
+        sourceUri()?.let { uri ->
             it.uri?.let { treeUri ->
                 AppConfig.defaultBookTreeUri = treeUri.toString()
                 importBook(treeUri, uri)
@@ -78,6 +81,14 @@ class FileAssociationActivity :
         viewModel.successLive.observe(this) {
             when (it.first) {
                 "bookSource" -> showDialogFragment(ImportBookSourceDialog(it.second, true))
+                "jsBookSource" -> {
+                    val source = it.second
+                    alert(getString(R.string.import_book_source), getString(R.string.confirm_shared_js)) {
+                        yesButton { showDialogFragment(ImportBookSourceDialog(source, true)) }
+                        noButton { finish() }
+                        onCancelled { finish() }
+                    }
+                }
                 "rssSource" -> showDialogFragment(ImportRssSourceDialog(it.second, true))
                 "replaceRule" -> showDialogFragment(ImportReplaceRuleDialog(it.second, true))
                 "httpTts" -> showDialogFragment(ImportHttpTtsDialog(it.second, true))
@@ -115,6 +126,10 @@ class FileAssociationActivity :
                 }
             }
         }
+        if (intent.action == Intent.ACTION_SEND) {
+            dispatchSharedIntent()
+            return
+        }
         intent.data?.let { data ->
             if (data.isContentScheme() && data.canRead()) {
                 viewModel.dispatchIntent(data)
@@ -132,6 +147,28 @@ class FileAssociationActivity :
                     }.request()
             }
         } ?: finish()
+    }
+
+    private fun sourceUri(): Uri? = if (intent.action == Intent.ACTION_SEND) {
+        IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+    } else {
+        intent.data
+    }
+
+    private fun dispatchSharedIntent() {
+        if (!isSupportedSharedImportMimeType(intent.type)) {
+            viewModel.reportInvalidSharedContent()
+            return
+        }
+        val uri = sourceUri()
+        if (uri != null) {
+            if (uri.isContentScheme()) viewModel.dispatchIntent(uri)
+            else viewModel.reportInvalidSharedContent()
+            return
+        }
+        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+        if (text.isNullOrBlank()) viewModel.reportInvalidSharedContent()
+        else viewModel.dispatchSharedText(text)
     }
 
     private fun importBook(uri: Uri) {
@@ -265,3 +302,15 @@ class FileAssociationActivity :
     }
 
 }
+
+private val sharedImportMimeTypes = setOf(
+    "text/plain", "text/*", "application/json", "application/epub+zip", "application/pdf",
+    "application/zip", "application/x-zip-compressed", "application/x-rar-compressed",
+    "application/vnd.rar", "application/x-7z-compressed", "application/mobi",
+    "application/x-mobipocket-ebook", "application/azw", "application/azw3",
+    "application/x-mobi8-ebook", "application/octet-stream"
+)
+
+/** 与清单的 SEND 过滤器保持一致，兼容发送端附带的字符集。 */
+internal fun isSupportedSharedImportMimeType(mimeType: String?): Boolean =
+    mimeType?.substringBefore(';')?.trim()?.lowercase() in sharedImportMimeTypes

@@ -5,6 +5,8 @@
     <string name="app_name_a">阅读A</string>
     <string name="app_name_debug" translatable="false">阅读D</string>
     <string name="receiving_shared_label">阅读·搜索</string>
+    <string name="receiving_shared_import_label">阅读·导入</string>
+    <string name="confirm_shared_js">解析此书源会运行 JavaScript。仅在信任文件来源时继续。是否解析？</string>
     <string name="tip_perm_request_storage">阅读需要访问存储卡权限，请前往“设置”—“应用权限”，打开所需权限</string>
 
     <!--Other-->

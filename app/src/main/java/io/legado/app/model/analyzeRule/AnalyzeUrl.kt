@@ -22,7 +22,7 @@ import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.CacheManager
 import io.legado.app.data.repository.debug.FlowLogRecorder
 import io.legado.app.help.ConcurrentRateLimiter
-import io.legado.app.help.JsExtensions
+import io.legado.app.help.JsHttpExtensions
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.exoplayer.ExoPlayerHelper
 import io.legado.app.help.glide.GlideHeaders
@@ -99,7 +99,7 @@ class AnalyzeUrl(
     hasLoginHeader: Boolean = true,
     private val infoMap: MutableMap<String, String>? = null,
     private val extraParams: Map<String, Any> = emptyMap()
-) : JsExtensions {
+) : JsHttpExtensions {
     constructor(mUrl: String) : this(mUrl, null)
 
     var ruleUrl = ""

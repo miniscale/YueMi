@@ -1,10 +1,12 @@
 package io.legado.app.utils
 
+import com.script.rhino.RhinoInterruptError
 import io.legado.app.constant.AppLog
 import io.legado.app.data.entities.BaseSource
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.RssSource
+import kotlinx.coroutines.CancellationException
 import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
 import java.io.InputStream
@@ -24,7 +26,9 @@ object ImageUtils {
         if (ruleJs.isNullOrBlank()) return bytes
         val originalIsImage = isImageBytes(bytes)
         // 内联图片可能已由书源 JS 解密；密文形式的 data URL 仍须执行规则。
-        if (src.startsWith("data:", ignoreCase = true) && originalIsImage) return bytes
+        if (originalIsImage && src.startsWith("data:", ignoreCase = true)) {
+            return bytes
+        }
         val decoded = kotlin.runCatching {
             source?.evalJS(ruleJs) {
                 put("book", book)
@@ -80,6 +84,32 @@ object ImageUtils {
     }
 
     fun skipDecode(source: BaseSource?, isCover: Boolean): Boolean = getRuleJs(source, isCover).isNullOrBlank()
+
+    /**
+     * 对成品或已缓存的 data: 图片补跑 imageDecode 规则，不把真实图片交给脚本。
+     *
+     * 部分书源把 imageDecode 当作图片加载回调，用它清理正文处理阶段写入的点击守卫。
+     * 密文首次下载已执行解密规则，不应额外调用。
+     */
+    fun runDecodeRuleForSideEffect(src: String, source: BaseSource?, book: Book?) {
+        if (source == null || !src.startsWith("data:", ignoreCase = true)) return
+        val ruleJs = getRuleJs(source, isCover = false)
+        if (ruleJs.isNullOrBlank()) return
+        try {
+            source.evalJS(ruleJs) {
+                put("book", book)
+                put("result", ByteArray(0))
+                put("src", src)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RhinoInterruptError) {
+            (e.cause as? CancellationException)?.let { throw it }
+            AppLog.putDebug("内联图片加载回调执行失败", e)
+        } catch (e: Exception) {
+            AppLog.putDebug("内联图片加载回调执行失败", e)
+        }
+    }
 
     /**
      * 以有界文件头识别成品图片，避免重复解密；这不是像素有效性校验。

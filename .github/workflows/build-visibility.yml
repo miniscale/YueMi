@@ -1,0 +1,122 @@
+name: APK build controller
+
+on:
+  workflow_call:
+    inputs:
+      workflow:
+        required: true
+        type: string
+    secrets:
+      GH_VISIBILITY_TOKEN:
+        required: true
+
+permissions:
+  actions: write
+  contents: read
+
+env:
+  API: repos/${{ github.repository }}
+  WORKER: ${{ inputs.workflow }}
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: 核实默认分支、最新提交和调度入口
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ $GITHUB_REF == refs/heads/main && $WORKER =~ ^(test|release)\.yml$ ]]
+          [[ $(gh api "$API" --jq '[.default_branch,.visibility]|join(":")') == main:private ]]
+          [[ $(gh api "$API/branches/main" --jq .commit.sha) == "$GITHUB_SHA" ]]
+          [[ $(gh api "$API/actions/workflows/$WORKER" --jq .state) == active ]]
+
+  dispatch:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 128
+    outputs:
+      worker: ${{ steps.launch.outputs.worker }}
+    steps:
+      - name: 临时公开并核实
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ secrets.GH_VISIBILITY_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${GH_TOKEN:?未配置 GH_VISIBILITY_TOKEN}"
+          [[ $(gh api "$API" --jq .visibility) == private ]]
+          gh api -X PATCH "$API" -f visibility=public --silent
+          [[ $(gh api "$API" --jq .visibility) == public ]]
+
+      - name: 公开后启动独立运行
+        id: launch
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          worker=$(gh api -X POST "$API/actions/workflows/$WORKER/dispatches" \
+            -H 'X-GitHub-Api-Version: 2026-03-10' -f ref=main \
+            -f "inputs[target]=$GITHUB_SHA" -f "inputs[parent]=$GITHUB_RUN_ID" \
+            -f "inputs[before]=$BEFORE" --jq .workflow_run_id)
+          [[ $worker =~ ^[1-9][0-9]*$ ]]
+          echo "worker=$worker" >> "$GITHUB_OUTPUT"
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$worker"
+
+      - name: 等待指定运行，最多两小时
+        timeout-minutes: 122
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKER_ID: ${{ steps.launch.outputs.worker }}
+        run: |
+          set -euo pipefail
+          while (( SECONDS < 7200 )); do
+            result=$(timeout 20s gh api "$API/actions/runs/$WORKER_ID" --jq 'if .status == "completed" then .conclusion else "pending" end')
+            case "$result" in
+              success) exit 0 ;;
+              pending) sleep 30 ;;
+              *) echo "::error::子运行结束：$result"; exit 1 ;;
+            esac
+          done
+          echo '::error::公开构建超时'; exit 1
+
+  restore-private:
+    # 不依赖公开步骤的输出，避免执行器失联时跳过恢复。
+    needs: [preflight, dispatch]
+    if: always() && needs.preflight.result == 'success' && needs.dispatch.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: 异常时取消尚未结束的子运行
+        if: always() && needs.dispatch.result != 'success' && needs.dispatch.outputs.worker != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKER_ID: ${{ needs.dispatch.outputs.worker }}
+        run: |
+          timeout 15s gh api -X POST "$API/actions/runs/$WORKER_ID/cancel" --silent || echo '::warning::子运行可能已结束或取消未成功'
+
+      - name: 恢复并核实私有状态
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GH_VISIBILITY_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${GH_TOKEN:?未配置 GH_VISIBILITY_TOKEN}"
+          if [[ $(timeout 15s gh api "$API" --jq .visibility) == private ]]; then exit 0; fi
+          for i in 1 2 3 4 5; do
+            if timeout 20s gh api -X PATCH "$API" -f visibility=private --silent &&
+               [[ $(timeout 15s gh api "$API" --jq .visibility) == private ]]; then
+              echo '已核实仓库为私有'; exit 0
+            fi
+            if ((i < 5)); then sleep 10; fi
+          done
+          echo '::error::无法确认仓库可见性，请立即手动恢复私有。'; exit 1

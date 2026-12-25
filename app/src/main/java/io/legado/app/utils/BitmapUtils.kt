@@ -258,33 +258,33 @@ fun Bitmap.stackBlur(radius: Int = 8): Bitmap {
 }
 
 /**
- * 取平均色
+ * 在整张图上均匀采样，每轴最多 50 个点，尺寸无效时返回 0。
+ * 保留原有的通道亮度补偿，但需限制上界，避免接近白色时溢出到相邻通道。
  */
 fun Bitmap.getMeanColor(): Int {
-    val width: Int = this.width
-    val height: Int = this.height
-    var pixel: Int
+    val w = width
+    val h = height
+    if (w <= 0 || h <= 0) return 0
+    val columns = minOf(w, 50)
+    val rows = minOf(h, 50)
+    val count = columns * rows
     var pixelSumRed = 0
     var pixelSumBlue = 0
     var pixelSumGreen = 0
-    for (i in 0..99) {
-        for (j in 70..99) {
-            pixel = this.getPixel(
-                (i * width / 100.toFloat()).roundToInt().coerceIn(0, width - 1),
-                (j * height / 100.toFloat()).roundToInt().coerceIn(0, height - 1)
-            )
+    for (row in 0 until rows) {
+        val y = ((row + 0.5) * h / rows).toInt()
+        for (column in 0 until columns) {
+            val x = ((column + 0.5) * w / columns).toInt()
+            val pixel = getPixel(x, y)
             pixelSumRed += Color.red(pixel)
             pixelSumGreen += Color.green(pixel)
             pixelSumBlue += Color.blue(pixel)
         }
     }
-    val averagePixelRed = pixelSumRed / 3000
-    val averagePixelBlue = pixelSumBlue / 3000
-    val averagePixelGreen = pixelSumGreen / 3000
+    fun channel(sum: Int) = (sum / count + 3).coerceAtMost(255)
     return Color.rgb(
-        averagePixelRed + 3,
-        averagePixelGreen + 3,
-        averagePixelBlue + 3
+        channel(pixelSumRed),
+        channel(pixelSumGreen),
+        channel(pixelSumBlue),
     )
-
 }

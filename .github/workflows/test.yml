@@ -19,19 +19,59 @@ on:
     types:
       - completed
   workflow_dispatch:
+    inputs:
+      parent:
+        description: 父运行 ID（手动构建留空）
+        type: string
+      target:
+        description: 目标 SHA（手动构建留空）
+        type: string
+      before:
+        description: 推送前 SHA（手动构建留空）
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ (inputs.parent || inputs.target || inputs.before || github.ref != 'refs/heads/main' || github.event_name == 'pull_request') && format('apk-child-{0}', github.run_id) || 'apk-build-visibility' }}
+  cancel-in-progress: false
 
 jobs:
 
+  controller:
+    if: >-
+      !inputs.parent && !inputs.target && !inputs.before &&
+      vars.PUBLIC_DURING_BUILD == 'true' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event != 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/build-visibility.yml
+    with:
+      workflow: test.yml
+    secrets:
+      GH_VISIBILITY_TOKEN: ${{ secrets.GH_VISIBILITY_TOKEN }}
+
+  validate:
+    if: inputs.parent || inputs.target || inputs.before
+    permissions:
+      actions: read
+    uses: ./.github/workflows/validate-apk.yml
+    with:
+      parent: ${{ inputs.parent }}
+      target: ${{ inputs.target }}
+      workflow: test.yml
+
   prepare:
+    needs: validate
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request'
+    if: >-
+      github.event_name != 'pull_request' && !cancelled() &&
+      (needs.validate.result == 'success' ||
+      (needs.validate.result == 'skipped' && vars.PUBLIC_DURING_BUILD != 'true'))
     permissions:
       contents: read
       pull-requests: read
@@ -71,7 +111,9 @@ jobs:
       - id: updateLog
         env:
           COMMIT_MSG: ${{ github.event.head_commit.message }}
+          BEFORE_SHA: ${{ github.event.before || inputs.before }}
         run: |
+          if [[ -n "$BEFORE_SHA" ]]; then COMMIT_MSG=$(git log -1 --pretty=%B); fi
           git fetch --unshallow --depth=20 origin main 2>/dev/null || git fetch --depth=20 origin main 2>/dev/null || true
           UPDATED_CONTENT=""
           IS_MERGE_PR=false
@@ -111,9 +153,8 @@ jobs:
             UPDATED_CONTENT="$COMMIT_MSG"
             echo "DEBUG: UPDATED_CONTENT (from commit msg)=$UPDATED_CONTENT"
           else
-            if [ "${{ github.event_name }}" == "push" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
-              BEFORE_SHA="${{ github.event.before }}"
-              AFTER_SHA="${{ github.event.after }}"
+            if [[ $BEFORE_SHA =~ ^[0-9a-f]{40}$ && $BEFORE_SHA != 0000000000000000000000000000000000000000 ]]; then
+              AFTER_SHA="$GITHUB_SHA"
               COMMIT_RANGE="$BEFORE_SHA..$AFTER_SHA"
               echo "DEBUG: COMMIT_RANGE=$COMMIT_RANGE"
               if git rev-parse "$COMMIT_RANGE" >/dev/null 2>&1; then
@@ -166,8 +207,30 @@ jobs:
           # 新增 debug 构建类型
           echo 'build_matrix={"product":["app"],"type":["release","releaseS","releaseLegacy","debug"]}' >> $GITHUB_OUTPUT
 
-  build:
+  draft:
     needs: prepare
+    outputs:
+      id: ${{ steps.create.outputs.id }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+      - id: create
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: node .github/scripts/apk-release.mjs create
+
+  build:
+    needs: [prepare, draft]
+    permissions:
+      contents: write
     strategy:
       matrix: ${{ fromJson(needs.prepare.outputs.build_matrix) }}
       fail-fast: false
@@ -290,33 +353,19 @@ jobs:
               mv "$file" "${{ github.workspace }}/apk/legado_兼容版_${{ env.VERSIONL }}_$typeName${abiPart}.apk"
             fi
           done
-          echo "移动mapping文件"
-          mkdir -p ${{ github.workspace }}/mapping/
-          for file in "${{ github.workspace }}"/app/build/outputs/mapping/*/mapping.txt; do
-            mv "$file" ${{ github.workspace }}/mapping/mapping.txt
-          done
+
 
       - name: Clean temporary release signing key
         if: always() && matrix.type != 'debug'
         run: rm -f "$RUNNER_TEMP/release-signing.jks"
 
-      - name: Move Missing Rules Files
-        if: always()
+      - name: 输出 R8 缺失规则诊断
+        if: failure()
         run: |
           shopt -s nullglob
-          echo "移动missing_rules.txt文件"
-          mkdir -p "${{ github.workspace }}/mapping/"
-          for file in "${{ github.workspace }}"/app/build/outputs/mapping/*/missing_rules.txt; do
-            mv "$file" "${{ github.workspace }}/mapping/missing_rules.txt"
+          for file in app/build/outputs/mapping/*/missing_rules.txt; do
+            sed -n '1,100p' "$file"
           done
-
-      - name: Upload Missing Rules File To Artifact
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: legado.${{ env.product }}.${{ env.type }}.mapping.missing_rules
-          if-no-files-found: ignore
-          path: ${{ github.workspace }}/mapping/missing_rules.txt
 
       - name: Check Build production
         run: |
@@ -328,19 +377,12 @@ jobs:
           fi
           printf 'APK: %s\n' "${apks[@]}"
 
-      - name: Upload App To Artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: legado.${{ env.product }}.${{ env.type }}
-          if-no-files-found: error
-          path: ${{ github.workspace }}/apk/*.apk
-
-      - name: Upload Mapping File To Artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: legado.${{ env.product }}.${{ env.type }}.mapping
-          if-no-files-found: ignore
-          path: ${{ github.workspace }}/mapping/mapping.txt
+      - name: 将 APK 直传本次草稿并核对 SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_ID: ${{ needs.draft.outputs.id }}
+        run: node .github/scripts/apk-release.mjs upload apk "${{ matrix.type }}"
 
   cleanup-gradle-cache:
     needs: [prepare, build]
@@ -365,72 +407,46 @@ jobs:
             "gradle-test-build-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}-${{ runner.os }}-debug"
 
   prerelease:
-    needs: [ prepare, build ]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [prepare, draft, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    env:
-      VERSION: ${{ needs.prepare.outputs.version }}
-      VERSIONL: ${{ needs.prepare.outputs.versionL }}
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 1
-      - uses: actions/download-artifact@v8
+          persist-credentials: false
+      - uses: actions/setup-node@v5
         with:
-          path: apk/
-          # 注释pattern，允许下载debug包上传GitHub Release
-          # pattern: 'legado.app.release*'
-
-      - working-directory: apk/
-        run: |
-          mv */*.apk .
-          rm -rf */
-
-          for file in `ls *.apk`; do
-            # Debug包重命名为 z_debug 开头，排到列表最后
-            if [[ "$file" == *Debug调试包* ]]; then
-              mv "$file" $(echo "$file" | sed -e 's/Debug调试包/z_debug/')
-              continue
-            fi
-            if [[ "$file" == *原包名* ]]; then
-              mv "$file" $(echo $file | sed -e s/原包名/release/ -e s/测试版/beta/)
-            elif [[ "$file" == *旧版覆盖* ]]; then
-              mv "$file" $(echo $file | sed -e s/旧版覆盖/legacy/ -e s/兼容版/compat/)
-            else
-              mv "$file" $(echo $file | sed -e s/共存/releaseS/ -e s/正式版/plus/)
-            fi
-          done
-
-      - name: Publish Official Release
+          node-version: 20
+      - name: 发布正式版
         if: needs.prepare.outputs.updateLog_updated == 'yes'
-        uses: softprops/action-gh-release@v2
-        with:
-          name: legado_app_${{ env.VERSION }}
-          tag_name: ${{ env.VERSION }}
-          body: |
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_ID: ${{ needs.draft.outputs.id }}
+          TITLE: legado_app_${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.version }}
+          NOTES: |
             ⚠️ **每次安装前请备份！**
             ### 更新内容
             ${{ fromJSON(needs.prepare.outputs.updateLog_content) }}
 
             ${{ fromJSON(needs.prepare.outputs.contributors_content || '""') }}
-          prerelease: false
-          files: ${{ github.workspace }}/apk/*.apk
-          fail_on_unmatched_files: true
-
-      - name: Publish Pre-Release
+        run: node .github/scripts/apk-release.mjs publish test
+      - name: 发布预览版
         if: needs.prepare.outputs.updateLog_updated != 'yes'
-        uses: softprops/action-gh-release@v2
-        with:
-          name: legado_app_${{ env.VERSIONL }}
-          tag_name: beta-${{ env.VERSIONL }}
-          body: |
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_ID: ${{ needs.draft.outputs.id }}
+          TITLE: legado_app_${{ needs.prepare.outputs.version }}
+          TAG: beta-${{ needs.prepare.outputs.version }}
+          NOTES: |
             ### 更新内容
             ${{ fromJSON(needs.prepare.outputs.updateLog_content) }}
 
             ${{ fromJSON(needs.prepare.outputs.contributors_content || '""') }}
-            
+
             ⚠️ **重要提醒：安装前请务必备份您的数据！**
 
             📦 **APK版本说明：**
@@ -440,7 +456,7 @@ jobs:
             | 兼容版 | compact | 可覆盖原版和lyc版 |
             | 共存版 | plus | 独立安装，与主版本共存 |
             | 调试包 | debug | 独立安装，与其他共存，适用于调试用，无代码混淆，函数名完整，方便抓取崩溃、报错日志定位问题。此版本能正常抓包 |
-            
+
             四个包名都不同，在安卓系统中不同包名视为不同软件，都可以独立存在。
 
             📱 **ABI架构说明：**
@@ -451,12 +467,30 @@ jobs:
             | universal | 包含所有ABI的通用包（体积较大，兼容所有设备） |
 
             请根据您的设备架构选择对应的APK安装。如果不确定设备架构，请选择 universal 版本。
-          prerelease: true
-          files: ${{ github.workspace }}/apk/*.apk
-          fail_on_unmatched_files: true
+        run: node .github/scripts/apk-release.mjs publish test
+
+  discard-draft:
+    needs: [prepare, draft, build, prerelease]
+    if: always() && needs.draft.result == 'success' && needs.prerelease.result != 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+      - name: 仅清理本次未发布的草稿
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_ID: ${{ needs.draft.outputs.id }}
+        run: node .github/scripts/apk-release.mjs discard
 
   lanzou:
-    needs: [ prepare, build ]
+    needs: [prepare, draft, prerelease]
     if: ${{ github.event_name != 'pull_request' && needs.prepare.outputs.lanzou == 'yes' }}
     runs-on: ubuntu-latest
     env:
@@ -469,12 +503,17 @@ jobs:
       LANZOU_URL: ${{ secrets.LANZOU_URL }}
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v8
         with:
-          path: apk/
-          # pattern: 'legado.app.release*'
-      - working-directory: apk/
-        run: mv */*.apk . ;rm -rf */
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+      - name: 从本次 GitHub Release 下载并校验 APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_ID: ${{ needs.draft.outputs.id }}
+        run: node .github/scripts/apk-release.mjs download apk
       - name: Upload To Lanzou
         continue-on-error: true
         run: |
@@ -483,43 +522,24 @@ jobs:
           echo "[$(date -u -d '+8 hour' '+%Y.%m.%d %H:%M:%S')] 分享链接: $LANZOU_URL"
 
   telegram:
-    needs: [prepare, build]
+    needs: [prepare, draft, prerelease]
     if: github.event_name != 'pull_request' && needs.prepare.outputs.telegram == 'yes'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@v5
         with:
-          path: apk/
-          # pattern: 'legado.app.release*'
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+      - name: 从本次 GitHub Release 下载并校验 APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_ID: ${{ needs.draft.outputs.id }}
+        run: node .github/scripts/apk-release.mjs download apk
       - id: set-tags
-        working-directory: apk/
-        run: |
-          mv */*.apk .
-          rm -rf */
-          has_plus=false
-          has_legacy=false
-          for file in `ls *.apk`; do
-            if [[ "$file" == *原包名* ]]; then
-              mv "$file" $(echo $file | sed s/原包名/beta/)
-            elif [[ "$file" == *旧版覆盖* ]]; then
-              mv "$file" $(echo $file | sed s/旧版覆盖/legacy/)
-              has_legacy=true
-            else
-              mv "$file" $(echo $file | sed s/共存/plus/)
-              has_plus=true
-            fi
-          done
-          tags=""
-          if [ "$has_plus" = true ] && [ "$has_legacy" = true ]; then
-            tags="#beta #plus #legacy"
-          elif [ "$has_plus" = true ]; then
-            tags="#beta #plus"
-          elif [ "$has_legacy" = true ]; then
-            tags="#beta #legacy"
-          else
-            tags="#beta"
-          fi
-          echo "TAGS=$tags" >> $GITHUB_OUTPUT
+        run: echo 'TAGS=#beta #plus #legacy' >> "$GITHUB_OUTPUT"
       - name: Post to channel
         continue-on-error: true
         uses: xireiki/channel-post@v1
@@ -535,7 +555,7 @@ jobs:
           method: sendFile
 
   gitee:
-    needs: [prepare, build]
+    needs: [prepare, draft, prerelease]
     if: github.event_name != 'pull_request' && needs.prepare.outputs.gitee == 'yes'
     runs-on: ubuntu-latest
     steps:
@@ -544,26 +564,12 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 20
-      - uses: actions/download-artifact@v8
-        with:
-          # pattern: 'legado.app.release*'
-          path: apk/
-          merge-multiple: true
-      - working-directory: apk/
-        run: |
-          echo "📋 下载的文件列表："
-          ls -la
-
-          for file in `ls *.apk`; do
-            if [[ "$file" == *原包名* ]]; then
-              mv "$file" $(echo $file | sed s/原包名/release/)
-            elif [[ "$file" == *旧版覆盖* ]]; then
-              mv "$file" $(echo $file | sed s/旧版覆盖/legacy/)
-            else
-              mv "$file" $(echo $file | sed s/共存/releaseS/)
-            fi
-          done
-
+      - name: 从本次 GitHub Release 下载并校验 APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_ID: ${{ needs.draft.outputs.id }}
+        run: node .github/scripts/apk-release.mjs download apk
       - name: Upload to Gitee Release
         continue-on-error: true
         env:
@@ -680,14 +686,22 @@ jobs:
           fi
 
   update-storage:
-    needs: [prepare, build]
+    needs: [prepare, draft, prerelease]
     if: github.event_name != 'pull_request'&& needs.prepare.outputs.sgithub == 'yes' && needs.prepare.outputs.updateLog_updated == 'yes'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@v5
         with:
-          name: legado.app.releaseS
-          path: ./apk-releaseS
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+      - name: 从本次 GitHub Release 下载并校验 APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_ID: ${{ needs.draft.outputs.id }}
+        run: node .github/scripts/apk-release.mjs download apk-releaseS releaseS
 
       - name: Check releaseS APK exists
         id: check-apk

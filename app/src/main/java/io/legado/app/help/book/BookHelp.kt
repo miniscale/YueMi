@@ -385,15 +385,30 @@ object BookHelp {
         }
         try {
             return imageDownloads.withLock(getImage(book, src).absolutePath) {
-                if (!forceReload) resolveUsableImage(book, src)?.let { return@withLock it }
+                if (!forceReload) {
+                    resolveUsableImage(book, src)?.let {
+                        if (src.startsWith("data:", ignoreCase = true)) {
+                            runScriptWithContext(currentCoroutineContext()) {
+                                ImageUtils.runDecodeRuleForSideEffect(src, bookSource, book)
+                            }
+                            currentCoroutineContext().ensureActive()
+                        }
+                        return@withLock it
+                    }
+                }
                 val analyzeUrl = AnalyzeUrl(
                     src, source = bookSource, coroutineContext = currentCoroutineContext()
                 )
                 val bytes = if (book.isImage && !analyzeUrl.urlNoQuery.startsWith("data:")) {
                     downloadMangaImage(analyzeUrl, src)
                 } else analyzeUrl.getByteArrayAwait()
+                // 解密脚本可能原地修改密文，必须在执行前判断是否为成品图。
+                val plainInline = src.startsWith("data:", ignoreCase = true) && ImageUtils.isImageBytes(bytes)
                 val decoded = runScriptWithContext(currentCoroutineContext()) {
                     ImageUtils.decode(src, bytes, isCover = false, bookSource, book)
+                        ?.also {
+                            if (plainInline) ImageUtils.runDecodeRuleForSideEffect(src, bookSource, book)
+                        }
                 } ?: return@withLock null
                 currentCoroutineContext().ensureActive()
                 val valid = checkImage(decoded)

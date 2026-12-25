@@ -17,6 +17,16 @@
 | `release.yml`          | Release Build 双包打包        | workflow_dispatch                                      | 手动触发，打双包发布（同样带自动生成的贡献者章节）                                                          |
 | `stale.yml`            | closeStaleIssue               | schedule / workflow_dispatch                           | 清理 stale issue                                                                                            |
 | `sync-upstream.yml`    | Sync Upstream（保留本地修改） | schedule（每 6 小时）/ workflow_dispatch               | 合并配置的上游 main；有新提交时推送 origin/main 并请求触发 test.yml。上游地址与目标分支以该文件为准         |
+| `build-visibility.yml` | APK build controller          | workflow_call                                          | 预检、临时公开、调度并监控新运行、恢复私有                                                                  |
+| `validate-apk.yml`     | Validate APK worker           | workflow_call                                          | 核验父运行、目标提交和公开状态，不传管理令牌                                                                |
+
+## 可选：APK 发布期间临时公开
+
+- 默认关闭。启用前核查所有分支、历史、日志和签名材料（包括 `.github/workflows/legado.jks`）；有敏感内容时不要开启。公开期间任何人都能克隆，恢复私有不能收回副本，同仓库 Release 也将不再公开。不要假定中途切换会减免 Actions 费用。
+- 在仓库 Actions Secrets 配置 `GH_VISIBILITY_TOKEN`（仅本仓库的 fine-grained PAT，Administration 读写），再将 Actions 仓库变量 `PUBLIC_DURING_BUILD` 设为 `true`。只对 main 的 test 推送、手动构建、本仓库非 PR 的 Build Web 后续构建及手动 release 生效，不改默认分支或首页。
+- 先将四份工作流一起部署到默认分支 `main`，再启用。手动运行原入口时留空全部输入。关闭时直接构建；启用后父运行要求 `main` 为默认分支、仓库私有且提交仍是分支最新版本。父运行共享并发组，运行中不自动取消；后续排队运行可能替换先前排队运行。
+- 确认公开后通过 `workflow_dispatch` 新建同一工作流的子运行，使用独立并发组避免死锁。子运行校验 `parent`、`target`、父工作流来源和公开状态；`before` 用于保留推送提交范围。父运行按返回的运行 ID 等待最多两小时，等待本身可能消耗私有额度。
+- 异常时尝试取消子运行，独立 `always()` 作业最多尝试 5 次恢复私有。强制取消、令牌失效或服务异常可能阻止恢复，须核对实际状态，必要时立即在 Settings → General → Danger Zone 手动设为私有。重试请从原入口重新发起，不要单独重跑子作业。
 
 ## 发布说明（Release Notes）的组成
 
@@ -67,8 +77,8 @@ CI 里用到的检查工具分散在各 workflow 中，这里集中登记，方�
 ## 构建失败与 APK 产物检查
 
 - `test.yml` 的缓存主 key 由 workflow、run、attempt、runner OS 和 matrix type 生成；历史共享缓存通过旧 `gradle-${{ runner.os }}-` restore prefix 恢复，不依赖构建中可能改写的工作区文件来重建清理 key。
-- `test.yml` 的 `Build With Gradle` 仅在本次失败日志出现 Maven Central 的 GET / HEAD 请求返回 HTTP 429 时重试，依次等待 30–45 秒、60–75 秒。其他错误或第三次失败立即返回失败码，不使用 `continue-on-error`。构建失败时仍通过 `always()` 收集和上传 R8 的 `missing_rules.txt`。
-- APK 产物检查使用 Bash `nullglob` 数组计数，兼容零个、一个及多个 ABI 包；禁止使用 `[ ! -e legado_*.apk ]`，多个匹配会触发 `[: too many arguments` 并使校验失效。APK 上传使用 `if-no-files-found: error`。
+- `test.yml` 的 `Build With Gradle` 仅在本次失败日志出现 Maven Central 的 GET / HEAD 请求返回 HTTP 429 时重试，依次等待 30–45 秒、60–75 秒。其他错误或第三次失败立即返回失败码，不使用 `continue-on-error`。失败时在日志中显示每份 R8 `missing_rules.txt` 的前 100 行，不再上传 mapping 和诊断制品。
+- APK 产物检查使用 Bash `nullglob` 数组计数，兼容零个、一个及多个 ABI 包；直传脚本拒绝空文件、符号链接及无 APK 的目录。
 - KSP 插件解析优先使用仅匹配 `com.google.devtools.ksp` 的 Maven Central 仓库；插件标记与实现均从该官方仓库获取，不修改版本目录中的 KSP 版本。遇到解析失败时先看 `Build With Gradle` 的首个错误，不要把“找不到 APK”当作编译根因。
 
 ## Release 签名输入
@@ -80,6 +90,10 @@ CI 里用到的检查工具分散在各 workflow 中，这里集中登记，方�
 - 签名配置回归：`node --test scripts/release-signing.test.mjs`；不启动 Gradle，覆盖默认回退禁用、Release 任务门禁、Debug 独立性、独立 step 的签名输入传递和环境文件注入防护。
 
 ## 发布附件上传
+
+- `test.yml` 和 `release.yml` 不经 Actions Artifact 中转。`draft` 为本次运行创建唯一的 GitHub Release 草稿；各矩阵任务用 `.github/scripts/apk-release.mjs` 按 ID 直传 APK，核对大小与 SHA-256。构建任务因此需要 `contents: write`，checkout 不保留凭据，仓库管理令牌不传入构建。
+- 所有矩阵任务成功后才发布。自动构建要求 beta、plus、compat、debug 四类，手动发布只要三个 Release 变体。已有同名标签时拒绝覆盖（版本精度为小时，同小时重复发布相同类型可能冲突）。失败时只尝试删除本次运行、提交和临时标签都匹配的未发布草稿。强制取消后可能需要手动核查残留草稿。
+- 蓝奏云、Telegram、Gitee 与存储仓库分发依赖 GitHub 发布成功，按发布 ID 下载并校验同一份 APK；存储仓库只选 releaseS。Gradle 缓存与其他工作流不受影响。
 
 - `test.yml` 与 `release.yml` 的 `gitee` job 各自 checkout 并安装 Node 20 后调用 `.github/scripts/upload-release-assets.mjs`；其他 job 的工作区和运行时不能作为其前置条件。
 - 上传逐一检查 HTTP 状态及返回附件的 ID、名称和下载 URL；任意附件拒收、网络失败或无效响应都使步骤失败。日志只报告状态，不输出响应正文或认证信息。

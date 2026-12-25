@@ -24,6 +24,12 @@ MCP 服务让支持该协议的客户端通过 HTTP 使用阅读的书源、书�
 - `explore_books`：读取发现分类书单。
 - `book_source_debug`、`rss_source_debug`：运行规则调试，遵守现有脚本权限。
 
+### 指定书架标签分组
+
+调用 `bookshelf_tag_create` 等标签工具时，`group_id` 支持有符号 64 位整数。请按原值传入 JSON 数字，不要加引号或截断为 32 位。例如，给分组 `4294967296` 添加标签时，参数为 `{"group_id":4294967296,"tags":["待读"]}`。
+
+如果客户端使用 JavaScript，超过 `Number.MAX_SAFE_INTEGER` 的分组 ID 可能被舍入。请使用能保留大整数精度的 JSON 解析和序列化方式，避免修改错误的分组。
+
 ### 读取超大书源字段
 
 `book_source_get` 默认返回书源的常用字段。顶层字符串超过 32,768 个 UTF-16 字符时，该字段会从 `source` 中省略，并在 `large_fields` 中列出字段名和长度。需要完整内容时，使用同一工具传入 `field`，并按 `offset` 与 `max_chars` 分段读取；`max_chars` 的范围为 1..100,000，默认 20,000。每段结果带有 `next_offset`、`total_chars` 和完整字段的 SHA-256，读到 `next_offset` 为 `null` 即完成。窗口边界不会拆开 UTF-16 代理对。

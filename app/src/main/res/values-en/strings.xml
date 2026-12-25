@@ -3,6 +3,8 @@
     <string name="app_name">Legado</string>
     <string name="app_name_a">LegadoA</string>
     <string name="receiving_shared_label">Legado·search</string>
+    <string name="receiving_shared_import_label">Legado·import</string>
+    <string name="confirm_shared_js">Parsing this book source runs JavaScript. Continue only if you trust the file. Parse now?</string>
     <string name="tip_perm_request_storage">Legado needs storage access to find and read books. please go "App Settings" to allow "Storage permission".</string>
     <string name="menu_backup">Home</string>
     <string name="menu_restore">Restore</string>

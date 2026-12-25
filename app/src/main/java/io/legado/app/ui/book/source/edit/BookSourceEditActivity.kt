@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
 import android.widget.EditText
+import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.annotation.RequiresApi
@@ -115,6 +116,11 @@ class BookSourceEditActivity :
     // 避免后者误触发调用方（详情页/换源对话框/阅读页）的刷新逻辑。
     private var initialSource: BookSource? = null
 
+    private var awaitingEditor = false
+    private var editorResult: ActivityResult? = null
+    private var deferredSave: ((BookSource) -> Unit)? = null
+    private var pendingFieldRefresh: (() -> Unit)? = null
+
     /**
      * JS 书源兜底重定向。
      *
@@ -164,7 +170,7 @@ class BookSourceEditActivity :
             initialSource = viewModel.bookSource
             upSourceView(viewModel.bookSource)
             // 处理从源内容查询界面/「源所用API」跳转来的字段定位请求
-            locateFieldFromIntent(intent)
+            if (editorResult == null) locateFieldFromIntent(intent) else consumeEditorResult()
         }
     }
 
@@ -268,6 +274,22 @@ class BookSourceEditActivity :
      * 用于接收从 CodeEditActivity 返回的编辑后文本和光标位置
      */
     private val textEditLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        awaitingEditor = true
+        editorResult = result
+        consumeEditorResult()
+    }
+
+    private fun launchEditor(intent: Intent) {
+        if (awaitingEditor) return
+        awaitingEditor = true
+        textEditLauncher.launch(intent)
+    }
+
+    private fun consumeEditorResult() {
+        val result = editorResult ?: return
+        // 页面重建时，系统可能先派发编辑结果，稍后才加载好字段。
+        if (sourceEntities.isEmpty()) return
+        editorResult = null
         if (result.resultCode == RESULT_OK) {
             val data = result.data
             // 编辑后的文本内容
@@ -281,10 +303,8 @@ class BookSourceEditActivity :
             if (text != null && tabKey == "js" && fieldKey == "mainJs") {
                 // JS 单文件书源的主脚本没有对应的规则输入框，直接写回当前编辑中的书源
                 viewModel.bookSource?.mainJs = text
-            } else if (text != null && !fieldKey.isNullOrEmpty() && !tabKey.isNullOrEmpty()) {
-                updateEditEntityValue(tabKey, fieldKey, text, cursorPosition)
             } else if (!fieldKey.isNullOrEmpty() && !tabKey.isNullOrEmpty()) {
-                scrollToField(tabKey, fieldKey, cursorPosition)
+                scrollToField(tabKey, fieldKey, cursorPosition, text)
             } else if (text != null) {
                 lastFocusedEditText?.let { editText ->
                     editText.setText(text)
@@ -302,6 +322,22 @@ class BookSourceEditActivity :
                 }
             }
         }
+        awaitingEditor = false
+        val save = deferredSave
+        deferredSave = null
+        if (save != null && !isFinishing && !isDestroyed) saveSource(save)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) refreshFieldIfFocused()
+    }
+
+    private fun refreshFieldIfFocused() {
+        val refresh = pendingFieldRefresh ?: return
+        if (isFinishing || isDestroyed || !binding.recyclerView.hasWindowFocus()) return
+        pendingFieldRefresh = null
+        refresh()
     }
 
     /**
@@ -315,13 +351,9 @@ class BookSourceEditActivity :
      *               - "toc": 目录规则
      *               - "content": 正文规则
      * @param fieldKey 字段标识，如 "author" 表示作者，"name" 表示书名
-     * @param value 要更新的值
+     * @param value 要更新的值，null 表示只定位，空串表示清空
      * @param cursorPosition 光标位置，用于返回后恢复光标
      */
-    private fun updateEditEntityValue(tabKey: String, fieldKey: String, value: String, cursorPosition: Int = -1) {
-        scrollToField(tabKey, fieldKey, cursorPosition, value)
-    }
-
     private fun scrollToField(
         tabKey: String,
         fieldKey: String,
@@ -332,8 +364,26 @@ class BookSourceEditActivity :
         val entities = entitiesForTab(tabKey) ?: return
 
         val entity = entities.find { it.key == fieldKey } ?: return
-        value?.let { entity.value = it }
+        // 立即写入保存所读的实体；等窗口接收输入后再做大文本重排，避免吞掉首次点击。
+        if (value == null) {
+            showField(entities, entity, tabPosition, cursorPosition, null)
+            return
+        }
+        entity.value = value
+        pendingFieldRefresh = {
+            showField(entities, entity, tabPosition, cursorPosition, value)
+        }
+        refreshFieldIfFocused()
+    }
 
+    private fun showField(
+        entities: ArrayList<EditEntity>,
+        entity: EditEntity,
+        tabPosition: Int,
+        cursorPosition: Int,
+        value: String?
+    ) {
+        if (entities.none { it === entity }) return
         if (binding.tabLayout.selectedTabPosition != tabPosition) {
             binding.tabLayout.selectTab(binding.tabLayout.getTabAt(tabPosition))
         }
@@ -341,8 +391,7 @@ class BookSourceEditActivity :
             swapEditEntities(entities)
         }
         binding.recyclerView.post {
-            // P4: 用增量更新替代 notifyDataSetChanged
-            adapter.notifyItemRangeChanged(0, adapter.editEntities.size)
+            if (isFinishing || isDestroyed || adapter.editEntities !== entities) return@post
             scrollToEntity(entity, cursorPosition, value)
         }
     }
@@ -393,8 +442,9 @@ class BookSourceEditActivity :
     }
 
     private fun scrollToEntity(entity: EditEntity, cursorPosition: Int, value: String?) {
-        val position = adapter.editEntities.indexOf(entity)
+        val position = adapter.editEntities.indexOfFirst { it === entity }
         if (position < 0) return
+        if (value != null) adapter.notifyItemChanged(position)
         val layoutManager = binding.recyclerView.layoutManager
         if (layoutManager is LinearLayoutManager) {
             layoutManager.scrollToPositionWithOffset(position, 0)
@@ -411,11 +461,11 @@ class BookSourceEditActivity :
             binding.recyclerView.post {
                 // position 是 post 之前算好的；期间若用户切了 Tab（列表已整体替换），
                 // 这个位置对应的已是别的字段，回写会污染别的字段，必须重新校验
-                if (adapter.editEntities.getOrNull(position) !== entity) return@post
+                if (isFinishing || isDestroyed || adapter.editEntities.getOrNull(position) !== entity) return@post
                 val viewHolder = binding.recyclerView.findViewHolderForAdapterPosition(position)
                 if (viewHolder is BookSourceEditAdapter.MyViewHolder) {
                     val editText = viewHolder.binding.editText
-                    value?.let {
+                    value?.takeIf { it == entity.value }?.let {
                         if (editText.text.toString() != it) {
                             editText.setText(it)
                         }
@@ -444,7 +494,7 @@ class BookSourceEditActivity :
             putExtra("fieldKey", editEntity.key)
             putExtra("tabKey", tabKey)
         }
-        textEditLauncher.launch(intent)
+        launchEditor(intent)
     }
 
     /**
@@ -465,7 +515,7 @@ class BookSourceEditActivity :
             putExtra("fieldKey", "mainJs")
             putExtra("tabKey", "js")
         }
-        textEditLauncher.launch(intent)
+        launchEditor(intent)
     }
 
     /**
@@ -491,7 +541,7 @@ class BookSourceEditActivity :
                 putExtra("fieldKey", fieldKey)
                 putExtra("tabKey", tabKey)
             }
-            textEditLauncher.launch(intent)
+            launchEditor(intent)
         }
         else {
             // 焦点已随滚动丢失（字段被回收或滚出视口后清焦）：回退编辑最近聚焦的字段。
@@ -555,19 +605,19 @@ class BookSourceEditActivity :
             R.id.menu_edit_json -> showSourceJsonEdit()
 
             R.id.menu_save -> {
-                saveSource(getSource()) {
+                saveSource {
                     setResult(RESULT_OK, Intent().putExtra("origin", it.bookSourceUrl))
                     finish()
                 }
             }
 
-            R.id.menu_debug_source -> saveSource(getSource()) { source ->
+            R.id.menu_debug_source -> saveSource { source ->
                 startActivity<BookSourceDebugActivity> {
                     putExtra("key", source.bookSourceUrl)
                 }
             }
 
-            R.id.menu_used_api -> saveSource(getSource()) { source ->
+            R.id.menu_used_api -> saveSource { source ->
                 startActivity<SourceUsedApiActivity> {
                     putExtra("sourceUrl", source.bookSourceUrl)
                 }
@@ -588,7 +638,7 @@ class BookSourceEditActivity :
             R.id.menu_log -> showDialogFragment<AppLogDialog>()
             R.id.menu_source_info -> showSourceInfo()
             R.id.menu_help -> showHelp("ruleHelp")
-            R.id.menu_login -> saveSource(getSource()) { source ->
+            R.id.menu_login -> saveSource { source ->
                 startActivity<SourceLoginActivity> {
                     putExtra("type", "bookSource")
                     putExtra("key", source.bookSourceUrl)
@@ -596,7 +646,7 @@ class BookSourceEditActivity :
             }
 
             R.id.menu_set_source_variable -> setSourceVariable()
-            R.id.menu_search -> saveSource(getSource()) { source ->
+            R.id.menu_search -> saveSource { source ->
                 SearchActivity.start(this, source)
             }
 
@@ -913,10 +963,13 @@ class BookSourceEditActivity :
      * 用户确认后才真正保存，取消则中止（调试/登录/搜索等入口因此不会跳转）。
      * bookSourceUrl 是主键，未改地址时命中的就是本条源自身，无覆盖风险，直接放行不查询。
      */
-    private fun saveSource(
-        source: BookSource,
-        onSuccess: ((BookSource) -> Unit)? = null
-    ) {
+    private fun saveSource(onSuccess: (BookSource) -> Unit) {
+        // 只挂起首次请求的后续动作，不能提前取旧的书源快照。
+        if (awaitingEditor) {
+            if (deferredSave == null) deferredSave = onSuccess
+            return
+        }
+        val source = getSource()
         val url = source.bookSourceUrl
         val originalUrl = viewModel.bookSource?.bookSourceUrl
         if (url.isBlank() || url == originalUrl) {
@@ -1303,7 +1356,7 @@ class BookSourceEditActivity :
     }
 
     private fun setSourceVariable() {
-        saveSource(getSource()) { source ->
+        saveSource { source ->
             lifecycleScope.launch {
                 val comment =
                     source.getDisplayVariableComment("源变量可在js中通过source.getVariable()获取")

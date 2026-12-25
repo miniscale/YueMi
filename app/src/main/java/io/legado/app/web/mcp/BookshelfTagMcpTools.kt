@@ -27,7 +27,7 @@ object BookshelfTagMcpTools {
         "integer",
         "Group id: -1 all, -2 local, -3 audio, -4 network ungrouped, -5 local ungrouped, " +
             "-6 video, -11 update failed, >0 user group",
-    )
+    ) + mapOf("minimum" to Long.MIN_VALUE, "maximum" to Long.MAX_VALUE)
 
     private val tagField = McpModuleSupport.field("string", "Tag name, case-insensitive, max 50 chars")
 

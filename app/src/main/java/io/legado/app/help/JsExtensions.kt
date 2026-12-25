@@ -1429,3 +1429,28 @@ interface JsExtensions : JsEncodeUtils {
     }
 
 }
+
+/**
+ * 书源脚本的 JSON 字符串请求头重载，解析失败时按无额外请求头处理。
+ * 不放进 [JsExtensions]，以免与 WebView 桥接中返回字符串的同名方法冲突。
+ */
+@Keep
+@Suppress("unused")
+interface JsHttpExtensions : JsExtensions {
+    /** 解析请求头后沿用 Map 版 GET 的请求策略。 */
+    fun get(urlStr: String, header: String?): Connection.Response =
+        get(urlStr, parseJsHeaderMap(header))
+
+    /** 解析请求头后沿用 Map 版 HEAD 的请求策略。 */
+    fun head(urlStr: String, header: String?): Connection.Response =
+        head(urlStr, parseJsHeaderMap(header))
+
+    /** 仅解析请求头，原样传递 POST 请求体。 */
+    fun post(urlStr: String, body: String, header: String?): Connection.Response =
+        post(urlStr, body, parseJsHeaderMap(header))
+}
+
+private fun parseJsHeaderMap(header: String?): Map<String, String> {
+    if (header.isNullOrBlank()) return emptyMap()
+    return GSON.fromJsonObject<Map<String, String>>(header).getOrNull().orEmpty()
+}

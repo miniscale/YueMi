@@ -1,0 +1,41 @@
+name: Validate APK worker
+
+on:
+  workflow_call:
+    inputs:
+      parent:
+        type: string
+        required: true
+      target:
+        type: string
+        required: true
+      workflow:
+        type: string
+        required: true
+
+permissions:
+  actions: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: 拒绝过期、重跑或来源不匹配的子运行
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARENT: ${{ inputs.parent }}
+          TARGET: ${{ inputs.target }}
+          WORKER: ${{ inputs.workflow }}
+        run: |
+          set -euo pipefail
+          [[ $GITHUB_EVENT_NAME == workflow_dispatch && $GITHUB_REF == refs/heads/main ]]
+          [[ $GITHUB_RUN_ATTEMPT == 1 && $PARENT =~ ^[1-9][0-9]*$ && $TARGET == "$GITHUB_SHA" ]]
+          api="repos/$GITHUB_REPOSITORY"
+          parent=$(gh api "$api/actions/runs/$PARENT" --jq '[.event,.path,.head_branch,.head_sha,.status]|join(":")')
+          case "${parent%%:*}:$WORKER" in
+            push:test.yml|workflow_run:test.yml|workflow_dispatch:test.yml|workflow_dispatch:release.yml) ;;
+            *) exit 1 ;;
+          esac
+          [[ ${parent#*:} == ".github/workflows/$WORKER:main:$GITHUB_SHA:in_progress" ]]
+          [[ $(gh api "$api" --jq .visibility) == public ]]

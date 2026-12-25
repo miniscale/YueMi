@@ -2,14 +2,55 @@ name: Release Build 双包打包
 
 on:
   workflow_dispatch:
+    inputs:
+      parent:
+        description: 父运行 ID（手动构建留空）
+        type: string
+      target:
+        description: 目标 SHA（手动构建留空）
+        type: string
+      before:
+        description: 推送前 SHA（手动构建留空）
+        type: string
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ (inputs.parent || inputs.target || inputs.before || github.ref != 'refs/heads/main') && format('apk-child-{0}', github.run_id) || 'apk-build-visibility' }}
+  cancel-in-progress: false
+
 jobs:
+  controller:
+    if: >-
+      !inputs.parent && !inputs.target && !inputs.before &&
+      vars.PUBLIC_DURING_BUILD == 'true' && github.ref == 'refs/heads/main'
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/build-visibility.yml
+    with:
+      workflow: release.yml
+    secrets:
+      GH_VISIBILITY_TOKEN: ${{ secrets.GH_VISIBILITY_TOKEN }}
+
+  validate:
+    if: inputs.parent || inputs.target || inputs.before
+    permissions:
+      actions: read
+    uses: ./.github/workflows/validate-apk.yml
+    with:
+      parent: ${{ inputs.parent }}
+      target: ${{ inputs.target }}
+      workflow: release.yml
+
   prepare:
+    needs: validate
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' && !cancelled() &&
+      (needs.validate.result == 'success' ||
+      (needs.validate.result == 'skipped' && vars.PUBLIC_DURING_BUILD != 'true'))
     permissions:
       contents: read
       pull-requests: read
@@ -45,8 +86,30 @@ jobs:
           CONTENT_JSON=$(jq -Rs . release-notes-contributors.md 2>/dev/null || echo '""')
           echo "content=$CONTENT_JSON" >> $GITHUB_OUTPUT
 
-  build:
+  draft:
     needs: prepare
+    outputs:
+      id: ${{ steps.create.outputs.id }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+      - id: create
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: node .github/scripts/apk-release.mjs create
+
+  build:
+    needs: [prepare, draft]
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -120,12 +183,19 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/release-signing.jks"
 
-      - name: 上传 APK（带产品标识）
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ env.product }}_apk
-          path: app/build/outputs/apk/${{ env.product }}/release/*.apk
-          retention-days: 1
+      - name: 将 APK 直传本次草稿并核对 SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_ID: ${{ needs.draft.outputs.id }}
+        run: |
+          case "$product" in
+            appMax) variant=release ;;
+            appS) variant=releaseS ;;
+            appLegacy) variant=releaseLegacy ;;
+            *) exit 1 ;;
+          esac
+          node .github/scripts/apk-release.mjs upload "app/build/outputs/apk/$product/release" "$variant"
 
   cleanup-gradle-cache:
     needs: build
@@ -150,42 +220,57 @@ jobs:
             "${cache_key_prefix}appLegacy"
 
   release:
-    needs: [prepare, build]
+    needs: [prepare, draft, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: 下载所有 APK
-        uses: actions/download-artifact@v7
+      - uses: actions/checkout@v5
         with:
-          pattern: '*_apk'
-          path: all_apks
-          merge-multiple: true
-
-      - name: 列出下载的文件（调试用）
-        run: ls -la all_apks/
-
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
       - name: 发布到 GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          name: 阅读双包版 ${{ needs.prepare.outputs.version }}
-          tag_name: ${{ needs.prepare.outputs.version }}
-          body: |
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_ID: ${{ needs.draft.outputs.id }}
+          TITLE: 阅读双包版 ${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.version }}
+          NOTES: |
             ## 自动打包：两个版本共存
-            
+
             - 📱 阅读A·Max
             - 📱 阅读·Max
-            
+
             两个版本可以同时安装，互不冲突。
 
             ${{ fromJSON(needs.prepare.outputs.contributors_content || '""') }}
-          files: all_apks/*.apk
-          fail_on_unmatched_files: true
+        run: node .github/scripts/apk-release.mjs publish release
+
+  discard-draft:
+    needs: [prepare, draft, build, release]
+    if: always() && needs.draft.result == 'success' && needs.release.result != 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+      - name: 仅清理本次未发布的草稿
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_ID: ${{ needs.draft.outputs.id }}
+        run: node .github/scripts/apk-release.mjs discard
 
   gitee:
-    needs: [prepare, build]
+    needs: [prepare, draft, release]
     if: github.event_name != 'pull_request' && needs.prepare.outputs.gitee == 'yes'
     runs-on: ubuntu-latest
     steps:
@@ -194,12 +279,12 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 20
-      - name: 下载所有 APK
-        uses: actions/download-artifact@v7
-        with:
-          pattern: '*_apk'
-          path: all_apks
-          merge-multiple: true
+      - name: 从本次 GitHub Release 下载并校验 APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_ID: ${{ needs.draft.outputs.id }}
+        run: node .github/scripts/apk-release.mjs download all_apks
 
       - name: 发布到 Gitee Release
         env:
