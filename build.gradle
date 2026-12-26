@@ -27,6 +27,11 @@ plugins {
     alias libs.plugins.spotless
 }
 
+// AGP 即使在同版本 JDK 下也会为显式 Lint 工具链另开 JVM。仅打包脚本请求且
+// Gradle 实际运行在 JDK 25 时才允许共用堆，其余情况继续固定 Lint 工具链。
+ext.shareLintJvm = JavaVersion.current() == JavaVersion.VERSION_25 &&
+        providers.gradleProperty('android.experimental.runLintInProcess').orNull == 'true'
+
 // ---------- Kotlin 格式门禁（spotless + ktlint） ----------
 // ratchetFrom 'origin/main'：只检查自 origin/main 以来的改动文件，存量代码不强制一次全合规。
 // 规则启停直接通过 editorConfigOverride 传给 ktlint 引擎（.editorconfig 文件在本工具链中不读取）。

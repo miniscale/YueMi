@@ -145,8 +145,9 @@ jobs:
           distribution: 'temurin'
           java-version: 25
 
+      # 打包缓存不跨运行写入，只读恢复旧缓存，避免每个变体上传后又立即删除。
       - name: Cache Gradle Dependencies
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         if: github.event_name != 'pull_request'
         with:
           path: |
@@ -195,28 +196,6 @@ jobs:
             *) exit 1 ;;
           esac
           node .github/scripts/apk-release.mjs upload "app/build/outputs/apk/$product/release" "$variant"
-
-  cleanup-gradle-cache:
-    needs: build
-    if: ${{ always() && needs.build.result != 'skipped' }}
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    permissions:
-      actions: write
-      contents: read
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - name: Delete Gradle Actions caches
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cache_key_prefix="gradle-release-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}-${{ runner.os }}-"
-          bash .github/scripts/cleanup-gradle-caches.sh \
-            "${cache_key_prefix}appS" \
-            "${cache_key_prefix}appMax" \
-            "${cache_key_prefix}appLegacy"
 
   release:
     needs: [prepare, draft, build]

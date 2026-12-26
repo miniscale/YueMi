@@ -9,8 +9,9 @@ if command -v free >/dev/null; then
   trap 'kill "$monitor" 2>/dev/null || true' EXIT
 fi
 
-# Kotlin 默认会另起一个继承 Gradle 堆上限的 JVM。共用堆时为编译器类多留元空间，
-# 并限制单机 worker，避免 R8 和 lintVital 同时争用内存；不同变体仍在独立机器并行。
+# 单个 worker 仍可能启动独立的 Lint JVM，和 R8 用过的堆叠加。让 Kotlin、R8、
+# Lint 在 JDK 25 上串行复用同一个堆；不同变体仍在独立机器并行。
 ./gradlew "$@" --build-cache --no-daemon --no-parallel --max-workers=1 \
   -Pkotlin.compiler.execution.strategy=in-process \
+  -Pandroid.experimental.runLintInProcess=true \
   '-Dorg.gradle.jvmargs=-Xms256m -Xmx6g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8'

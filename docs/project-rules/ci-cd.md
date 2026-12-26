@@ -73,14 +73,15 @@ CI 里用到的检查工具分散在各 workflow 中，这里集中登记，方�
 配套说明：
 
 - CI 中 commitlint 与 help-doc-sync 依赖 Node 环境：lint.yaml 先 `npm ci --ignore-scripts` 安装（`package-lock.json` 已入库，勿忽略）。
-- Gradle 构建 job 使用 `actions/cache`：主 key 以 workflow 标识、`run_id`、`run_attempt`、runner OS 和（矩阵 job 的）变体隔离本次 attempt；`restore-keys` 保留旧 `gradle-${{ runner.os }}-` 前缀，只读恢复历史共享缓存。成功 job 在 cache post-save 后由独立 cleanup 按完整主 key 与当前 ref 删除本次 attempt 写入的对象，不删恢复的旧缓存；新主 key 不跨 run 复用。PR 不创建/清理缓存；`test.yml` 的 PR `prepare` 被跳过，其 build 矩阵也随之 skipped。清理 job 单独获得 `actions: write`，其余 job 不授该权限；Gradle build 与 cleanup 的 checkout 关闭凭据持久化，失败清理不覆盖 build 结论。`gradle/actions/setup-gradle` 内置缓存关闭，避免第二套无法归属的缓存。
-- 六个 Java 构建工作流（test、release、build-onlyDebug、unit-test、lint、cronet）的 setup-java 统一安装 JDK 25（temurin）；app、book、rhino 的编译工具链及 JVM 目标也统一为 25。`gradle/gradle-daemon-jvm.properties` 当前被 Git 忽略，不能把本地 Daemon criteria 当作 CI 的配置来源。六个入口在执行构建任务前输出 `java -version` 与 `./gradlew --version`，核对启动器和 Daemon 的实际 JVM；三个 Android 模块的 Lint toolchain 显式绑定 25。工作流改动必须随构建脚本一起提交；旧作业若仍显示 `Set up JDK 17`，应先核对该作业使用的提交，再在包含修正的提交上发起构建。完整说明及升级验收要求见 [build-commands.md](./build-commands.md)。
+- `test.yml` 和 `release.yml` 只用 `actions/cache/restore` 恢复历史 Gradle 缓存，保留按运行和变体隔离的查询 key 及旧 `gradle-${{ runner.os }}-` 前缀。未命中时正常构建，不再为每个变体压缩、上传随后就要删除的缓存。Gradle `--build-cache` 仍启用。
+- 其他 Gradle 工作流仍用 `actions/cache`，主 key 按工作流、`run_id`、`run_attempt` 和 runner OS 隔离；独立 cleanup 按完整主 key 和当前 ref 清理本次写入，不删恢复的旧缓存，不影响构建结论。仅清理缓存的 job 为此获得 `actions: write`。PR 不创建或清理缓存；`gradle/actions/setup-gradle` 内置缓存关闭。
+- 六个 Java 构建工作流（test、release、build-onlyDebug、unit-test、lint、cronet）的 setup-java 统一安装 JDK 25（temurin）；app、book、rhino 的编译工具链及 JVM 目标也统一为 25。`gradle/gradle-daemon-jvm.properties` 当前被 Git 忽略，不能把本地 Daemon criteria 当作 CI 的配置来源。六个入口在执行构建任务前输出 `java -version` 与 `./gradlew --version`，核对启动器和 Daemon 的实际 JVM；Lint 也必须在 JDK 25 执行。工作流改动必须随构建脚本一起提交；旧作业若仍显示 `Set up JDK 17`，应先核对该作业使用的提交，再在包含修正的提交上发起构建。完整说明及升级验收要求见 [build-commands.md](./build-commands.md)。
 
 ## 构建失败与 APK 产物检查
 
-- `test.yml` 和 `release.yml` 的 APK 矩阵固定使用 `ubuntu-24.04`，避免 `ubuntu-latest` 跨发行版漂移。变体各用独立 runner；共用 `.github/scripts/build-apk.sh`，每台机器只用一个 Gradle worker，禁用项目并行和常驻 Gradle daemon。[Kotlin 在 Gradle 进程内编译](https://kotlinlang.org/docs/compiler-execution-strategy.html)，共用 6 GiB 堆，元空间上限为 1 GiB，避免[独立 Kotlin 守护进程继承同样的堆上限](https://kotlinlang.org/docs/gradle-compilation-and-caches.html#gradle-daemon-arguments-inheritance)。这些参数只适用于 CI 打包，不改变本地默认值或跳过 Release Lint、R8。
+- `test.yml` 和 `release.yml` 的 APK 矩阵固定使用 `ubuntu-24.04`。变体各用独立 runner；共用 `.github/scripts/build-apk.sh`，每台机器只用一个 Gradle worker，禁用项目并行和常驻 Gradle daemon。[Kotlin 编译](https://kotlinlang.org/docs/compiler-execution-strategy.html)、R8 和 Release Lint 在 JDK 25 内串行复用 6 GiB 堆，元空间上限为 1 GiB。
+- AGP 9.5.3 在显式指定 Lint 工具链时强制另开 JVM，默认堆上限跟随 Gradle，单 worker 不能消除这种叠加。打包脚本传 `-Pandroid.experimental.runLintInProcess=true`，根工程确认 Gradle JVM 为 25 时，三个模块才不再单独指定 Lint 工具链。升级 AGP 后复核 `lintVitalAnalyze` 和 `lintVitalReport` 的执行方式，不得排除任务、关闭检查或跳过 R8。
 - 看到退出码 143 时，下载完整的 `build` 作业日志，检查步骤日志之外是否有 `The runner has received a shutdown signal`。这表示执行器收到停止信号，不能仅凭该信息断定内存不足或最后一条编译警告导致失败。结合构建开始时的磁盘统计、每分钟的内存与交换区采样、父运行状态和平台事件排查。执行器已关闭时，需从原入口新建运行，不要单独重跑已清理草稿的构建作业。
-- `test.yml` 的缓存主 key 由 workflow、run、attempt、runner OS 和 matrix type 生成；历史共享缓存通过旧 `gradle-${{ runner.os }}-` restore prefix 恢复，不依赖构建中可能改写的工作区文件来重建清理 key。
 - `test.yml` 的 `Build With Gradle` 仅在退出码为 1 且本次失败日志出现 Maven Central 的 GET / HEAD 请求返回 HTTP 429 时重试，依次等待 30–45 秒、60–75 秒。信号退出、其他错误或第三次失败立即返回失败码，不使用 `continue-on-error`。失败时在日志中显示每份 R8 `missing_rules.txt` 的前 100 行，不再上传 mapping 和诊断制品。
 - APK 产物检查使用 Bash `nullglob` 数组计数，兼容零个、一个及多个 ABI 包；直传脚本拒绝空文件、符号链接及无 APK 的目录。
 - KSP 插件解析优先使用仅匹配 `com.google.devtools.ksp` 的 Maven Central 仓库；插件标记与实现均从该官方仓库获取，不修改版本目录中的 KSP 版本。遇到解析失败时先看 `Build With Gradle` 的首个错误，不要把“找不到 APK”当作编译根因。

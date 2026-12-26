@@ -256,8 +256,9 @@ jobs:
           distribution: 'temurin'
           java-version: 25
 
+      # 打包缓存不跨运行写入，只读恢复旧缓存，避免每个变体上传后又立即删除。
       - name: Cache Gradle Dependencies
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         if: github.event_name != 'pull_request'
         with:
           path: |
@@ -383,28 +384,6 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
           RELEASE_ID: ${{ needs.draft.outputs.id }}
         run: node .github/scripts/apk-release.mjs upload apk "${{ matrix.type }}"
-
-  cleanup-gradle-cache:
-    needs: [prepare, build]
-    if: ${{ always() && github.event_name != 'pull_request' && needs.build.result != 'skipped' }}
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    permissions:
-      actions: write
-      contents: read
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - name: Delete Gradle Actions caches
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          bash .github/scripts/cleanup-gradle-caches.sh \
-            "gradle-test-build-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}-${{ runner.os }}-release" \
-            "gradle-test-build-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}-${{ runner.os }}-releaseS" \
-            "gradle-test-build-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}-${{ runner.os }}-releaseLegacy" \
-            "gradle-test-build-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}-${{ runner.os }}-debug"
 
   prerelease:
     needs: [prepare, draft, build]
