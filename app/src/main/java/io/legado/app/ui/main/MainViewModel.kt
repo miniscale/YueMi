@@ -15,11 +15,9 @@ import io.legado.app.data.entities.BookSource
 import io.legado.app.help.AppWebDav
 import io.legado.app.help.DefaultData
 import io.legado.app.help.book.BookHelp
-import io.legado.app.help.book.addType
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.isUpError
 import io.legado.app.help.book.removeType
-import io.legado.app.help.book.sync
 import io.legado.app.help.config.AppConfig
 import io.legado.app.model.CacheBook
 import io.legado.app.model.ReadBook
@@ -190,8 +188,7 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
         val source = appDb.bookSourceDao.getBookSource(book.origin)
         if (source == null) {
             if (!book.isUpError) {
-                book.addType(BookType.updateError)
-                appDb.bookDao.update(book)
+                appDb.bookChapterDao.markRefreshError(bookUrl, book.origin, book.lastCheckTime)
             }
             logUpdate("⚠️ 书籍《${book.name}》未找到对应书源")
             return
@@ -213,34 +210,30 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
                     SourceCallBack.callBackSource(viewModelScope, SourceCallBack.START_SHELF_REFRESH, source)
                 }
             }
+            val oldBook = book.copy(readConfig = book.readConfig?.copy())
             kotlin.runCatching {
-                val oldBook = book.copy()
                 if (book.tocUrl.isBlank()) {
                     WebBook.getBookInfoAwait(source, book)
                 } else {
                     WebBook.runPreUpdateJs(source, book)
                 }
                 val toc = WebBook.getChapterListAwait(source, book).getOrThrow()
-                book.sync(oldBook)
+                currentCoroutineContext().ensureActive()
                 book.removeType(BookType.updateError)
-                if (book.bookUrl == bookUrl) {
-                    appDb.bookDao.update(book)
-                } else {
-                    appDb.bookDao.replace(oldBook, book)
+                if (!appDb.bookChapterDao.refreshForBook(book, toc, bookUrl, previous = oldBook)) {
+                    logUpdate("跳过已删除或已变更的书籍《${oldBook.name}》", verbose = true)
+                    return
+                }
+                if (book.bookUrl != bookUrl) {
                     BookHelp.updateCacheFolder(oldBook, book)
                 }
-                appDb.bookChapterDao.delByBook(bookUrl)
-                appDb.bookChapterDao.insert(*toc.toTypedArray())
                 ReadBook.onChapterListUpdated(book)
                 addDownload(source, book)
                 logUpdate("✅ 任务完成（书源${source.bookSourceName}，书籍《${book.name}》）：更新成功")
             }.onFailure {
                 currentCoroutineContext().ensureActive()
                 logUpdate("❌ 任务失败（书源${source.bookSourceName}，书籍《${book.name}》）：${it.localizedMessage}", it)
-                appDb.bookDao.getBook(book.bookUrl)?.let { book ->
-                    book.addType(BookType.updateError)
-                    appDb.bookDao.update(book)
-                }
+                appDb.bookChapterDao.markRefreshError(bookUrl, oldBook.origin, oldBook.lastCheckTime)
             }
         } finally {
             semaphore.release()

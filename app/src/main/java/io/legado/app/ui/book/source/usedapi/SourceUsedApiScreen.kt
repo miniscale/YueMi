@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -329,6 +330,10 @@ private fun ApiCatalogContent(
     }
 }
 
+/** 弹窗使用固定的扫描快照，同一字段多次命中的预览可能完全相同，按扫描序号区分。 */
+internal fun apiUsageLocationKey(index: Int, location: ApiUsageLocation): String =
+    "${location.tabKey}:${location.fieldKey}:$index"
+
 /**
  * 「使用位置」弹窗：列出该 API 在书源中命中的全部字段及其代码片段。
  * 点击某一行跳转到书源编辑器对应字段。
@@ -361,7 +366,7 @@ private fun ApiUsageLocationsDialog(
                         .fillMaxWidth()
                         .heightIn(max = 400.dp)
                 ) {
-                    items(item.locations, key = { it.tabKey + it.fieldKey + it.snippet.hashCode() }) { location ->
+                    itemsIndexed(item.locations, key = ::apiUsageLocationKey) { _, location ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

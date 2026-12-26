@@ -18,6 +18,7 @@ import io.legado.app.help.config.NativeReviewCardSettings
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.config.ThemeConfig
 import io.legado.app.help.coroutine.Coroutine
+import io.legado.app.help.isBackupArchiveForDevice
 import io.legado.app.model.BookCover
 import io.legado.app.data.entities.readRecord.ReadRecord
 import io.legado.app.help.storage.BackupSelectorConfig
@@ -101,6 +102,44 @@ internal suspend fun runCloudBackupAfterLocalSuccess(
     } catch (e: Exception) {
         if (e is kotlinx.coroutines.CancellationException) throw e
         onFailure(e)
+    }
+}
+
+/**
+ * 按书籍和原目录顺序写入同一个 JSON 数组，读完一本再查询下一本，避免持有全书架的章节。
+ * 空表不建文件；仅在完整写入并关闭后发布，避免取消或失败留下可被打包的半截目录。
+ */
+internal suspend fun writeChapterBackup(
+    target: File,
+    books: List<Book>,
+    onProgress: ((String) -> Unit)? = null,
+    loadChapters: (String) -> List<BookChapter> = { appDb.bookChapterDao.getChapterList(it) },
+): Int = withContext(IO) {
+    val chapters = books.asSequence().flatMap { book ->
+        ensureActive()
+        loadChapters(book.bookUrl)
+    }.iterator()
+    if (!chapters.hasNext()) return@withContext 0
+
+    onProgress?.invoke(BackupInfoHelper.getDisplayName(target.name))
+    val dir = target.absoluteFile.parentFile!!.createFolderIfNotExist()
+    val temporary = File.createTempFile(target.name, ".tmp", dir)
+    try {
+        var count = 0
+        GSON.newJsonWriter(temporary.bufferedWriter()).use { writer ->
+            writer.beginArray()
+            for (chapter in chapters) {
+                ensureActive()
+                GSON.toJson(chapter, chapter::class.java, writer)
+                count++
+            }
+            writer.endArray()
+        }
+        ensureActive()
+        if (!temporary.renameTo(target)) throw IOException("无法写入章节目录: ${target.name}")
+        count
+    } finally {
+        temporary.delete()
     }
 }
 
@@ -410,7 +449,7 @@ object Backup {
 
     /**
      * 生成备份ZIP文件名
-     * 格式：backup{日期}-{设备名}.zip 或 backup{日期}.zip
+     * 格式：backup-yyyyMMdd-HHmmss-{设备名}.zip 或 backup-yyyyMMdd-HHmmss.zip
      * 
      * @return 格式化的备份文件名
      */
@@ -1074,39 +1113,6 @@ object Backup {
     }
     
     /**
-     * 解析章节文件名，获取章节缓存信息
-     * 
-     * 文件名格式：{章节序号(5位)}-{标题MD5}.nb
-     * 例如：00001-abc123def456.nb
-     * 
-     * @param fileName 文件名
-     * @param chapterMap 章节序号 -> 章节对象 的映射
-     * @return 章节缓存信息，解析失败返回null
-     */
-    private fun parseChapterFileName(
-        fileName: String,
-        chapterMap: Map<Int, BookChapter>
-    ): ChapterCacheInfo? {
-        if (!fileName.endsWith(".nb")) return null
-        
-        val nameWithoutExt = fileName.removeSuffix(".nb")
-        val parts = nameWithoutExt.split("-")
-        if (parts.size != 2) return null
-        
-        val index = parts[0].toIntOrNull() ?: return null
-        val titleMD5 = parts[1]
-        
-        val chapter = chapterMap[index] ?: return null
-        
-        return ChapterCacheInfo(
-            index = index,
-            title = chapter.title,
-            titleMD5 = titleMD5,
-            fileName = fileName
-        )
-    }
-    
-    /**
      * 备份选中书籍的章节目录
      * 与书籍缓存一起备份，确保恢复后能直接阅读
      * 
@@ -1116,22 +1122,10 @@ object Backup {
         rootPath: String,
         onProgress: ((String) -> Unit)? = null
     ) {
-        val selectedBooks = BookCacheSelectorConfig.getSelectedBooks()
-        if (selectedBooks.isEmpty()) {
-            return
-        }
-        
-        val allChapters = mutableListOf<BookChapter>()
-        selectedBooks.forEach { book ->
-            val chapters = appDb.bookChapterDao.getChapterList(book.bookUrl)
-            allChapters.addAll(chapters)
-        }
-        
-        if (allChapters.isNotEmpty()) {
-            val fileName = "bookChapterCache.json"
-            writeListToJson(allChapters, fileName, rootPath, onProgress)
-            LogUtils.d(TAG, "章节目录已备份，共 ${allChapters.size} 章")
-        }
+        val count = writeChapterBackup(
+            File(rootPath, "bookChapterCache.json"), BookCacheSelectorConfig.getSelectedBooks(), onProgress
+        )
+        if (count > 0) LogUtils.d(TAG, "章节目录已备份，共 $count 章")
     }
 
     /**
@@ -1144,11 +1138,8 @@ object Backup {
         // 范围与「书籍缓存选择」保持一致：只导出用户选中、且缓存目录仍存在的书
         val books = BookCacheSelectorConfig.getSelectedBooks()
             .filter { File(BookHelp.cachePath, it.getFolderName()).isDirectory }
-        val chapters = books.flatMap { appDb.bookChapterDao.getChapterList(it.bookUrl) }
-        if (chapters.isNotEmpty()) {
-            writeListToJson(chapters, "bookChapter.json", rootPath)
-            LogUtils.d(TAG, "章节目录已备份: ${books.size} 本, ${chapters.size} 章")
-        }
+        val count = writeChapterBackup(File(rootPath, "bookChapter.json"), books)
+        if (count > 0) LogUtils.d(TAG, "章节目录已备份: ${books.size} 本, $count 章")
     }
 
     /**
@@ -1237,10 +1228,8 @@ object Backup {
                     stagingPath,
                     onProgress,
                 )
-                val chapters = appDb.bookDao.all.flatMap {
-                    appDb.bookChapterDao.getChapterList(it.bookUrl)
-                }
-                writeListToJson(chapters, "bookChapter.json", stagingPath, onProgress)
+                onProgress?.invoke(BackupInfoHelper.getDisplayName("bookChapter.json"))
+                writeChapterBackup(File(staging, "bookChapter.json"), appDb.bookDao.all)
                 GSON.toJson(appDb.serverDao.all).let { json ->
                     val text = if (json == "[]") json else BackupAES(password.orEmpty()).encryptBase64(json)
                     File(staging, "servers.json").writeText(text)
@@ -1309,13 +1298,12 @@ object Backup {
      */
     private fun cleanupLocalBackups(path: String, keep: Int, onlyLatest: Boolean) {
         val dir = File(path).takeIf { it.isDirectory } ?: return
-        val deviceName = AppConfig.webDavDeviceName?.takeIf { it.isNotBlank() }
+        val deviceName = AppConfig.webDavDeviceName
         if (!onlyLatest && keep <= 0) return
         val max = if (onlyLatest) 0 else keep
         dir.listFiles()
-            ?.filter { it.isFile && it.name.startsWith("backup") && it.name.endsWith(".zip") }
+            ?.filter { it.isFile && isBackupArchiveForDevice(it.name, deviceName) }
             ?.filter { !it.name.startsWith("backup-latest") }
-            ?.filter { deviceName == null || it.name.contains(deviceName) }
             ?.sortedByDescending { it.lastModified() }
             ?.drop(max)
             ?.forEach {

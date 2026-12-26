@@ -189,6 +189,9 @@ class RssSourceAdapter(context: Context, val callBack: CallBack) :
         val source = getItem(position) ?: return
         val popupMenu = PopupMenu(context, view)
         popupMenu.inflate(R.menu.rss_source_item)
+        val allowMove = callBack.canMoveSources
+        popupMenu.menu.findItem(R.id.menu_top).isVisible = allowMove
+        popupMenu.menu.findItem(R.id.menu_bottom).isVisible = allowMove
         popupMenu.setOnMenuItemClickListener { menuItem ->
             when (menuItem.itemId) {
                 R.id.menu_top -> callBack.toTop(source)
@@ -291,6 +294,7 @@ class RssSourceAdapter(context: Context, val callBack: CallBack) :
         }
 
     interface CallBack {
+        val canMoveSources: Boolean
         fun del(source: RssSource)
         fun edit(source: RssSource)
         fun update(vararg source: RssSource)

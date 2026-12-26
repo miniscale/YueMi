@@ -43,6 +43,7 @@ import io.legado.app.ui.code.CodeEditActivity
 import io.legado.app.utils.StartActivityContract
 import io.legado.app.utils.hideSoftInput
 import io.legado.app.ui.code.CodeEditLauncher
+import io.legado.app.ui.code.SourceEditorResultGate
 import io.legado.app.ui.file.HandleFileContract
 import io.legado.app.ui.login.SourceLoginActivity
 import io.legado.app.ui.qrcode.QrCodeResult
@@ -116,9 +117,10 @@ class BookSourceEditActivity :
     // 避免后者误触发调用方（详情页/换源对话框/阅读页）的刷新逻辑。
     private var initialSource: BookSource? = null
 
-    private var awaitingEditor = false
-    private var editorResult: ActivityResult? = null
-    private var deferredSave: ((BookSource) -> Unit)? = null
+    private val editorResultGate = SourceEditorResultGate(
+        fieldsReady = { sourceEntities.isNotEmpty() },
+        isPageAlive = { !isFinishing && !isDestroyed }
+    )
     private var pendingFieldRefresh: (() -> Unit)? = null
 
     /**
@@ -167,10 +169,11 @@ class BookSourceEditActivity :
         softKeyboardTool.attachToWindow(window)
         initView()
         viewModel.initData(intent) {
+            if (isFinishing || isDestroyed) return@initData
             initialSource = viewModel.bookSource
             upSourceView(viewModel.bookSource)
             // 处理从源内容查询界面/「源所用API」跳转来的字段定位请求
-            if (editorResult == null) locateFieldFromIntent(intent) else consumeEditorResult()
+            editorResultGate.onFieldsLoaded { locateFieldFromIntent(intent) }
         }
     }
 
@@ -274,22 +277,14 @@ class BookSourceEditActivity :
      * 用于接收从 CodeEditActivity 返回的编辑后文本和光标位置
      */
     private val textEditLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        awaitingEditor = true
-        editorResult = result
-        consumeEditorResult()
+        editorResultGate.onResult { consumeEditorResultData(result) }
     }
 
     private fun launchEditor(intent: Intent) {
-        if (awaitingEditor) return
-        awaitingEditor = true
-        textEditLauncher.launch(intent)
+        editorResultGate.launch { textEditLauncher.launch(intent) }
     }
 
-    private fun consumeEditorResult() {
-        val result = editorResult ?: return
-        // 页面重建时，系统可能先派发编辑结果，稍后才加载好字段。
-        if (sourceEntities.isEmpty()) return
-        editorResult = null
+    private fun consumeEditorResultData(result: ActivityResult) {
         if (result.resultCode == RESULT_OK) {
             val data = result.data
             // 编辑后的文本内容
@@ -322,10 +317,6 @@ class BookSourceEditActivity :
                 }
             }
         }
-        awaitingEditor = false
-        val save = deferredSave
-        deferredSave = null
-        if (save != null && !isFinishing && !isDestroyed) saveSource(save)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -964,11 +955,10 @@ class BookSourceEditActivity :
      * bookSourceUrl 是主键，未改地址时命中的就是本条源自身，无覆盖风险，直接放行不查询。
      */
     private fun saveSource(onSuccess: (BookSource) -> Unit) {
-        // 只挂起首次请求的后续动作，不能提前取旧的书源快照。
-        if (awaitingEditor) {
-            if (deferredSave == null) deferredSave = onSuccess
-            return
-        }
+        editorResultGate.requestSave { saveSourceNow(onSuccess) }
+    }
+
+    private fun saveSourceNow(onSuccess: (BookSource) -> Unit) {
         val source = getSource()
         val url = source.bookSourceUrl
         val originalUrl = viewModel.bookSource?.bookSourceUrl
@@ -1025,7 +1015,7 @@ class BookSourceEditActivity :
             if (settled) return
             settled = true
             pendingSaveCount--
-            if (savedSource != null) {
+            if (savedSource != null && !isFinishing && !isDestroyed) {
                 onSuccess?.invoke(savedSource)
             }
         }

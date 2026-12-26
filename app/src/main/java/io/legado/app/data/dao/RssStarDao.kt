@@ -34,6 +34,15 @@ interface RssStarDao {
     @Query("update rssStars set origin = :origin where origin = :oldOrigin")
     fun updateOrigin(origin: String, oldOrigin: String)
 
+    /** 改址时目标来源优先，先删除相同链接的旧收藏，避免复合主键冲突。 */
+    @Query("""delete from rssStars
+        where origin = :oldOrigin
+        and exists (
+            select 1 from rssStars as target
+            where target.origin = :origin and target.link = rssStars.link
+        )""")
+    fun deleteOriginConflicts(origin: String, oldOrigin: String)
+
     @Query("delete from rssStars where origin = :origin")
     fun delete(origin: String)
 

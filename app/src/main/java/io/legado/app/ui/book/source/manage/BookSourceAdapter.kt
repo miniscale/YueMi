@@ -168,9 +168,9 @@ class BookSourceAdapter(
         val source = getItem(position) ?: return
         val popupMenu = PopupMenu(context, view)
         popupMenu.inflate(R.menu.book_source_item)
-        popupMenu.menu.findItem(R.id.menu_top).isVisible = callBack.sort == BookSourceSort.Default
-        popupMenu.menu.findItem(R.id.menu_bottom).isVisible =
-            callBack.sort == BookSourceSort.Default
+        val allowMove = callBack.canMoveSources
+        popupMenu.menu.findItem(R.id.menu_top).isVisible = allowMove
+        popupMenu.menu.findItem(R.id.menu_bottom).isVisible = allowMove
         val qyMenu = popupMenu.menu.findItem(R.id.menu_enable_explore)
         if (!source.hasExploreUrl) {
             qyMenu.isVisible = false
@@ -373,7 +373,7 @@ class BookSourceAdapter(
         }
 
     interface CallBack {
-        val sort: BookSourceSort
+        val canMoveSources: Boolean
         val isSortAscending: Boolean
         fun del(bookSource: BookSourcePart)
         fun edit(bookSource: BookSourcePart)

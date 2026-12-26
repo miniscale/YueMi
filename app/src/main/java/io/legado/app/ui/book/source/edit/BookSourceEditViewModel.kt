@@ -7,17 +7,12 @@ import io.legado.app.base.BaseViewModel
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.BookSource
 import io.legado.app.exception.NoStackTraceException
-import io.legado.app.help.ConcurrentRateLimiter.Companion.concurrentRecordMap
 import io.legado.app.help.RuleComplete
-import io.legado.app.help.config.SourceConfig
 import io.legado.app.help.http.CookieStore
 import io.legado.app.help.http.newCallStrResponse
 import io.legado.app.help.http.okHttpClient
 import io.legado.app.help.source.SourceHelp
-import io.legado.app.help.source.SourceRecycleBinHelp
-import io.legado.app.help.source.clearExploreKindsCache
 import io.legado.app.help.storage.ImportOldData
-import io.legado.app.model.SharedJsScope
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonArrayOrObject
 import io.legado.app.utils.getClipText
@@ -74,57 +69,24 @@ class BookSourceEditViewModel(application: Application) : BaseViewModel(applicat
         finally: (() -> Unit)? = null,
         success: ((BookSource) -> Unit)? = null
     ) {
-        var migrated = false
         executeLazy {
             if (source.bookSourceUrl.isBlank() || source.bookSourceName.isBlank()) {
                 throw NoStackTraceException(context.getString(R.string.non_null_name_url))
             }
-            val oldSource = bookSource ?: BookSource()
-            if (!source.equal(oldSource)) {
+            val previous = bookSource
+            if (previous == null || !source.equal(previous)) {
                 source.lastUpdateTime = System.currentTimeMillis()
-                if (oldSource.exploreUrl != source.exploreUrl) {
-                    oldSource.clearExploreKindsCache()
-                }
-                if (oldSource.jsLib != source.jsLib) {
-                    SharedJsScope.remove(oldSource.jsLib)
-                }
             }
-            bookSource?.let {
-                if (it.bookSourceUrl != source.bookSourceUrl) {
-                    SourceHelp.deleteBookSource(it.bookSourceUrl)
-                } else {
-                    appDb.bookSourceDao.delete(it)
-                    SourceConfig.removeSource(it.bookSourceUrl)
-                }
-            }
-            // 目标地址命中"另一条"已存在书源（覆盖场景）：先把被覆盖的旧源送进回收站再 REPLACE 写入，
-            // 避免它被静默丢弃。以同步取自 intent 的原始地址判定是否原地更新，即便异步字段未就绪也不会误回收自身。
-            if (source.bookSourceUrl != originalUrl) {
-                appDb.bookSourceDao.getBookSource(source.bookSourceUrl)?.let { overwritten ->
-                    SourceRecycleBinHelp.recycleBookSources(listOf(overwritten))
-                }
-            }
-            appDb.bookSourceDao.insert(source)
+            val previousUrl = previous?.bookSourceUrl ?: originalUrl
+            val migrated = SourceHelp.saveEditedBookSource(previousUrl, source)
             bookSource = source
-            concurrentRecordMap.remove(source.bookSourceUrl) // 删除并发限制缓存
-            // 源地址变了：书架里关联这本书源的书籍一起迁移，避免换地址后书籍丢源。
-            // 迁移是附带动作，单独兜底：它失败不能连累"书源已保存"这个结果，
-            // 否则书源已入库、调用方却收不到成功回调，又变成"保存了但没生效"
-            val oldUrl = oldSource.bookSourceUrl
-            if (oldUrl.isNotBlank() && oldUrl != source.bookSourceUrl) {
-                runCatching {
-                    if (appDb.bookDao.hasBookByOrigin(oldUrl)) {
-                        appDb.bookDao.updateOrigin(oldUrl, source.bookSourceUrl)
-                        migrated = true
-                    }
-                }.onFailure { it.printOnDebug() }
-            }
-            source
-        }.onSuccess {
+            SourceHelp.afterBookSourceSaved(previous, source)
+            migrated
+        }.onSuccess { migrated ->
             if (migrated) {
                 context.toastOnUi(R.string.migrate_book_origin_done)
             }
-            success?.invoke(it)
+            success?.invoke(source)
         }.onError {
             context.toastOnUi(it.localizedMessage)
             it.printOnDebug()

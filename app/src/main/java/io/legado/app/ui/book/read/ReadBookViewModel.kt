@@ -15,15 +15,17 @@ import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.BookProgress
+import io.legado.app.domain.model.TocRefreshResult
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.AppWebDav
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.ContentProcessor
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.isLocalModified
-import io.legado.app.help.book.migrateToWithCache
+import io.legado.app.help.book.SourceChangeCacheMigrator
 import io.legado.app.help.book.removeType
 import io.legado.app.help.book.simulatedTotalChapterNum
+import io.legado.app.help.book.snapshotForSourceChange
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.model.ImageProvider
@@ -51,6 +53,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onEmpty
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.takeWhile
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileNotFoundException
@@ -117,28 +120,29 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
         }
     }
 
-    private suspend fun initBook(book: Book) {
-        val isSameBook = ReadBook.book?.bookUrl == book.bookUrl
+    private suspend fun initBook(original: Book) {
+        val isSameBook = ReadBook.book?.bookUrl == original.bookUrl
         if (isSameBook) {
-            ReadBook.upData(book)
+            ReadBook.upData(original)
         } else {
-            ReadBook.resetData(book)
+            ReadBook.resetData(original)
         }
         isInitFinish = true
+        val needsToc = ReadBook.chapterSize == 0 || original.isLocalModified()
+        val oldBook = if (needsToc) original.copy(readConfig = original.readConfig?.copy()) else original
+        var book = if (needsToc) original.copyForToc() else original
         if (!book.isLocal && book.tocUrl.isEmpty() && !loadBookInfo(book)) {
             return
         }
         if (book.isLocal && !checkLocalBookFileExist(book)) {
             return
         }
-        if (ReadBook.chapterSize == 0 || book.isLocalModified()) {
+        if (needsToc) {
             // 根据设置选择目录加载方式
             if (AppConfig.isTocPartialLoad && !book.isLocal) {
                 // 渐进加载：目录边加载边展示，加载到阅读位置即可进入正文
-                val (success, contentLoaded) = loadChapterListProgressive(book)
-                if (!success) {
-                    return
-                }
+                val (result, contentLoaded) = loadChapterListProgressive(oldBook, book)
+                book = result ?: return
                 if (contentLoaded) {
                     // 渐进加载已提前进入正文，跳过后续的loadContent，直接执行进度同步等收尾逻辑
                     if (ReadBook.chapterChanged) {
@@ -158,9 +162,7 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
                 }
             } else {
                 // 完整加载：等待目录全部加载完再进入正文（原有行为）
-                if (!loadChapterListAwait(book)) {
-                    return
-                }
+                book = loadChapterListAwait(oldBook, book) ?: return
             }
         }
         ReadBook.upMsg(null)
@@ -226,23 +228,25 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
      */
     fun loadChapterList(book: Book) {
         execute {
-            if (loadChapterListAwait(book)) {
+            if (loadChapterListAwait(book.copy(readConfig = book.readConfig?.copy()), book.copyForToc()) != null) {
                 ReadBook.upMsg(null)
             }
         }
     }
 
-    private suspend fun loadChapterListAwait(book: Book): Boolean {
+    // 解析可能改写书籍 URL，提交前不要污染阅读器当前持有的书；copy 不含详情页缓存。
+    private fun Book.copyForToc() = copy(readConfig = readConfig?.copy()).also {
+        it.tocHtml = tocHtml
+        it.infoHtml = infoHtml
+    }
+
+    private suspend fun loadChapterListAwait(oldBook: Book, book: Book): Book? {
         if (book.isLocal) {
             kotlin.runCatching {
-                LocalBook.getChapterList(book).let {
-                    appDb.bookChapterDao.delByBook(book.bookUrl)
-                    appDb.bookChapterDao.insert(*it.toTypedArray())
-                    appDb.bookDao.update(book)
-                    ReadBook.onChapterListUpdated(book)
-                }
-                return true
+                val chapters = LocalBook.getChapterList(book)
+                return if (publishToc(oldBook, book, chapters) == TocRefreshResult.COMMITTED) book else null
             }.onFailure {
+                currentCoroutineContext().ensureActive()
                 when (it) {
                     is SecurityException, is FileNotFoundException -> {
                         permissionDenialLiveData.postValue(1)
@@ -253,38 +257,51 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
                         ReadBook.upMsg("LoadTocError:${it.localizedMessage}")
                     }
                 }
-                return false
+                return null
             }
         } else {
             ReadBook.bookSource?.let {
-                val oldBook = book.copy()
                 WebBook.getChapterListAwait(it, book, true)
                     .onSuccess { cList ->
-                        if (oldBook.bookUrl == book.bookUrl) {
-                            appDb.bookDao.update(book)
-                        } else {
-                            appDb.bookDao.replace(oldBook, book)
-                            BookHelp.updateCacheFolder(oldBook, book)
-                        }
-                        appDb.bookChapterDao.delByBook(oldBook.bookUrl)
-                        appDb.bookChapterDao.insert(*cList.toTypedArray())
-                        ReadBook.onChapterListUpdated(book)
-                        return true
+                        return if (publishToc(oldBook, book, cList) == TocRefreshResult.COMMITTED) book else null
                     }.onFailure {
                         currentCoroutineContext().ensureActive()
-                        // 目录加载失败时, 如果数据库中已有旧章节记录, 保留旧目录让用户能阅读已缓存内容
-                        val dbCount = appDb.bookChapterDao.getChapterCount(book.bookUrl)
-                        if (dbCount > 0) {
-                            ReadBook.onChapterListUpdated(book)
-                            ReadBook.upMsg(context.getString(R.string.toc_load_failed_using_cache))
-                            return true
-                        }
-                        ReadBook.upMsg(context.getString(R.string.error_load_toc))
-                        return false
+                        return cachedToc(oldBook)
                     }
             }
         }
-        return true
+        return book
+    }
+
+    /** 只发布事务成功的快照，目录地址发生变化时在提交后迁移缓存。 */
+    private suspend fun publishToc(
+        previous: Book,
+        book: Book,
+        chapters: List<BookChapter>,
+        incremental: Boolean = false,
+    ): TocRefreshResult {
+        currentCoroutineContext().ensureActive()
+        val result = appDb.bookChapterDao.refreshBatchForBook(book, chapters, previous.bookUrl, incremental, previous)
+        if (result != TocRefreshResult.COMMITTED) return result
+        if (previous.bookUrl != book.bookUrl) BookHelp.updateCacheFolder(previous, book)
+        if (ReadBook.book?.bookUrl != previous.bookUrl) return TocRefreshResult.REJECTED
+        ReadBook.onChapterListUpdated(book, loadContent = !incremental, isIncremental = incremental)
+        return TocRefreshResult.COMMITTED
+    }
+
+    /** 解析失败可能已经改写请求对象，回退只认最后一次提交的地址及数据库中的书籍信息。 */
+    private fun cachedToc(previous: Book): Book? {
+        if (ReadBook.book?.bookUrl != previous.bookUrl) return null
+        val cached = appDb.bookDao.getBook(previous.bookUrl)
+        if (cached != null && cached.origin == previous.origin &&
+            appDb.bookChapterDao.getChapter(previous.bookUrl, cached.durChapterIndex) != null
+        ) {
+            ReadBook.onChapterListUpdated(cached)
+            ReadBook.upMsg(context.getString(R.string.toc_load_failed_using_cache))
+            return cached
+        }
+        ReadBook.upMsg(context.getString(R.string.error_load_toc))
+        return null
     }
 
     /**
@@ -294,63 +311,47 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
      * 当已加载的章节覆盖到当前阅读位置时，立即加载正文内容，无需等待目录全部加载完。
      * 剩余目录页继续在后台加载，每页完成后增量更新目录视图。
      *
-     * @param book 书籍对象
-     * @return Pair<成功与否, 是否已提前加载正文>
-     *   - 第一个值：目录加载是否成功（即使中途出错，若已进入正文也返回true）
-     *   - 第二个值：是否已在渐进过程中提前加载了正文（若是，initBook应跳过后续loadContent）
+     * @return 已提交或回退的书籍（失败时为空），以及是否已提前加载正文。
      */
-    private suspend fun loadChapterListProgressive(book: Book): Pair<Boolean, Boolean> {
-        val source = ReadBook.bookSource ?: return Pair(true, false)
-        val oldBook = book.copy()
+    private suspend fun loadChapterListProgressive(oldBook: Book, book: Book): Pair<Book?, Boolean> {
+        val source = ReadBook.bookSource ?: return oldBook to false
+        var previous = oldBook
+        var published: Book? = null
         var hasEnteredContent = false
+        var rejected = false
         try {
-            WebBook.getChapterListFlow(source, book, true).collect { partial ->
-                if (partial.chapters.isEmpty()) return@collect
+            WebBook.getChapterListFlow(source, book, true).takeWhile { partial ->
+                if (partial.chapters.isEmpty()) return@takeWhile true
                 val chapters = partial.chapters
-                if (partial.isComplete) {
-                    // 目录全部加载完成：完整更新数据库和书籍信息
-                    if (oldBook.bookUrl == book.bookUrl) {
-                        appDb.bookDao.update(book)
-                    } else {
-                        appDb.bookDao.replace(oldBook, book)
-                        BookHelp.updateCacheFolder(oldBook, book)
+                // 解析器仍会写入 book，每批单独发布，下一批从上次提交的 URL 接续。
+                val snapshot = book.copy(readConfig = book.readConfig?.copy())
+                when (publishToc(previous, snapshot, chapters, incremental = !partial.isComplete)) {
+                    TocRefreshResult.DEFERRED -> return@takeWhile true
+                    TocRefreshResult.REJECTED -> {
+                        rejected = true
+                        return@takeWhile false
                     }
-                    appDb.bookChapterDao.delByBook(oldBook.bookUrl)
-                    appDb.bookChapterDao.insert(*chapters.toTypedArray())
-                    ReadBook.onChapterListUpdated(book, isIncremental = false)
-                } else {
-                    // 中间过程：增量保存章节到数据库，只刷新目录视图不加载正文
-                    appDb.bookChapterDao.delByBook(oldBook.bookUrl)
-                    appDb.bookChapterDao.insert(*chapters.toTypedArray())
-                    book.totalChapterNum = chapters.size
-                    ReadBook.onChapterListUpdated(book, loadContent = false, isIncremental = true)
-                    // 已加载章节覆盖到阅读位置时，立即进入正文
-                    if (!hasEnteredContent && book.durChapterIndex < chapters.size) {
-                        hasEnteredContent = true
-                        ReadBook.upMsg(null)
-                        ReadBook.loadContent(resetPageOffset = true) {
-                            ReadBook.bookSource?.let {
-                                SourceCallBack.callBackBook(SourceCallBack.START_READ, it, book, ReadBook.curTextChapter?.chapter)
-                            }
+                    TocRefreshResult.COMMITTED -> Unit
+                }
+                published = snapshot
+                previous = snapshot.copy(readConfig = snapshot.readConfig?.copy())
+                if (!partial.isComplete && !hasEnteredContent && snapshot.durChapterIndex < chapters.size) {
+                    hasEnteredContent = true
+                    ReadBook.upMsg(null)
+                    ReadBook.loadContent(resetPageOffset = true) {
+                        ReadBook.bookSource?.let {
+                            SourceCallBack.callBackBook(SourceCallBack.START_READ, it, snapshot, ReadBook.curTextChapter?.chapter)
                         }
                     }
                 }
-            }
+                true
+            }.collect()
+            if (rejected) return null to false
         } catch (e: Throwable) {
             currentCoroutineContext().ensureActive()
-            // 如果还没进入正文就出错了, 若数据库已有旧章节则保留旧目录, 让用户能阅读已缓存内容
-            if (!hasEnteredContent) {
-                val dbCount = appDb.bookChapterDao.getChapterCount(book.bookUrl)
-                if (dbCount > 0) {
-                    ReadBook.onChapterListUpdated(book, isIncremental = false)
-                    ReadBook.upMsg(context.getString(R.string.toc_load_failed_using_cache))
-                    return Pair(true, false)
-                }
-                ReadBook.upMsg(context.getString(R.string.error_load_toc))
-                return Pair(false, false)
-            }
+            if (!hasEnteredContent) return cachedToc(previous) to false
         }
-        return Pair(true, hasEnteredContent)
+        return (published ?: cachedToc(previous)) to hasEnteredContent
     }
 
     /**
@@ -394,21 +395,26 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
      */
     fun changeTo(book: Book, toc: List<BookChapter>) {
         changeSourceCoroutine?.cancel()
+        val previous = ReadBook.book?.snapshotForSourceChange() ?: return
+        val target = book.snapshotForSourceChange()
+        val chapters = toc.map { it.copy() }
         changeSourceCoroutine = execute {
-            ReadBook.upMsg(context.getString(R.string.loading))
-            ReadBook.book?.migrateToWithCache(book, toc)
-            book.removeType(BookType.updateError)
-            ReadBook.book?.let(BookDeletion::execute)
-            appDb.bookDao.insert(book)
-            appDb.bookChapterDao.insert(*toc.toTypedArray())
-            ReadBook.resetData(book)
+            target.removeType(BookType.updateError)
+            val migrated = previous.migrateTo(target, chapters)
+            val oldChapterSnapshot = appDb.bookChapterDao.getChapterList(previous.bookUrl)
+            if (!appDb.bookChapterDao.replaceForSourceChange(previous, migrated, chapters)) {
+                throw NoStackTraceException("原书或目标书源已变化，换源结果未提交")
+            }
+            SourceChangeCacheMigrator.migrate(previous, migrated, chapters, oldChapterSnapshot = oldChapterSnapshot)
+            if (ReadBook.book?.bookUrl != previous.bookUrl) return@execute
+            ReadBook.resetData(migrated)
             ReadBook.upMsg(null)
             ReadBook.loadContent(resetPageOffset = true)
         }.onError {
             AppLog.put("换源失败\n$it", it, true)
             ReadBook.upMsg(null)
-        }.onFinally {
-            postEvent(EventBus.SOURCE_CHANGED, book.bookUrl)
+        }.onSuccess {
+            postEvent(EventBus.SOURCE_CHANGED, target.bookUrl)
         }
     }
 

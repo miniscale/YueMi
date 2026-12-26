@@ -7,13 +7,9 @@ import io.legado.app.base.BaseViewModel
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.RssSource
 import io.legado.app.exception.NoStackTraceException
-import io.legado.app.help.AppCacheManager
-import io.legado.app.help.ConcurrentRateLimiter.Companion.concurrentRecordMap
 import io.legado.app.help.RuleComplete
 import io.legado.app.help.http.CookieStore
-import io.legado.app.help.source.SourceRecycleBinHelp
-import io.legado.app.help.source.removeSortCache
-import io.legado.app.model.SharedJsScope
+import io.legado.app.help.source.SourceHelp
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonArrayOrObject
 import io.legado.app.utils.getClipText
@@ -65,42 +61,13 @@ class RssSourceEditViewModel(application: Application) : BaseViewModel(applicati
             if (source.sourceUrl.isBlank() || source.sourceName.isBlank()) {
                 throw NoStackTraceException(context.getString(R.string.non_null_name_url))
             }
-            val oldSource = rssSource ?: RssSource()
-            if (!source.equal(oldSource)) {
+            val previous = rssSource
+            if (previous == null || !source.equal(previous)) {
                 source.lastUpdateTime = System.currentTimeMillis()
-                if (oldSource.sortUrl != source.sortUrl) {
-                    oldSource.removeSortCache()
-                }
-                if (oldSource.jsLib != source.jsLib) {
-                    SharedJsScope.remove(oldSource.jsLib)
-                }
             }
-            val oldUrl = rssSource?.sourceUrl
-            rssSource?.let {
-                appDb.rssSourceDao.delete(it)
-            }
-            // 先落库再做附带迁移：迁移放在 delete 与 insert 之间时，
-            // 迁移一旦抛异常新源就写不进去，而旧源已被删除 —— 源直接消失
-            // 目标地址命中"另一条"已存在订阅源（覆盖场景）：先把被覆盖的旧源送进回收站再 REPLACE 写入，
-            // 避免它被静默丢弃。以同步取自 intent 的原始地址判定是否原地更新，即便异步字段未就绪也不会误回收自身。
-            if (source.sourceUrl != originalUrl) {
-                appDb.rssSourceDao.getByKey(source.sourceUrl)?.let { overwritten ->
-                    SourceRecycleBinHelp.recycleRssSources(listOf(overwritten))
-                }
-            }
-            appDb.rssSourceDao.insert(source)
+            SourceHelp.saveEditedRssSource(previous?.sourceUrl ?: originalUrl, source)
             rssSource = source
-            concurrentRecordMap.remove(source.sourceUrl) // 删除并发限制缓存
-            // 源地址变了：收藏与文章表一起迁移到新地址。
-            // 迁移是附带动作，单独兜底：失败不能连累"源已保存"这个结果
-            if (!oldUrl.isNullOrBlank() && oldUrl != source.sourceUrl) {
-                runCatching {
-                    appDb.rssStarDao.updateOrigin(source.sourceUrl, oldUrl)
-                    appDb.rssArticleDao.updateOrigin(source.sourceUrl, oldUrl)
-                    appDb.cacheDao.deleteSourceVariables(oldUrl)
-                    AppCacheManager.clearSourceVariables()
-                }.onFailure { it.printOnDebug() }
-            }
+            SourceHelp.afterRssSourceSaved(previous, source)
             source
         }.onSuccess {
             success?.invoke(it)

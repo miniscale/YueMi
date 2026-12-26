@@ -17,9 +17,10 @@ import io.legado.app.help.AppWebDav
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.isLocalModified
-import io.legado.app.help.book.migrateToWithCache
+import io.legado.app.help.book.SourceChangeCacheMigrator
 import io.legado.app.help.book.removeType
 import io.legado.app.help.book.simulatedTotalChapterNum
+import io.legado.app.help.book.snapshotForSourceChange
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.model.ReadManga
@@ -73,13 +74,18 @@ class ReadMangaViewModel(application: Application) : BaseViewModel(application) 
         }
     }
 
-    private suspend fun initManga(book: Book) {
-        val isSameBook = ReadManga.book?.bookUrl == book.bookUrl
+    private suspend fun initManga(original: Book) {
+        val isSameBook = ReadManga.book?.bookUrl == original.bookUrl
         if (isSameBook) {
-            ReadManga.upData(book)
+            ReadManga.upData(original)
         } else {
-            ReadManga.resetData(book)
+            ReadManga.resetData(original)
         }
+        val needsToc = ReadManga.chapterSize == 0 || original.isLocalModified()
+        val book = if (needsToc) original.copy(readConfig = original.readConfig?.copy()).also {
+            it.tocHtml = original.tocHtml
+            it.infoHtml = original.infoHtml
+        } else original
         if (!book.isLocal && book.tocUrl.isEmpty() && !loadBookInfo(book)) {
             return
         }
@@ -88,7 +94,7 @@ class ReadMangaViewModel(application: Application) : BaseViewModel(application) 
             return
         }
 
-        if ((ReadManga.chapterSize == 0 || book.isLocalModified()) && !loadChapterListAwait(book)) {
+        if (needsToc && !loadChapterListAwait(original, book)) {
             return
         }
 
@@ -119,18 +125,17 @@ class ReadMangaViewModel(application: Application) : BaseViewModel(application) 
         }
     }
 
-    private suspend fun loadChapterListAwait(book: Book): Boolean {
+    private suspend fun loadChapterListAwait(oldBook: Book, book: Book): Boolean {
         val bookSource = ReadManga.bookSource ?: return true
-        val oldBook = book.copy()
         WebBook.getChapterListAwait(bookSource, book, true).onSuccess { cList ->
-            if (oldBook.bookUrl == book.bookUrl) {
-                appDb.bookDao.update(book)
-            } else {
-                appDb.bookDao.replace(oldBook, book)
+            currentCoroutineContext().ensureActive()
+            if (!appDb.bookChapterDao.refreshForBook(book, cList, oldBook.bookUrl, previous = oldBook)) {
+                return false
+            }
+            if (oldBook.bookUrl != book.bookUrl) {
                 BookHelp.updateCacheFolder(oldBook, book)
             }
-            appDb.bookChapterDao.delByBook(oldBook.bookUrl)
-            appDb.bookChapterDao.insert(*cList.toTypedArray())
+            if (ReadManga.book?.bookUrl != oldBook.bookUrl) return false
             ReadManga.onChapterListUpdated(book)
             return true
         }.onFailure {
@@ -245,19 +250,24 @@ class ReadMangaViewModel(application: Application) : BaseViewModel(application) 
      */
     fun changeTo(book: Book, toc: List<BookChapter>) {
         changeSourceCoroutine?.cancel()
+        val previous = ReadManga.book?.snapshotForSourceChange() ?: return
+        val target = book.snapshotForSourceChange()
+        val chapters = toc.map { it.copy() }
         changeSourceCoroutine = execute {
-            // 换源中
-            ReadManga.book?.migrateToWithCache(book, toc)
-            book.removeType(BookType.updateError)
-            ReadManga.book?.let(BookDeletion::execute)
-            appDb.bookDao.insert(book)
-            appDb.bookChapterDao.insert(*toc.toTypedArray())
-            ReadManga.resetData(book)
+            target.removeType(BookType.updateError)
+            val migrated = previous.migrateTo(target, chapters)
+            val oldChapterSnapshot = appDb.bookChapterDao.getChapterList(previous.bookUrl)
+            if (!appDb.bookChapterDao.replaceForSourceChange(previous, migrated, chapters)) {
+                throw NoStackTraceException("原书或目标书源已变化，换源结果未提交")
+            }
+            SourceChangeCacheMigrator.migrate(previous, migrated, chapters, oldChapterSnapshot = oldChapterSnapshot)
+            if (ReadManga.book?.bookUrl != previous.bookUrl) return@execute
+            ReadManga.resetData(migrated)
             ReadManga.loadContent()
         }.onError {
             AppLog.put("换源失败\n$it", it, true)
-        }.onFinally {
-            postEvent(EventBus.SOURCE_CHANGED, book.bookUrl)
+        }.onSuccess {
+            postEvent(EventBus.SOURCE_CHANGED, target.bookUrl)
         }
     }
 

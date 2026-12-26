@@ -35,7 +35,7 @@ object SourceConfig {
 
     fun removeSource(origin: String) {
         sp.all.keys.filter {
-            it.startsWith(origin)
+            it == origin || it.startsWith("${origin}_")
         }.let {
             sp.edit {
                 it.forEach {

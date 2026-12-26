@@ -2,9 +2,9 @@ package io.legado.app.ui.book.source.usedapi
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
-import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
+import io.legado.app.ui.source.BookSourceRuleSearchContract
 
 /**
  * 内置 API 命中分类。
@@ -74,38 +74,8 @@ object ApiUsageScanner {
     /** 片段预览：命中点左右各截取的最大字符数 */
     private const val SNIPPET_RADIUS = 60
 
-    /**
-     * 书源编辑器六个 tab 的字段键白名单（与 `SourceContentSearchDialog.TAB_FIELDS` 一致）。
-     * 编辑器字段定位协议（`tabKey` + `fieldKey`）以此为边界。
-     */
-    private val TAB_FIELDS = mapOf(
-        "base" to setOf(
-            "bookSourceUrl", "bookSourceName", "bookSourceGroup", "bookSourceComment",
-            "loginUrl", "loginUi", "loginCheckJs", "coverDecodeJs", "bookUrlPattern",
-            "header", "variableComment", "concurrentRate", "jsLib"
-        ),
-        "search" to setOf(
-            "searchUrl", "checkKeyWord", "bookList", "name", "author", "kind",
-            "wordCount", "lastChapter", "intro", "coverUrl", "bookUrl"
-        ),
-        "explore" to setOf(
-            "exploreUrl", "bookList", "name", "author", "kind", "wordCount",
-            "lastChapter", "intro", "coverUrl", "bookUrl"
-        ),
-        "info" to setOf(
-            "init", "name", "author", "kind", "wordCount", "lastChapter", "intro",
-            "coverUrl", "tocUrl", "canReName", "downloadUrls"
-        ),
-        "toc" to setOf(
-            "preUpdateJs", "preCheckJs", "chapterList", "chapterName", "formatJs",
-            "isVolume", "updateTime", "isVip", "isPay", "hasImage", "hasVideo",
-            "chapterBadge", "nextTocUrl"
-        ),
-        "content" to setOf(
-            "content", "nextContentUrl", "subContent", "replaceRegex", "ChapterName",
-            "sourceRegex", "imageStyle", "imageDecode", "webJs", "payAction", "callBackJs"
-        )
-    )
+    /** 与规则搜索共用编辑器字段键，避免使用位置指向不存在的字段。 */
+    private val TAB_FIELDS = BookSourceRuleSearchContract.tabFields
 
     /** JSON 中规则子对象 key → 编辑器 tabKey */
     private val RULE_OBJECT_TO_TAB = mapOf(
@@ -170,15 +140,16 @@ object ApiUsageScanner {
         } catch (e: Exception) {
             return result
         }
-        for (fieldKey in TAB_FIELDS.getValue("base")) {
+        for ((fieldKey, _) in TAB_FIELDS.getValue("base")) {
             collectFieldText(root.get(fieldKey), "base", fieldKey, result)
         }
         // 搜索/发现的 URL 模板在顶层，不在 rule 子对象内
         collectFieldText(root.get("searchUrl"), "search", "searchUrl", result)
         collectFieldText(root.get("exploreUrl"), "explore", "exploreUrl", result)
         for ((objKey, tabKey) in RULE_OBJECT_TO_TAB) {
-            val obj = root.get(objKey)?.asJsonObject ?: continue
-            for (fieldKey in TAB_FIELDS.getValue(tabKey)) {
+            val obj = root.get(objKey)?.takeIf(JsonElement::isJsonObject)?.asJsonObject ?: continue
+            for ((fieldKey, _) in TAB_FIELDS.getValue(tabKey)) {
+                if (fieldKey == "searchUrl" || fieldKey == "exploreUrl") continue
                 collectFieldText(obj.get(fieldKey), tabKey, fieldKey, result)
             }
         }

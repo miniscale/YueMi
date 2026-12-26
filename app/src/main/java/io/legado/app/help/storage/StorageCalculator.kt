@@ -41,6 +41,11 @@ data class CacheDetail(
     val openPath: String? = path
 )
 
+/** 概览和展开明细取自同一份分组结果，避免缓存大小和实时条数不一致。 */
+data class DbCacheSummary(val itemCount: Int, val details: List<CacheDetail>) {
+    val size: Long = details.sumOf { it.size }
+}
+
 object StorageCalculator {
 
     private const val LOG_CACHE_DIR_NAME = "log"
@@ -74,7 +79,6 @@ object StorageCalculator {
     private var cachedInternalSize = AtomicLong(-1L)
     private var cachedTtsSize = AtomicLong(-1L)
     private var cachedACacheSize = AtomicLong(-1L)
-    private var cachedDbSize = AtomicLong(-1L)
     private var cachedLogSize = AtomicLong(-1L)
     private var cachedWebViewSize = AtomicLong(-1L)
     
@@ -98,7 +102,6 @@ object StorageCalculator {
         cachedInternalSize.set(-1L)
         cachedTtsSize.set(-1L)
         cachedACacheSize.set(-1L)
-        cachedDbSize.set(-1L)
         cachedLogSize.set(-1L)
         cachedWebViewSize.set(-1L)
         cachedBookCount = -1
@@ -471,18 +474,6 @@ object StorageCalculator {
         }
     }
 
-    suspend fun calculateDbCacheSize(): Long = withContext(Dispatchers.IO) {
-        if (isCacheValid() && cachedDbSize.get() >= 0) {
-            return@withContext cachedDbSize.get()
-        }
-        val size = appDb.cacheDao.getAllRuntimeSourceCaches().sumOf { cache ->
-            cache.key.toByteArray().size.toLong() + (cache.value?.toByteArray()?.size ?: 0) + Long.SIZE_BYTES
-        }
-        cachedDbSize.set(size)
-        markCacheTime()
-        size
-    }
-
     suspend fun calculateDbCacheDetails(): List<CacheDetail> = withContext(Dispatchers.IO) {
         val details = mutableListOf<CacheDetail>()
         
@@ -533,30 +524,23 @@ object StorageCalculator {
 
     suspend fun clearDbCache() = clearDbCacheByPrefix(null)
 
-    suspend fun calculateDbCacheDetailsAccurate(): List<CacheDetail> = withContext(Dispatchers.IO) {
-        val details = mutableListOf<CacheDetail>()
-        try {
-            val caches = appDb.cacheDao.getAllRuntimeSourceCaches()
-            runtimeCachePrefixes.forEach { (prefix, name) ->
-                val matchedCaches = caches.filter { it.key.startsWith(prefix) }
-                if (matchedCaches.isNotEmpty()) {
-                    val size = matchedCaches.sumOf { cache ->
-                        cache.key.toByteArray().size + (cache.value?.toByteArray()?.size ?: 0) + Long.SIZE_BYTES
-                    }.toLong()
-                    details.add(CacheDetail(
-                        id = prefix,
-                        name = name,
-                        meta = "${matchedCaches.size}项",
-                        size = size,
-                        formattedSize = ConvertUtils.formatFileSize(size),
-                        path = appCtx.getDatabasePath("legado.db").absolutePath
-                    ))
-                }
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
+    /** 一次统计所有书源缓存；查询失败由概览的错误状态处理，不能按空表返回。 */
+    suspend fun calculateDbCacheSummary(): DbCacheSummary = withContext(Dispatchers.IO) {
+        val stats = appDb.cacheDao.getRuntimeSourceCacheStats(runtimeCachePrefixes.map { it.first })
+            .associateBy { it.prefix }
+        val path = appCtx.getDatabasePath("legado.db").absolutePath
+        val details = runtimeCachePrefixes.mapNotNull { (prefix, name) ->
+            val stat = stats[prefix] ?: return@mapNotNull null
+            CacheDetail(
+                id = prefix,
+                name = name,
+                meta = "${stat.itemCount}项",
+                size = stat.totalBytes,
+                formattedSize = ConvertUtils.formatFileSize(stat.totalBytes),
+                path = path
+            )
         }
-        details.sortedByDescending { it.size }
+        DbCacheSummary(stats.values.sumOf { it.itemCount }, details.sortedByDescending { it.size })
     }
 
     suspend fun clearDbCacheByPrefix(prefix: String?) = withContext(Dispatchers.IO) {
@@ -800,13 +784,5 @@ object StorageCalculator {
         cachedACacheCount = count
         markCacheTime()
         count
-    }
-
-    suspend fun countDbCacheItems(): Int = withContext(Dispatchers.IO) {
-        try {
-            appDb.cacheDao.getAllRuntimeSourceCaches().size
-        } catch (e: Exception) {
-            0
-        }
     }
 }

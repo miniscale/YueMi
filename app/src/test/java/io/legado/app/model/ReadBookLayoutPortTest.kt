@@ -1,12 +1,19 @@
 package io.legado.app.model
 
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.preference.PreferenceManager
 import com.jeremyliao.liveeventbus.LiveEventBus
 import com.jeremyliao.liveeventbus.core.Observable
 import io.legado.app.MainDispatcherRule
 import io.legado.app.constant.EventBus
 import io.legado.app.data.entities.Book
+import io.legado.app.di.provideReadingLayout
+import io.legado.app.help.config.AppConfig
 import io.legado.app.ui.book.read.page.entities.TextChapter
+import io.legado.app.ui.book.read.page.provider.DefaultReadingLayoutPort
 import io.mockk.*
+import splitties.init.appCtx
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -21,9 +28,15 @@ class ReadBookLayoutPortTest {
     private val previous = mockk<TextChapter>(relaxed = true)
     private val current = mockk<TextChapter>(relaxed = true)
     private val next = mockk<TextChapter>(relaxed = true)
+    private val appContext = mockk<Context>(relaxed = true)
+    private val preferences = mockk<SharedPreferences>(relaxed = true)
     private lateinit var original: ReadingLayoutPort
 
     @Before fun setUp() {
+        mockkStatic("splitties.init.AppCtxKt")
+        every { appCtx } returns appContext
+        mockkStatic(PreferenceManager::class)
+        every { PreferenceManager.getDefaultSharedPreferences(appContext) } returns preferences
         original = ReadBook.chapterLayout
         ReadBook.chapterLayout = port
         ReadBook.book = Book(bookUrl = "layout-test").apply { readConfig = Book.ReadConfig(pageAnim = 0) }
@@ -32,6 +45,7 @@ class ReadBookLayoutPortTest {
         ReadBook.nextTextChapter = next
         mockkStatic(LiveEventBus::class)
         every { LiveEventBus.get<ArrayList<Int>>(EventBus.UP_CONFIG) } returns events
+        mockkObject(AppConfig)
     }
 
     @After fun tearDown() {
@@ -41,30 +55,30 @@ class ReadBookLayoutPortTest {
         ReadBook.nextTextChapter = null
         ReadBook.book = null
         unmockkStatic(LiveEventBus::class)
+        unmockkObject(AppConfig)
+        unmockkStatic(PreferenceManager::class)
+        unmockkStatic("splitties.init.AppCtxKt")
+    }
+
+    @Test fun defaultLayoutIsAvailableWithoutAppStartupAndDoesNotReplaceOverride() {
+        assertSame(DefaultReadingLayoutPort, original)
+        assertSame(original, provideReadingLayout())
+        assertSame(port, ReadBook.chapterLayout)
     }
 
     @Test fun themeChangeStillCancelsCurrentAndAdjacentLayouts() {
-        val config = io.legado.app.help.config.AppConfig
-        mockkObject(config)
-        try {
-            every { config.isNightTheme } returns false
-            ReadBook.clearTextChapterIfThemeChanged()
-            ReadBook.prevTextChapter = previous
-            ReadBook.curTextChapter = current
-            ReadBook.nextTextChapter = next
-            clearMocks(previous, current, next, answers = false)
-            every { config.isNightTheme } returns true
-            assertTrue(ReadBook.clearTextChapterIfThemeChanged())
-            assertFalse(ReadBook.clearTextChapterIfThemeChanged())
-            verify(exactly = 1) { previous.cancelLayout(); current.cancelLayout(); next.cancelLayout() }
-            assertNull(ReadBook.prevTextChapter)
-            assertNull(ReadBook.curTextChapter)
-            assertNull(ReadBook.nextTextChapter)
-        } finally {
-            every { config.isNightTheme } returns false
-            ReadBook.clearTextChapterIfThemeChanged()
-            unmockkObject(config)
-        }
+        every { AppConfig.isNightTheme } returnsMany listOf(false, true, true)
+        assertFalse(ReadBook.clearTextChapterIfThemeChanged())
+        ReadBook.prevTextChapter = previous
+        ReadBook.curTextChapter = current
+        ReadBook.nextTextChapter = next
+        clearMocks(previous, current, next, answers = false)
+        assertTrue(ReadBook.clearTextChapterIfThemeChanged())
+        assertFalse(ReadBook.clearTextChapterIfThemeChanged())
+        verify(exactly = 1) { previous.cancelLayout(); current.cancelLayout(); next.cancelLayout() }
+        assertNull(ReadBook.prevTextChapter)
+        assertNull(ReadBook.curTextChapter)
+        assertNull(ReadBook.nextTextChapter)
     }
 
     @Test fun unchangedSizeRetainsAllChaptersWithoutNotification() {

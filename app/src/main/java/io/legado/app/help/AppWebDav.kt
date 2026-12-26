@@ -40,6 +40,18 @@ import java.io.File
 internal fun isBackupArchiveName(name: String): Boolean =
     name.startsWith("backup") && name.endsWith(".zip")
 
+// 完整时间戳优先于纯数字旧名，避免把无设备名备份的 HHmmss 误认成设备名。
+private val deviceBackupPattern = Regex(
+    """backup(?:-latest|-?\p{Nd}{8}-\p{Nd}{6}|-?\p{Nd}{4}-\p{Nd}{2}-\p{Nd}{2}|-?\p{Nd}+)(?:-(.+))?\.zip"""
+)
+
+/** 未指定设备时沿用全局范围；否则按生成文件名时的规则比较完整设备名，保留其中的连字符。 */
+internal fun isBackupArchiveForDevice(name: String, deviceName: String?): Boolean {
+    if (deviceName.isNullOrBlank()) return isBackupArchiveName(name)
+    val match = deviceBackupPattern.matchEntire(name) ?: return false
+    return match.groupValues[1] == deviceName.normalizeFileName()
+}
+
 /** 云端备份结果；只有上传或已存在才表示云端内容得到确认。 */
 enum class WebDavBackupOutcome { Uploaded, AlreadyPresent, Offline, Unauthorized, Failed }
 
@@ -253,9 +265,9 @@ object AppWebDav {
      * @return Result包装的最新备份文件信息，失败时返回异常
      */
     suspend fun lastBackUp(): Result<WebDavFile?> {
-        return kotlin.runCatching {
+        return try {
             val config = connectionConfig
-            config.authorization?.let {
+            val latest = config.authorization?.let {
                 var lastBackupFile: WebDavFile? = null
                 WebDav(config.rootUrl, it).listFiles().reversed().forEach { webDavFile ->
                     if (isBackupArchiveName(webDavFile.displayName)) {
@@ -268,7 +280,22 @@ object AppWebDav {
                 }
                 lastBackupFile
             }
+            Result.success(latest)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            Result.failure(error)
         }
+    }
+
+    /** 自动检查只记录故障类型，避免把远端响应或凭据写入日志。 */
+    suspend fun latestBackupForAutoCheck(): WebDavFile? = try {
+        lastBackUp().getOrThrow()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Throwable) {
+        AppLog.put("自动检查云端备份失败（${error.javaClass.simpleName}）")
+        null
     }
 
     /**
@@ -284,7 +311,7 @@ object AppWebDav {
         val authorization = config.authorization ?: return WebDavBackupOutcome.Unauthorized
         // 内容签名与云端最新备份一致时跳过上传（典型场景：数据没有变化的重复备份）
         val unchanged = manifest != null &&
-            runCatching { latestManifestSignature(config) }.getOrNull() == manifest.contentSignature()
+            backupLookupOrNull { latestManifestSignature(config) } == manifest.contentSignature()
         if (unchanged) {
             AppLog.put("备份内容未变化，跳过云端上传")
             return WebDavBackupOutcome.AlreadyPresent
@@ -310,17 +337,37 @@ object AppWebDav {
             .upload(GSON.toJson(manifest).toByteArray(), "application/json")
     }
 
-    /**
-     * 读取设备名筛选范围内最新清单的签名；未设置设备名时会比较所有设备的清单。
-     */
+    /** 去重和清理查询失败不阻断上传，但取消不能降级为继续上传或删除。 */
+    private suspend fun <T> backupLookupOrNull(lookup: suspend () -> T): T? = try {
+        lookup()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        currentCoroutineContext().ensureActive()
+        null
+    }
+
+    private data class RemoteBackup(val archive: WebDavFile, val manifest: WebDavFile?)
+
+    /** 只以同次列举的 ZIP 为准：旧版纯 ZIP 仍占一份，孤立清单既不能证明已上传也不占配额。 */
+    private fun List<WebDavFile>.deviceBackups(): List<RemoteBackup> {
+        val deviceName = AppConfig.webDavDeviceName
+        val byName = asSequence()
+            .filter { it.displayName.startsWith("backup") && !it.isDir }
+            .associateBy { it.displayName }
+        return byName.mapNotNull { (name, archive) ->
+            if (!isBackupArchiveForDevice(name, deviceName)) return@mapNotNull null
+            RemoteBackup(archive, byName["$name.manifest.json"])
+        }
+    }
+
+    /** 读取设备名筛选范围内最新配套清单的签名；未设置设备名时会比较所有设备的清单。 */
     private suspend fun latestManifestSignature(config: ConnectionConfig): String? {
         val authorization = config.authorization ?: return null
         if (!NetworkUtils.isAvailable()) return null
-        val deviceName = AppConfig.webDavDeviceName?.takeIf { it.isNotBlank() }
         val latest = WebDav(config.rootUrl, authorization).listFiles()
-            .filter { it.displayName.startsWith("backup") && it.displayName.endsWith(".manifest.json") }
-            // 配置设备名后限定比较范围，避免其他设备内容相同导致本设备跳过上传。
-            .filter { deviceName == null || it.displayName.contains(deviceName) }
+            .deviceBackups()
+            .mapNotNull { it.manifest }
             .maxByOrNull { it.lastModify }
             ?: return null
         val bytes = WebDav(config.rootUrl + latest.displayName, authorization).download()
@@ -334,34 +381,27 @@ object AppWebDav {
     private suspend fun cleanupOldBackups(config: ConnectionConfig) {
         val keep = AppConfig.backupKeepCount
         if (keep <= 0) return
-        val deviceName = AppConfig.webDavDeviceName?.takeIf { it.isNotBlank() }
-        val files = runCatching { WebDav(config.rootUrl, config.authorization!!).listFiles() }
-            .getOrNull()
+        val authorization = config.authorization ?: return
+        val files = backupLookupOrNull { WebDav(config.rootUrl, authorization).listFiles() }
             ?: return
-        // 按"基础名"分组：backup-x.zip 与 backup-x.zip.manifest.json 视为同一份备份
-        files.filter { it.displayName.startsWith("backup") }
-            .filter { !it.displayName.startsWith("backup-latest") }
-            .filter { deviceName == null || it.displayName.contains(deviceName) }
-            .filter {
-                it.displayName.endsWith(".zip") || it.displayName.endsWith(".manifest.json")
-            }
-            .groupBy { it.displayName.baseBackupName() }
-            .entries
-            .sortedByDescending { (_, list) -> list.maxOf { it.lastModify } }
+        files.deviceBackups()
+            .filterNot { it.archive.displayName.startsWith("backup-latest") }
+            .sortedByDescending { maxOf(it.archive.lastModify, it.manifest?.lastModify ?: 0L) }
             .drop(keep)
-            .flatMap { it.value }
+            .flatMap { listOfNotNull(it.archive, it.manifest) }
             .forEach { old ->
+                currentCoroutineContext().ensureActive()
                 runCatching {
-                    WebDav(config.rootUrl + old.displayName, config.authorization!!).delete()
-                    AppLog.put("已清理旧备份: ${old.displayName}")
+                    if (WebDav(config.rootUrl + old.displayName, authorization).delete()) {
+                        AppLog.put("已清理旧备份: ${old.displayName}")
+                    }
                 }.onFailure {
+                    if (it is CancellationException) throw it
+                    currentCoroutineContext().ensureActive()
                     AppLog.put("清理旧备份失败: ${old.displayName}\n${it.localizedMessage}")
                 }
             }
     }
-
-    private fun String.baseBackupName(): String =
-        removeSuffix(".manifest.json").removeSuffix(".zip")
 
     // ==================== 封面图集同步 ====================
 

@@ -2,6 +2,7 @@ package io.legado.app.ui.book.storage
 
 import io.legado.app.R
 import io.legado.app.help.storage.CacheDetail
+import io.legado.app.help.storage.DbCacheSummary
 import io.legado.app.help.storage.StorageCalculator
 import io.legado.app.utils.externalCache
 import io.legado.app.utils.externalFiles
@@ -29,8 +30,7 @@ interface StorageDataProvider {
     suspend fun aCacheSize(): Long
     suspend fun aCacheItemCount(): Int
     suspend fun internalCacheSize(): Long
-    suspend fun dbCacheSize(): Long
-    suspend fun dbCacheItemCount(): Int
+    suspend fun dbCacheSummary(): DbCacheSummary
     suspend fun logCacheSize(): Long
     suspend fun webViewCacheSize(): Long
     suspend fun webViewCacheDirCount(): Int
@@ -66,8 +66,7 @@ interface StorageDataProvider {
         override suspend fun aCacheSize(): Long = StorageCalculator.calculateACacheSize()
         override suspend fun aCacheItemCount(): Int = StorageCalculator.countACacheItems()
         override suspend fun internalCacheSize(): Long = StorageCalculator.calculateInternalCacheSize()
-        override suspend fun dbCacheSize(): Long = StorageCalculator.calculateDbCacheSize()
-        override suspend fun dbCacheItemCount(): Int = StorageCalculator.countDbCacheItems()
+        override suspend fun dbCacheSummary(): DbCacheSummary = StorageCalculator.calculateDbCacheSummary()
         override suspend fun logCacheSize(): Long = StorageCalculator.calculateLogCacheSize()
         override suspend fun webViewCacheSize(): Long = StorageCalculator.calculateWebViewCacheSize()
         override suspend fun webViewCacheDirCount(): Int = StorageCalculator.countWebViewCacheDirs()
@@ -76,7 +75,7 @@ interface StorageDataProvider {
             CacheType.BOOK_CACHE -> StorageCalculator.calculateBookCacheDetails()
             CacheType.TTS_CACHE -> StorageCalculator.calculateTtsCacheDetails()
             CacheType.ACACHE_DISK -> StorageCalculator.calculateACacheDetailsAccurate()
-            CacheType.DB_CACHE -> StorageCalculator.calculateDbCacheDetailsAccurate()
+            CacheType.DB_CACHE -> dbCacheSummary().details
             CacheType.WEBVIEW_CACHE -> StorageCalculator.calculateWebViewCacheDetails()
             else -> emptyList()
         }

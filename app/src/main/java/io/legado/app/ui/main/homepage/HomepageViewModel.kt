@@ -33,6 +33,7 @@ import io.legado.app.utils.stackTraceStr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import io.legado.app.help.coroutine.Coroutine
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -49,6 +50,41 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+
+internal fun List<ModuleItem>.moduleCountsBySet() = groupingBy { it.customSetId }.eachCount()
+
+internal fun List<ModuleItem>.moduleCountsBySource() = groupingBy { it.sourceUrl }.eachCount()
+
+/** 保持分页结果原序，同时剔除已展示及本页内重复的书目。 */
+internal fun <T> dedupeHomepagePage(existingUrls: Set<String>, page: List<T>, urlOf: (T) -> String): List<T> {
+    val seen = existingUrls.toMutableSet()
+    return page.filter { seen.add(urlOf(it)) }
+}
+
+/** 普通模块与排行榜共用转换，长列表在两篇文章之间响应刷新或取消。 */
+internal suspend fun List<RssArticle>.toHomepageBooks(
+    sourceUrl: String,
+    sourceName: String,
+    plainText: (String) -> String,
+): List<SearchBook> = withContext(Dispatchers.Default) {
+    buildList(size) {
+        for (article in this@toHomepageBooks) {
+            ensureActive()
+            add(
+                SearchBook(
+                    bookUrl = article.link,
+                    origin = sourceUrl,
+                    originName = sourceName,
+                    name = article.title,
+                    coverUrl = article.image,
+                    intro = article.description?.let(plainText),
+                    author = sourceName,
+                    latestChapterTitle = article.pubDate,
+                )
+            )
+        }
+    }
+}
 
 /**
  * 首页 ViewModel
@@ -353,14 +389,17 @@ class HomepageViewModel(
      * 将 _configVersion 纳入 combine，确保 hiddenSetUrls 变化时触发重算，
      * 解决开关切换后 isSelected 状态不更新的问题。
      */
-    val setsFlow = combine(customSetsSync, allModulesCache, _configVersion) { sets, modules, _ ->
+    val setsFlow = combine(
+        customSetsSync,
+        allModulesCache.mapLatest { withContext(Dispatchers.Default) { it.moduleCountsBySet() } },
+        _configVersion
+    ) { sets, counts, _ ->
         val hidden = hiddenSetUrls
         sets.map { cs ->
             // 书源集（src_ 前缀）和订阅源集（rss_ 前缀）使用原始 ID 作为 URL
             // 自定义集使用 custom:// 前缀
             val isSourceSet = cs.id.startsWith("src_") || cs.id.startsWith("rss_")
             val setUrl = if (isSourceSet) cs.id else customSetUrl(cs.id)
-            val count = modules.count { it.customSetId == cs.id }
             val sourceType = when {
                 cs.id.startsWith("src_") -> "book"
                 cs.id.startsWith("rss_") -> "rss"
@@ -370,7 +409,7 @@ class HomepageViewModel(
                 sourceUrl = setUrl,
                 sourceName = cs.name,
                 isSelected = setUrl !in hidden,
-                moduleCount = count,
+                moduleCount = counts[cs.id] ?: 0,
                 isCustomSet = !isSourceSet,
                 sourceType = sourceType,
             )
@@ -379,17 +418,16 @@ class HomepageViewModel(
 
     val browseSourcesFlow = combine(
         _bookSourcesCache,
-        allModulesCache,
+        allModulesCache.mapLatest { withContext(Dispatchers.Default) { it.moduleCountsBySource() } },
         _configVersion
-    ) { sources, modules, _ ->
+    ) { sources, counts, _ ->
         // 保持 flowExploreSources() 查询的 customOrder 排序，不重新排序
         sources.values.map { source ->
-            val count = modules.count { it.sourceUrl == source.bookSourceUrl }
             HomepageSourceManageUi(
                 sourceUrl = source.bookSourceUrl,
                 sourceName = source.bookSourceName,
                 sourceGroup = source.bookSourceGroup,
-                moduleCount = count,
+                moduleCount = counts[source.bookSourceUrl] ?: 0,
                 isCustomSet = false,
             )
         }
@@ -610,30 +648,49 @@ class HomepageViewModel(
         if (parsedIds.isNotEmpty()) gateway.deleteStale(source.bookSourceUrl, parsedIds.toList())
     }
 
+    /** 仅未命中订阅源时返回 null；RSS 空页不应回退到书源。 */
+    private suspend fun loadRssBooks(
+        sourceUrl: String,
+        title: String,
+        url: String?,
+        page: Int,
+    ): List<SearchBook>? = withContext(Dispatchers.IO) {
+        val source = appDb.rssSourceDao.getByKey(sourceUrl) ?: return@withContext null
+        val (articles, _) = Rss.getArticlesAwait(
+            title.ifBlank { source.sourceName }, url ?: source.sourceUrl, source, page
+        )
+        articles.toHomepageBooks(source.sourceUrl, source.sourceName, ::htmlToPlainText)
+    }
+
+    private suspend fun List<SearchBook>.toHomepageItems() = withContext(Dispatchers.Default) {
+        buildList(size) {
+            for (book in this@toHomepageItems) {
+                ensureActive()
+                add(HomepageBookItemUi(book, getCurrentBookShelfState(book)))
+            }
+        }
+    }
+
     private fun loadModule(module: ModuleItem) {
         val generation = nextLoadGeneration(module.id)
         loadJobs[module.id]?.cancel()
         if (module.type == HomepageModuleType.ButtonGroup.key) {
             startLoad(module.id) {
                 kotlin.runCatching {
-                    // 从 args 提取分类标题（兼容新旧两种格式）
-                    val selectedTitles = parseKindTitlesFromArgs(module.args)
-                    if (selectedTitles.isNullOrEmpty()) {
-                        emptyList<ExploreKind>()
-                    } else {
-                        // 检查是否为订阅源
+                    withContext(Dispatchers.IO) {
+                        val selectedTitles = parseKindTitlesFromArgs(module.args)
+                        if (selectedTitles.isNullOrEmpty()) return@withContext emptyList<ExploreKind>()
                         val rssSource = appDb.rssSourceDao.getByKey(module.sourceUrl)
-                        if (rssSource != null) {
-                            val allKinds = rssSource.sortUrls().map { (title, url) ->
+                        val allKinds = if (rssSource != null) {
+                            rssSource.sortUrls().map { (title, url) ->
                                 ExploreKind(title = title, url = url)
                             }
-                            selectedTitles.mapNotNull { t -> allKinds.find { it.title == t } }
                         } else {
                             val source = appDb.bookSourceDao.getBookSource(module.sourceUrl)
                                 ?: throw Exception("Source not found")
-                            val allKinds = withContext(Dispatchers.IO) { source.exploreKinds() }
-                            selectedTitles.mapNotNull { t -> allKinds.find { it.title == t } }
+                            source.exploreKinds()
                         }
+                        selectedTitles.mapNotNull { t -> allKinds.find { it.title == t } }
                     }
                 }.onSuccess { kinds ->
                     if (!isCurrentLoad(module.id, generation)) return@onSuccess
@@ -669,33 +726,9 @@ class HomepageViewModel(
         }
         startLoad(module.id) {
             kotlin.runCatching {
-                // 检查是否为订阅源模块
-                val rssSource = appDb.rssSourceDao.getByKey(module.sourceUrl)
-                if (rssSource != null) {
-                    // 订阅源加载：获取文章列表
-                    val sortUrl = module.url ?: rssSource.sourceUrl
-                    val sortName = module.title.ifBlank { rssSource.sourceName }
-                    val (articles, _) = withContext(Dispatchers.IO) {
-                        Rss.getArticlesAwait(sortName, sortUrl, rssSource, page = 1)
-                    }
-                    // 转换为 SearchBook 以复用现有 UI
-                    val books = articles.map { article ->
-                        // 描述规则：去除 HTML 标签得到纯文本
-                        val introText = article.description?.let {
-                            htmlToPlainText(it)
-                        }
-                        SearchBook(
-                            bookUrl = article.link,
-                            origin = rssSource.sourceUrl,
-                            originName = rssSource.sourceName,
-                            name = article.title,
-                            coverUrl = article.image,
-                            intro = introText,
-                            author = rssSource.sourceName,
-                            latestChapterTitle = article.pubDate,
-                        )
-                    }
-                    books to false
+                val rssBooks = loadRssBooks(module.sourceUrl, module.title, module.url, page = 1)
+                if (rssBooks != null) {
+                    rssBooks.toHomepageItems() to false
                 } else {
                     // 书源加载（原有逻辑）
                     val effectiveUrl = if (isRanking) {
@@ -710,20 +743,13 @@ class HomepageViewModel(
                         args = module.args,
                         page = 1
                     )
-                    result.books to result.hasMore
+                    result.books.toHomepageItems() to result.hasMore
                 }
             }.onSuccess { (books, hasMore) ->
                 if (!isCurrentLoad(module.id, generation)) return@onSuccess
                 _moduleContentStates.update {
                     it + (module.id to ModuleLoadState.Loaded(
-                        books = books.map { book ->
-                            HomepageBookItemUi(
-                                book = book,
-                                shelfState = BookshelfMatcher.getState(
-                                    book.name, book.author, book.bookUrl
-                                )
-                            )
-                        },
+                        books = books,
                         hasMore = hasMore,
                         page = 1,
                         isLoadingMore = false
@@ -763,17 +789,14 @@ class HomepageViewModel(
                 )
             }.onSuccess { result ->
                 if (!isCurrentLoad(globalId, generation)) return@onSuccess
+                val existingUrls = (_moduleContentStates.value[globalId] as? ModuleLoadState.Loaded)
+                    ?.books?.mapTo(mutableSetOf()) { it.book.bookUrl }.orEmpty()
+                val deduped = withContext(Dispatchers.Default) {
+                    dedupeHomepagePage(existingUrls, result.books) { it.bookUrl }
+                        .map { book -> HomepageBookItemUi(book, getCurrentBookShelfState(book)) }
+                }
                 _moduleContentStates.update { states ->
                     val lastState = states[globalId] as? ModuleLoadState.Loaded ?: return@update states
-                    val existingUrls = lastState.books.map { it.book.bookUrl }.toSet()
-                    val deduped = result.books.filter { it.bookUrl !in existingUrls }.map { book ->
-                        HomepageBookItemUi(
-                            book = book,
-                            shelfState = BookshelfMatcher.getState(
-                                book.name, book.author, book.bookUrl
-                            )
-                        )
-                    }
                     val finalHasMore = if (deduped.isEmpty()) false else result.hasMore
                     states + (globalId to ModuleLoadState.Loaded(
                         books = lastState.books + deduped,
@@ -844,49 +867,27 @@ class HomepageViewModel(
         startLoad(jobKey) {
             kotlin.runCatching {
                 val module = gateway.getById(moduleId) ?: throw Exception("Module not found")
-                val rssSource = appDb.rssSourceDao.getByKey(module.sourceUrl)
-                val books = if (rssSource != null) {
-                    val (articles, _) = withContext(Dispatchers.IO) {
-                        Rss.getArticlesAwait(title.ifBlank { rssSource.sourceName }, url, rssSource, page = page)
-                    }
-                    articles.map { article ->
-                        SearchBook(
-                            bookUrl = article.link,
-                            origin = rssSource.sourceUrl,
-                            originName = rssSource.sourceName,
-                            name = article.title,
-                            coverUrl = article.image,
-                            intro = article.description?.let { htmlToPlainText(it) },
-                            author = rssSource.sourceName,
-                            latestChapterTitle = article.pubDate,
-                        )
-                    }
-                } else {
-                    val result = exploreBooksUseCase.execute(
+                val books = loadRssBooks(module.sourceUrl, title, url, page)
+                    ?: exploreBooksUseCase.execute(
                         sourceUrl = module.sourceUrl,
                         moduleUrl = url.ifBlank { null },
                         args = null,
                         page = page
-                    )
-                    result.books
-                }
-                books.map { book ->
-                    HomepageBookItemUi(
-                        book = book,
-                        shelfState = BookshelfMatcher.getState(
-                            book.name, book.author, book.bookUrl
-                        )
-                    )
-                }
+                    ).books
+                books.toHomepageItems()
             }.onSuccess { bookItems ->
                 if (!loadGenerations.isCurrent(jobKey, generation, moduleId, moduleGeneration)) return@onSuccess
+                val oldBooks = (_moduleContentStates.value[moduleId] as? ModuleLoadState.RankingTabs)
+                    ?.tabs?.getOrNull(index)?.books
+                val existingUrls = oldBooks?.mapTo(mutableSetOf()) { it.book.bookUrl }.orEmpty()
+                val deduped = withContext(Dispatchers.Default) {
+                    dedupeHomepagePage(existingUrls, bookItems) { it.book.bookUrl }
+                }
                 _moduleContentStates.update { states ->
                     val current = states[moduleId] as? ModuleLoadState.RankingTabs ?: return@update states
                     val updatedTabs = current.tabs.toMutableList()
                     val oldTab = updatedTabs[index]
-                    val existingUrls = oldTab.books?.map { it.book.bookUrl }?.toSet() ?: emptySet()
-                    val deduped = bookItems.filter { it.book.bookUrl !in existingUrls }
-                    val newBooks = if (oldTab.books != null) oldTab.books + deduped else bookItems
+                    val newBooks = if (oldTab.books != null) oldTab.books + deduped else deduped
                     val hasMore = if (bookItems.isEmpty()) false else true
                     updatedTabs[index] = oldTab.copy(
                         books = newBooks,

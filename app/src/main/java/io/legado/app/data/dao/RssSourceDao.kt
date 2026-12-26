@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import io.legado.app.constant.AppPattern
 import io.legado.app.data.entities.RssSource
@@ -112,6 +113,13 @@ interface RssSourceDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insert(vararg rssSource: RssSource)
+
+    /** 删除旧地址与写入新源共用事务；关联迁移由调用方放入同一外层事务。 */
+    @Transaction
+    fun replace(previousUrl: String?, replacement: RssSource) {
+        insert(replacement)
+        previousUrl?.takeIf { it.isNotBlank() && it != replacement.sourceUrl }?.let(::delete)
+    }
 
     @Update
     fun update(vararg rssSource: RssSource)

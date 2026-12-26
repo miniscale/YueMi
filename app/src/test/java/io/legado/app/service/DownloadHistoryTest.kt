@@ -137,4 +137,55 @@ class DownloadHistoryTest {
         assertEquals(100L, history.state().getTask(1L)?.downloadedSize)
         assertEquals(0L, history.state().getTask(1L)?.speed)
     }
+
+    @Test
+    fun `系统移除记录后仅未完成项转为可重试失败并保留进度与来源`() {
+        val history = History()
+        val state = history.state()
+        state.addTask(1L, "url", "file.bin", 10, sourceUrl = "page", downloadUrl = "url")
+        state.updateTask(1L, DownloadStatus.RUNNING, 22, 100L, 22L)
+        state.addTask(2L, "done", "done.bin", 11)
+        state.updateTask(2L, DownloadStatus.SUCCESSFUL, 100, 100L, 100L)
+        val expected = state.getTask(1L)!!.copy(status = DownloadStatus.FAILED, speed = 0L)
+        val writes = history.writes
+
+        repeat(4) { state.pollDownloads(setOf(1L, 2L), it * 1_000L) { emptyMap() } }
+
+        assertEquals(writes + 1, history.writes)
+        assertEquals(expected, history.state().getTask(1L))
+        assertEquals(DownloadStatus.SUCCESSFUL, history.state().getTask(2L)?.status)
+        assertFalse(state.cancelDownload(1L, onlyIfActive = true))
+        assertTrue(history.removedDownloads.isEmpty())
+    }
+
+    @Test
+    fun `missing rows inferred failed still checks system before retry deletes`() {
+        val history = History()
+        val state = history.state()
+        state.addTask(1L, "url", "file.bin", 10)
+        state.updateTask(1L, DownloadStatus.RUNNING, 50, 100L, 50L)
+        repeat(3) { index ->
+            state.pollDownloads(setOf(1L), index * 1_000L) { emptyMap() }
+        }
+        assertEquals(DownloadStatus.FAILED, state.getTask(1L)?.status)
+
+        history.systemStatus = DownloadStatus.SUCCESSFUL
+        state.cancelDownload(1L)
+
+        assertTrue(history.removedDownloads.isEmpty())
+        assertTrue(history.state().getAllTasks().isEmpty())
+    }
+
+    @Test
+    fun `failed status query during retry does not remove system download`() {
+        val history = History()
+        val state = history.state()
+        state.addTask(1L, "url", "file.bin", 10)
+        state.updateTask(1L, DownloadStatus.FAILED)
+
+        state.cancelDownload(1L)
+
+        assertTrue(history.removedDownloads.isEmpty())
+        assertTrue(history.state().getAllTasks().isEmpty())
+    }
 }

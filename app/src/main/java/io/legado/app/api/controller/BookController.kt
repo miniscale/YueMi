@@ -165,20 +165,34 @@ object BookController {
             }
             val book = appDb.bookDao.getBook(bookUrl)
                 ?: return returnData.setErrorMsg("未在数据库找到对应书籍，请先添加")
+            val previous = book.copy(readConfig = book.readConfig?.copy())
+            val parsed = book.copy(readConfig = book.readConfig?.copy()).also {
+                it.tocHtml = book.tocHtml
+                it.infoHtml = book.infoHtml
+            }
             if (book.isLocal) {
-                val toc = LocalBook.getChapterList(book)
-                appDb.bookChapterDao.replaceForBook(book, toc)
+                val toc = LocalBook.getChapterList(parsed)
+                parsed.totalChapterNum = toc.size
+                if (!appDb.bookChapterDao.refreshForBook(parsed, toc, previous = previous)) {
+                    return returnData.setErrorMsg("书籍已删除或已变更，请重试")
+                }
                 return returnData.setData(toc)
             } else {
                 val bookSource = appDb.bookSourceDao.getBookSource(book.origin)
                     ?: return returnData.setErrorMsg("未找到对应书源,请换源")
                 val toc = runBlocking {
-                    if (book.tocUrl.isBlank()) {
-                        WebBook.getBookInfoAwait(bookSource, book)
+                    if (parsed.tocUrl.isBlank()) {
+                        WebBook.getBookInfoAwait(bookSource, parsed)
                     }
-                    WebBook.getChapterListAwait(bookSource, book).getOrThrow()
+                    WebBook.getChapterListAwait(bookSource, parsed).getOrThrow()
                 }
-                appDb.bookChapterDao.replaceForBook(book, toc)
+                parsed.totalChapterNum = toc.size
+                parsed.lastCheckTime = System.currentTimeMillis()
+                toc.lastOrNull { !it.isVolume }?.title?.let { parsed.latestChapterTitle = it }
+                if (!appDb.bookChapterDao.refreshForBook(parsed, toc, bookUrl, previous = previous)) {
+                    return returnData.setErrorMsg("书籍已删除或已变更，请重试")
+                }
+                if (bookUrl != parsed.bookUrl) BookHelp.updateCacheFolder(previous, parsed)
                 return returnData.setData(toc)
             }
         } catch (e: Exception) {

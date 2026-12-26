@@ -105,7 +105,8 @@ class CacheManageViewModel(
     private val computedByBookUrl = ConcurrentHashMap<String, Pair<Int, Long>>()
 
     /** 当前分类未过滤的全量列表，搜索只在内存里筛它。必须先于初始加载初始化。 */
-    private var allItems: List<CacheBookItem> = emptyList()
+    private var allItems: MutableList<CacheBookItem> = mutableListOf()
+    private val itemIndexByUrl = HashMap<String, Int>()
 
     init {
         load()
@@ -141,7 +142,8 @@ class CacheManageViewModel(
     private fun applyFilter() {
         val key = _uiState.value.searchKey.trim()
         val items = if (key.isEmpty()) {
-            allItems
+            // StateFlow 按结构相等去重；发布独立列表，避免后续增量合并先改写已发布状态。
+            allItems.toList()
         } else {
             allItems.filter { it.matchesKey(key) }
         }
@@ -163,7 +165,9 @@ class CacheManageViewModel(
                 manifestCache.putAll(items.mapNotNull { item ->
                     item.manifest?.let { item.book.bookUrl to it }
                 }.toMap())
-                allItems = items
+                allItems = items.toMutableList()
+                itemIndexByUrl.clear()
+                allItems.forEachIndexed { index, item -> itemIndexByUrl[item.book.bookUrl] = index }
                 applyFilter()
                 _uiState.update { it.copy(loading = false) }
                 // 第二阶段并行补"已缓存章节数 + 占用"，算完一批刷一批
@@ -192,6 +196,8 @@ class CacheManageViewModel(
         val pending = allItems.filterNot { it.storageCalculated }
         sizeJob = viewModelScope.launch {
             try {
+                var published = false
+                var lastPublishedAt = 0L
                 pending.chunked(CACHE_INFO_BATCH_SIZE).forEach { batch ->
                     val infos = withContext(ioDispatcher) {
                         coroutineScope {
@@ -205,26 +211,22 @@ class CacheManageViewModel(
                     infos.forEach { (url, result) ->
                         result.getOrNull()?.let { computedByBookUrl[url] = it }
                     }
-                    allItems = allItems.map { item ->
-                        val result = infos[item.book.bookUrl] ?: return@map item
-                        val info = result.getOrNull()
-                        item.copy(
-                            cachedCount = info?.first ?: item.cachedCount,
-                            storageSizeBytes = info?.second ?: item.storageSizeBytes,
-                            storageCalculated = info != null,
-                            storageError = result.exceptionOrNull()?.let {
-                                it.localizedMessage ?: it.javaClass.simpleName
-                            },
-                        )
+                    mergeCacheItemsByUrl(allItems, itemIndexByUrl, infos)
+                    val now = System.currentTimeMillis()
+                    if (!published || now - lastPublishedAt >= ITEM_INFO_PUBLISH_INTERVAL_MS) {
+                        applyFilter()
+                        published = true
+                        lastPublishedAt = now
                     }
-                    applyFilter()
                 }
+                // 即使最后一批落在限频窗口内，也必须把最终状态发布出去。
+                applyFilter()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 logFailure("缓存管理统计失败", e)
                 if (load == loadGeneration && generation == sizeGeneration) {
-                    allItems = allItems.map {
+                    allItems.replaceAll {
                         if (it.storageCalculated) it else it.copy(
                             storageError = e.localizedMessage ?: e.javaClass.simpleName,
                         )
@@ -238,7 +240,7 @@ class CacheManageViewModel(
     /** 仅重算尚未完成的书，已完成的概况不会因其他书失败而丢失。 */
     fun retryCacheInfo() {
         if (_uiState.value.loading) return
-        allItems = allItems.map { it.copy(storageError = null) }
+        allItems = allItems.map { it.copy(storageError = null) }.toMutableList()
         applyFilter()
         fillCacheInfo()
     }
@@ -1031,7 +1033,7 @@ class CacheManageViewModel(
                 if (generation != loadGeneration) return@launch
                 fresh.manifest?.let { manifestCache[book.bookUrl] = it }
                 computedByBookUrl[book.bookUrl] = fresh.cachedCount to fresh.storageSizeBytes
-                allItems = allItems.map { if (it.book.bookUrl == book.bookUrl) fresh else it }
+                allItems = allItems.map { if (it.book.bookUrl == book.bookUrl) fresh else it }.toMutableList()
                 applyFilter()
             } catch (e: CancellationException) {
                 throw e
@@ -1043,7 +1045,7 @@ class CacheManageViewModel(
                         storageCalculated = false,
                         storageError = e.localizedMessage ?: e.javaClass.simpleName,
                     ) else it
-                }
+                }.toMutableList()
                 applyFilter()
             }
         }
@@ -1067,6 +1069,9 @@ class CacheManageViewModel(
         /** 每批并行计算缓存概况的书本数：太小并行不起来，太大同时开太多目录遍历 */
         private const val CACHE_INFO_BATCH_SIZE = 4
 
+        /** 统计结果发布到 UI 的最小间隔；批次仍在 IO 线程连续计算，主线程只合并必要更新。 */
+        private const val ITEM_INFO_PUBLISH_INTERVAL_MS = 120L
+
         /** 入队缓存后的兜底轮询间隔与次数（3s × 20 = 1 分钟内落定） */
         private const val ITEM_POLL_INTERVAL_MS = 3_000L
         private const val ITEM_POLL_ATTEMPTS = 20
@@ -1082,6 +1087,36 @@ class CacheManageViewModel(
             initializer { CacheManageViewModel(cacheTaskStarter) }
         }
     }
+}
+
+/**
+ * 按 bookUrl 增量合并统计结果，避免每个批次都在主线程重建整张列表。
+ * 失败结果也要写回对应行，供 UI 展示并允许稍后重试。
+ */
+internal fun mergeCacheItemsByUrl(
+    items: MutableList<CacheBookItem>,
+    indexByUrl: Map<String, Int>,
+    infos: Map<String, Result<Pair<Int, Long>>>,
+): Boolean {
+    var changed = false
+    infos.forEach { (url, result) ->
+        val index = indexByUrl[url] ?: return@forEach
+        val item = items[index]
+        val info = result.getOrNull()
+        val updated = item.copy(
+            cachedCount = info?.first ?: item.cachedCount,
+            storageSizeBytes = info?.second ?: item.storageSizeBytes,
+            storageCalculated = info != null,
+            storageError = result.exceptionOrNull()?.let {
+                it.localizedMessage ?: it.javaClass.simpleName
+            },
+        )
+        if (updated != item) {
+            items[index] = updated
+            changed = true
+        }
+    }
+    return changed
 }
 
 /**

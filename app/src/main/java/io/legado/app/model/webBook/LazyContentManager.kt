@@ -7,6 +7,7 @@ import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.BookSource
 import io.legado.app.help.book.isAudio
 import io.legado.app.help.book.isVideo
+import io.legado.app.help.book.restoreUseHtml
 import io.legado.app.help.config.AppConfig
 import io.legado.app.utils.HtmlFormatter
 import io.legado.app.model.ReaderVideoParser
@@ -214,9 +215,7 @@ class LazyContentManager(
                         if (content.indexOf('&') > -1) {
                             content = HtmlFormatter.unescapeHtmlKeepVideo(content)
                         }
-                        useHtmlMap.forEach { (placeholder, originalContent) ->
-                            content = content.replace(placeholder, originalContent)
-                        }
+                        content = content.restoreUseHtml(useHtmlMap)
                     }
 
                     val nextNextUrl = if (nextContentUrlRule.isNotBlank()) {

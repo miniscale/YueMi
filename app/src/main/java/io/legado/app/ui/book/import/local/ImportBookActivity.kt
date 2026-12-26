@@ -1,6 +1,5 @@
 package io.legado.app.ui.book.import.local
 
-import android.annotation.SuppressLint
 import android.net.Uri
 import android.os.Bundle
 import android.view.Menu
@@ -104,9 +103,7 @@ class ImportBookActivity : BaseImportBookActivity<ImportBookViewModel>(),
 
     override fun onMenuItemClick(item: MenuItem?): Boolean {
         when (item?.itemId) {
-            R.id.menu_del_selection -> viewModel.deleteDoc(adapter.selected) {
-                adapter.removeSelection()
-            }
+            R.id.menu_del_selection -> viewModel.deleteDoc(adapter.selected)
         }
         return false
     }
@@ -119,15 +116,8 @@ class ImportBookActivity : BaseImportBookActivity<ImportBookViewModel>(),
         adapter.revertSelection()
     }
 
-    @SuppressLint("NotifyDataSetChanged")
     override fun onClickSelectBarMainAction() {
-        viewModel.addToBookshelf(adapter.selected) {
-            adapter.selected.forEach {
-                it.isOnBookShelf = true
-            }
-            adapter.selected.clear()
-            adapter.notifyDataSetChanged()
-        }
+        viewModel.addToBookshelf(adapter.selected)
     }
 
     private fun initView() {
@@ -150,6 +140,7 @@ class ImportBookActivity : BaseImportBookActivity<ImportBookViewModel>(),
 
     private fun initData() {
         viewModel.dataFlowStart = {
+            viewModel.dataCallback?.setSelectionCallback(adapter::clearCompleted)
             initRootDoc()
         }
         lifecycleScope.launch {

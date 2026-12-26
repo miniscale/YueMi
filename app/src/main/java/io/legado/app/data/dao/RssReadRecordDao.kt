@@ -21,6 +21,14 @@ interface RssReadRecordDao {
     @Query("select * from rssReadRecords where record = :record and origin = :origin")
     fun getRecord(record: String, origin: String): RssReadRecord?
 
+    /** 已读状态按来源与链接关联，改址时需随文章一起迁移。 */
+    @Query("""delete from rssReadRecords where origin = :oldOrigin and record in
+        (select record from rssReadRecords where origin = :origin)""")
+    fun deleteOriginConflicts(origin: String, oldOrigin: String)
+
+    @Query("update rssReadRecords set origin = :origin where origin = :oldOrigin")
+    fun updateOrigin(origin: String, oldOrigin: String)
+
     @Query("DELETE FROM rssReadRecords WHERE record = :record AND origin = :origin")
     fun deleteRecord(record: String, origin: String): Int
 

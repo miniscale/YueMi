@@ -2,13 +2,12 @@ package io.legado.app.ui.book.source.manage
 
 import android.app.Application
 import android.text.TextUtils
+import androidx.annotation.MainThread
 import io.legado.app.R
 import io.legado.app.base.BaseViewModel
-import io.legado.app.constant.ReadConstants
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.BookSourcePart
-import io.legado.app.data.entities.toBookSource
 import io.legado.app.help.config.SourceConfig
 import io.legado.app.help.source.SourceHelp
 import io.legado.app.utils.FileUtils
@@ -20,10 +19,30 @@ import io.legado.app.utils.splitNotBlank
 import io.legado.app.utils.stackTraceStr
 import io.legado.app.utils.toastOnUi
 import io.legado.app.utils.writeToOutputStream
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import splitties.init.appCtx
 import java.io.File
 import java.util.Date
 import java.util.Locale
+
+/**
+ * [sources] 已按屏幕顺序排列。逆序时屏幕顶部对应最大编号，组内也要按降序编号。
+ * 两个边界按需读取，避免每次移动都查询两端。
+ */
+internal fun sourceEdgeOrders(
+    sources: List<BookSourcePart>,
+    toTop: Boolean,
+    ascending: Boolean,
+    minOrder: () -> Int,
+    maxOrder: () -> Int,
+): List<BookSourcePart> {
+    val lowest = if (toTop == ascending) minOrder() - sources.size else maxOrder() + 1
+    return sources.mapIndexed { index, source ->
+        val offset = if (ascending) index else sources.lastIndex - index
+        source.copy(customOrder = lowest + offset)
+    }
+}
 
 /**
  * 书源管理数据修改
@@ -31,25 +50,13 @@ import java.util.Locale
  */
 class BookSourceViewModel(application: Application) : BaseViewModel(application) {
 
-    fun topSource(vararg sources: BookSourcePart) {
+    /** 将按屏幕顺序传入的书源整体置顶或置底，不修改列表中的原对象。 */
+    fun moveSources(sources: List<BookSourcePart>, toTop: Boolean, ascending: Boolean) {
+        if (sources.isEmpty()) return
         execute {
-            sources.sortBy { it.customOrder }
-            val minOrder = appDb.bookSourceDao.minOrder - 1
-            val array = sources.mapIndexed { index, it ->
-                it.copy(customOrder = minOrder - index)
-            }
-            appDb.bookSourceDao.upOrder(array)
-        }
-    }
-
-    fun bottomSource(vararg sources: BookSourcePart) {
-        execute {
-            sources.sortBy { it.customOrder }
-            val maxOrder = appDb.bookSourceDao.maxOrder + 1
-            val array = sources.mapIndexed { index, it ->
-                it.copy(customOrder = maxOrder + index)
-            }
-            appDb.bookSourceDao.upOrder(array)
+            val dao = appDb.bookSourceDao
+            val ordered = sourceEdgeOrders(sources, toTop, ascending, { dao.minOrder }, { dao.maxOrder })
+            dao.upOrder(ordered)
         }
     }
 
@@ -144,6 +151,8 @@ class BookSourceViewModel(application: Application) : BaseViewModel(application)
         }
     }
 
+    /** 在菜单点击时按屏幕顺序快照选中地址和单源名称，后台不再访问适配器。 */
+    @MainThread
     fun saveToFile(
         adapter: BookSourceAdapter,
         searchKey: String?,
@@ -151,23 +160,18 @@ class BookSourceViewModel(application: Application) : BaseViewModel(application)
         sort: BookSourceSort,
         success: (file: File, name: String) -> Unit
     ) {
+        val selection = adapter.selection
+        val itemCount = adapter.itemCount
+        val selectedUrls = selection.map { it.bookSourceUrl }
+        val singleName = selection.singleOrNull()?.bookSourceName
         execute {
-            val selection = adapter.selection
-            val selectionSize = selection.size
-            val selectedRate = selectionSize.toFloat() / adapter.itemCount.toFloat()
-            val sources = if (selectedRate == 1f) {
-                getBookSources(searchKey, isSortAscending, sort)
-            } else if (selectedRate < ReadConstants.SOURCE_SELECTED_RATE_THRESHOLD) {
-                selection.toBookSource()
-            } else {
-                val keys = selection.map { it.bookSourceUrl }.toHashSet()
-                val bookSources = getBookSources(searchKey, isSortAscending, sort)
-                bookSources.filter {
-                    keys.contains(it.bookSourceUrl)
-                }
-            }
-            val name = if (selectionSize == 1) {
-                "bookSource_${selection.first().bookSourceName.normalizeFileName()}.json"
+            val sources = loadBookSourcesForExport(
+                selectedUrls, itemCount,
+                loadAll = { getBookSources(searchKey, isSortAscending, sort) },
+                loadBatch = { appDb.bookSourceDao.getBookSourcesForCheck(it) },
+            )
+            val name = if (singleName != null) {
+                "bookSource_${singleName.normalizeFileName()}.json"
             } else {
                 val timestamp = java.text.SimpleDateFormat("yyyyMMddHHmm", Locale.getDefault()).format(Date())
                 "bookSource_$timestamp.json"
@@ -307,4 +311,23 @@ class BookSourceViewModel(application: Application) : BaseViewModel(application)
         }
     }
 
+}
+
+/** 全选沿用原筛选和排序；部分选择按屏幕顺序还原无序的 IN 查询结果，跳过已删除的书源。 */
+internal suspend fun loadBookSourcesForExport(
+    selectedUrls: List<String>,
+    itemCount: Int,
+    loadAll: () -> List<BookSource>,
+    loadBatch: (List<String>) -> List<BookSource>,
+): List<BookSource> {
+    if (selectedUrls.isEmpty()) return emptyList()
+    if (selectedUrls.size == itemCount) return loadAll()
+    return buildList(selectedUrls.size) {
+        // 完整规则可能带有较大的主脚本，沿用校源的小批量读取策略。
+        for (batch in selectedUrls.asSequence().chunked(32)) {
+            currentCoroutineContext().ensureActive()
+            val byUrl = loadBatch(batch).associateBy { it.bookSourceUrl }
+            batch.mapNotNullTo(this) { byUrl[it] }
+        }
+    }
 }

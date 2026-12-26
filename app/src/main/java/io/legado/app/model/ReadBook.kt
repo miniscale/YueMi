@@ -12,6 +12,7 @@ import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.BookProgress
 import io.legado.app.data.entities.BookSource
+import io.legado.app.di.provideReadingLayout
 import io.legado.app.help.AppWebDav
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.ContentProcessor
@@ -34,7 +35,6 @@ import io.legado.app.model.webBook.WebBook
 import io.legado.app.service.BaseReadAloudService
 import io.legado.app.service.CacheBookService
 import io.legado.app.ui.book.read.page.entities.TextChapter
-import io.legado.app.ui.book.read.page.provider.DefaultReadingLayoutPort
 import io.legado.app.ui.book.read.page.provider.LayoutProgressListener
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.stackTraceStr
@@ -66,8 +66,9 @@ import kotlin.math.min
 
 @Suppress("MemberVisibilityCanBePrivate")
 object ReadBook : CoroutineScope by MainScope() {
-    internal var chapterLayout: ReadingLayoutPort = DefaultReadingLayoutPort
+    internal var chapterLayout: ReadingLayoutPort = provideReadingLayout()
     internal val progressGuard = ReadingProgressGuard()
+    private val tocRefresh = ReaderTocRefresh(progressGuard)
     var book: Book? = null
         set(value) {
             synchronized(progressGuard) {
@@ -1267,25 +1268,30 @@ object ReadBook : CoroutineScope by MainScope() {
     @Synchronized
     fun upToc() {
         val bookSource = bookSource ?: return
-        val book = book ?: return
-        if (!book.canUpdate) return
+        val activeBook = book ?: return
+        if (!activeBook.canUpdate) return
         if (chapterSize - durChapterIndex - 1 >= ReadConstants.TOC_UPDATE_REMAINING_THRESHOLD) return
-        if (System.currentTimeMillis() - book.lastCheckTime < ReadConstants.TOC_UPDATE_MIN_INTERVAL_MS) return
-        book.lastCheckTime = System.currentTimeMillis()
-        val oldBook = book.copy()
-        WebBook.getChapterList(this, bookSource, book).onSuccess(IO) { cList ->
+        val request = tocRefresh.begin(activeBook) ?: return
+        val oldBook = request.previous
+        val parsed = request.parsed
+        WebBook.getChapterList(this, bookSource, parsed).onSuccess(IO) { cList ->
             ensureActive()
-            if (cList.size > chapterSize) {
-                if (oldBook.bookUrl == book.bookUrl) {
-                    appDb.bookDao.update(book)
-                } else {
-                    appDb.bookDao.replace(oldBook, book)
-                    BookHelp.updateCacheFolder(oldBook, book)
+            if (synchronized(progressGuard) { request.isCurrent(ReadBook.book) && cList.size > chapterSize }) {
+                if (!appDb.bookChapterDao.refreshForBook(
+                    book = parsed,
+                    chapters = cList,
+                    oldBookUrl = oldBook.bookUrl,
+                    previous = oldBook,
+                )) return@onSuccess
+                if (oldBook.bookUrl != parsed.bookUrl) {
+                    BookHelp.updateCacheFolder(oldBook, parsed)
                 }
-                appDb.bookChapterDao.delByBook(oldBook.bookUrl)
-                appDb.bookChapterDao.insert(*cList.toTypedArray())
-                onChapterListUpdated(book, false)
-                nextTextChapter ?: loadContent(durChapterIndex + 1)
+                ensureActive()
+                synchronized(progressGuard) {
+                    if (!request.isCurrent(ReadBook.book)) return@onSuccess
+                    onChapterListUpdated(parsed, false)
+                    if (ReadBook.book === parsed && nextTextChapter == null) loadContent(durChapterIndex + 1)
+                }
             }
         }
     }
@@ -1393,7 +1399,7 @@ object ReadBook : CoroutineScope by MainScope() {
             book = newBook
             chapterSize = newBook.totalChapterNum
             simulatedChapterSize = newBook.simulatedTotalChapterNum()
-            if (simulatedChapterSize > 0 && durChapterIndex > simulatedChapterSize - 1) {
+            if (!isIncremental && simulatedChapterSize > 0 && durChapterIndex > simulatedChapterSize - 1) {
                 durChapterIndex = simulatedChapterSize - 1
             }
             callBack?.upMenuView()

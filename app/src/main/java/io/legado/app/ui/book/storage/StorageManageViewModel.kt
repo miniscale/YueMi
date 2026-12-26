@@ -140,11 +140,10 @@ class StorageManageViewModel(
                     val aCacheSize = async { dataProvider.aCacheSize() }
                     val aCacheCount = async { dataProvider.aCacheItemCount() }
                     val internalSize = async { dataProvider.internalCacheSize() }
-                    val dbSize = async { dataProvider.dbCacheSize() }
-                    val dbCacheCount = async { dataProvider.dbCacheItemCount() }
                     val logSize = async { dataProvider.logCacheSize() }
                     val webViewSize = async { dataProvider.webViewCacheSize() }
                     val webViewCount = async { dataProvider.webViewCacheDirCount() }
+                    val dbCache = dataProvider.dbCacheSummary()
 
                     mutableListOf(
                         createCacheItem(
@@ -163,8 +162,8 @@ class StorageManageViewModel(
                         ),
                         createCacheItem(CacheType.INTERNAL_CACHE, internalSize.await(), false, null),
                         createCacheItem(
-                            CacheType.DB_CACHE, dbSize.await(), true,
-                            dataProvider.itemCountBadge(dbCacheCount.await())
+                            CacheType.DB_CACHE, dbCache.size, true,
+                            dataProvider.itemCountBadge(dbCache.itemCount), dbCache.details
                         ),
                         createCacheItem(
                             CacheType.WEBVIEW_CACHE, webViewSize.await(), true,
@@ -192,8 +191,9 @@ class StorageManageViewModel(
             if (index == -1) return@launch
 
             val item = currentItems[index]
-            if (item.isExpanded) {
-                currentItems[index] = item.copy(isExpanded = false)
+            // 数据库的分组明细已随概览返回，展开时不再重新查表。
+            if (item.isExpanded || cacheType == CacheType.DB_CACHE) {
+                currentItems[index] = item.copy(isExpanded = !item.isExpanded)
             } else {
                 val details = dataProvider.details(cacheType)
                 currentItems[index] = item.copy(
@@ -238,7 +238,8 @@ class StorageManageViewModel(
         type: CacheType,
         size: Long,
         canExpand: Boolean,
-        expandBadge: String?
+        expandBadge: String?,
+        details: List<CacheDetail>? = null
     ): CacheItem {
         return CacheItem(
             id = type.name,
@@ -250,7 +251,8 @@ class StorageManageViewModel(
             icon = getCacheIcon(type),
             iconColor = getCacheIconColor(type),
             canExpand = canExpand,
-            expandBadge = expandBadge
+            expandBadge = expandBadge,
+            details = details
         )
     }
 

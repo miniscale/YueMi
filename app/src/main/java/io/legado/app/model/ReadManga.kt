@@ -48,6 +48,7 @@ import kotlin.math.min
 object ReadManga : CoroutineScope by MainScope() {
     var inBookshelf = false
     internal val progressGuard = ReadingProgressGuard()
+    private val tocRefresh = ReaderTocRefresh(progressGuard)
     var book: Book? = null
         set(value) {
             synchronized(progressGuard) {
@@ -484,25 +485,31 @@ object ReadManga : CoroutineScope by MainScope() {
     @Synchronized
     fun upToc() {
         val bookSource = bookSource ?: return
-        val book = book ?: return
-        if (!book.canUpdate) return
+        val activeBook = book ?: return
+        if (!activeBook.canUpdate) return
         if (chapterSize - durChapterIndex - 1 >= ReadConstants.TOC_UPDATE_REMAINING_THRESHOLD) return
-        if (System.currentTimeMillis() - book.lastCheckTime < ReadConstants.TOC_UPDATE_MIN_INTERVAL_MS) return
-        book.lastCheckTime = System.currentTimeMillis()
-        val oldBook = book.copy()
-        WebBook.getChapterList(this, bookSource, book).onSuccess(IO) { cList ->
+        val request = tocRefresh.begin(activeBook) ?: return
+        val oldBook = request.previous
+        val parsed = request.parsed
+        WebBook.getChapterList(this, bookSource, parsed).onSuccess(IO) { cList ->
             ensureActive()
-            if (cList.size > chapterSize) {
-                if (oldBook.bookUrl == book.bookUrl) {
-                    appDb.bookDao.update(book)
-                } else {
-                    appDb.bookDao.replace(oldBook, book)
-                    BookHelp.updateCacheFolder(oldBook, book)
+            if (synchronized(progressGuard) { request.isCurrent(ReadManga.book) && cList.size > chapterSize }) {
+                if (!appDb.bookChapterDao.refreshForBook(
+                        book = parsed,
+                        chapters = cList,
+                        oldBookUrl = oldBook.bookUrl,
+                        previous = oldBook,
+                    )
+                ) return@onSuccess
+                if (oldBook.bookUrl != parsed.bookUrl) {
+                    BookHelp.updateCacheFolder(oldBook, parsed)
                 }
-                appDb.bookChapterDao.delByBook(oldBook.bookUrl)
-                appDb.bookChapterDao.insert(*cList.toTypedArray())
-                onChapterListUpdated(book, false)
-                nextMangaChapter ?: loadContent(durChapterIndex + 1)
+                ensureActive()
+                synchronized(progressGuard) {
+                    if (!request.isCurrent(ReadManga.book)) return@onSuccess
+                    onChapterListUpdated(parsed, false)
+                    if (ReadManga.book === parsed && nextMangaChapter == null) loadContent(durChapterIndex + 1)
+                }
             }
         }
     }

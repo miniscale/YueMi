@@ -35,22 +35,21 @@ jobs:
       GH_VISIBILITY_TOKEN: ${{ secrets.GH_VISIBILITY_TOKEN }}
 
   validate:
-    if: inputs.parent || inputs.target || inputs.before
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (inputs.parent || inputs.target || inputs.before || vars.PUBLIC_DURING_BUILD != 'true')
     permissions:
       actions: read
     uses: ./.github/workflows/validate-apk.yml
     with:
       parent: ${{ inputs.parent }}
       target: ${{ inputs.target }}
+      before: ${{ inputs.before }}
       workflow: release.yml
 
   prepare:
     needs: validate
     runs-on: ubuntu-latest
-    if: >-
-      github.ref == 'refs/heads/main' && !cancelled() &&
-      (needs.validate.result == 'success' ||
-      (needs.validate.result == 'skipped' && vars.PUBLIC_DURING_BUILD != 'true'))
     permissions:
       contents: read
       pull-requests: read
@@ -110,7 +109,7 @@ jobs:
     needs: [prepare, draft]
     permissions:
       contents: write
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         product: [ appS, appMax, appLegacy ]   # 打三个包：共存版、测试版、兼容版
@@ -177,7 +176,7 @@ jobs:
           chmod +x gradlew
           java -version
           ./gradlew --version
-          ./gradlew assemble${{ env.product }}Release --parallel --build-cache --no-daemon
+          bash .github/scripts/build-apk.sh "assemble${product^}Release"
 
       - name: Clean temporary release signing key
         if: always()

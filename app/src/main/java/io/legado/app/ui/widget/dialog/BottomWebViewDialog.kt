@@ -30,6 +30,7 @@ import androidx.core.net.toUri
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import com.google.android.material.bottomsheet.BottomSheetBehavior
@@ -82,6 +83,8 @@ import io.legado.app.utils.writeBytes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.ByteArrayInputStream
 import java.net.URLDecoder
 import java.util.Date
@@ -139,6 +142,7 @@ class BottomWebViewDialog() :
     private var templatePolicy = io.legado.app.help.webView.BottomTemplateBridgePolicy(false)
     private var templateBridgeInstalled = false
     private var templateGeneration = 0
+    private val configUpdates = Mutex()
 
     /** 只允许软件显式提供的模板使用原生能力，网络响应不自动升级为受信模板。 */
     private fun installTemplateBridge(bookType: Int) {
@@ -215,7 +219,7 @@ class BottomWebViewDialog() :
 
     private fun setConfig(config: Config, first: Boolean = false) {
         if (!isAdded || context == null) {
-            return
+            throw CancellationException("底部弹窗已关闭")
         }
         behavior?.let { behavior ->
             config.state?.let { behavior.state = it }
@@ -711,16 +715,10 @@ class BottomWebViewDialog() :
         super.onDestroyView()
     }
 
-    override fun upConfig(config: String) {
-        try {
-            lifecycleScope.launch(Dispatchers.Main) {
-                GSON.fromJsonObject<Config>(config).getOrThrow().let { config ->
-                    setConfig(config)
-                }
-            }
-        } catch (e: Exception) {
-            AppLog.put("config err", e)
-        }
+    override fun upConfig(config: String, reply: (Boolean, String) -> Unit) {
+        // 旧接口也可能在视图销毁后到达，不能再访问已归还池的 WebView。
+        val scope = viewLifecycleOwnerLiveData.value?.lifecycleScope ?: return
+        scope.launchBottomConfigUpdate(configUpdates, config, reply) { setConfig(it) }
     }
 
     @Keep
@@ -951,5 +949,38 @@ class BottomWebViewDialog() :
                 return null
             }
         }
+    }
+}
+
+/** 绑定视图作用域：后台解析，回主线程应用后再完成模板的 Promise。 */
+internal fun CoroutineScope.launchBottomConfigUpdate(
+    updates: Mutex,
+    json: String,
+    reply: (Boolean, String) -> Unit,
+    applyConfig: (BottomWebViewDialog.Config) -> Unit,
+) = launch(Dispatchers.Main) {
+    val failure = try {
+        // 模板可连续发起多次更新，不能让慢解析的旧配置覆盖后来的设置。
+        updates.withLock {
+            val config = withContext(Dispatchers.Default) {
+                GSON.fromJsonObject<BottomWebViewDialog.Config>(json).getOrThrow()
+            }
+            applyConfig(config)
+        }
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        e
+    }
+    ensureActive()
+    if (failure != null) AppLog.put("config err", failure)
+    // 页面离开时投递本身也可能失败，不能把它当成配置错误再次应答。
+    try {
+        if (failure == null) reply(true, "") else reply(false, failure.message ?: "配置更新失败")
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        AppLog.put("底部网页配置应答失败", e)
     }
 }

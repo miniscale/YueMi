@@ -1544,7 +1544,7 @@ object Restore {
      * 将传统备份物化文件恢复到书籍目录，返回复制的正文数。
      *
      * 调用者在门外准备数据库目录；门内只进行文件操作。NR 必须跟随选中的 NB 同步重命名，
-     * 先撤销旧托管发布及标记再复制，避免旧 generation 覆盖恢复结果；内部记录永不直接导入。
+     * 正文、标记和图片按书暂存，提交时一并撤销旧托管记录和历史别名；不导入内部记录。
      */
     internal fun restoreBookCacheFiles(
         sourceCacheDir: File,
@@ -1554,16 +1554,21 @@ object Restore {
     ): Int {
         val byIndex = currentChapters.associateBy { it.index }
         val byTitle = currentChapters.associateBy { it.title }
-        val historicalManifest = CacheManifestHelper.read(File(targetBookDir, CacheManifestHelper.MANIFEST_FILE_NAME))
-        return ManagedChapterCache.withLock {
-            if (sourceCacheDir.canonicalFile == targetBookDir.canonicalFile) {
+        val bookDir = targetBookDir.canonicalFile
+        return restoreCacheBatch(bookDir) { batch ->
+            if (sourceCacheDir.canonicalFile == bookDir) {
                 throw IOException("备份源目录不能与恢复目录相同")
             }
             if (!sourceCacheDir.isDirectory) throw IOException("备份缓存目录不可读: $sourceCacheDir")
             if (!targetBookDir.isDirectory && !targetBookDir.mkdirs()) {
                 throw IOException("无法创建缓存恢复目录: $targetBookDir")
             }
-            ManagedChapterCache.invalidate(targetBookDir)
+            val historicalByUrl = CacheManifestHelper.read(File(bookDir, CacheManifestHelper.MANIFEST_FILE_NAME))
+                ?.chapters.orEmpty().groupBy { it.url }
+            val managedByUrl by lazy {
+                ManagedChapterCache.entries(bookDir, ManagedChapterCache.Kind.TEXT)
+                    .groupBy({ it.metadata.chapterUrl }, { it.logicalName })
+            }
             val copied = hashSetOf<String>()
             var count = 0
 
@@ -1575,18 +1580,20 @@ object Restore {
                 }
                 val names = mutableSetOf(source.name, targetName)
                 if (chapter != null) {
-                    historicalManifest?.chapters?.filter { it.url == chapter.url }?.forEach {
+                    historicalByUrl[chapter.url]?.forEach {
                         names.add(CacheManifestHelper.toChapter(it, chapter.bookUrl).getFileName())
                     }
+                    if (chapter.url.isNotEmpty()) names.addAll(managedByUrl[chapter.url].orEmpty())
                 }
-                ManagedChapterCache.deleteChapter(targetBookDir, names, chapter?.url.orEmpty())
-                source.copyTo(File(targetBookDir, targetName), overwrite = true)
-                if (sourceNr.isFile) {
-                    sourceNr.copyTo(
-                        File(targetBookDir, targetName.removeSuffix(".nb") + ".nr"),
-                        overwrite = true,
-                    )
+                names.forEach { name ->
+                    batch.retireManaged(bookDir, ManagedChapterCache.Kind.TEXT, name)
+                    if (name != targetName) {
+                        batch.retireLegacy(File(bookDir, name))
+                        batch.retireLegacy(File(bookDir, name.removeSuffix(".nb") + ".nr"))
+                    }
                 }
+                batch.stage(source, File(bookDir, targetName))
+                batch.stage(sourceNr.takeIf { it.isFile }, File(bookDir, targetName.removeSuffix(".nb") + ".nr"))
                 copied.add(source.name)
                 count++
             }
@@ -1616,12 +1623,10 @@ object Restore {
                             restoreImages(source)
                         } else {
                             val logicalName = source.relativeTo(images).invariantSeparatorsPath
-                            if ('/' !in logicalName) ManagedChapterCache.deleteImage(targetBookDir, logicalName)
-                            val target = File(File(targetBookDir, "images"), logicalName)
-                            if (!target.parentFile!!.isDirectory && !target.parentFile!!.mkdirs()) {
-                                throw IOException("无法创建图片恢复目录: ${target.parentFile}")
+                            if ('/' !in logicalName) {
+                                batch.retireManaged(bookDir, ManagedChapterCache.Kind.IMAGE, logicalName)
                             }
-                            source.copyTo(target, overwrite = true)
+                            batch.stage(source, File(File(bookDir, "images"), logicalName))
                         }
                     }
                 }

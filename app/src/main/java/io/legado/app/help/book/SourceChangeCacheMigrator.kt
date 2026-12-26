@@ -14,7 +14,7 @@ import kotlin.math.abs
  *
  * 换源会同时换掉 bookUrl：缓存目录名（书名 + bookUrl 的 md5）与章节缓存文件名（序号 + 标题 md5）
  * 都会变，旧书源已缓存的正文在新书源下既读不到、也不算"已缓存"，还会在缓存管理页留成孤儿目录。
- * 这里在换源落库前把可匹配的章节缓存复制到新书源目录：
+ * 使用旧目录或提交前取得的快照把可匹配的章节缓存复制到新书源目录：
  * - 正文与图片逐文件复制，以独占目录和完成标记发布，不覆盖新书源已有文件；旧目录保留以便失败恢复；
  * - 章节配对方式由用户当场选（见 [MODE_NONE]/[MODE_INDEX]/[MODE_TITLE]），
  *   按标题配时纯名对不上再按章节序号 + 标题相似度兜底，仍匹配不到就不迁——串章比不迁更糟；
@@ -45,7 +45,7 @@ internal object SourceChangeCacheMigrator {
     /**
      * 把 [oldBook] 已缓存的正文迁移到 [newBook]，[newChapters] 是新书源解析出的目录
      *
-     * 需在旧章节被删除前调用（章节标题与序号都取自旧章节表）。
+     * 在换源事务成功后调用时，必须传入提交前取得的 [oldChapterSnapshot]，否则旧章节已被删除。
      *
      * @return 迁移成功的章节数
      */
@@ -54,6 +54,7 @@ internal object SourceChangeCacheMigrator {
         newBook: Book,
         newChapters: List<BookChapter>,
         mode: Int = AppConfig.changeSourceMigrateMode,
+        oldChapterSnapshot: List<BookChapter>? = null,
     ): Int {
         if (mode == MODE_NONE) return 0
         if (!newBook.canMigrateChapterCache()) return 0
@@ -65,12 +66,12 @@ internal object SourceChangeCacheMigrator {
         val newDir = BookHelp.getCacheDir(newBook)
         val newGeneration = ManagedChapterCache.generation(newDir)
         val bookJson = Book.Converters.readConfigGson.toJson(newBook)
-        val cachedChapters = cachedChapters(oldBook)
+        val oldChapters = oldChapterSnapshot ?: appDb.bookChapterDao.getChapterList(oldBook.bookUrl)
+        val cachedChapters = cachedChapters(oldBook, oldChapters)
         if (cachedChapters.isEmpty()) return 0
         val migrated = runCatching {
             try {
-                val oldChapterCount = appDb.bookChapterDao.getChapterList(oldBook.bookUrl)
-                    .count { !it.isVolume }
+                val oldChapterCount = oldChapters.count { !it.isVolume }
                 migrateFiles(oldDir, newDir, cachedChapters, newChapters, mode, oldChapterCount,
                     bookJson = bookJson, oldGeneration = oldGeneration, newGeneration = newGeneration)
             } finally {
@@ -84,7 +85,9 @@ internal object SourceChangeCacheMigrator {
         if (migrated > 0) {
             CacheManifestHelper.refresh(newBook, newChapters, expectedGeneration = newGeneration)
             val modeName = if (mode == MODE_INDEX) "序号" else "标题"
-            AppLog.putReaderDebug("换源: 按${modeName}迁移了${migrated}个章节的缓存到新书源")
+            runCatching {
+                AppLog.putReaderDebug("换源: 按${modeName}迁移了${migrated}个章节的缓存到新书源")
+            }
         }
         return migrated
     }
@@ -94,12 +97,14 @@ internal object SourceChangeCacheMigrator {
      *
      * 换源前用它判断"有没有东西可迁"，没有就不必弹窗打扰用户。
      */
-    fun cachedChapters(oldBook: Book): List<CachedChapter> {
+    fun cachedChapters(
+        oldBook: Book,
+        chapterSnapshot: List<BookChapter> = appDb.bookChapterDao.getChapterList(oldBook.bookUrl),
+    ): List<CachedChapter> {
         if (!oldBook.canMigrateChapterCache()) return emptyList()
         val oldDir = BookHelp.getCacheDir(oldBook)
         if (!oldDir.isDirectory) return emptyList()
-        val oldChapters = appDb.bookChapterDao.getChapterList(oldBook.bookUrl)
-            .filterNot { it.isVolume }
+        val oldChapters = chapterSnapshot.filterNot { it.isVolume }
         if (oldChapters.isEmpty()) return emptyList()
         val manifest = CacheManifestHelper.read(oldBook)
         return ManagedChapterCache.withLock {
@@ -351,10 +356,14 @@ internal fun Book.canMigrateChapterCache(): Boolean = !isLocal && !isImage && !i
 
 /**
  * 整书换源的业务入口：先迁移阅读信息，再按配置迁移旧缓存。
- * 调用方必须在 IO 线程执行，并在删除旧章节记录之前调用；Entity 本身不增加文件或数据库操作。
+ * 调用方必须在 IO 线程执行；如已删除旧章节记录，需传入删除前取得的 [oldChapterSnapshot]。
  */
-internal fun Book.migrateToWithCache(newBook: Book, toc: List<BookChapter>): Book {
+internal fun Book.migrateToWithCache(
+    newBook: Book,
+    toc: List<BookChapter>,
+    oldChapterSnapshot: List<BookChapter>? = null,
+): Book {
     val migratedBook = migrateTo(newBook, toc)
-    SourceChangeCacheMigrator.migrate(this, migratedBook, toc)
+    SourceChangeCacheMigrator.migrate(this, migratedBook, toc, oldChapterSnapshot = oldChapterSnapshot)
     return migratedBook
 }

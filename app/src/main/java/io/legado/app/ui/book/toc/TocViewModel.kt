@@ -20,6 +20,7 @@ import io.legado.app.utils.createFileIfNotExist
 import io.legado.app.utils.openOutputStream
 import io.legado.app.utils.toastOnUi
 import io.legado.app.utils.writeText
+import kotlinx.coroutines.ensureActive
 
 class TocViewModel(application: Application) : BaseViewModel(application) {
     var bookUrl: String = ""
@@ -43,15 +44,21 @@ class TocViewModel(application: Application) : BaseViewModel(application) {
     }
 
     fun upBookTocRule(book: Book, complete: (Throwable?) -> Unit) {
+        val url = book.bookUrl
+        val rule = book.tocUrl
+        val split = book.getSplitLongChapter()
         execute {
-            appDb.bookDao.update(book)
-            LocalBook.getChapterList(book).let {
-                appDb.bookChapterDao.delByBook(book.bookUrl)
-                appDb.bookChapterDao.insert(*it.toTypedArray())
-                appDb.bookDao.update(book)
-                ReadBook.onChapterListUpdated(book)
-                bookData.postValue(book)
+            val previous = appDb.bookDao.getBook(url)
+                ?: throw NoStackTraceException(context.getString(R.string.no_book))
+            val parsed = previous.copy(tocUrl = rule, readConfig = previous.readConfig?.copy())
+            parsed.setSplitLongChapter(split)
+            val chapters = LocalBook.getChapterList(parsed)
+            ensureActive()
+            if (!appDb.bookChapterDao.refreshForBook(parsed, chapters, previous = previous, updateTocRule = true)) {
+                throw NoStackTraceException(context.getString(R.string.error_load_toc))
             }
+            ReadBook.onChapterListUpdated(parsed)
+            bookData.postValue(parsed)
         }.onSuccess {
             complete.invoke(null)
         }.onError {

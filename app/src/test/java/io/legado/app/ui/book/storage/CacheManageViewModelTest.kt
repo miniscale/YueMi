@@ -104,6 +104,32 @@ class CacheManageViewModelTest {
         assertFalse(CacheManageMode.MANGA.isMedia)
     }
 
+    @Test
+    fun `缓存统计按URL增量合并并保留失败状态`() {
+        val items = mutableListOf(
+            item(bookUrl = "https://test.local/one"),
+            item(bookUrl = "https://test.local/two"),
+        )
+        val indexes = items.mapIndexed { index, value -> value.book.bookUrl to index }.toMap()
+
+        val changed = mergeCacheItemsByUrl(
+            items,
+            indexes,
+            mapOf(
+                "https://test.local/one" to Result.success(3 to 128L),
+                "https://test.local/two" to Result.failure(IllegalStateException("scan failed")),
+                "https://test.local/unknown" to Result.success(9 to 9L),
+            ),
+        )
+
+        assertTrue(changed)
+        assertEquals(3, items[0].cachedCount)
+        assertEquals(128L, items[0].storageSizeBytes)
+        assertTrue(items[0].storageCalculated)
+        assertFalse(items[1].storageCalculated)
+        assertEquals("scan failed", items[1].storageError)
+    }
+
     private fun chapter(title: String = "", index: Int = 0) = BookChapter(
         url = "https://test.local/book/$index",
         title = title,

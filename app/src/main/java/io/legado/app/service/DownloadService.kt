@@ -246,6 +246,7 @@ class DownloadService : BaseService() {
         }
     }
 
+    @Synchronized
     private fun hasNonTerminalDownloads(): Boolean {
         return downloads.keys.any { id ->
             id !in completeDownloads && id !in failedDownloads
@@ -277,74 +278,36 @@ class DownloadService : BaseService() {
             id !in completeDownloads && id !in failedDownloads
         }
         if (trackedIds.isEmpty()) return false
-        val query = DownloadManager.Query()
-        query.setFilterById(*trackedIds.toLongArray())
-        val observedIds = mutableSetOf<Long>()
-        downloadManager.query(query).use { cursor ->
-            if (cursor.moveToFirst()) {
-                val idIndex = cursor.getColumnIndex(DownloadManager.COLUMN_ID)
-                val progressIndex =
-                    cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
-                val fileSizeIndex = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
-                val statusIndex = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
-                do {
-                    val id = cursor.getLong(idIndex)
-                    observedIds.add(id)
-                    val progress = cursor.getLong(progressIndex)
-                    val max = cursor.getLong(fileSizeIndex)
-                    val statusInt = cursor.getInt(statusIndex)
-                    val alreadyReportedTerminal = when (statusInt) {
-                        DownloadManager.STATUS_SUCCESSFUL -> id in completeDownloads
-                        DownloadManager.STATUS_FAILED -> id in failedDownloads
-                        else -> false
-                    }
-                    val status = when (statusInt) {
-                        DownloadManager.STATUS_PAUSED -> getString(R.string.pause)
-                        DownloadManager.STATUS_PENDING -> getString(R.string.wait_download)
-                        DownloadManager.STATUS_RUNNING -> getString(R.string.downloading)
-                        DownloadManager.STATUS_SUCCESSFUL -> {
-                            successDownload(id)
-                            getString(R.string.download_success)
-                        }
-                        DownloadManager.STATUS_FAILED -> {
-                            if (!failedDownloads.contains(id)) {
-                                failedDownloads.add(id)
-                                val failedFileName = downloads[id]?.fileName
-                                AppLog.put("❌下载失败: $failedFileName")
-                            }
-                            getString(R.string.download_error)
-                        }
-                        else -> getString(R.string.unknown_state)
-                    }
-                    val dlStatus = when (statusInt) {
-                        DownloadManager.STATUS_PAUSED -> DownloadStatus.PAUSED
-                        DownloadManager.STATUS_PENDING -> DownloadStatus.PENDING
-                        DownloadManager.STATUS_RUNNING -> DownloadStatus.RUNNING
-                        DownloadManager.STATUS_SUCCESSFUL -> DownloadStatus.SUCCESSFUL
-                        DownloadManager.STATUS_FAILED -> DownloadStatus.FAILED
-                        else -> DownloadStatus.PENDING
-                    }
-                    val progressPercent = DownloadProgress.calculate(progress, max)
-                    DownloadState.updateTask(id, dlStatus, progressPercent, max, progress)
-                    if (!alreadyReportedTerminal) {
-                        downloads[id]?.let { downloadInfo ->
-                            upDownloadNotification(
-                                id,
-                                downloadInfo.notificationId,
-                                "${downloadInfo.fileName} $status",
-                                max,
-                                progress,
-                                downloadInfo.startTime,
-                                dlStatus
-                            )
-                        }
-                    }
-                } while (cursor.moveToNext())
+        val resolved = DownloadState.pollDownloads(trackedIds)
+        for ((id, snapshot) in resolved) {
+            val info = downloads[id] ?: continue
+            val status = when (snapshot.status) {
+                DownloadStatus.PAUSED -> getString(R.string.pause)
+                DownloadStatus.PENDING -> getString(R.string.wait_download)
+                DownloadStatus.RUNNING -> getString(R.string.downloading)
+                DownloadStatus.SUCCESSFUL -> {
+                    successDownload(id)
+                    getString(R.string.download_success)
+                }
+                DownloadStatus.FAILED -> {
+                    if (failedDownloads.add(id)) AppLog.put("❌下载失败: ${info.fileName}")
+                    getString(R.string.download_error)
+                }
+                null -> getString(R.string.unknown_state)
             }
+            upDownloadNotification(
+                id,
+                info.notificationId,
+                "${info.fileName} $status",
+                snapshot.totalSize,
+                snapshot.downloadedSize,
+                info.startTime,
+                snapshot.status ?: DownloadStatus.PENDING
+            )
         }
         return !DownloadPollingPolicy.allTrackedDownloadsTerminal(
             activeIds = trackedIds,
-            observedIds = observedIds,
+            observedIds = resolved.keys,
             terminalIds = completeDownloads + failedDownloads
         )
     }
@@ -424,6 +387,9 @@ class DownloadService : BaseService() {
 }
 
 internal object DownloadPollingPolicy {
+    const val MISSING_CHECK_INTERVAL_MS = 1_000L
+    const val MISSING_CHECKS = 3
+
     fun allTrackedDownloadsTerminal(
         activeIds: Set<Long>,
         observedIds: Set<Long>,

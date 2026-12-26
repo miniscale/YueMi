@@ -66,6 +66,16 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
+/** 只有手动排序且未按域名分组时，修改 customOrder 才会改变当前列表的位置。 */
+internal fun RssSourceSort.allowsManualMove(groupByDomain: Boolean): Boolean =
+    this == RssSourceSort.Default && !groupByDomain
+
+/** 需登录、无分组查询不保证顺序。逆序时连同相同编号的条目一起反转，与完整列表一致。 */
+internal fun rssManualOrder(sources: List<RssSource>, ascending: Boolean): List<RssSource> {
+    val ordered = sources.sortedBy { it.customOrder }
+    return if (ascending) ordered else ordered.asReversed()
+}
+
 /**
  * 订阅源管理
  */
@@ -85,6 +95,9 @@ class RssSourceActivity :
     private var sourceFlowJob: Job? = null
     private var groups = arrayListOf<String>()
     private var groupMenu: SubMenu? = null
+    private var selectionMenu: Menu? = null
+    override val canMoveSources: Boolean
+        get() = sort.allowsManualMove(groupSourcesByDomain)
 
     /**
      * 订阅源排序方式，使用 SharedPreferences 持久化保存
@@ -244,7 +257,6 @@ class RssSourceActivity :
                 groupSourcesByDomain = item.isChecked
                 appCtx.putPrefBoolean(PreferKey.rssSourceGroupByDomain, item.isChecked)
                 adapter.showSourceHost = item.isChecked
-                itemTouchCallback.isCanDrag = !item.isChecked && sort == RssSourceSort.Default
                 upSourceFlow(searchView.query?.toString())
             }
 
@@ -282,8 +294,8 @@ class RssSourceActivity :
             R.id.menu_disable_selection -> viewModel.disableSelection(adapter.selection)
             R.id.menu_add_group -> selectionAddToGroups()
             R.id.menu_remove_group -> selectionRemoveFromGroups()
-            R.id.menu_top_sel -> viewModel.topSource(*adapter.selection.toTypedArray())
-            R.id.menu_bottom_sel -> viewModel.bottomSource(*adapter.selection.toTypedArray())
+            R.id.menu_top_sel -> moveSources(adapter.selection, toTop = true)
+            R.id.menu_bottom_sel -> moveSources(adapter.selection, toTop = false)
             R.id.menu_export_selection -> viewModel.saveToFile(adapter.selection) { file, name ->
                 exportResult.launch {
                     mode = HandleFileContract.EXPORT
@@ -336,7 +348,7 @@ class RssSourceActivity :
 
     private fun initSelectActionBar() {
         binding.selectActionBar.setMainActionText(R.string.delete)
-        binding.selectActionBar.inflateMenu(R.menu.rss_source_sel)
+        selectionMenu = binding.selectActionBar.inflateMenu(R.menu.rss_source_sel)
         binding.selectActionBar.setOnMenuItemClickListener(this)
         binding.selectActionBar.setCallBack(this)
     }
@@ -424,6 +436,10 @@ class RssSourceActivity :
     }
 
     private fun upSourceFlow(searchKey: String? = null) {
+        val allowMove = canMoveSources
+        selectionMenu?.findItem(R.id.menu_top_sel)?.isVisible = allowMove
+        selectionMenu?.findItem(R.id.menu_bottom_sel)?.isVisible = allowMove
+        itemTouchCallback.isCanDrag = allowMove
         sourceFlowJob?.cancel()
         sourceFlowJob = lifecycleScope.launch {
             when {
@@ -479,7 +495,7 @@ class RssSourceActivity :
                             sortNum
                         }
 
-                        else -> data
+                        RssSourceSort.Default -> rssManualOrder(data, ascending = true)
                     }
                 } else {
                     when (sort) {
@@ -497,7 +513,7 @@ class RssSourceActivity :
                             sortNum
                         }
 
-                        else -> data.reversed()
+                        RssSourceSort.Default -> rssManualOrder(data, ascending = false)
                     }
                 }
             }.catch {
@@ -508,9 +524,6 @@ class RssSourceActivity :
                 } else {
                     adapter.setItems(it, adapter.diffItemCallback)
                 }
-                itemTouchCallback.isCanDrag =
-                    sort == RssSourceSort.Default &&
-                    !groupSourcesByDomain
                 tryLocateSource(it)
                 delay(100)
             }
@@ -617,20 +630,17 @@ class RssSourceActivity :
         viewModel.update(*source)
     }
 
+    private fun moveSources(sources: List<RssSource>, toTop: Boolean) {
+        if (!canMoveSources) return
+        viewModel.moveSources(sources, toTop, ascending = sortAscending)
+    }
+
     override fun toTop(source: RssSource) {
-        if (sortAscending) {
-            viewModel.topSource(source)
-        } else {
-            viewModel.bottomSource(source)
-        }
+        moveSources(listOf(source), toTop = true)
     }
 
     override fun toBottom(source: RssSource) {
-        if (sortAscending) {
-            viewModel.bottomSource(source)
-        } else {
-            viewModel.topSource(source)
-        }
+        moveSources(listOf(source), toTop = false)
     }
 
     override fun upOrder() {

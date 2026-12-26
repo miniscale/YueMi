@@ -56,22 +56,22 @@ jobs:
       GH_VISIBILITY_TOKEN: ${{ secrets.GH_VISIBILITY_TOKEN }}
 
   validate:
-    if: inputs.parent || inputs.target || inputs.before
+    # 私有直构也要让验证作业成功，避免 skipped 沿依赖链传到 draft、build。
+    if: >-
+      github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      (inputs.parent || inputs.target || inputs.before || vars.PUBLIC_DURING_BUILD != 'true')
     permissions:
       actions: read
     uses: ./.github/workflows/validate-apk.yml
     with:
       parent: ${{ inputs.parent }}
       target: ${{ inputs.target }}
+      before: ${{ inputs.before }}
       workflow: test.yml
 
   prepare:
     needs: validate
     runs-on: ubuntu-latest
-    if: >-
-      github.event_name != 'pull_request' && !cancelled() &&
-      (needs.validate.result == 'success' ||
-      (needs.validate.result == 'skipped' && vars.PUBLIC_DURING_BUILD != 'true'))
     permissions:
       contents: read
       pull-requests: read
@@ -235,7 +235,7 @@ jobs:
       matrix: ${{ fromJson(needs.prepare.outputs.build_matrix) }}
       fail-fast: false
       max-parallel: 4
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       product: ${{ matrix.product }}
       type: ${{ matrix.type }}
@@ -314,16 +314,16 @@ jobs:
           chmod +x gradlew
           java -version
           ./gradlew --version
-          # 只重试 Maven Central 的限流，错开矩阵任务的下一轮下载。
+          # 只重试 Maven Central 限流导致的普通失败，不能把信号退出当成限流。
           build_log=$(mktemp)
           trap 'rm -f "$build_log"' EXIT
           for attempt in 1 2 3; do
-            if ./gradlew "$gradleTask" --build-cache --parallel --daemon --warning-mode all 2>&1 | tee "$build_log"; then
+            if bash .github/scripts/build-apk.sh "$gradleTask" --warning-mode all 2>&1 | tee "$build_log"; then
               break
             else
               status=$?
             fi
-            if (( attempt == 3 )) || ! grep -Eq "Could not (GET|HEAD) 'https://repo[.]maven[.]apache[.]org/maven2/[^']+'[.] Received status code 429 " "$build_log"; then
+            if (( status != 1 || attempt == 3 )) || ! grep -Eq "Could not (GET|HEAD) 'https://repo[.]maven[.]apache[.]org/maven2/[^']+'[.] Received status code 429 " "$build_log"; then
               exit "$status"
             fi
             delay=$((30 * attempt + RANDOM % 16))

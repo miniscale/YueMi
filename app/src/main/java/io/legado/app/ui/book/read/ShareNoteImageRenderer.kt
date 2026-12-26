@@ -327,7 +327,9 @@ object ShareNoteImageRenderer {
                 } ?: throw IllegalStateException("MediaStore openOutputStream failed")
                 values.clear()
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                resolver.update(uri, values, null, null)
+                if (resolver.update(uri, values, null, null) <= 0) {
+                    throw IllegalStateException("MediaStore publish failed")
+                }
                 uri
             } catch (e: Throwable) {
                 resolver.delete(uri, null, null)

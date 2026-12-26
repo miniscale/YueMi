@@ -664,8 +664,8 @@ open class CodeEditActivity :
         if (sourceJson.isNullOrEmpty() || sourceType.isNullOrEmpty()) {
             return
         }
-        showDialogFragment(RuleSearchDialog(sourceJson, sourceType) { tabKey, fieldKey, cursorPosition ->
-            switchToField(tabKey, fieldKey, cursorPosition)
+        showDialogFragment(RuleSearchDialog(sourceJson, sourceType) { tabKey, fieldKey, cursorPosition, searchTerm, occurrence ->
+            switchToField(tabKey, fieldKey, cursorPosition, searchTerm, occurrence)
         })
     }
 
@@ -856,7 +856,7 @@ open class CodeEditActivity :
             )
             "list" -> listOf(
                 SelectItem("列表规则", "ruleArticles"),
-                SelectItem("列表下一页规则", "ruleNextArticles"),
+                SelectItem("列表下一页规则", "ruleNextPage"),
                 SelectItem("标题规则", "ruleTitle"),
                 SelectItem("时间规则", "rulePubDate"),
                 SelectItem("描述规则", "ruleDescription"),
@@ -887,6 +887,53 @@ open class CodeEditActivity :
         }
     }
 
+    /** 保存只能回传一个字段，因此保存当前草稿后返回调用页，只有明确放弃才换文档。 */
+    private fun switchToField(
+        tabKey: String,
+        fieldKey: String,
+        cursorPosition: Int? = null,
+        searchTerm: String? = null,
+        occurrence: Int = 0
+    ) {
+        val action = RuleSwitchAction.decide(
+            viewModel.tabKey to viewModel.fieldKey,
+            tabKey to fieldKey,
+            viewModel.writable,
+            viewModel.initialText,
+            editor.text
+        )
+        when (action) {
+            RuleSwitchAction.LOCATE -> {
+                val currentPosition = if (searchTerm != null) {
+                    RuleSearchMatchLocator.locate(editor.text.toString(), searchTerm, occurrence)
+                } else {
+                    cursorPosition
+                }
+                locateRuleMatch(currentPosition)
+            }
+            RuleSwitchAction.CONFIRM -> alert(R.string.switch_rule) {
+                setMessage(R.string.cover_html_save_changes)
+                positiveButton(R.string.action_save) { save(false) }
+                negativeButton(R.string.discard) { loadField(tabKey, fieldKey, cursorPosition) }
+                neutralButton(R.string.cancel)
+            }
+            RuleSwitchAction.LOAD -> loadField(tabKey, fieldKey, cursorPosition)
+        }
+    }
+
+    private fun locateRuleMatch(cursorPosition: Int?) {
+        if (cursorPosition == null) return
+        val content = editor.text
+        val version = content.documentVersion
+        editor.post {
+            if (isFinishing || isDestroyed || editor.text !== content ||
+                content.documentVersion != version
+            ) return@post
+            val pos = editor.cursor.indexer.getCharPosition(cursorPosition.coerceIn(0, content.length))
+            editor.setSelection(pos.line, pos.column)
+        }
+    }
+
     /**
      * 切换到指定字段
      * 从源JSON中获取指定字段的值，并更新编辑器内容
@@ -907,7 +954,7 @@ open class CodeEditActivity :
      * @param fieldKey 字段标识，如 "author" 表示作者，"name" 表示书名
      * @param cursorPosition 光标位置，用于从搜索结果跳转到匹配位置
      */
-    private fun switchToField(tabKey: String, fieldKey: String, cursorPosition: Int = 0) {
+    private fun loadField(tabKey: String, fieldKey: String, cursorPosition: Int?) {
         val json = viewModel.sourceJson ?: return
         try {
             // 解析源JSON字符串为JsonObject
@@ -975,12 +1022,7 @@ open class CodeEditActivity :
             // 更新标题栏显示的字段名
             updateTitle(fieldKey)
             formatEditorOnOpen()
-            if (cursorPosition > 0) {
-                editor.post {
-                    val pos = editor.cursor.indexer.getCharPosition(cursorPosition)
-                    editor.setSelection(pos.line, pos.column)
-                }
-            }
+            locateRuleMatch(cursorPosition)
         } catch (e: Exception) {
             e.printStackTrace()
         }

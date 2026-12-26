@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import io.legado.app.R
 import io.legado.app.base.BaseDialogFragment
@@ -20,6 +21,10 @@ import io.legado.app.utils.viewbindingdelegate.viewBinding
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class BackupInfoDialog : BaseDialogFragment(R.layout.dialog_recycler_view) {
 
@@ -63,56 +68,71 @@ class BackupInfoDialog : BaseDialogFragment(R.layout.dialog_recycler_view) {
     }
 
     private fun loadInfo() {
-        val overview = if (mode == Mode.Restore) {
-            BackupInfoHelper.getRestoreOverview()
-        } else {
-            BackupInfoHelper.getBackupOverview()
-        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                // 恢复概览会读数据库并扫描文件，必须离开主线程；结果回到主线程后再更新绑定视图。
+                val overview = withContext(Dispatchers.IO) {
+                    if (mode == Mode.Restore) {
+                        BackupInfoHelper.getRestoreOverview()
+                    } else {
+                        BackupInfoHelper.getBackupOverview()
+                    }
+                }
 
-        if (overview.items.isEmpty()) {
-            binding.tvMsg.visibility = View.VISIBLE
-            binding.tvMsg.text = getString(
-                if (mode == Mode.Restore) R.string.no_restore_data else R.string.no_backup_data
-            )
-            return
-        }
+                if (overview.items.isEmpty()) {
+                    binding.tvMsg.visibility = View.VISIBLE
+                    binding.tvMsg.text = getString(
+                        if (mode == Mode.Restore) R.string.no_restore_data else R.string.no_backup_data
+                    )
+                    adapter.setItems(emptyList())
+                    return@launch
+                }
 
-        val items = mutableListOf<BackupInfoItem>()
-        val selectedCount = overview.items.count { it.selected }
-        items.add(
-            BackupInfoItem.Header(
-                title = if (mode == Mode.Restore) "恢复数据统计" else "备份数据统计",
-                subtitle = if (mode == Mode.Restore) {
-                    "将恢复 $selectedCount/${overview.items.size} 项"
-                } else {
-                    "已选择 $selectedCount/${overview.items.size} 项"
-                },
-                totalSize = BackupInfoHelper.formatSize(overview.selectedSize)
-            )
-        )
-
-        BackupInfoHelper.categorizeItems(overview.items, onlySelected = false).forEach { cat ->
-            items.add(
-                BackupInfoItem.Category(
-                    name = cat.name,
-                    icon = cat.icon,
-                    count = cat.items.size,
-                    totalSize = BackupInfoHelper.formatSize(cat.totalSize)
-                )
-            )
-            cat.items.forEach { item ->
+                binding.tvMsg.visibility = View.GONE
+                val items = mutableListOf<BackupInfoItem>()
+                val selectedCount = overview.items.count { it.selected }
                 items.add(
-                    BackupInfoItem.File(
-                        fileName = item.fileName,
-                        displayName = item.displayName,
-                        size = BackupInfoHelper.formatSize(item.size),
-                        selected = item.selected
+                    BackupInfoItem.Header(
+                        title = if (mode == Mode.Restore) "恢复数据统计" else "备份数据统计",
+                        subtitle = if (mode == Mode.Restore) {
+                            "将恢复 $selectedCount/${overview.items.size} 项"
+                        } else {
+                            "已选择 $selectedCount/${overview.items.size} 项"
+                        },
+                        totalSize = BackupInfoHelper.formatSize(overview.selectedSize)
                     )
                 )
+
+                BackupInfoHelper.categorizeItems(overview.items, onlySelected = false).forEach { cat ->
+                    items.add(
+                        BackupInfoItem.Category(
+                            name = cat.name,
+                            icon = cat.icon,
+                            count = cat.items.size,
+                            totalSize = BackupInfoHelper.formatSize(cat.totalSize)
+                        )
+                    )
+                    cat.items.forEach { item ->
+                        items.add(
+                            BackupInfoItem.File(
+                                fileName = item.fileName,
+                                displayName = item.displayName,
+                                size = BackupInfoHelper.formatSize(item.size),
+                                selected = item.selected
+                            )
+                        )
+                    }
+                }
+
+                adapter.setItems(items)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                binding.tvMsg.visibility = View.VISIBLE
+                binding.tvMsg.text = e.localizedMessage ?: getString(R.string.error_get_data)
+                adapter.setItems(emptyList())
             }
         }
-
-        adapter.setItems(items)
     }
 
     companion object {

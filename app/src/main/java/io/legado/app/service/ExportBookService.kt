@@ -219,10 +219,11 @@ class ExportBookService : BaseService() {
                 var label = bookUrl
                 val failuresBefore = failedUploads.size
                 try {
-                    val book = appDb.bookDao.getBook(bookUrl) ?: throw NoStackTraceException("获取${bookUrl}书籍出错")
+                    val loadedBook = appDb.bookDao.getBook(bookUrl)
+                        ?: throw NoStackTraceException("获取${bookUrl}书籍出错")
+                    val book = refreshChapterList(loadedBook)
                     label = book.name
                     AppLog.put("📤开始导出《${book.name}》")
-                    refreshChapterList(book)
                     notificationContentText = getString(
                         R.string.export_book_notification_content,
                         book.name,
@@ -260,15 +261,24 @@ class ExportBookService : BaseService() {
         }
     }
 
-    private fun refreshChapterList(book: Book) {
+    private fun refreshChapterList(book: Book): Book {
         if (!book.isLocalModified()) {
-            return
+            return chapterRefreshResult(book, null)
         }
-        val chapters = LocalBook.getChapterList(book)
+        val previous = appDb.bookDao.getBook(book.bookUrl)
+            ?: throw NoStackTraceException("书籍已删除，无法刷新本地目录")
+        val parsed = previous.copy(readConfig = previous.readConfig?.copy()).also {
+            it.tocHtml = book.tocHtml
+            it.infoHtml = book.infoHtml
+        }
+        val chapters = LocalBook.getChapterList(parsed)
         check(chapters.isNotEmpty()) { "本地目录为空" }
-        book.totalChapterNum = chapters.size
-        appDb.bookChapterDao.replaceForBook(book, chapters)
-        ReadBook.onChapterListUpdated(book)
+        parsed.totalChapterNum = chapters.size
+        check(appDb.bookChapterDao.refreshForBook(parsed, chapters, previous = previous)) {
+            "书籍已删除或目录已更新，无法刷新本地目录"
+        }
+        ReadBook.onChapterListUpdated(parsed)
+        return chapterRefreshResult(book, parsed)
     }
 
     private data class SrcData(
@@ -989,6 +999,8 @@ class ExportBookService : BaseService() {
         }
     }
 }
+
+internal fun chapterRefreshResult(original: Book, parsed: Book?): Book = parsed ?: original
 
 /**
  * TXT 导出图片的章节目录名：「章节序号_安全标题」。

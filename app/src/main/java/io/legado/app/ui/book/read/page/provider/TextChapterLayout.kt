@@ -2964,12 +2964,6 @@ class TextChapterLayout(
     private data class ForcedBubbleResult(val renderSrc: String, val click: String?)
 
     /**
-     * 尝试将非气泡图片源转换为 bubble://paragraph URL（仅返回 renderSrc）。
-     * 当需要同时保留 click 时请使用 [tryParseForcedBubbleSrcWithClick]。
-     */
-    private fun tryParseForcedBubbleSrc(src: String): String = tryParseForcedBubbleSrcWithClick(src).renderSrc
-
-    /**
      * 尝试将非气泡图片源转换为 bubble://paragraph URL，同时保留原始 click 脚本。
      *
      * 当本次排版的强制软件气泡开关开启时，检测图片源是否为段评入口

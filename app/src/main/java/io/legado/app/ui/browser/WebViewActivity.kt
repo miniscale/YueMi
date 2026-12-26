@@ -91,6 +91,7 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
 
     private lateinit var pooledWebView: PooledWebView
     private lateinit var currentWebView: WebView
+    private lateinit var pageFind: WebPageFind
 
     override val binding by viewBinding(ActivityWebViewBinding::inflate)
     override val viewModel by viewModels<WebViewModel>()
@@ -136,6 +137,7 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
     override fun onActivityCreated(savedInstanceState: Bundle?) {
         pooledWebView = WebViewPool.acquire(this)
         currentWebView = pooledWebView.realWebView
+        pageFind = WebPageFind(currentWebView, ::showFindResult)
         binding.webViewContainer.addView(currentWebView)
         currentWebView.post {
             currentWebView.clearHistory()
@@ -306,77 +308,18 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
             .setTitle(R.string.query_content)
             .setView(container)
             .setPositiveButton(R.string.ok) { _, _ ->
-                val queryText = editText.text.toString().trim()
-                if (queryText.isNotEmpty()) {
-                    searchInPage(queryText)
-                }
+                pageFind.search(editText.text.toString())
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
     }
 
-    private fun searchInPage(query: String) {
-        val escapedQuery = query
-            .replace("\\", "\\\\")
-            .replace("'", "\\'")
-            .replace("\n", "\\n")
-            .replace("\r", "\\r")
-            .replace("$", "\\$")
-        val jsCode = """
-            (function() {
-                var count = 0;
-                var searchText = '$escapedQuery';
-                
-                // 移除之前的高亮
-                var prevHighlight = document.querySelectorAll('.legado-search-highlight');
-                prevHighlight.forEach(function(el) {
-                    el.outerHTML = el.innerHTML;
-                });
-                
-                if (window.find && window.getSelection) {
-                    // 使用浏览器原生搜索
-                    window.find(searchText, false, false, true, false, true, false);
-                    count = 1;
-                } else {
-                    // 手动高亮搜索
-                    var regex = new RegExp(searchText.replace(/[.*+?^${'$'}{}()|[\\]\\\\]/g, '\\\\$&'), 'gi');
-                    function highlight(node) {
-                        if (node.nodeType === Node.TEXT_NODE) {
-                            var text = node.textContent;
-                            if (regex.test(text)) {
-                                var span = document.createElement('span');
-                                span.className = 'legado-search-highlight';
-                                span.style.backgroundColor = '#ffff00';
-                                span.style.color = '#000';
-                                span.innerHTML = text.replace(regex, '<mark style="background-color: #ffff00; color: #000;">$&</mark>');
-                                node.parentNode.replaceChild(span, node);
-                                count++;
-                            }
-                            regex.lastIndex = 0;
-                        } else if (node.nodeType === Node.ELEMENT_NODE && node.nodeName !== 'SCRIPT' && node.nodeName !== 'STYLE') {
-                            var children = Array.from(node.childNodes);
-                            children.forEach(highlight);
-                        }
-                    }
-                    highlight(document.body);
-                }
-                
-                // 返回匹配数量
-                if (count === 0) {
-                    // 重新计数
-                    var marks = document.querySelectorAll('mark');
-                    count = marks.length;
-                }
-                return count;
-            })()
-        """.trimIndent()
-        currentWebView.evaluateJavascript(jsCode) { result ->
-            val matchCount = result.toIntOrNull() ?: 0
-            if (matchCount > 0) {
-                toastOnUi(getString(R.string.query_result, matchCount))
-            } else {
-                toastOnUi(R.string.query_no_result)
-            }
+    private fun showFindResult(matchCount: Int) {
+        if (isFinishing || isDestroyed) return
+        if (matchCount > 0) {
+            toastOnUi(getString(R.string.query_result, matchCount))
+        } else {
+            toastOnUi(R.string.query_no_result)
         }
     }
 
@@ -529,6 +472,7 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
     }
 
     override fun onDestroy() {
+        pageFind.clear()
         // 取消挂起的文件选择回调并清理拍照临时目录
         fileChooserHelper.onDestroy()
         currentWebView.removeJavascriptInterface(nameJava)
@@ -675,6 +619,7 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
         }
 
         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+            pageFind.clear()
             if (needClearHistory) {
                 needClearHistory = false
                 currentWebView.clearHistory() //清除历史
@@ -746,4 +691,42 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
 
     }
 
+}
+
+/** 仅在当前文档中续查已命中的关键词，WebView 归还池前须清除监听和高亮。 */
+internal class WebPageFind(
+    private val webView: WebView,
+    private val onResult: (Int) -> Unit,
+) {
+    private var matchedQuery: String? = null
+    private var pending: WebView.FindListener? = null
+
+    fun search(input: String) {
+        val query = input.trim()
+        val advance = query == matchedQuery
+        if (!advance) clear()
+        if (query.isEmpty()) return
+
+        val listener = object : WebView.FindListener {
+            override fun onFindResultReceived(index: Int, count: Int, done: Boolean) {
+                // 中间计数、已取消或重复到达的回调不能提示，也不能摘掉新监听。
+                if (!done || pending !== this) return
+                pending = null
+                webView.setFindListener(null)
+                matchedQuery = query.takeIf { count > 0 }
+                onResult(count)
+            }
+        }
+        pending = listener
+        webView.setFindListener(listener)
+        if (advance) webView.findNext(true) else webView.findAllAsync(query)
+    }
+
+    fun clear() {
+        if (pending == null && matchedQuery == null) return
+        pending = null
+        matchedQuery = null
+        webView.setFindListener(null)
+        webView.clearMatches()
+    }
 }

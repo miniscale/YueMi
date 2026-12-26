@@ -12,7 +12,6 @@ import io.legado.app.constant.IntentAction
 import io.legado.app.constant.NotificationId
 import io.legado.app.constant.ReadConstants
 import io.legado.app.data.appDb
-import io.legado.app.help.book.update
 import io.legado.app.help.ConcurrentRateLimiter
 import io.legado.app.help.config.AppConfig
 import io.legado.app.model.CacheBook
@@ -119,10 +118,18 @@ class CacheBookService : BaseService() {
             if (chapterCount == 0) {
                 cacheBook.setLoading()
                 mutex.withLock {
-                    val name = book.name
-                    if (book.tocUrl.isEmpty()) {
+                    val previous = appDb.bookDao.getBook(bookUrl) ?: run {
+                        removeDownload(bookUrl)
+                        return@execute
+                    }
+                    val parsed = previous.copy(readConfig = previous.readConfig?.copy()).also {
+                        it.tocHtml = book.tocHtml
+                        it.infoHtml = book.infoHtml
+                    }
+                    val name = parsed.name
+                    if (parsed.tocUrl.isEmpty()) {
                         kotlin.runCatching {
-                            WebBook.getBookInfoAwait(cacheBook.bookSource, book)
+                            WebBook.getBookInfoAwait(cacheBook.bookSource, parsed)
                         }.onFailure {
                             removeDownload(bookUrl)
                             val msg = "《$name》目录为空且加载详情页失败\n${it.localizedMessage}"
@@ -130,27 +137,24 @@ class CacheBookService : BaseService() {
                             return@execute
                         }
                     }
-                    WebBook.getChapterListAwait(cacheBook.bookSource, book).onFailure {
-                        if (book.totalChapterNum > 0) {
-                            book.totalChapterNum = 0
-                            book.update()
-                        }
+                    WebBook.getChapterListAwait(cacheBook.bookSource, parsed).onFailure {
                         removeDownload(bookUrl)
                         val msg = "《$name》目录为空且加载目录失败\n${it.localizedMessage}"
                         AppLog.put(msg, it, true)
                         return@execute
                     }.getOrNull()?.let { toc ->
-                        appDb.bookChapterDao.insert(*toc.toTypedArray())
+                        parsed.totalChapterNum = toc.size
+                        parsed.lastCheckTime = System.currentTimeMillis()
+                        toc.lastOrNull { !it.isVolume }?.title?.let { parsed.latestChapterTitle = it }
+                        if (!appDb.bookChapterDao.refreshForBook(parsed, toc, previous = previous)) {
+                            removeDownload(bookUrl)
+                            return@execute
+                        }
+                        cacheBook.book = parsed
                     }
-                    book.update()
                 }
             }
-            val end2 = if (end < 0) {
-                book.lastChapterIndex
-            } else {
-                min(end, book.lastChapterIndex)
-            }
-            cacheBook.addDownload(start, end2)
+            cacheBook.addDownload(start, cacheBook.resolveCacheEndIndex(end))
             notificationContent = CacheBook.downloadSummary
             upCacheBookNotification()
         }.onFinally {
@@ -240,4 +244,13 @@ class CacheBookService : BaseService() {
         startForeground(NotificationId.CacheBookService, notification)
     }
 
+}
+
+/**
+ * 首次加载目录会替换书籍快照，入队时从缓存模型读取最新末章索引。
+ * 负数表示缓存到末章，非负数为用户指定的闭区间上限。
+ */
+internal fun CacheBook.CacheBookModel.resolveCacheEndIndex(requestedEnd: Int): Int {
+    val lastChapterIndex = book.lastChapterIndex
+    return if (requestedEnd < 0) lastChapterIndex else min(requestedEnd, lastChapterIndex)
 }

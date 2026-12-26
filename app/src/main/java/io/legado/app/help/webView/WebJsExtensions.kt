@@ -44,13 +44,14 @@ class WebJsExtensions(
     private val callbackRef: WeakReference<Callback> = WeakReference(callback)
     private val webViewRef: WeakReference<WebView?> = WeakReference(webView)
 
-    interface Callback {
-        fun upConfig(config: String)
+    fun interface Callback {
+        /** 视图应用配置后再应答；视图销毁导致的取消不应发回旧页面。 */
+        fun upConfig(config: String, reply: (Boolean, String) -> Unit)
     }
 
     @JavascriptInterface
     fun upConfig(config: String) {
-        callbackRef.get()?.upConfig(config)
+        callbackRef.get()?.upConfig(config) { _, _ -> }
     }
 
     @JavascriptInterface
@@ -275,9 +276,13 @@ class WebJsExtensions(
 
     /** 受信模板的有限方法分派；不通过反射或拼接脚本扩大原生能力。 */
     fun requestFromBottomTemplate(method: String, args: Array<String?>, reply: (Boolean, Any) -> Unit) {
+        val key = args.getOrNull(0).orEmpty()
+        if (method == "upConfig") {
+            callbackRef.get()?.upConfig(key, reply) ?: reply(false, "底部弹窗不可用")
+            return
+        }
         val source = getSource() ?: return
         val cache = io.legado.app.help.SourceWebCacheManager(source.getKey())
-        val key = args.getOrNull(0).orEmpty()
         val value = args.getOrNull(1).orEmpty()
         if (method.startsWith("source.") || method.startsWith("cache.") || method.startsWith("java.")) {
             val activity = activityRef.get() ?: return
@@ -302,9 +307,6 @@ class WebJsExtensions(
                     else -> throw NoStackTraceException("未知模板方法")
                 }
             }.onSuccess { reply(true, it) }.onError { reply(false, it.message.orEmpty()) }
-        } else if (method == "upConfig") {
-            upConfig(key)
-            reply(true, "")
         } else {
             requestFromTrustedPage(method, args, reply)
         }

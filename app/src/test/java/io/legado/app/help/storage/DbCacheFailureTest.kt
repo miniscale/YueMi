@@ -20,11 +20,11 @@ class DbCacheFailureTest {
             every { appDb } returns db
             every { db.cacheDao.deleteAllRuntimeSourceCaches() } throws failure
             every { db.cacheDao.deleteRuntimeSourceCachesByPrefix(any()) } throws failure
-            every { db.cacheDao.getAllRuntimeSourceCaches() } throws failure
+            every { db.cacheDao.getRuntimeSourceCacheStats(any()) } throws failure
             assertFailure(runCatching { StorageCalculator.clearDbCache() }.exceptionOrNull())
             assertFailure(runCatching { StorageCalculator.clearDbCacheByPrefix("test") }.exceptionOrNull())
             repeat(2) {
-                assertFailure(runCatching { StorageCalculator.calculateDbCacheSize() }.exceptionOrNull())
+                assertFailure(runCatching { StorageCalculator.calculateDbCacheSummary() }.exceptionOrNull())
             }
         } finally { unmockkAll() }
     }

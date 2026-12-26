@@ -22,11 +22,11 @@ class CheckSourceViewModelTest {
     val mainDispatcherRule = MainDispatcherRule(StandardTestDispatcher())
 
     private val commands = mutableListOf<String>()
-    private fun viewModel() = CheckSourceViewModel(
+    private fun viewModel(readDebugResult: (CheckSourceItem) -> CheckResult? = { null }) = CheckSourceViewModel(
         application = mockk<Application>(relaxed = true),
         initializeFromDatabase = false,
         command = { action, _ -> commands += action },
-        readDebugResult = { null },
+        readDebugResult = readDebugResult,
         log = {}
     )
 
@@ -35,6 +35,56 @@ class CheckSourceViewModelTest {
 
     private fun start(vm: CheckSourceViewModel) {
         vm.startCheck(listOf(CheckSourceItem("a", "a"), CheckSourceItem("b", "b")))
+    }
+
+    @Test
+    fun `idle ticks do not poll sources and completion recovers only missing events`() = runTest(mainDispatcherRule.dispatcher) {
+        val reads = mutableListOf<String>()
+        val vm = viewModel { item ->
+            reads += item.bookSourceUrl
+            CheckResult(item.bookSourceUrl, item.bookSourceName, false, errorType = ErrorType.TIMEOUT)
+        }
+        try {
+            vm.startCheck(List(1_000) { CheckSourceItem("$it", "$it") })
+            vm.onCheckResult(event("0"))
+            advanceTimeBy(3_000)
+            runCurrent()
+            assertEquals(0, reads.size)
+            assertEquals(1, (vm.uiState.value as CheckSourceUIState.Checking).results.size)
+            vm.onCheckPaused()
+            vm.onCheckResult(event("1"))
+            vm.onCheckResumed()
+            for (id in 2..998) vm.onCheckResult(event("$id"))
+            vm.onCheckComplete()
+            val completed = vm.uiState.value as CheckSourceUIState.Completed
+            assertEquals(listOf("999"), reads)
+            assertEquals(999, completed.statistics.successCount)
+            assertEquals(1, completed.statistics.timeoutCount)
+            vm.onCheckResult(event("999"))
+            assertEquals(1_000, (vm.uiState.value as CheckSourceUIState.Completed).statistics.successCount)
+        } finally { vm.clearResults() }
+    }
+
+    @Test
+    fun `progress fallback uses the first matching name and stop fills only remaining urls`() = runTest(mainDispatcherRule.dispatcher) {
+        val reads = mutableListOf<String>()
+        val vm = viewModel { item ->
+            reads += item.bookSourceUrl
+            CheckResult(item.bookSourceUrl, item.bookSourceName, true)
+        }
+        try {
+            vm.startCheck(listOf(CheckSourceItem("a", "同名"), CheckSourceItem("b", "同名")))
+            repeat(2) { vm.updateCheckMessage("同名 1/2") }
+            vm.onCheckPaused()
+            assertEquals("a", (vm.uiState.value as CheckSourceUIState.Paused).results.single().sourceUrl)
+            vm.onCheckResult(event("a", false))
+            vm.stopCheck()
+            vm.onCheckComplete()
+            assertEquals(listOf("a", "b"), reads)
+            val completed = vm.uiState.value as CheckSourceUIState.Completed
+            assertEquals(1, completed.statistics.successCount)
+            assertEquals(1, completed.statistics.failedCount)
+        } finally { vm.clearResults() }
     }
 
     @Test

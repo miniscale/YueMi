@@ -34,7 +34,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -236,7 +235,10 @@ class CheckSourceViewModel internal constructor(
     var selectedSourceUrls by mutableStateOf<Set<String>>(emptySet())
         private set
 
-    private var selectedSources: List<CheckSourceItem> = emptyList()
+    private class PendingSource(val item: CheckSourceItem, val previousMessage: String?)
+
+    private val pendingSources = mutableMapOf<String, PendingSource>()
+    private val firstUrlByName = mutableMapOf<String, String>()
     private val checkResultMap = mutableMapOf<String, CheckResult>()
     private val statisticsAccumulator = CheckStatisticsAccumulator()
     private var lastCheckedUrls: List<String> = emptyList()
@@ -365,8 +367,15 @@ class CheckSourceViewModel internal constructor(
 
         log("开始书源检测，共${sources.size}个书源")
 
-        selectedSources = sources
-        lastCheckedUrls = sources.map { it.bookSourceUrl }
+        pendingSources.clear()
+        firstUrlByName.clear()
+        lastCheckedUrls = sources.map { source ->
+            val url = source.bookSourceUrl
+            firstUrlByName.putIfAbsent(source.bookSourceName, url)
+            val previous = if (readDebugResult == null) Debug.debugMessageMap[url] else null
+            pendingSources[url] = PendingSource(source, previous)
+            url
+        }
         pendingControl = null
         checkResultMap.clear()
         statisticsAccumulator.clear()
@@ -386,11 +395,8 @@ class CheckSourceViewModel internal constructor(
             statistics = initialStatistics
         )
 
-        val sourceUrls = sources.map { it.bookSourceUrl }
-        command(IntentAction.start, sourceUrls)
+        command(IntentAction.start, lastCheckedUrls)
         log("已启动CheckSourceService服务，共${sources.size}个书源")
-
-        startProgressUpdateTask()
     }
 
     fun stopCheck() {
@@ -398,10 +404,7 @@ class CheckSourceViewModel internal constructor(
         pendingControl = null
         log("停止书源检测")
         command(IntentAction.stop, emptyList())
-        progressUpdateJob?.cancel()
-        progressUpdateJob = null
-
-        publishSnapshot(force = true, nextState = CheckState.COMPLETED)
+        finishProgress()
         val statistics = (_uiState.value as CheckSourceUIState.Completed).statistics
         log("书源检测已停止，共检测${statistics.totalCount}个书源，成功${statistics.successCount}个")
     }
@@ -439,7 +442,6 @@ class CheckSourceViewModel internal constructor(
                 results = currentState.results,
                 statistics = currentState.statistics
             )
-            startProgressUpdateTask()
         }
     }
 
@@ -484,6 +486,7 @@ class CheckSourceViewModel internal constructor(
     }
 
     fun onCheckResult(event: CheckSourceResultEvent) {
+        pendingSources.remove(event.sourceUrl)
         recordResult(event.toCheckResult())
         val progress = when (val state = _uiState.value) {
             is CheckSourceUIState.Checking -> state.progress
@@ -496,8 +499,9 @@ class CheckSourceViewModel internal constructor(
                 currentSourceName = event.sourceName
             )
             pendingMessage = event.message ?: "校验成功"
+            scheduleSnapshot()
         } else {
-            // 完成后的迟到事件没有轮询承接，直接发布最终修正。
+            // 完成后的迟到事件直接发布最终修正。
             publishSnapshot()
         }
     }
@@ -505,10 +509,7 @@ class CheckSourceViewModel internal constructor(
     fun onCheckComplete() {
         pendingControl = null
         log("书源检测完成")
-        progressUpdateJob?.cancel()
-        progressUpdateJob = null
-
-        publishSnapshot(force = true, nextState = CheckState.COMPLETED)
+        finishProgress()
         val statistics = (_uiState.value as CheckSourceUIState.Completed).statistics
         log("书源检测完成统计：总数${statistics.totalCount}，成功${statistics.successCount}，失败${statistics.failedCount}，成功率${statistics.successRateText}")
     }
@@ -528,6 +529,8 @@ class CheckSourceViewModel internal constructor(
         log("清空书源检测结果")
         progressUpdateJob?.cancel()
         progressUpdateJob = null
+        pendingSources.clear()
+        firstUrlByName.clear()
         checkResultMap.clear()
         statisticsAccumulator.clear()
         snapshotDirty = false
@@ -598,20 +601,27 @@ class CheckSourceViewModel internal constructor(
 
             pendingProgress = newProgress
             pendingMessage = message
+            scheduleSnapshot()
         }
     }
 
     private fun updateCurrentSourceResult(sourceName: String) {
-        val source = selectedSources.find { it.bookSourceName == sourceName } ?: return
-        if (!checkResultMap.containsKey(source.bookSourceUrl)) {
-            debugResult(source)?.let(::recordResult)
-        }
+        val url = firstUrlByName[sourceName] ?: return
+        val source = pendingSources[url] ?: return
+        val result = debugResult(source) ?: return
+        pendingSources.remove(url)
+        recordResult(result)
     }
 
-    private fun debugResult(source: CheckSourceItem): CheckResult? {
+    private fun debugResult(pending: PendingSource): CheckResult? {
+        val source = pending.item
         readDebugResult?.let { return it(source) }
         val message = Debug.debugMessageMap[source.bookSourceUrl] ?: return null
-        val success = message.contains("成功")
+        // Debug 每次写入都会生成新消息。不能把未启动项的上轮记录或在途日志算成结果。
+        if (message === pending.previousMessage) return null
+        val status = message.substringAfter("] ")
+        val success = status == "校验成功"
+        if (!success && !status.startsWith("校验失败")) return null
         return CheckResult(
             sourceUrl = source.bookSourceUrl,
             sourceName = source.bookSourceName,
@@ -676,27 +686,24 @@ class CheckSourceViewModel internal constructor(
         }
     }
 
-    private fun startProgressUpdateTask() {
-        progressUpdateJob?.cancel()
-        // 结果 map 与 EventBus 回调均在 Main 串行访问，避免快照遍历并发修改。
+    /** 首条进度或结果开启合并窗口，暂停后仍可接收在途结果，空闲时不轮询。 */
+    private fun scheduleSnapshot() {
+        if (progressUpdateJob != null) return
         progressUpdateJob = execute(context = Dispatchers.Main) {
-            while (isActive) {
-                delay(300)
-
-                val currentState = _uiState.value
-                if (currentState !is CheckSourceUIState.Checking && currentState !is CheckSourceUIState.Paused) {
-                    break
-                }
-                if (currentState is CheckSourceUIState.Checking) {
-                    selectedSources.forEach { source ->
-                        if (!checkResultMap.containsKey(source.bookSourceUrl)) {
-                            debugResult(source)?.let(::recordResult)
-                        }
-                    }
-                }
-                publishSnapshot()
-            }
+            delay(300)
+            progressUpdateJob = null
+            publishSnapshot()
         }
+    }
+
+    /** 仅在终态兜底未收到结果事件的 URL；已收到的结构化事件始终优先。 */
+    private fun finishProgress() {
+        progressUpdateJob?.cancel()
+        progressUpdateJob = null
+        pendingSources.values.forEach { debugResult(it)?.let(::recordResult) }
+        pendingSources.clear()
+        firstUrlByName.clear()
+        publishSnapshot(force = true, nextState = CheckState.COMPLETED)
     }
 
     override fun onCleared() {

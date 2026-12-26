@@ -40,7 +40,6 @@ import java.io.Closeable
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.min
 
@@ -56,7 +55,7 @@ object ImageProvider {
         BitmapFactory.decodeResource(appCtx.resources, R.drawable.image_loading_error)
     }
 
-    private val gifFileCache = ConcurrentHashMap<String, Boolean>()
+    private val gifFileCache = object : LruCache<String, Boolean>(512) {}
 
     private const val M = 1024 * 1024
     val cacheSize: Int
@@ -407,9 +406,11 @@ object ImageProvider {
 
     /** 按 GIF 文件头判断，读取失败视为非 GIF；结果按绝对路径缓存，文件内容变化不会自动失效。 */
     fun isGifFile(file: File): Boolean {
-        return gifFileCache.getOrPut(file.absolutePath) {
+        val path = file.absolutePath
+        gifFileCache[path]?.let { return it }
+        val isGif = run {
             if (!file.exists() || file.length() < 6) {
-                return@getOrPut false
+                return@run false
             }
             kotlin.runCatching {
                 FileInputStream(file).use { input ->
@@ -423,6 +424,8 @@ object ImageProvider {
                 }
             }.getOrDefault(false)
         }
+        gifFileCache.put(path, isGif)
+        return isGif
     }
 
     private val gifCleanupHandler by lazy { Handler(Looper.getMainLooper()) }

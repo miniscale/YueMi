@@ -18,30 +18,36 @@ import java.util.Date
 import java.util.Locale
 
 /**
+ * [sources] 已按屏幕顺序排列。与书源管理一致，逆序时屏幕顶部对应最大编号，组内按降序编号。
+ * 筛选后的列表不包含所有订阅源，只读取所需一端的全局边界。
+ */
+internal fun rssSourceEdgeOrders(
+    sources: List<RssSource>,
+    toTop: Boolean,
+    ascending: Boolean,
+    minOrder: () -> Int,
+    maxOrder: () -> Int,
+): Array<RssSource> {
+    val lowest = if (toTop == ascending) minOrder() - sources.size else maxOrder() + 1
+    return Array(sources.size) { index ->
+        val offset = if (ascending) index else sources.lastIndex - index
+        sources[index].copy(customOrder = lowest + offset)
+    }
+}
+
+/**
  * 订阅源管理数据修改
  * 修改数据要copy,直接修改会导致界面不刷新
  */
 class RssSourceViewModel(application: Application) : BaseViewModel(application) {
 
-    fun topSource(vararg sources: RssSource) {
+    /** 将按屏幕顺序传入的订阅源整体置顶或置底，不修改列表中的原对象。 */
+    fun moveSources(sources: List<RssSource>, toTop: Boolean, ascending: Boolean) {
+        if (sources.isEmpty()) return
         execute {
-            sources.sortBy { it.customOrder }
-            val minOrder = appDb.rssSourceDao.minOrder - 1
-            val array = Array(sources.size) {
-                sources[it].copy(customOrder = minOrder - it)
-            }
-            appDb.rssSourceDao.update(*array)
-        }
-    }
-
-    fun bottomSource(vararg sources: RssSource) {
-        execute {
-            sources.sortBy { it.customOrder }
-            val maxOrder = appDb.rssSourceDao.maxOrder + 1
-            val array = Array(sources.size) {
-                sources[it].copy(customOrder = maxOrder + it)
-            }
-            appDb.rssSourceDao.update(*array)
+            val dao = appDb.rssSourceDao
+            val ordered = rssSourceEdgeOrders(sources, toTop, ascending, { dao.minOrder }, { dao.maxOrder })
+            dao.update(*ordered)
         }
     }
 

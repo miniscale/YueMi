@@ -87,6 +87,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** 非手动排序或按域名分组时，修改 customOrder 不能控制当前列表的位置。 */
+internal fun BookSourceSort.allowsManualMove(groupByDomain: Boolean): Boolean =
+    this == BookSourceSort.Default && !groupByDomain
+
 /**
  * 书源管理界面
  */
@@ -109,7 +113,10 @@ class BookSourceActivity :
     private val groups = linkedSetOf<String>()
     private val bookGroups = linkedSetOf<String>()
     private var groupMenu: SubMenu? = null
-    override var sort = BookSourceSort.Default
+    private var selectionMenu: Menu? = null
+    override val canMoveSources: Boolean
+        get() = sort.allowsManualMove(isGroupSourcesByDomain)
+    var sort = BookSourceSort.Default
         private set
     override var isSortAscending = true
         private set
@@ -166,9 +173,9 @@ class BookSourceActivity :
         if (locateSourceUrl != null) {
             searchView.setQuery("", false)
         }
+        initSelectActionBar()
         upBookSource()
         initLiveDataGroup()
-        initSelectActionBar()
         observeRunningCheck()
         if (!LocalConfig.bookSourcesHelpVersionIsLast) {
             showHelp("SourceMBookHelp")
@@ -347,6 +354,10 @@ class BookSourceActivity :
      * Flow 受页面生命周期及书源表变化约束，使用 conflate 合并尚未处理的中间更新。
      */
     private fun upBookSource(searchKey: String? = null) {
+        val allowMove = canMoveSources
+        selectionMenu?.findItem(R.id.menu_top_sel)?.isVisible = allowMove
+        selectionMenu?.findItem(R.id.menu_bottom_sel)?.isVisible = allowMove
+        itemTouchCallback.isCanDrag = allowMove
         sourceFlowJob?.cancel()
         sourceFlowJob = lifecycleScope.launch {
             when {
@@ -450,9 +461,6 @@ class BookSourceActivity :
                 } else {
                     adapter.setItems(data, adapter.diffItemCallback, !Debug.isChecking)
                 }
-                itemTouchCallback.isCanDrag =
-                    sort == BookSourceSort.Default &&
-                    !isGroupSourcesByDomain
                 tryLocateSource(data)
                 delay(500)
             }
@@ -547,7 +555,7 @@ class BookSourceActivity :
 
     private fun initSelectActionBar() {
         binding.selectActionBar.setMainActionText(R.string.delete)
-        binding.selectActionBar.inflateMenu(R.menu.book_source_sel)
+        selectionMenu = binding.selectActionBar.inflateMenu(R.menu.book_source_sel)
         binding.selectActionBar.setOnMenuItemClickListener(this)
         binding.selectActionBar.setCallBack(this)
     }
@@ -560,8 +568,8 @@ class BookSourceActivity :
             R.id.menu_disable_explore -> viewModel.disableSelectExplore(adapter.selection)
             R.id.menu_check_source -> checkSource()
             R.id.menu_check_source_compose -> checkSourceCompose()
-            R.id.menu_top_sel -> viewModel.topSource(*adapter.selection.toTypedArray())
-            R.id.menu_bottom_sel -> viewModel.bottomSource(*adapter.selection.toTypedArray())
+            R.id.menu_top_sel -> moveSources(adapter.selection, toTop = true)
+            R.id.menu_bottom_sel -> moveSources(adapter.selection, toTop = false)
             R.id.menu_add_group -> selectionAddToGroups()
             R.id.menu_remove_group -> selectionRemoveFromGroups()
             R.id.menu_export_selection -> viewModel.saveToFile(
@@ -853,20 +861,17 @@ class BookSourceActivity :
         viewModel.enableExplore(enable, listOf(bookSource))
     }
 
+    private fun moveSources(sources: List<BookSourcePart>, toTop: Boolean) {
+        if (!canMoveSources) return
+        viewModel.moveSources(sources, toTop, ascending = isSortAscending)
+    }
+
     override fun toTop(bookSource: BookSourcePart) {
-        if (isSortAscending) {
-            viewModel.topSource(bookSource)
-        } else {
-            viewModel.bottomSource(bookSource)
-        }
+        moveSources(listOf(bookSource), toTop = true)
     }
 
     override fun toBottom(bookSource: BookSourcePart) {
-        if (isSortAscending) {
-            viewModel.bottomSource(bookSource)
-        } else {
-            viewModel.topSource(bookSource)
-        }
+        moveSources(listOf(bookSource), toTop = false)
     }
 
     override fun searchBook(bookSource: BookSourcePart) {

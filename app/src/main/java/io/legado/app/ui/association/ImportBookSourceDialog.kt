@@ -57,7 +57,7 @@ class ImportBookSourceDialog() : BaseDialogFragment(R.layout.dialog_recycler_vie
     private val binding by viewBinding(DialogRecyclerViewBinding::bind)
     private val viewModel by viewModels<ImportBookSourceViewModel>()
     private val adapter by lazy { SourcesAdapter(requireContext()) }
-    private var enableLocate = false
+    private val importMenu = SourceImportMenu { key, value -> putPrefBoolean(key, value) }
     private val canShowLocate: Boolean
         get() = arguments?.getBoolean("finishOnDismiss") != true
 
@@ -128,39 +128,20 @@ class ImportBookSourceDialog() : BaseDialogFragment(R.layout.dialog_recycler_vie
     }
 
     private fun upSelectText() {
-        if (viewModel.isSelectAll) {
-            binding.tvFooterLeft.text = getString(
-                R.string.select_cancel_count,
-                viewModel.selectCount,
-                viewModel.candidates.items.size
-            )
-        } else {
-            binding.tvFooterLeft.text = getString(
-                R.string.select_all_count,
-                viewModel.selectCount,
-                viewModel.candidates.items.size
-            )
-        }
+        binding.tvFooterLeft.text = viewModel.candidates.selectionText(resources)
     }
 
     private fun initMenu() {
         binding.toolBar.setOnMenuItemClickListener(this)
         binding.toolBar.inflateMenu(R.menu.import_source)
-        binding.toolBar.menu.apply {
-            findItem(R.id.menu_keep_original_name)
-                ?.isChecked = AppConfig.importKeepName
-            findItem(R.id.menu_keep_group)
-                ?.isChecked = AppConfig.importKeepGroup
-            findItem(R.id.menu_keep_enable)
-                ?.isChecked = AppConfig.importKeepEnable
-            findItem(R.id.menu_show_comment)
-                ?.isChecked = AppConfig.importShowComment
-            findItem(R.id.menu_enable_locate)
-                ?.apply {
-                    isVisible = canShowLocate
-                    isChecked = enableLocate
-                }
-        }
+        importMenu.bindPreferences(
+            item = binding.toolBar.menu::findItem,
+            keepName = AppConfig.importKeepName,
+            keepGroup = AppConfig.importKeepGroup,
+            keepEnable = AppConfig.importKeepEnable,
+            showComment = AppConfig.importShowComment,
+            canShowLocate = canShowLocate
+        )
     }
 
     @SuppressLint("InflateParams", "NotifyDataSetChanged")
@@ -179,31 +160,12 @@ class ImportBookSourceDialog() : BaseDialogFragment(R.layout.dialog_recycler_vie
                 upSelectText()
             }
 
-            R.id.menu_keep_original_name -> {
-                item.isChecked = !item.isChecked
-                putPrefBoolean(PreferKey.importKeepName, item.isChecked)
-            }
-
-            R.id.menu_keep_group -> {
-                item.isChecked = !item.isChecked
-                putPrefBoolean(PreferKey.importKeepGroup, item.isChecked)
-            }
-
-            R.id.menu_keep_enable -> {
-                item.isChecked = !item.isChecked
-                AppConfig.importKeepEnable = item.isChecked
-            }
-
-            R.id.menu_show_comment -> {
-                item.isChecked = !item.isChecked
-                AppConfig.importShowComment = item.isChecked
-                adapter.notifyDataSetChanged()
-            }
-
             R.id.menu_enable_locate -> {
-                item.isChecked = !item.isChecked
-                enableLocate = item.isChecked
-                adapter.notifyDataSetChanged()
+                importMenu.toggle(item, adapter::notifyDataSetChanged)
+            }
+            R.id.menu_keep_original_name, R.id.menu_keep_group,
+            R.id.menu_keep_enable, R.id.menu_show_comment -> {
+                importMenu.toggle(item) { adapter.notifyDataSetChanged() }
             }
         }
         return false
@@ -287,7 +249,7 @@ class ImportBookSourceDialog() : BaseDialogFragment(R.layout.dialog_recycler_vie
                     else -> "已有"
                 }
                 tvSourceState.text = stateText
-                if (canShowLocate && enableLocate && localSource != null) {
+                if (canShowLocate && importMenu.enableLocate && localSource != null) {
                     ivLocate.visible()
                 } else {
                     ivLocate.gone()

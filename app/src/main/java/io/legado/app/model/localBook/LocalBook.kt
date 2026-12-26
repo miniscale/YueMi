@@ -319,24 +319,13 @@ object LocalBook {
         return books
     }
 
+    /** 兼容原有批量入口：逐项处理，全部失败时才抛出导入错误。 */
     fun importFiles(uris: List<Uri>) {
-        var errorCount = 0
-        uris.forEach { uri ->
-            val fileDoc = FileDoc.fromUri(uri, false)
-            kotlin.runCatching {
-                if (ArchiveUtils.isArchive(fileDoc.name)) {
-                    importArchiveFile(uri) {
-                        it.matches(AppPattern.bookFileRegex)
-                    }
-                } else {
-                    importFile(uri)
-                }
-            }.onFailure {
-                AppLog.put("ImportFile Error:\nFile $fileDoc\n${it.localizedMessage}", it)
-                errorCount += 1
-            }
+        val result = processLocalFiles(uris) { importFiles(it).isNotEmpty() }
+        result.failures.forEach { (uri, error) ->
+            AppLog.put("ImportFile Error:\nFile $uri\n${error.localizedMessage}", error)
         }
-        if (errorCount == uris.size) {
+        if (result.succeeded.isEmpty()) {
             throw NoStackTraceException("ImportFiles Error:\nAll input files occur error")
         }
     }

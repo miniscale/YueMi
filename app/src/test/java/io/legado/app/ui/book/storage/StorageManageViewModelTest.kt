@@ -3,6 +3,7 @@ package io.legado.app.ui.book.storage
 import app.cash.turbine.test
 import io.legado.app.MainDispatcherRule
 import io.legado.app.help.storage.CacheDetail
+import io.legado.app.help.storage.DbCacheSummary
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -50,6 +51,28 @@ class StorageManageViewModelTest {
             assertEquals(StorageUiState.Idle, awaitItem())
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun `数据库概览和展开共用统计结果且清理后重新统计`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = newLoadedViewModel()
+        fun dbItem() = viewModel.cacheItems.value.single { it.id == CacheType.DB_CACHE.name }
+
+        assertEquals(100L, dbItem().size)
+        assertEquals("2 items", dbItem().expandBadge)
+        viewModel.toggleExpand(CacheType.DB_CACHE)
+        advanceUntilIdle()
+        assertTrue(dbItem().isExpanded)
+        assertEquals(listOf("v_"), dbItem().details?.map { it.id })
+        assertEquals(1, dataProvider.dbCacheLoads)
+
+        dataProvider.dbSummary = DbCacheSummary(0, emptyList())
+        viewModel.clearCache(CacheType.DB_CACHE, "v_")
+        advanceUntilIdle()
+        assertEquals(2, dataProvider.dbCacheLoads)
+        assertEquals(0L, dbItem().size)
+        assertEquals("0 items", dbItem().expandBadge)
+        assertEquals(800L, viewModel.totalSize.value)
     }
 
     @Test
@@ -155,6 +178,8 @@ private class FakeStorageDataProvider : StorageDataProvider {
     val cleared = mutableListOf<Cleared>()
     var clearAllCalled = false
     var failOnLoad = false
+    var dbCacheLoads = 0
+    var dbSummary = DbCacheSummary(2, listOf(CacheDetail("v_", "书源变量缓存", "2项", 100L, "100 b")))
 
     private fun size(): Long {
         if (failOnLoad) throw IllegalStateException("load failed")
@@ -170,8 +195,11 @@ private class FakeStorageDataProvider : StorageDataProvider {
     override suspend fun aCacheSize(): Long = size()
     override suspend fun aCacheItemCount(): Int = 1
     override suspend fun internalCacheSize(): Long = size()
-    override suspend fun dbCacheSize(): Long = size()
-    override suspend fun dbCacheItemCount(): Int = 1
+    override suspend fun dbCacheSummary(): DbCacheSummary {
+        dbCacheLoads++
+        return dbSummary
+    }
+
     override suspend fun logCacheSize(): Long = size()
     override suspend fun webViewCacheSize(): Long = size()
     override suspend fun webViewCacheDirCount(): Int = 1

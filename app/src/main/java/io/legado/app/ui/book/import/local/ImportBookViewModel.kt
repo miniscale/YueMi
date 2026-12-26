@@ -7,6 +7,7 @@ import io.legado.app.constant.AppPattern.archiveFileRegex
 import io.legado.app.constant.AppPattern.bookFileRegex
 import io.legado.app.constant.PreferKey
 import io.legado.app.model.localBook.LocalBook
+import io.legado.app.model.localBook.processLocalFiles
 import io.legado.app.utils.AlphanumComparator
 import io.legado.app.utils.FileDoc
 import io.legado.app.utils.delete
@@ -19,6 +20,7 @@ import kotlinx.coroutines.Dispatchers.Main
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.Channel.Factory.UNLIMITED
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
@@ -31,6 +33,7 @@ import kotlinx.coroutines.withContext
 import java.util.Collections
 
 class ImportBookViewModel(application: Application) : BaseViewModel(application) {
+    private var batchRunning = false
     var rootDoc: FileDoc? = null
     val subDocs = arrayListOf<FileDoc>()
     var sort = context.getPrefInt(PreferKey.localBookImportSort)
@@ -41,7 +44,12 @@ class ImportBookViewModel(application: Application) : BaseViewModel(application)
 
         val list = Collections.synchronizedList(ArrayList<ImportBook>())
 
-        dataCallback = object : DataCallback {
+        val callback = object : DataCallback {
+            private var selectionCallback: ((Set<ImportBook>) -> Unit)? = null
+
+            override fun setSelectionCallback(callback: (Set<ImportBook>) -> Unit) {
+                selectionCallback = callback
+            }
 
             override fun setItems(fileDocs: List<FileDoc>) {
                 list.clear()
@@ -63,21 +71,28 @@ class ImportBookViewModel(application: Application) : BaseViewModel(application)
                 trySend(emptyList())
             }
 
+            override fun applySuccesses(books: Set<ImportBook>, delete: Boolean) {
+                list.applySuccessfulBooks(books, delete)
+                trySend(list)
+                selectionCallback?.invoke(books)
+            }
+
             override fun upAdapter() {
                 trySend(list)
             }
         }
+        dataCallback = callback
 
         withContext(Main) {
             dataFlowStart?.invoke()
         }
 
         awaitClose {
-            dataCallback = null
+            if (dataCallback === callback) dataCallback = null
         }
 
     }.map { docList ->
-        val docList = docList.toList()
+        val docList = synchronized(docList) { docList.toList() }
         val filterKey = filterKey
         val skipFilter = filterKey.isNullOrBlank()
         val comparator = when (sort) {
@@ -90,30 +105,49 @@ class ImportBookViewModel(application: Application) : BaseViewModel(application)
         }.sortedWith(comparator).toList()
     }.flowOn(IO)
 
-    fun addToBookshelf(bookList: HashSet<ImportBook>, finally: () -> Unit) {
-        execute {
-            val fileUris = bookList.map {
-                it.file.uri
-            }
-            LocalBook.importFiles(fileUris)
-        }.onError {
-            context.toastOnUi("添加书架失败，请尝试重新选择文件夹")
-            AppLog.put("添加书架失败\n${it.localizedMessage}", it)
-        }.onSuccess {
-            context.toastOnUi("添加书架成功")
-        }.onFinally {
-            finally.invoke()
-        }
+    /** 只回传本次成功加入书架的文件。 */
+    fun addToBookshelf(books: Set<ImportBook>) {
+        processSelection(books, delete = false)
     }
 
-    fun deleteDoc(bookList: HashSet<ImportBook>, finally: () -> Unit) {
-        execute {
-            bookList.forEach {
-                it.file.delete()
+    /** 只回传文件系统确认已删除的文件。 */
+    fun deleteDoc(books: Set<ImportBook>) {
+        processSelection(books, delete = true)
+    }
+
+    private fun processSelection(
+        books: Set<ImportBook>,
+        delete: Boolean
+    ) {
+        if (batchRunning || books.isEmpty()) return
+        val snapshot = books.toList()
+        val action = if (delete) "删除文件" else "添加书架"
+        batchRunning = true
+        executeLazy {
+            val result = processLocalFiles(snapshot) { book ->
+                ensureActive()
+                if (delete) book.file.delete() else LocalBook.importFiles(book.file.uri).isNotEmpty()
             }
+            result.failures.forEach { (book, error) ->
+                AppLog.put("${action}失败：${book.name}\n${error.localizedMessage}", error)
+            }
+            result
+        }.onSuccess { result ->
+            if (result.succeeded.isNotEmpty()) {
+                dataCallback?.applySuccesses(result.succeeded, delete)
+            }
+            val message = when {
+                result.failures.isEmpty() -> "${action}成功"
+                result.succeeded.isEmpty() -> "${action}失败，请检查文件或权限后重试"
+                else -> "${action}成功 ${result.succeeded.size} 项，失败 ${result.failures.size} 项，可重试"
+            }
+            context.toastOnUi(message)
+        }.onError {
+            context.toastOnUi("${action}失败，请检查文件或权限后重试")
+            AppLog.put("${action}失败\n${it.localizedMessage}", it)
         }.onFinally {
-            finally.invoke()
-        }
+            batchRunning = false
+        }.start()
     }
 
     fun loadDoc(fileDoc: FileDoc) {
@@ -174,8 +208,21 @@ class ImportBookViewModel(application: Application) : BaseViewModel(application)
 
         fun clear()
 
+        fun applySuccesses(books: Set<ImportBook>, delete: Boolean)
+
+        fun setSelectionCallback(callback: (Set<ImportBook>) -> Unit)
+
         fun upAdapter()
 
     }
 
+}
+
+/** 在筛选前的原列表应用结果。上架状态参与哈希计算，不能原地修改选中集合中的对象。 */
+internal fun MutableList<ImportBook>.applySuccessfulBooks(books: Set<ImportBook>, delete: Boolean) {
+    if (delete) {
+        removeAll(books)
+    } else {
+        replaceAll { if (it in books) it.copy(isOnBookShelf = true) else it }
+    }
 }

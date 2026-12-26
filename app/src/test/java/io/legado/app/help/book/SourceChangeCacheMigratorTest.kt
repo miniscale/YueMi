@@ -1,6 +1,15 @@
 package io.legado.app.help.book
 
 import io.legado.app.data.entities.BookChapter
+import io.legado.app.data.entities.Book
+import android.content.Context
+import splitties.init.appCtx
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import io.mockk.unmockkObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -61,6 +70,24 @@ class SourceChangeCacheMigratorTest {
 
     private fun published(dir: File, chapter: BookChapter): File =
         ManagedChapterCache.read(dir, ManagedChapterCache.Kind.TEXT, chapter.getFileName())!!.file
+
+    @Test
+    fun `source change entry points leave cache policy to the chapter migrator`() {
+        // 只测迁移器无法发现调用方随后又挪走整目录；同源刷新仍可改名，检查限于 changeTo。
+        val uiPath = "src/main/java/io/legado/app/ui/book"
+        val root = listOf(File(uiPath), File("app", uiPath)).first { it.isDirectory }
+        listOf(
+            "read/ReadBookViewModel.kt",
+            "manga/ReadMangaViewModel.kt",
+            "info/BookInfoViewModel.kt",
+            "audio/AudioPlayViewModel.kt",
+        ).forEach { path ->
+            val changeTo = File(root, path).readText()
+                .substringAfter("fun changeTo(", "").substringBefore("\n    }")
+            assertTrue(path, changeTo.contains("SourceChangeCacheMigrator.migrate("))
+            assertFalse(path, changeTo.contains("updateCacheFolder("))
+        }
+    }
 
     @Test
     fun `nested chapter prefixes are normalized only once for similarity`() {
@@ -586,6 +613,61 @@ class SourceChangeCacheMigratorTest {
         assertEquals("正文:风起", published(third, c).readText())
         assertEquals("正文:风起", published(second, b).readText())
         assertEquals("正文:风起", File(first, a.getFileName()).readText())
+    }
+
+    @Test
+    fun `migrate uses captured old chapter snapshot after database directory was replaced`() {
+        val oldBook = Book(bookUrl = "old-book", name = "换源快照测试")
+        val newBook = oldBook.copy(bookUrl = "new-book", origin = "new-origin")
+        val oldDir = File(cacheRoot, "captured-old").apply { mkdirs() }
+        val newDir = File(cacheRoot, "new")
+        val capturedChapter = chapter(0, "第1章 风起", oldBook.bookUrl)
+        val replacementChapter = chapter(0, "第一章 风起", newBook.bookUrl)
+        File(oldDir, capturedChapter.getFileName()).writeText("captured chapter body")
+
+        val context = mockk<Context>(relaxed = true)
+        mockkStatic("splitties.init.AppCtxKt")
+        every { appCtx } returns context
+        every { context.getExternalFilesDir(any()) } returns oldDir
+        every { context.filesDir } returns oldDir
+        mockkObject(BookHelp)
+        try {
+            every { BookHelp.getCacheDir(oldBook) } returns oldDir
+            every { BookHelp.getCacheDir(newBook) } returns newDir
+
+            val oldGeneration = ManagedChapterCache.generation(oldDir)
+            val newGeneration = ManagedChapterCache.generation(newDir)
+            assertEquals(
+                0,
+                SourceChangeCacheMigrator.migrate(
+                    oldBook, newBook, listOf(replacementChapter),
+                    mode = SourceChangeCacheMigrator.MODE_NONE,
+                    oldChapterSnapshot = listOf(capturedChapter),
+                ),
+            )
+            assertEquals("captured chapter body", File(oldDir, capturedChapter.getFileName()).readText())
+            assertFalse(newDir.exists())
+            assertEquals(oldGeneration, ManagedChapterCache.generation(oldDir))
+            assertEquals(newGeneration, ManagedChapterCache.generation(newDir))
+
+            assertEquals(
+                1,
+                SourceChangeCacheMigrator.migrate(
+                    oldBook,
+                    newBook,
+                    listOf(replacementChapter),
+                    mode = SourceChangeCacheMigrator.MODE_TITLE,
+                    oldChapterSnapshot = listOf(capturedChapter),
+                ),
+            )
+            assertEquals(
+                "captured chapter body",
+                published(newDir, replacementChapter).readText(),
+            )
+        } finally {
+            unmockkObject(BookHelp)
+            unmockkStatic("splitties.init.AppCtxKt")
+        }
     }
 
 }

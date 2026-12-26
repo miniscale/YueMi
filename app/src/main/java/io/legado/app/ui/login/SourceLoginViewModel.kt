@@ -27,7 +27,7 @@ class SourceLoginViewModel(application: Application) : BaseViewModel(application
     var loginInfo: MutableMap<String, String> = mutableMapOf()
 
     fun initData(intent: Intent, success: (bookSource: BaseSource) -> Unit, error: () -> Unit) {
-        execute {
+        executeLazy {
             bookType = intent.getIntExtra("bookType", 0)
             when (bookType) {
                 BookType.text -> {
@@ -81,11 +81,12 @@ class SourceLoginViewModel(application: Application) : BaseViewModel(application
                 success.invoke(it)
             } else {
                 context.toastOnUi("未找到书源")
+                error.invoke()
             }
         }.onError {
             error.invoke()
             AppLog.put("登录 UI 初始化失败\n$it", it, true)
-        }
+        }.start()
     }
 
 }

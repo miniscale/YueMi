@@ -14,6 +14,7 @@ import io.legado.app.constant.NotificationId
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
+import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.isLocal
 import io.legado.app.model.webBook.WebBook
 import org.htmlunit.corejs.javascript.Context as RhinoContext
@@ -106,8 +107,8 @@ object AutoTaskProtocol {
         context: Context
     ): String {
         val book = appDb.bookDao.getBook(bookUrl) ?: return "refreshToc 未找到书籍"
-        val beforeList = appDb.bookChapterDao.getChapterList(bookUrl)
-        val beforeCount = beforeList.size
+        val oldBook = book.copy(readConfig = book.readConfig?.copy())
+        val beforeCount = appDb.bookChapterDao.getChapterCount(bookUrl)
         currentCoroutineContext().ensureActive()
         if (book.isLocal) {
             return "《${book.name}》本地书籍无需定时刷新目录"
@@ -126,12 +127,13 @@ object AutoTaskProtocol {
             return "《${book.name}》更新失败: ${error.localizedMessage ?: error.toString()}"
         }
         // 与 Web 端 refreshToc 的落库口径一致：全量替换章节表并回写书籍概要字段
-        appDb.bookChapterDao.delByBook(book.bookUrl)
-        appDb.bookChapterDao.insert(*toc.toTypedArray())
         book.totalChapterNum = toc.size
         book.lastCheckTime = System.currentTimeMillis()
         toc.lastOrNull { !it.isVolume }?.title?.let { book.latestChapterTitle = it }
-        appDb.bookDao.update(book)
+        if (!appDb.bookChapterDao.refreshForBook(book, toc, bookUrl, previous = oldBook)) {
+            return "《${oldBook.name}》书籍已删除或已变更，跳过刷新"
+        }
+        if (bookUrl != book.bookUrl) BookHelp.updateCacheFolder(oldBook, book)
         val afterList = toc
         val afterCount = afterList.size
         val newCount = (afterCount - beforeCount).coerceAtLeast(0)

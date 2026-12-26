@@ -32,6 +32,7 @@ import io.legado.app.lib.theme.primaryColor
 import io.legado.app.ui.about.AppLogDialog
 import io.legado.app.ui.code.CodeEditActivity
 import io.legado.app.ui.code.CodeEditLauncher
+import io.legado.app.ui.code.SourceEditorResultGate
 import io.legado.app.ui.file.HandleFileContract
 import io.legado.app.ui.login.SourceLoginActivity
 import io.legado.app.ui.qrcode.QrCodeResult
@@ -91,9 +92,10 @@ class RssSourceEditActivity :
     // 以此区分"本次会话确实保存过"与"未修改直接返回"，避免后者误触发调用方刷新。
     private var initialSource: RssSource? = null
 
-    private var awaitingEditor = false
-    private var editorResult: ActivityResult? = null
-    private var deferredSave: ((RssSource) -> Unit)? = null
+    private val editorResultGate = SourceEditorResultGate(
+        fieldsReady = { sourceEntities.isNotEmpty() },
+        isPageAlive = { !isFinishing && !isDestroyed }
+    )
     private var pendingFieldRefresh: (() -> Unit)? = null
 
     // 最近聚焦的字段标识：字段随列表滚动被回收后焦点会丢失，
@@ -120,17 +122,16 @@ class RssSourceEditActivity :
         softKeyboardTool.attachToWindow(window)
         initView()
         viewModel.initData(intent) {
+            if (isFinishing || isDestroyed) return@initData
             initialSource = viewModel.rssSource
             upSourceView(viewModel.rssSource)
-            if (editorResult != null) {
-                consumeEditorResult()
-                return@initData
-            }
-            // 处理从源内容查询界面跳转来的定位请求
-            val tabKey = intent.getStringExtra("tabKey")
-            val fieldKey = intent.getStringExtra("fieldKey")
-            if (!tabKey.isNullOrBlank() && !fieldKey.isNullOrBlank()) {
-                scrollToField(tabKey, fieldKey)
+            editorResultGate.onFieldsLoaded {
+                // 处理从源内容查询界面跳转来的定位请求
+                val tabKey = intent.getStringExtra("tabKey")
+                val fieldKey = intent.getStringExtra("fieldKey")
+                if (!tabKey.isNullOrBlank() && !fieldKey.isNullOrBlank()) {
+                    scrollToField(tabKey, fieldKey)
+                }
             }
         }
     }
@@ -192,11 +193,10 @@ class RssSourceEditActivity :
      * 无覆盖风险，直接放行不查询。
      */
     private fun saveSource(onSuccess: (RssSource) -> Unit) {
-        // 只挂起首次请求的后续动作，不能提前取旧的订阅源快照。
-        if (awaitingEditor) {
-            if (deferredSave == null) deferredSave = onSuccess
-            return
-        }
+        editorResultGate.requestSave { saveSourceNow(onSuccess) }
+    }
+
+    private fun saveSourceNow(onSuccess: (RssSource) -> Unit) {
         val source = getRssSource()
         val url = source.sourceUrl
         val originalUrl = viewModel.rssSource?.sourceUrl
@@ -247,7 +247,7 @@ class RssSourceEditActivity :
             if (settled) return
             settled = true
             pendingSaveCount--
-            if (savedSource != null) {
+            if (savedSource != null && !isFinishing && !isDestroyed) {
                 onSuccess?.invoke(savedSource)
             }
         }
@@ -273,22 +273,14 @@ class RssSourceEditActivity :
     }
 
     private val textEditLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        awaitingEditor = true
-        editorResult = result
-        consumeEditorResult()
+        editorResultGate.onResult { consumeEditorResultData(result) }
     }
 
     private fun launchEditor(intent: Intent) {
-        if (awaitingEditor) return
-        awaitingEditor = true
-        textEditLauncher.launch(intent)
+        editorResultGate.launch { textEditLauncher.launch(intent) }
     }
 
-    private fun consumeEditorResult() {
-        val result = editorResult ?: return
-        // 页面重建时，系统可能先派发编辑结果，稍后才加载好字段。
-        if (sourceEntities.isEmpty()) return
-        editorResult = null
+    private fun consumeEditorResultData(result: ActivityResult) {
         if (result.resultCode == RESULT_OK) {
             val data = result.data
             val text = CodeEditLauncher.readText(data)
@@ -311,10 +303,6 @@ class RssSourceEditActivity :
                 }
             }
         }
-        awaitingEditor = false
-        val save = deferredSave
-        deferredSave = null
-        if (save != null && !isFinishing && !isDestroyed) saveSource(save)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

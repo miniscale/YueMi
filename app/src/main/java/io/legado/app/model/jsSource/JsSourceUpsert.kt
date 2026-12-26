@@ -1,13 +1,11 @@
 package io.legado.app.model.jsSource
 
 import io.legado.app.R
+import io.legado.app.data.AppDatabase
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.BookSource
-import io.legado.app.help.ConcurrentRateLimiter.Companion.concurrentRecordMap
-import io.legado.app.help.config.SourceConfig
 import io.legado.app.help.source.SourceHelp
-import io.legado.app.help.source.clearExploreKindsCache
-import io.legado.app.model.SharedJsScope
+import io.legado.app.help.source.SourceRecycleBinHelp
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.currentCoroutineContext
 import splitties.init.appCtx
@@ -72,33 +70,11 @@ object JsSourceUpsert {
                         JsSourceConfig.extract(text, currentCoroutineContext(), openedSource?.jsLib)
                     }
                 }
-                val targetSource = appDb.bookSourceDao.getBookSource(source.bookSourceUrl)
-                if (hasTargetConflict(openedSource, targetSource, source.bookSourceUrl)) {
-                    throw IllegalArgumentException(
-                        appCtx.getString(R.string.js_source_error_url_conflict)
-                    )
+                val result = commitExtracted(source, oldUrl) { snapshots ->
+                    SourceRecycleBinHelp.recycleBookSources(snapshots)
                 }
-                val old = openedSource ?: targetSource
-                val changed = prepareForSave(source, old)
-                if (!changed && old != null) return@withContext old
-                old?.let {
-                    if (it.bookSourceUrl != source.bookSourceUrl ||
-                        it.exploreUrl != source.exploreUrl
-                    ) {
-                        it.clearExploreKindsCache()
-                    }
-                    if (it.jsLib != source.jsLib) SharedJsScope.remove(it.jsLib)
-                    if (it.bookSourceUrl != source.bookSourceUrl) {
-                        SourceHelp.deleteBookSource(it.bookSourceUrl)
-                        concurrentRecordMap.remove(it.bookSourceUrl)
-                    } else {
-                        appDb.bookSourceDao.delete(it)
-                        SourceConfig.removeSource(it.bookSourceUrl)
-                    }
-                }
-                appDb.bookSourceDao.insert(source)
-                concurrentRecordMap.remove(source.bookSourceUrl)
-                source
+                if (result.changed) SourceHelp.afterBookSourceSaved(result.previous, result.source)
+                result.source
             }
         }
     }
@@ -156,6 +132,45 @@ object JsSourceUpsert {
     ): Boolean = openedSource != null &&
         openedSource.bookSourceUrl != targetUrl &&
         targetSource != null
+
+    internal data class CommitResult(
+        val source: BookSource,
+        val previous: BookSource?,
+        val changed: Boolean,
+    )
+
+    /** 提取可能耗时；提交时必须在事务内重读，避免旧快照复活已删源或覆盖新状态。 */
+    internal fun commitExtracted(
+        source: BookSource,
+        openedSourceUrl: String?,
+        database: AppDatabase = appDb,
+        recycle: (List<BookSource>) -> Unit = { SourceRecycleBinHelp.recycleBookSources(it) },
+    ): CommitResult {
+        val openedUrl = openedSourceUrl?.takeIf(String::isNotBlank)
+        var result: CommitResult? = null
+        database.runInTransaction {
+            val dao = database.bookSourceDao
+            val latestOpened = openedUrl?.let(dao::getBookSource)
+            if (openedUrl != null && latestOpened == null) {
+                throw IllegalArgumentException(appCtx.getString(R.string.js_source_error_not_found))
+            }
+            val target = dao.getBookSource(source.bookSourceUrl)
+            if (hasTargetConflict(latestOpened, target, source.bookSourceUrl)) {
+                throw IllegalArgumentException(appCtx.getString(R.string.js_source_error_url_conflict))
+            }
+            val latest = latestOpened ?: target
+            val changed = prepareForSave(source, latest)
+            if (!changed && latest != null) {
+                result = CommitResult(latest, latest, false)
+            } else {
+                SourceHelp.saveEditedBookSource(latest?.bookSourceUrl, source, database) { snapshots ->
+                    recycle(snapshots)
+                }
+                result = CommitResult(source, latest, true)
+            }
+        }
+        return checkNotNull(result)
+    }
 
     internal fun preserveUserState(source: BookSource, old: BookSource?) {
         old ?: return

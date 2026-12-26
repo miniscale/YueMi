@@ -84,6 +84,33 @@ class CacheInfoFailureTest {
     }
 
     @Test
+    fun `空搜索统计完成后向已有订阅者发布新列表快照`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val vm = CacheManageViewModel(
+            loadItemsOverride = { listOf(item("book")) },
+            cacheInfoOverride = {
+                gate.await()
+                2 to 64L
+            },
+            ioDispatcher = StandardTestDispatcher(testScheduler),
+            logFailure = { _, error -> fail("统计不应失败：${error.message}") },
+        )
+        runCurrent()
+
+        vm.uiState.test {
+            val initial = awaitItem()
+            assertFalse(initial.items.single().storageCalculated)
+
+            gate.complete(Unit)
+            val updated = awaitItem()
+            assertTrue(updated.items.single().storageCalculated)
+            assertEquals(64L, updated.items.single().storageSizeBytes)
+            assertFalse(initial.items.single().storageCalculated)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun `同分类重新加载后旧统计不能覆盖新结果`() = runTest {
         val gate = CompletableDeferred<Unit>()
         var loads = 0

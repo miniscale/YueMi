@@ -26,11 +26,42 @@ import io.legado.app.ui.source.BookSourceRuleSearchContract
 import io.legado.app.utils.applyTint
 import io.legado.app.utils.setLayout
 import io.legado.app.utils.viewbindingdelegate.viewBinding
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** 输入和 IME 共用同一任务，避免延迟结束后失去对实际搜索的取消控制。 */
+internal class RuleSearchRunner<T>(
+    private val scope: CoroutineScope,
+    private val search: suspend (String) -> T,
+    private val publish: (T) -> Unit,
+    private val clear: () -> Unit
+) {
+    private var job: Job? = null
+
+    /** 在主线程提交，空输入也必须撤销正在执行的搜索。 */
+    fun submit(input: CharSequence?, debounceMillis: Long = 0L) {
+        job?.cancel()
+        val query = input?.toString()?.trim().orEmpty()
+        if (query.isEmpty()) {
+            job = null
+            clear()
+            return
+        }
+        job = scope.launch {
+            delay(debounceMillis)
+            val results = search(query)
+            // 即使搜索不响应取消、或用户再次输入同一词，也只接受本轮任务的结果。
+            if (isActive) publish(results)
+        }
+    }
+}
 
 /**
  * 规则搜索对话框
@@ -39,13 +70,11 @@ import kotlinx.coroutines.withContext
 class RuleSearchDialog(
     private val sourceJson: String,
     private val sourceType: String,
-    private val onFieldSelected: (tabKey: String, fieldKey: String, cursorPosition: Int) -> Unit
+    private val onFieldSelected: (tabKey: String, fieldKey: String, cursorPosition: Int, searchTerm: String, occurrence: Int) -> Unit
 ) : BaseDialogFragment(R.layout.dialog_rule_search) {
 
     private val binding by viewBinding(DialogRuleSearchBinding::bind)
 
-    private var searchJob: Job? = null
-    private var currentSearchTerm = ""
     private var sourceJsonObject: JsonObject? = null
 
     private val expandedGroups = mutableSetOf<String>()
@@ -66,7 +95,7 @@ class RuleSearchDialog(
                 "base" to "基本",
                 "start" to "启动",
                 "list" to "列表",
-                "webview" to "WEB_VIEW"
+                "webView" to "WEB_VIEW"
             )
         } else {
             BookSourceRuleSearchContract.tabNames
@@ -94,18 +123,24 @@ class RuleSearchDialog(
                     "header" to "请求头",
                     "variableComment" to "变量说明",
                     "concurrentRate" to "并发率",
-                    "jsLib" to "jsLib",
+                    "jsLib" to "jsLib"
+                ),
+                "start" to listOf(
                     "startHtml" to "起始页HTML",
                     "startStyle" to "起始页样式",
                     "startJs" to "起始页JS",
-                    "preloadJs" to "预加载JS",
+                    "preloadJs" to "预加载JS"
+                ),
+                "list" to listOf(
                     "ruleArticles" to "列表规则",
-                    "ruleNextArticles" to "列表下一页规则",
+                    "ruleNextPage" to "列表下一页规则",
                     "ruleTitle" to "标题规则",
                     "rulePubDate" to "时间规则",
                     "ruleDescription" to "描述规则",
                     "ruleImage" to "图片URL规则",
-                    "ruleLink" to "链接规则",
+                    "ruleLink" to "链接规则"
+                ),
+                "webView" to listOf(
                     "ruleContent" to "内容规则",
                     "style" to "样式",
                     "injectJs" to "注入JS",
@@ -164,15 +199,14 @@ class RuleSearchDialog(
      * 设置搜索输入框
      */
     private fun setupSearchInput() {
+        val runner = RuleSearchRunner(
+            viewLifecycleOwner.lifecycleScope, ::performSearch, ::updateResults, ::showInitialState
+        )
         binding.searchEditText.setOnEditorActionListener(TextView.OnEditorActionListener { _, actionId, event ->
             if (actionId == EditorInfo.IME_ACTION_SEARCH ||
                 (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
             ) {
-                val query = binding.searchEditText.text.toString().trim()
-                if (query.isNotEmpty()) {
-                    searchJob?.cancel()
-                    performSearch(query)
-                }
+                runner.submit(binding.searchEditText.text)
                 true
             } else {
                 false
@@ -183,64 +217,44 @@ class RuleSearchDialog(
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: android.text.Editable?) {
-                searchJob?.cancel()
                 binding.clearBtn.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
-
-                val query = s?.toString()?.trim() ?: ""
-                if (query.isEmpty()) {
-                    showInitialState()
-                    return
-                }
-
-                searchJob = lifecycleScope.launch {
-                    delay(DEBOUNCE_DELAY)
-                    currentSearchTerm = query
-                    performSearch(query)
-                }
+                runner.submit(s, DEBOUNCE_DELAY)
             }
         })
 
         binding.clearBtn.setOnClickListener {
             binding.searchEditText.text.clear()
-            binding.clearBtn.visibility = View.GONE
-            showInitialState()
         }
     }
 
     /**
      * 执行搜索
      */
-    private fun performSearch(query: String) {
-        val jsonObj = sourceJsonObject ?: return
-
-        lifecycleScope.launch {
-            val results = withContext(Dispatchers.Default) {
-                searchAllFields(jsonObj, query)
-            }
-            updateResults(results)
+    private suspend fun performSearch(query: String): List<TabSearchResult> {
+        val jsonObj = sourceJsonObject ?: return emptyList()
+        return withContext(Dispatchers.Default) {
+            searchAllFields(jsonObj, query)
         }
     }
 
     /**
      * 搜索所有字段
      */
-    private fun searchAllFields(jsonObj: JsonObject, query: String): List<TabSearchResult> {
+    private suspend fun searchAllFields(jsonObj: JsonObject, query: String): List<TabSearchResult> {
+        val context = currentCoroutineContext()
         val results = mutableListOf<TabSearchResult>()
-        val queryLower = query.lowercase()
         val contextChars = 50
 
         for ((tabKey, fields) in tabFields) {
             val matchedFields = mutableListOf<FieldSearchResult>()
 
             for ((fieldKey, fieldName) in fields) {
+                context.ensureActive()
                 val value = getFieldValue(jsonObj, tabKey, fieldKey) ?: continue
-                if (value.lowercase().contains(queryLower)) {
+                if (value.contains(query, ignoreCase = true)) {
                     // 查找所有匹配位置
-                    var startIndex = 0
-                    val valueLower = value.lowercase()
-                    while (true) {
-                        val matchIndex = valueLower.indexOf(queryLower, startIndex)
-                        if (matchIndex == -1) break
+                    RuleSearchMatchLocator.locateAll(value, query).forEachIndexed { occurrence, matchIndex ->
+                        context.ensureActive()
 
                         val start = maxOf(0, matchIndex - contextChars)
                         val end = minOf(value.length, matchIndex + query.length + contextChars)
@@ -256,9 +270,9 @@ class RuleSearchDialog(
                             matchedText = contextText,
                             fullValue = value,
                             searchTerm = query,
-                            matchIndex = matchIndex
+                            matchIndex = matchIndex,
+                            occurrence = occurrence
                         ))
-                        startIndex = matchIndex + 1
                     }
                 }
             }
@@ -457,7 +471,13 @@ class RuleSearchDialog(
                 binding.matchedTextText.text = highlightText(fieldResult.matchedText, fieldResult.searchTerm)
 
                 binding.root.setOnClickListener {
-                    onFieldSelected(tabResult.tabKey, fieldResult.fieldKey, fieldResult.matchIndex)
+                    onFieldSelected(
+                        tabResult.tabKey,
+                        fieldResult.fieldKey,
+                        fieldResult.matchIndex,
+                        fieldResult.searchTerm,
+                        fieldResult.occurrence
+                    )
                     dismiss()
                 }
             }
@@ -482,5 +502,6 @@ private data class FieldSearchResult(
     val matchedText: String,
     val fullValue: String,
     val searchTerm: String,
-    val matchIndex: Int = 0
+    val matchIndex: Int = 0,
+    val occurrence: Int = 0
 )

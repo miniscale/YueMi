@@ -37,6 +37,17 @@ interface RssArticleDao {
     @Query("update rssArticles set origin = :origin where origin = :oldOrigin")
     fun updateOrigin(origin: String, oldOrigin: String)
 
+    /** 改址时仅删除完整 (link, sort) 主键重叠的旧文章，保留不同分类的文章。 */
+    @Query("""delete from rssArticles
+        where origin = :oldOrigin
+        and exists (
+            select 1 from rssArticles as target
+            where target.origin = :origin
+              and target.link = rssArticles.link
+              and target.sort = rssArticles.sort
+        )""")
+    fun deleteOriginConflicts(origin: String, oldOrigin: String)
+
     @Query("delete from rssArticles where origin = :origin")
     fun delete(origin: String)
 

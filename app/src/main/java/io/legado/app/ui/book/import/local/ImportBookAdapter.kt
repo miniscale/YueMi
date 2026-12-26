@@ -124,12 +124,10 @@ class ImportBookAdapter(context: Context, val callBack: CallBack) :
         callBack.upCountView()
     }
 
-    fun removeSelection() {
-        for (i in getItems().lastIndex downTo 0) {
-            if (getItem(i) in selected) {
-                removeItem(i)
-            }
-        }
+    /** 保留失败项和操作期间新增的勾选；列表内容由数据源统一刷新。 */
+    fun clearCompleted(succeeded: Set<ImportBook>) {
+        selected.removeAll(succeeded)
+        callBack.upCountView()
     }
 
     interface CallBack {

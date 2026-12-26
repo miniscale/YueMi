@@ -9,6 +9,9 @@ on:
       target:
         type: string
         required: true
+      before:
+        type: string
+        required: false
       workflow:
         type: string
         required: true
@@ -21,15 +24,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: 拒绝过期、重跑或来源不匹配的子运行
+      - name: 核实直接构建或公开子运行来源
         env:
           GH_TOKEN: ${{ github.token }}
           PARENT: ${{ inputs.parent }}
           TARGET: ${{ inputs.target }}
+          BEFORE: ${{ inputs.before }}
+          PUBLIC_BUILD: ${{ vars.PUBLIC_DURING_BUILD == 'true' }}
           WORKER: ${{ inputs.workflow }}
         run: |
           set -euo pipefail
-          [[ $GITHUB_EVENT_NAME == workflow_dispatch && $GITHUB_REF == refs/heads/main ]]
+          [[ $GITHUB_REF == refs/heads/main && $GITHUB_EVENT_NAME != pull_request ]]
+          if [[ -z $PARENT && -z $TARGET && -z $BEFORE ]]; then
+            [[ $PUBLIC_BUILD == false ]]
+            echo '直接构建，不切换仓库可见性。临时公开开关读取 Actions Variables 中的 PUBLIC_DURING_BUILD。'
+            exit 0
+          fi
+          [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]
           [[ $GITHUB_RUN_ATTEMPT == 1 && $PARENT =~ ^[1-9][0-9]*$ && $TARGET == "$GITHUB_SHA" ]]
           api="repos/$GITHUB_REPOSITORY"
           parent=$(gh api "$api/actions/runs/$PARENT" --jq '[.event,.path,.head_branch,.head_sha,.status]|join(":")')

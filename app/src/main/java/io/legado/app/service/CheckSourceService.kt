@@ -40,6 +40,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -52,6 +53,31 @@ import java.net.Socket
 import java.net.URI
 import java.util.concurrent.Executors
 import kotlin.math.min
+
+/** 按需加载含 mainJs 的小批次，按原选择顺序分发，跳过已删除的书源。 */
+internal fun checkSourceFlow(
+    ids: List<String>,
+    loadBatch: suspend (List<String>) -> List<BookSource>
+) = flow {
+    for (batch in ids.asSequence().chunked(32)) {
+        currentCoroutineContext().ensureActive()
+        val byUrl = loadBatch(batch).associateBy { it.bookSourceUrl }
+        // 校验会改写分组、注释和响应时间。重复项必须在并发分发前从原始行复制。
+        val seen = hashSetOf<String>()
+        val ordered = batch.mapNotNull { url ->
+            val source = byUrl[url] ?: return@mapNotNull null
+            if (seen.add(url)) source else source.copy(
+                ruleExplore = source.ruleExplore?.copy(),
+                ruleSearch = source.ruleSearch?.copy(),
+                ruleBookInfo = source.ruleBookInfo?.copy(),
+                ruleToc = source.ruleToc?.copy(),
+                ruleContent = source.ruleContent?.copy(),
+                ruleReview = source.ruleReview?.copy()
+            )
+        }
+        for (source in ordered) emit(source)
+    }
+}
 
 /** 由服务主线程切换暂停门，通知和确认事件共用同一次状态变化。 */
 internal class CheckSourceControl {
@@ -163,21 +189,21 @@ class CheckSourceService : BaseService() {
         lastSourceName = ""
         upNotification()
         checkJob = lifecycleScope.launch(searchCoroutine) {
-            flow {
-                for (origin in ids) {
-                    appDb.bookSourceDao.getBookSource(origin)?.let {
-                        emit(it)
-                    }
-                }
-            }.onEachParallel(threadCount) {
+            checkSourceFlow(ids) { batch ->
+                session.awaitIfPaused()
+                appDb.bookSourceDao.getBookSourcesForCheck(batch)
+            }.map { source ->
+                source to source.copy()
+            }.onEachParallel(threadCount) { (source, beforeCheck) ->
                 // 暂停只卡住尚未开始的书源，当前已进入 checkSource 的任务继续完成。
                 session.awaitIfPaused()
-                val result = checkSource(it)
+                val result = checkSource(source)
                 postEventOrderly(EventBus.CHECK_SOURCE_RESULT, result)
             }.onEach {
+                val (source, beforeCheck) = it
                 withContext(Dispatchers.Main.immediate) {
                     finishCount++
-                    lastSourceName = it.bookSourceName
+                    lastSourceName = source.bookSourceName
                     if (finishCount == originSize) {
                         upNotification()
                     } else if (pendingNotification == null) {
@@ -189,7 +215,7 @@ class CheckSourceService : BaseService() {
                         }
                     }
                 }
-                appDb.bookSourceDao.update(it)
+                appDb.bookSourceDao.updateCheckSourceResult(beforeCheck, source)
             }.onCompletion {
                 // 显式停止已由命令处理，取消的旧任务不能再次停止新任务。
                 withContext(Dispatchers.Main.immediate) {

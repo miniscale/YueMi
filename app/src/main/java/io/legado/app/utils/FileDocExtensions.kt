@@ -344,11 +344,10 @@ fun FileDoc.writeFile(file: File) {
     }
 }
 
-fun FileDoc.delete() {
-    asFile()?.let {
-        FileUtils.delete(it, true)
-    }
-    asDocumentFile()?.delete()
+/** 文档提供方可能只返回 false 而不抛异常，不能据此认定删除成功。 */
+fun FileDoc.delete(): Boolean {
+    asFile()?.let { return FileUtils.delete(it, true) }
+    return asDocumentFile()?.delete() == true
 }
 
 fun FileDoc.checkWrite(): Boolean {

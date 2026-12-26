@@ -22,7 +22,9 @@
 
 ## 可选：APK 发布期间临时公开
 
-- 默认关闭。启用前核查所有分支、历史、日志和签名材料（包括 `.github/workflows/legado.jks`）；有敏感内容时不要开启。公开期间任何人都能克隆，恢复私有不能收回副本，同仓库 Release 也将不再公开。不要假定中途切换会减免 Actions 费用。
+`PUBLIC_DURING_BUILD` 是 **Variables** 中的仓库变量，不是 Secret。未设置或不为 `true` 时，`main` 直接构建，`controller` 跳过，但 `validate` 必须成功，再依次执行 `prepare → draft → build → 发布`。不要让 `prepare` 绕过已跳过的 `validate`，否则后续作业可能全部跳过。开启后父运行仅负责调度，实际构建在子运行中查看。
+
+- 默认关闭。启用前核查所有分支、历史、日志和签名材料。旧签名文件 `.github/workflows/legado.jks` 已停止跟踪，但仍可从历史提交中取回；有敏感内容时不要开启。公开期间任何人都能克隆，恢复私有不能收回副本，同仓库 Release 也将不再公开。不要假定中途切换会减免 Actions 费用。
 - 在仓库 Actions Secrets 配置 `GH_VISIBILITY_TOKEN`（仅本仓库的 fine-grained PAT，Administration 读写），再将 Actions 仓库变量 `PUBLIC_DURING_BUILD` 设为 `true`。只对 main 的 test 推送、手动构建、本仓库非 PR 的 Build Web 后续构建及手动 release 生效，不改默认分支或首页。
 - 先将四份工作流一起部署到默认分支 `main`，再启用。手动运行原入口时留空全部输入。关闭时直接构建；启用后父运行要求 `main` 为默认分支、仓库私有且提交仍是分支最新版本。父运行共享并发组，运行中不自动取消；后续排队运行可能替换先前排队运行。
 - 确认公开后通过 `workflow_dispatch` 新建同一工作流的子运行，使用独立并发组避免死锁。子运行校验 `parent`、`target`、父工作流来源和公开状态；`before` 用于保留推送提交范围。父运行按返回的运行 ID 等待最多两小时，等待本身可能消耗私有额度。
@@ -76,8 +78,10 @@ CI 里用到的检查工具分散在各 workflow 中，这里集中登记，方�
 
 ## 构建失败与 APK 产物检查
 
+- `test.yml` 和 `release.yml` 的 APK 矩阵固定使用 `ubuntu-24.04`，避免 `ubuntu-latest` 跨发行版漂移。变体各用独立 runner；共用 `.github/scripts/build-apk.sh`，每台机器只用一个 Gradle worker，禁用项目并行和常驻 Gradle daemon。[Kotlin 在 Gradle 进程内编译](https://kotlinlang.org/docs/compiler-execution-strategy.html)，共用 6 GiB 堆，元空间上限为 1 GiB，避免[独立 Kotlin 守护进程继承同样的堆上限](https://kotlinlang.org/docs/gradle-compilation-and-caches.html#gradle-daemon-arguments-inheritance)。这些参数只适用于 CI 打包，不改变本地默认值或跳过 Release Lint、R8。
+- 看到退出码 143 时，下载完整的 `build` 作业日志，检查步骤日志之外是否有 `The runner has received a shutdown signal`。这表示执行器收到停止信号，不能仅凭该信息断定内存不足或最后一条编译警告导致失败。结合构建开始时的磁盘统计、每分钟的内存与交换区采样、父运行状态和平台事件排查。执行器已关闭时，需从原入口新建运行，不要单独重跑已清理草稿的构建作业。
 - `test.yml` 的缓存主 key 由 workflow、run、attempt、runner OS 和 matrix type 生成；历史共享缓存通过旧 `gradle-${{ runner.os }}-` restore prefix 恢复，不依赖构建中可能改写的工作区文件来重建清理 key。
-- `test.yml` 的 `Build With Gradle` 仅在本次失败日志出现 Maven Central 的 GET / HEAD 请求返回 HTTP 429 时重试，依次等待 30–45 秒、60–75 秒。其他错误或第三次失败立即返回失败码，不使用 `continue-on-error`。失败时在日志中显示每份 R8 `missing_rules.txt` 的前 100 行，不再上传 mapping 和诊断制品。
+- `test.yml` 的 `Build With Gradle` 仅在退出码为 1 且本次失败日志出现 Maven Central 的 GET / HEAD 请求返回 HTTP 429 时重试，依次等待 30–45 秒、60–75 秒。信号退出、其他错误或第三次失败立即返回失败码，不使用 `continue-on-error`。失败时在日志中显示每份 R8 `missing_rules.txt` 的前 100 行，不再上传 mapping 和诊断制品。
 - APK 产物检查使用 Bash `nullglob` 数组计数，兼容零个、一个及多个 ABI 包；直传脚本拒绝空文件、符号链接及无 APK 的目录。
 - KSP 插件解析优先使用仅匹配 `com.google.devtools.ksp` 的 Maven Central 仓库；插件标记与实现均从该官方仓库获取，不修改版本目录中的 KSP 版本。遇到解析失败时先看 `Build With Gradle` 的首个错误，不要把“找不到 APK”当作编译根因。
 

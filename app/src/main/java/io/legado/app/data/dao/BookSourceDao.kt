@@ -299,6 +299,10 @@ interface BookSourceDao {
     @Query("select * from book_sources where bookSourceUrl = :key")
     fun getBookSource(key: String): BookSource?
 
+    /** 供校源服务按小批次读取完整规则和主脚本，返回顺序不保证。 */
+    @Query("select * from book_sources where bookSourceUrl in (:urls)")
+    fun getBookSourcesForCheck(urls: List<String>): List<BookSource>
+
     /**
      * 只判断是否有主脚本（JS 单文件书源），避免把几十上百 KB 的 mainJs 读进内存。
      * 书源不存在时返回 null。
@@ -321,8 +325,23 @@ interface BookSourceDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insert(vararg bookSource: BookSource)
 
+    /** 删除旧地址与写入新源共用事务；调用方可在外层事务中协调关联数据迁移。 */
+    @Transaction
+    fun replace(previousUrl: String?, replacement: BookSource) {
+        insert(replacement)
+        previousUrl?.takeIf { it.isNotBlank() && it != replacement.bookSourceUrl }?.let(::delete)
+    }
+
     @Update
     fun update(vararg bookSource: BookSource)
+
+    /** 校源仅回写自身改动字段，保留预读后用户对同一书源所做的编辑。 */
+    @Transaction
+    fun updateCheckSourceResult(beforeCheck: BookSource, checked: BookSource) {
+        val current = getBookSource(beforeCheck.bookSourceUrl) ?: return
+        val merged = mergeCheckSourceResult(beforeCheck, checked, current)
+        if (merged !== current) update(merged)
+    }
 
     @Delete
     fun delete(vararg bookSource: BookSource)
@@ -455,3 +474,31 @@ interface BookSourceDao {
     @Query("SELECT bookSourceUrl, bookSourceName, bookSourceGroup, exploreUrl, homepageModules FROM book_sources WHERE enabled = 1 AND exploreUrl IS NOT NULL AND exploreUrl != '' ORDER BY customOrder ASC")
     fun flowExploreSourcesLite(): Flow<List<BookSourceExploreLite>>
 }
+
+/** 只把校验产生且期间未被用户修改的字段合并回最新实体。 */
+internal fun mergeCheckSourceResult(
+    beforeCheck: BookSource,
+    checked: BookSource,
+    current: BookSource
+): BookSource = if (current.mainJs != beforeCheck.mainJs || current.searchUrl != beforeCheck.searchUrl ||
+    current.lastUpdateTime != beforeCheck.lastUpdateTime
+) {
+    // 旧脚本或旧地址的校验结果不能给已更新的书源打上失效标签。
+    current
+} else current.copy(
+    bookSourceGroup = if (current.bookSourceGroup == beforeCheck.bookSourceGroup) {
+        checked.bookSourceGroup
+    } else {
+        current.bookSourceGroup
+    },
+    bookSourceComment = if (current.bookSourceComment == beforeCheck.bookSourceComment) {
+        checked.bookSourceComment
+    } else {
+        current.bookSourceComment
+    },
+    respondTime = if (current.respondTime != beforeCheck.respondTime) {
+        current.respondTime
+    } else {
+        checked.respondTime
+    }
+)

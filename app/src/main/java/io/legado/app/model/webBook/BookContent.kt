@@ -12,6 +12,7 @@ import io.legado.app.data.repository.debug.FlowLogRecorder
 import io.legado.app.exception.ContentEmptyException
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.book.BookHelp
+import io.legado.app.help.book.restoreUseHtml
 import io.legado.app.help.config.AppConfig
 import io.legado.app.model.Debug
 import io.legado.app.model.ReaderVideoParser
@@ -123,9 +124,7 @@ object BookContent {
             if (content.indexOf('&') > -1) {
                 content = HtmlFormatter.unescapeHtmlKeepVideo(content)
             }
-            useHtmlMap.forEach { (placeholder, originalContent) ->
-                content = content.replace(placeholder, originalContent)
-            }
+            content = content.restoreUseHtml(useHtmlMap)
         }
 
         val nextUrl = analyzeRule.getStringList(nextContentUrlRule, isUrl = true)?.firstOrNull()
@@ -472,9 +471,7 @@ object BookContent {
             if (content.indexOf('&') > -1) {
                 content = HtmlFormatter.unescapeHtmlKeepVideo(content)
             }
-            useHtmlMap.forEach { (placeholder, originalContent) ->
-                content = content.replace(placeholder, originalContent)
-            }
+            content = content.restoreUseHtml(useHtmlMap)
         }
         // 获取下一页链接
         if (getNextPageUrl) {
