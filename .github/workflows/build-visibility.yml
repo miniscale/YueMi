@@ -8,7 +8,7 @@ on:
         type: string
     secrets:
       GH_VISIBILITY_TOKEN:
-        required: true
+        required: false
 
 permissions:
   actions: write
@@ -22,17 +22,24 @@ jobs:
   preflight:
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    outputs:
+      original: ${{ steps.check.outputs.original }}
     permissions:
       actions: read
       contents: read
     steps:
       - name: 核实默认分支、最新提交和调度入口
+        id: check
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           [[ $GITHUB_REF == refs/heads/main && $WORKER =~ ^(test|release)\.yml$ ]]
-          [[ $(gh api "$API" --jq '[.default_branch,.visibility]|join(":")') == main:private ]]
+          state=$(gh api "$API" --jq '[.default_branch,.visibility]|join(":")')
+          case "$state" in
+            main:private|main:public) echo "original=${state#*:}" >> "$GITHUB_OUTPUT" ;;
+            *) echo '::error::默认分支必须为 main，且仓库必须为 private 或 public'; exit 1 ;;
+          esac
           [[ $(gh api "$API/branches/main" --jq .commit.sha) == "$GITHUB_SHA" ]]
           [[ $(gh api "$API/actions/workflows/$WORKER" --jq .state) == active ]]
 
@@ -44,6 +51,7 @@ jobs:
       worker: ${{ steps.launch.outputs.worker }}
     steps:
       - name: 临时公开并核实
+        if: needs.preflight.outputs.original == 'private'
         timeout-minutes: 2
         env:
           GH_TOKEN: ${{ secrets.GH_VISIBILITY_TOKEN }}
@@ -60,13 +68,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BEFORE: ${{ github.event.before }}
+          ORIGINAL: ${{ needs.preflight.outputs.original }}
         run: |
           set -euo pipefail
+          [[ $ORIGINAL == private || $ORIGINAL == public ]]
+          [[ $(gh api "$API" --jq .visibility) == public ]]
           worker=$(gh api -X POST "$API/actions/workflows/$WORKER/dispatches" \
             -H 'X-GitHub-Api-Version: 2026-03-10' -f ref=main \
             -f "inputs[target]=$GITHUB_SHA" -f "inputs[parent]=$GITHUB_RUN_ID" \
             -f "inputs[before]=$BEFORE" --jq .workflow_run_id)
-          [[ $worker =~ ^[1-9][0-9]*$ ]]
+          [[ $worker =~ ^[1-9][0-9]*$ ]] || { echo '::error::调度未返回有效运行 ID'; exit 1; }
           echo "worker=$worker" >> "$GITHUB_OUTPUT"
           echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$worker"
 
@@ -77,8 +88,20 @@ jobs:
           WORKER_ID: ${{ steps.launch.outputs.worker }}
         run: |
           set -euo pipefail
+          # 新运行可能暂时查不到，只重试读取，不重复创建运行。
+          failures=0
           while (( SECONDS < 7200 )); do
-            result=$(timeout 20s gh api "$API/actions/runs/$WORKER_ID" --jq 'if .status == "completed" then .conclusion else "pending" end')
+            if ! result=$(timeout 20s gh api "$API/actions/runs/$WORKER_ID" --jq 'if .status == "completed" then .conclusion else "pending" end'); then
+              ((++failures))
+              if (( failures >= 5 )); then
+                echo "::error::连续 5 次无法查询子运行 $WORKER_ID"; exit 1
+              fi
+              delay=$((2 ** failures))
+              echo "::warning::暂时无法查询子运行 $WORKER_ID，${delay} 秒后重试"
+              sleep "$delay"
+              continue
+            fi
+            failures=0
             case "$result" in
               success) exit 0 ;;
               pending) sleep 30 ;;
@@ -105,7 +128,7 @@ jobs:
           timeout 15s gh api -X POST "$API/actions/runs/$WORKER_ID/cancel" --silent || echo '::warning::子运行可能已结束或取消未成功'
 
       - name: 恢复并核实私有状态
-        if: always()
+        if: always() && needs.preflight.outputs.original == 'private'
         env:
           GH_TOKEN: ${{ secrets.GH_VISIBILITY_TOKEN }}
         run: |
